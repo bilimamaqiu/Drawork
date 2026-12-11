@@ -45,6 +45,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
@@ -115,8 +118,9 @@ jobs:
           fi
           cp "$SRC_REL" "dist/$OUT_REL"
 
-          if [ "$SIGNED" = "true" ] && command -v apksigner >/dev/null 2>&1; then
-            apksigner verify -v --min-sdk-version 26 "dist/$OUT_REL"
+          APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ "$SIGNED" = "true" ] && [ -n "${APKSIGNER:-}" ]; then
+            "$APKSIGNER" verify -v --min-sdk-version 26 "dist/$OUT_REL"
           fi
 
           OUT_DBG=""
