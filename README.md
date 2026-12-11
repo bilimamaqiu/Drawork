@@ -106,7 +106,7 @@ Drawork Open 得以实现，离不开以下优秀开源项目与社区生态（�
 | 推理引擎 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | `sherpa-onnx` 底层神经网络端侧推理加速 | MIT |
 | 语音模型权重（按需下载） | [FunAudioLLM/SenseVoice](https://github.com/FunAudioLLM/SenseVoice) · [MeloTTS](https://github.com/myshell-ai/MeloTTS) | SenseVoice-Small 多语种离线 ASR 与 MeloTTS 中英离线 TTS 模型 | Apache-2.0 / MIT |
 | UI 与系统库 | [AndroidX Jetpack](https://developer.android.com/jetpack) · [Kotlin](https://kotlinlang.org/) · [CameraX](https://developer.android.com/training/camerax) | Compose Material 3 界面、WorkManager、Security Crypto、SAF 与相机扫码 | Apache-2.0 |
-| 协议与规范借鉴 | [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) · [OpenAI / Anthropic API Specs](https://github.com/openai/openai-openapi) · [dsh-Go](https://github.com/ccch1mneyyy/dsh-go)（发布流程参考） | HTTP/本地 MCP 工具扩展、模型协议兼容与 GitHub Release/SHA-256 工程化发布参考 | MIT / Apache-2.0 / AGPL-3.0（仅借鉴发布流程思路，无代码复制） |
+| 协议与标准规范 | [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) · [OpenAI / Anthropic API Specs](https://github.com/openai/openai-openapi) | HTTP/本地 MCP 工具扩展、模型流式对话与多模态协议兼容 | MIT / Apache-2.0 |
 
 ---
 

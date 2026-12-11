@@ -45,11 +45,10 @@ Drawork Open incorporates or references the following open-source software, nati
 
 ---
 
-## 4. 协议规范与工程设计参考 / Protocol Specs & Engineering References
+## 4. 协议与规范兼容 / Protocol Specifications
 
 - **Model Context Protocol (MCP)** (https://modelcontextprotocol.io/): JSON-RPC 2.0 外部工具接入规范，Drawork Open 在 `SkillMarketMcp.kt` 中实现了纯客户端 HTTP/离线 MCP 桥接。
 - **OpenAI Chat/Responses & Anthropic Messages API Specifications**: 标准模型流式（SSE）对话、推理努力度（reasoning effort）与多模态视觉输入协议适配。
-- **GitHub Release 工程化流程参考 — `ccch1mneyyy/dsh-go`** (https://github.com/ccch1mneyyy/dsh-go, AGPL-3.0): 本项目在规划独立开源版的 GitHub Release 产物命名、`SHA256SUMS` 校验清单、`update.json (schema 1)` 结构及草稿先传后验流程时参考了其公开工程实践思路；Drawork Open 所有源码均由本仓库独立实现，未直接复制该仓库代码。
 
 ---
 

@@ -102,7 +102,7 @@ Drawork Open builds directly upon these open-source libraries, engines, and mode
 - **k2-fsa / sherpa-onnx 2.0.3** (Apache-2.0) & **Microsoft ONNX Runtime** (MIT)
 - **FunAudioLLM SenseVoice-Small** (Apache-2.0) & **MyShell MeloTTS** (MIT) *(user-triggered on-demand downloads, not bundled inside the APK)*
 - **AndroidX Jetpack** (Compose Material 3, Navigation, Security Crypto, WorkManager, CameraX), **Kotlin Coroutines**, **Core Library Desugaring**, **JUnit 4**, **org.json**
-- **Release Engineering Inspiration**: Automated GitHub Actions draft-verify-publish flow, `SHA256SUMS`, and `update.json` schema design take engineering inspiration from [`ccch1mneyyy/dsh-go`](https://github.com/ccch1mneyyy/dsh-go) (architecture inspiration only, no code copied).
+- **Protocol Compatibility**: Standard support for **Model Context Protocol (MCP)**, **OpenAI Chat/Responses**, and **Anthropic Messages** API specifications.
 
 ---
 
