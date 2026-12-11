@@ -1,6 +1,6 @@
 # 第三方开源技术与组件声明 / Third-Party Open-Source Notices
 
-Drawork Open（`com.dra.app.open`，Apache License 2.0）在端侧运行环境、语音推理、版本控制、文档处理与界面构建中集成了以下开源项目与公开模型资源。我们尊重并遵守各上游项目的开源协议；下表按组件类别逐一列明项目来源、许可证与在 Drawork Open 中的用途。
+Drawork（包名 `com.dra.app.open`，Apache License 2.0）在端侧智能体运行环境、语音推理、版本控制、文档处理与界面构建中集成了以下开源项目与公开模型资源。我们尊重并遵守各上游项目的开源协议；下表按组件类别逐一列明项目来源、许可证与在 Drawork 中的用途。
 
 Drawork Open incorporates or references the following open-source software, native runtimes, and on-demand open model weights under their respective licenses.
 

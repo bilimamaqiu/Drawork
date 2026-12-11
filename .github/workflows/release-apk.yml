@@ -166,7 +166,7 @@ jobs:
               "schema": 1,
               "version": ver,
               "tag": f"v{ver}",
-              "title": f"Drawork {ver} (Open Edition)",
+              "title": f"Drawork v{ver}",
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "page": f"https://github.com/{repo}/releases/tag/v{ver}",
               "assets": assets,
@@ -198,17 +198,17 @@ jobs:
           set -euo pipefail
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
           cat > "$NOTES_FILE" <<EOF
-          ## Drawork Open v${VER}
+          ## Drawork v${VER}
 
           ### 中文说明
-          - **包名**：\`com.dra.app.open\`（纯本地自备 API 开源版本，可与官方版并存）
-          - **核心特性**：完全移除官方云端、登录与配额，100% BYOK 直连、开放 \`/multi\` 多模型并发对比、完整 52 项本地工具与 \`arm64-v8a\` + \`x86_64\` 双架构原生运行时（CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX）。
-          - **下载提示**：请直接下载 \`${REL_APK}\`${DBG_APK:+（或测试用 \`${DBG_APK}\`）}，使用 \`SHA256SUMS\` 核对完整性；\`Source code (zip/tar.gz)\` 为源码归档并非安装包。
+          - **端侧独立 Agent + 手机端内核**：ReAct 多步决策循环、并行子智能体调度、权限风险闸门、每轮文件快照回滚与 52 项本地工具 **100% 运行在手机端**。
+          - **核心特性**：原生支持 **CPython 3.13** + **Node.js v26 (Javet)** + **Eclipse JGit** + **Sherpa-ONNX 离线语音（SenseVoice / MeloTTS）**，完整打包 \`arm64-v8a\` + \`x86_64\` 双架构；支持 100% 自备 API（BYOK，\`AES-256-GCM\` 加密存储）与 \`/multi\` 多模型并发对比。
+          - **安装提示**：直接下载 \`${DBG_APK:-$REL_APK}\` 即可在 Android 8.0+ 真机或模拟器安装体验（\`Source code (zip/tar.gz)\` 为源码归档并非安装包），可使用 \`SHA256SUMS\` 核对文件完整性。
 
           ### English Notes
-          - **Application ID**: \`com.dra.app.open\` (Pure local BYOK open-source edition; co-installable alongside official build)
-          - **Highlights**: Zero cloud/auth/quota dependencies, unlocked \`/multi\` parallel model comparison, 52 local tools, and full \`arm64-v8a\` + \`x86_64\` native runtimes (CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX).
-          - **Download Guide**: Download \`${REL_APK}\`${DBG_APK:+ (or \`${DBG_APK}\` for debug builds)} and verify with \`SHA256SUMS\`. GitHub's auto-generated Source code archives are source snapshots, not installable APKs.
+          - **On-Device Agent & On-Device Kernel**: The full ReAct execution loop, parallel named subagents, risk-gated permissions, per-turn rollback checkpoints, and 52 local tools **execute directly on your phone**.
+          - **Highlights**: Bundled **CPython 3.13** + **Node.js v26 (Javet)** + **Eclipse JGit** + **Sherpa-ONNX offline speech (SenseVoice / MeloTTS)** across both \`arm64-v8a\` and \`x86_64\`; 100% Bring Your Own Key (BYOK stored with \`AES-256-GCM\`) and unlocked \`/multi\` side-by-side model comparison.
+          - **Install Guide**: Download \`${DBG_APK:-$REL_APK}\` to install directly on Android 8.0+ phones or emulators and verify checksums with \`SHA256SUMS\`. GitHub's Source code archives are source snapshots, not installable APKs.
           EOF
 
           IS_PRE=""
@@ -221,7 +221,7 @@ jobs:
             --repo "$REPO" \
             --draft \
             $IS_PRE \
-            --title "Drawork ${VER} (Open Edition)" \
+            --title "Drawork v${VER}" \
             --notes-file "$NOTES_FILE"
 
           rm -f "$NOTES_FILE"

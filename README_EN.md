@@ -1,67 +1,83 @@
 <div align="center">
-  <img src="app/app/src/main/res/drawable-xxxhdpi/brand.png" width="112" height="112" alt="Drawork Logo" />
+  <img src="app/app/src/main/res/drawable-xxxhdpi/brand.png" width="116" height="116" alt="Drawork Logo" />
   <h1>Drawork</h1>
-  <p><strong>Open-Source, Pure On-Device Android AI Agent Studio</strong></p>
+  <p><strong>On-Device Mobile AI Agent & Execution Kernel in Your Pocket</strong></p>
   <p>
-    <a href="README.md">中文</a> ·
+    <a href="README.md">简体中文</a> ·
     <a href="README_EN.md">English</a> ·
+    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">Download Latest APK</a> ·
     <a href="THIRD_PARTY_NOTICES.md">Third-Party Notices</a>
   </p>
   <p>
-    <code>com.dra.app.open</code> · Apache-2.0 · Bring Your Own Key (BYOK) · <code>/multi</code> Parallel Comparison · 52 Local Tools · <code>arm64-v8a</code> + <code>x86_64</code>
+    <code>Android 8.0+ (arm64-v8a + x86_64)</code> · <code>Apache-2.0</code> · <code>On-Device Kernel + BYOK</code> · <code>52 Local Tools</code> · <code>/multi Parallel Models</code>
   </p>
 </div>
 
 ---
 
-**Drawork** (Open-Source Edition, package ID `com.dra.app.open`) is a standalone, pure on-device Android AI Agent workstation. All official cloud authentication, server endpoints, 5-hour/weekly quota limits, top-up views, and desktop E2EE relay coupling have been completely stripped out. **Cold launch takes you directly into the local agent workspace using 100% your own API keys**, with full multi-model parallel comparison and the complete on-device tool & runtime stack unlocked.
+**Drawork** is an open-source Android AI workstation where **both the AI Agent and the full Execution Kernel run natively on your phone**.
+
+Most mobile AI apps are just thin chat UIs talking to remote cloud agent servers—without an external backend, they cannot run code, touch files, or execute real multi-step workflows. **Drawork flips that model completely: the entire ReAct decision loop, parallel tool orchestrator, named subagents, risk-gated permission engine, per-turn rollback checkpoints, and native CPython 3.13 / Node.js v26 / JGit runtimes live and execute directly inside your Android device.** Connect your own LLM API keys (or your local Ollama instance) and turn your phone into a self-reliant autonomous workspace.
+
+> **Try It Now**: Grab `*-universal-debug.apk` from [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) to install immediately on `arm64-v8a` phones or `x86_64` emulators—no account or sign-in required.
 
 ---
 
-## Why Drawork Open (Key Advantages)
+## Why Users Love Drawork
 
-1. **Zero Cloud Lock-in & Full Data Sovereignty**
-   - No login wall, no telemetry/cloud gateway dependency, and no server-side rate-tier throttling. Sessions, files, checkpoints, and BM25/wikilink long-term memories stay strictly on your device.
-   - Your personal API keys are stored locally using Android Jetpack Security `EncryptedSharedPreferences (AES-256-GCM)`. Network calls are sent directly from your phone to the model endpoints or public URLs you specify.
-2. **Genuine Native Runtimes — Far Beyond a Chat Wrapper**
-   - Instead of stopping at plain LLM text chat, Drawork Open embeds **CPython 3.13**, **Node.js v26 (Javet V8)**, **Eclipse JGit**, and controlled Android shell execution right inside the app, enabling real data computation, spreadsheet auditing, Git diffs, and background jobs on-device.
-3. **Parallel Multi-Model Comparison (`/multi` & `⚡Multi`)**
-   - Dispatch the same prompt across two or more configured BYOK providers concurrently (e.g., `DeepSeek` vs `Claude` vs `GPT` vs local `Ollama`) and compare streaming answers side-by-side within one session.
-4. **Full Dual 64-bit Runtime & Tool Environment (`arm64-v8a` + `x86_64`)**
-   - Unlike the slimmed official `arm64-v8a`-only distribution, Drawork Open ships native libraries for **both `arm64-v8a` and `x86_64`**, supporting physical phones as well as x86_64 Android emulators and cloud instances across all **52 built-in tools**.
-5. **Permissive Apache-2.0 License & Desktop BYOK Parity**
-   - Clean, auditable Kotlin + Compose codebase with one-click JSON import/export (redacted or with keys) including context windows, max output tokens, reasoning effort levels, and vision capabilities.
+### 1. True On-Device Agent + On-Device Kernel — Not a Thin Cloud Wrapper
+- **Full Mobile Agent Kernel (`AgentHarness` + `AgentLoop` + `GlobalKernelConfig`)**: Multi-turn reasoning, parallel tool calling, context compaction, automatic stream-stall recovery, and persistent global execution directives (`Magazine` / `Engineering` / `Report` presets + custom directives) execute purely on-device in Kotlin.
+- **Safety Gates & One-Tap Undo (`TurnCheckpointStore` + `AccessTier`)**: File I/O, web fetching, shell commands, and UI automation are governed by explicit local approval tiers. Every AI turn snapshots modified workspace files before touching them—**if an edit goes wrong, roll back the entire turn in a single tap**.
+- **Concurrent Named Subagents (`subagent_start`)**: For multi-angle research, multi-file audits, or parallel coding tasks, Drawork's mobile kernel spawns independent named subagents in parallel and streams their live steps before synthesizing the final answer.
 
----
+### 2. Real Native Compute Runtimes Inside Your Phone
+- **Embedded CPython 3.13 (`libpython3.13.so` + `stdlib.zip`)**: Stop trusting LLM mental math. When auditing spreadsheets, CSVs, financial totals, or complex JSON payloads, Drawork executes real Python 3.13 code locally (with bundled OpenSSL, SQLite3, zlib, lzma, bz2, and ctypes extensions).
+- **Embedded Node.js v26 (`javet-node-android`)**: In-process V8 + libnode JavaScript execution paired with a sandboxed pure-JS npm package installer (`drawork-install.js`) featuring `SHA-512` integrity checks and strict lifecycle-script isolation.
+- **Eclipse JGit**: Per-session Git repositories with live working-tree status, unified diffs, commits, branch creation, and log history right inside the app.
+- **Dual 64-bit Architecture Support (`arm64-v8a` + `x86_64`)**: Ships full native libraries for both real ARM64 devices and x86_64 Android emulators / WSA.
 
-## Feature Highlights
+### 3. `/multi` Side-by-Side Model Comparison
+- Want to compare coding reliability, reasoning depth, or prose quality across providers? Type `/multi` or tap the composer's **`⚡多模型` (Multi)** pill and pick 2+ configured models (e.g., `DeepSeek` + `Claude` + `GPT` + local `Ollama`).
+- Drawork's mobile kernel streams all selected models concurrently inside a single turn so you can compare results side-by-side in real time.
 
-### 1. Multi-Protocol BYOK & `/multi` Concurrency
+### 4. 100% Bring Your Own Key (BYOK) & Local Privacy
 - **3 Native Protocols**: `OpenAI Chat Completions`, `OpenAI Responses`, and `Anthropic Messages`.
-- **Presets & Custom Gateways**: Built-in support for OpenAI, Anthropic, DeepSeek, Google Gemini, Ollama, LM Studio, and arbitrary self-hosted proxies, with `/models` auto-discovery and JSON batch import/export.
-- **Concurrent Comparison**: Type `/multi` or tap the composer's `⚡多模型` / Multi pill to pick 2+ models and stream parallel responses side-by-side.
+- **Presets & Custom Gateways**: Ready for OpenAI, Anthropic, DeepSeek, Google Gemini, Ollama, LM Studio, or any self-hosted proxy; includes `/models` auto-discovery plus redacted or full JSON import/export.
+- **Hardware-Backed Local Key Storage**: API keys are encrypted locally via Android `EncryptedSharedPreferences (AES-256-GCM)`. Zero telemetry, zero middleman relays.
 
-### 2. Embedded Dual-ABI Runtimes (`arm64-v8a` + `x86_64`)
-- **CPython 3.13 (`libpython3.13.so` + JNI `libdraworkpy.so` + `stdlib.zip`)**: Full Python 3.13 runtime with bundled OpenSSL, SQLite3, zlib, lzma, bz2, and ctypes C extensions, plus direct workspace CSV/table binding.
-- **Node.js v26 (`javet-node-android:6.0.2`)**: Embedded V8 + libnode JavaScript execution with a sandboxed pure-JS npm installer (`drawork-install.js`) enforcing SHA-512 verification while blocking lifecycle scripts and `child_process` spawning.
-- **Eclipse JGit (`5.13.5`)**: Per-session Git workspace inspection, unified diffs, branching, committing, and log history.
-- **Offline Speech (`sherpa-onnx` + `ONNX Runtime`)**:
-  - **ASR**: On-demand quantized **SenseVoice-Small (int8)** (`zh/en/yue/ja/ko` + ITN & punctuation).
-  - **TTS**: On-demand quantized bilingual **MeloTTS (`vits-melo-tts-zh_en`)**, with resumable Range downloads (`hf-mirror.com` + `huggingface.co` fallback).
+### 5. Beyond Code: Video Breakdown, Accessibility Automation, Floating Browser & Offline Voice
+- **Multi-Platform Video Breakdown & Keyframe Extraction (`video_analyze` / `video_extract_frames`)**: Pull metadata/transcripts from major video URLs or local clips and sample timestamped storyboard contact sheets via native Android `MediaMetadataRetriever` for vision LLMs.
+- **Accessibility Node-Tree Automation (`computer_control`) & Fast Scripts (`quick_app_action`)**: Inspects semantic UI nodes (text, `viewId`, `#index`) rather than guessing blind coordinates; launches target apps in Android Freeform small windows or runs instant zero-LLM shortcuts.
+- **Floating DOM-Automated Mini-Browser (`browser_control`)**: Opens a live WebView overlay supporting DOM inspect, click, type, scroll, and JS eval even when minimized.
+- **Offline ASR & TTS (`sherpa-onnx` + `ONNX Runtime`)**: Optional on-demand downloads for multilingual **SenseVoice-Small (int8)** speech recognition and bilingual **MeloTTS** voice synthesis.
+- **Background Scheduled Tasks (`WorkManager`)**: Set up recurring briefings or webpage change watchers with native Android notifications.
 
-### 3. Complete 52-Tool Agent Roster (8 Categories, Zero Cloud Locks)
-All tools operate locally with `desktopOnly = false`:
+---
 
-| Category | Count | Capabilities & Tools |
+## Real-World Workflows Out of the Box
+
+| Use Case | How Drawork Solves It on Your Phone |
+| :--- | :--- |
+| **Audit spreadsheets on the go** | Attach `.xlsx` / `.csv` / `.docx` / `.pdf` -> Agent extracts tables via `DocParserEngine`, computes exact totals in **Python 3.13**, and exports a clean `.xlsx` / `.docx` / `.pdf` report |
+| **Benchmark prompts across models** | Use `/multi` with `DeepSeek` + `Claude` + `GPT` -> Compare side-by-side streaming outputs in one turn |
+| **Air-gapped / LAN private workspace** | Point BYOK to local **Ollama** + grant a folder via SAF -> Analyze local repos and build a **BM25 + `[[wikilink]]` knowledge graph** offline |
+| **Video structure & shot analysis** | Drop a video link or local `.mp4` -> Extracts captions + timestamped keyframe storyboard grids for vision analysis |
+| **Hands-free mobile automation** | Trigger `quick_app_action` / `computer_control` -> Opens Freeform small windows, maps navigation, or inspects live UI nodes |
+
+---
+
+## 52 Built-in On-Device Tools (8 Categories)
+
+| Category | Count | Key Capabilities & Tools |
 | :--- | :---: | :--- |
-| **Files & Git** | 11 | Read/write/snippet edit/delete/move/list/regex search/unified diff, `git_status` / `git_diff` / `git_log` (JGit) |
-| **Web & Video Analysis** | 7 | Direct multi-engine `web_search`, `web_fetch`, `page_recipes`, `tech_hot` (HN/GitHub), `download_job`, `video_analyze` / `video_fastlook` |
-| **Data, Compute & Frames** | 6 | `run_python` (CPython 3.13), `run_js` (Node.js v26), `shell`, `calc`, `now`, native `MediaMetadataRetriever` contact-sheet keyframe extraction (`video_extract_frames`) |
-| **Docs & Spreadsheets** | 2 | Pure-Kotlin structured `DOCX` / `XLSX` / `PDF` parser (`read_table`), native export to `CSV` / `XLSX` / `DOCX` / `PDF` / `MD` (`export_file`) |
-| **Memory & Clarification** | 5 | BM25 full-text search + `[[wikilink]]` local knowledge graph (`memory_save` / `get` / `list` / `delete`), `ask_user` |
-| **Planning & Review** | 3 | Session task board (`todo_write`), weighted scoring (`score_options`), multi-angle synthesis (`expert_panel`) |
-| **Agents & Automation** | 9 | Parallel named subagents (`subagent_start` / `send` / `list`), background jobs (`job_start` / `list` / `output` / `kill`), `WorkManager` recurring briefings & web watchers (`schedule_task` / `list_scheduled_tasks`) |
-| **Device Control, Mini-Browser & MCP** | 9 | Accessibility node-tree UI control & Freeform small-window launcher (`computer_control` / `desktop_ground` / `desktop_recover`), deterministic app shortcuts (`quick_app_action`), floating DOM-automated WebView browser (`browser_control`), npm pure-JS installer (`install_tool` / `remove_tool`), HTTP MCP bridge (`mcp_call`) |
+| **Files & Git** | 11 | `read_file` / `write_file` / `edit_file` / `delete_file` / `move_file` / `list_dir` / `search_text` / `diff` / `git_status` / `git_diff` / `git_log` (JGit) |
+| **Web & Video Breakdown** | 7 | Direct device `web_search`, `web_fetch`, `page_recipes`, `tech_hot` (HN & GitHub), `download_job`, `video_analyze`, `video_fastlook` |
+| **Compute & Frame Extraction** | 6 | `run_python` (CPython 3.13), `run_js` (Node.js v26), `shell`, `calc`, `now`, `video_extract_frames` (`MediaMetadataRetriever`) |
+| **Docs & Spreadsheets** | 2 | `read_table` (CSV/TSV/XLSX) & `export_file` (`CSV` / `XLSX` / `DOCX` / `PDF` / `MD`) |
+| **Memory & Clarification** | 5 | `memory_save` / `memory_get` (BM25 search) / `memory_list` (`[[wikilink]]` graph) / `memory_delete` / `ask_user` |
+| **Planning & Decision Tools** | 3 | `todo_write` / `score_options` / `expert_panel` |
+| **Subagents & Background Jobs** | 9 | `subagent_start` / `subagent_send` / `subagent_list` / `job_start` / `job_list` / `job_output` / `job_kill` / `schedule_task` / `list_scheduled_tasks` |
+| **UI Control, Mini-Browser & MCP** | 9 | `computer_control` / `desktop_ground` / `desktop_recover` / `quick_app_action` / `browser_control` / `install_tool` / `remove_tool` / `mcp_call` |
 
 ---
 
@@ -69,71 +85,57 @@ All tools operate locally with `desktopOnly = false`:
 
 ```mermaid
 flowchart TB
-    UI["Jetpack Compose UI (Warm Paper Theme)\nThread · /multi Comparison · Capabilities · Workspace Git"]
-    VM["AppState & Controllers\nSessions · Parallel /multi Scheduler · Checkpoints · WorkManager"]
-    GW["ModelByokGateway\nAES-256-GCM EncryptedStore · OpenAI & Anthropic Adapters"]
-    LOOP["AgentLoop & Harness\n52 Local Tools · Subagents · MCP & Skills · BM25 Memory"]
-    RT["Dual 64-bit Runtimes (arm64-v8a + x86_64)\nCPython 3.13 · Javet Node.js v26 · JGit · Sherpa-ONNX"]
-    SYS["Android Platform\nAccessibilityService · Freeform Window · MiniBrowser · SAF"]
+    UI["Jetpack Compose UI (Warm Paper Theme)\nChat Thread · /multi Comparison · Capabilities · Git Manager"]
+    KERNEL["On-Device Android Agent Kernel\nAgentLoop · GlobalKernelConfig · Parallel Subagents · Turn Checkpoints · CrashGuard"]
+    GATE["Local Security & API Gateway\nAccessTier Approval Gates · AES-256-GCM Keystore · OpenAI & Anthropic Adapters"]
+    RT["Dual 64-bit Embedded Runtimes (arm64-v8a + x86_64)\nCPython 3.13 · Javet Node.js v26 · Eclipse JGit · Sherpa-ONNX (ASR/TTS)"]
+    SYS["Android Platform Integration\nAccessibilityService · Freeform Windows · Floating Mini-Browser · WorkManager · SAF"]
 
-    UI --> VM
-    VM --> GW
-    VM --> LOOP
-    LOOP --> RT
-    LOOP --> SYS
-    GW -->|Direct BYOK Requests| LLM(("OpenAI / Anthropic / DeepSeek\nGemini / Ollama / Custom Gateways"))
+    UI --> KERNEL
+    KERNEL --> GATE
+    KERNEL --> RT
+    KERNEL --> SYS
+    GATE -->|Direct BYOK Requests| LLM(("OpenAI / Anthropic / DeepSeek\nGemini / Ollama / Custom Gateways"))
 ```
 
 ---
 
-## Open Edition vs Official Edition
+## Quick Start (3 Steps)
 
-| Dimension | Drawork Open (Open-Source) | Drawork Official |
-| :--- | :--- | :--- |
-| Application ID | `com.dra.app.open` (co-installable) | `com.dra.app` |
-| Sign-In / Server Dependency | None (direct to workspace) | Official account & backend |
-| 5-Hour / Weekly Quotas | Removed | Managed tiers & quotas |
-| Model Routing | **100% BYOK (Your Own API Keys)** | Managed Cloud + BYOK |
-| `/multi` Parallel Models | Unlocked | Policy-controlled |
-| Desktop E2EE Relay | Stripped | Supported |
-| Native ABIs | **Full `arm64-v8a` + `x86_64`** | Slimmed `arm64-v8a` |
-| License | Apache License 2.0 | Proprietary |
+1. **Install APK**: Download `*-universal-debug.apk` from [Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (works on Android 8.0+ across both `arm64-v8a` phones and `x86_64` emulators).
+2. **Import Your API Key**: Open the onboarding card (or **Settings -> Models**), pick **DeepSeek / OpenAI / Anthropic / Gemini / Ollama** or any custom gateway, enter your URL & API key (or paste JSON config), and tap probe models.
+3. **Run Real Workflows**:
+   - Attach a spreadsheet and ask Drawork to analyze totals in **Python 3.13** and export an `.xlsx` summary;
+   - Tap **`⚡Multi`** (`/multi`) to race multiple models side-by-side on complex questions;
+   - Explore Accessibility automation, local MCP presets, `WorkManager` recurring briefings, and offline voice inside **Capabilities**.
 
 ---
 
 ## Open-Source Technologies & Attributions
 
-Drawork Open builds directly upon these open-source libraries, engines, and models (full license notices and URLs in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
+Drawork builds upon outstanding open-source software and open research (full versions and licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
 
-- **CPython 3.13** (PSF-2.0) & **Chaquopy Android CPython native build dependencies** (MIT)
-- **Caoccao Javet `javet-node-android` 6.0.2** — Node.js v26 & V8 on Android (Apache-2.0)
-- **Eclipse JGit 5.13.5** — Pure-Java Git engine (EDL-1.0 / BSD)
-- **k2-fsa / sherpa-onnx 2.0.3** (Apache-2.0) & **Microsoft ONNX Runtime** (MIT)
-- **FunAudioLLM SenseVoice-Small** (Apache-2.0) & **MyShell MeloTTS** (MIT) *(user-triggered on-demand downloads, not bundled inside the APK)*
-- **AndroidX Jetpack** (Compose Material 3, Navigation, Security Crypto, WorkManager, CameraX), **Kotlin Coroutines**, **Core Library Desugaring**, **JUnit 4**, **org.json**
-- **Protocol Compatibility**: Standard support for **Model Context Protocol (MCP)**, **OpenAI Chat/Responses**, and **Anthropic Messages** API specifications.
+- **CPython 3.13** (`PSF-2.0`) & **Chaquopy Android CPython native build deps** (`MIT`)
+- **Caoccao Javet `javet-node-android:6.0.2`** — Node.js v26 & V8 on Android (`Apache-2.0`)
+- **Eclipse JGit `5.13.5`** — Pure-Java Git engine (`EDL-1.0 / BSD`)
+- **k2-fsa / sherpa-onnx `2.0.3`** (`Apache-2.0`) & **Microsoft ONNX Runtime** (`MIT`)
+- **FunAudioLLM SenseVoice-Small** (`Apache-2.0`) & **MyShell MeloTTS** (`MIT`) *(user-triggered on-demand downloads, not bundled inside APK)*
+- **AndroidX Jetpack** (Compose Material 3, Navigation, Security Crypto, WorkManager, CameraX), **Kotlin Coroutines**, **Google ML Kit Barcode Scanning**, **Core Library Desugaring**, **JUnit 4**, **`org.json`**, and **MCP / OpenAI / Anthropic API specifications**.
 
 ---
 
-## Build & CI Release
+## Build from Source
 
-### Requirements
-- Android SDK (`compileSdk = 35`, `minSdk = 26`, `targetSdk = 35`)
-- JDK 17 & Gradle `8.14.3` (via wrapper in `app/`)
-
-### Unit Tests & Debug APK
 ```bash
 cd app
 ./gradlew :app:testDebugUnitTest --console=plain
 ./gradlew :app:assembleDebug --console=plain
 ```
 
-### Automated GitHub Actions Release
-- `.github/workflows/ci.yml`: Runs `:app:testDebugUnitTest` automatically on pushes and pull requests targeting `main`.
-- `.github/workflows/release-apk.yml`: Manual `workflow_dispatch` release builder supporting optional repository signing secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`), builds the dual-ABI release APK (`arm64-v8a` + `x86_64`), verifies signature certificates, generates `SHA256SUMS` and `update.json`, and publishes a bilingual GitHub Release.
+GitHub Actions workflows ([`.github/workflows/ci.yml`](.github/workflows/ci.yml) & [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml)) run unit tests and dual-ABI APK builds automatically.
 
 ---
 
-## License
+## License & Contributing
 
-Licensed under the **[Apache License 2.0](LICENSE)**.
+Licensed under **[Apache License 2.0](LICENSE)**. If Drawork helps your workflow, give it a **Star** ⭐ on GitHub — Issues and Pull Requests are warmly welcome!
