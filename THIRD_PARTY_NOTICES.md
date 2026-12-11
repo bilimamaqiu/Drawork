@@ -1,0 +1,56 @@
+# 第三方开源技术与组件声明 / Third-Party Open-Source Notices
+
+Drawork Open（`com.dra.app.open`，Apache License 2.0）在端侧运行环境、语音推理、版本控制、文档处理与界面构建中集成了以下开源项目与公开模型资源。我们尊重并遵守各上游项目的开源协议；下表按组件类别逐一列明项目来源、许可证与在 Drawork Open 中的用途。
+
+Drawork Open incorporates or references the following open-source software, native runtimes, and on-demand open model weights under their respective licenses.
+
+---
+
+## 1. 嵌入式语言与版本控制运行时 / Embedded Runtimes & VCS
+
+| 组件 / Component | 版本或标识 / Version | 上游项目 / Upstream | 开源协议 / License | 在 Drawork Open 中的用途 / Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| **CPython** | `3.13` (`libpython3.13.so`, `stdlib.zip`) | https://github.com/python/cpython | PSF-2.0 | 端侧 Python 3.13 解释器与标准 C 扩展执行引擎（`run_python`） |
+| **Chaquopy Native Runtime Deps** | OpenSSL / SQLite / libffi (`*_chaquopy.so`) | https://github.com/chaquo/chaquopy | MIT | 为 Android `arm64-v8a` 与 `x86_64` 提供编译好的 Python C 扩展依赖 |
+| **Javet (`javet-node-android`)** | `6.0.2` (`libjavet-node-android.v.6.0.2.so`) | https://github.com/caoccao/Javet | Apache-2.0 | 嵌入式 V8 + Node.js v26 引擎（`run_js` 与纯 JS npm 扩展沙盒） |
+| **Node.js & V8** | v26 bundled in Javet | https://nodejs.org/ / https://v8.dev/ | MIT / BSD-3-Clause | JavaScript 标准库与 V8 运行时内核 |
+| **Eclipse JGit** | `5.13.5.202508271544-r` | https://www.eclipse.org/jgit/ | EDL-1.0 (3-Clause BSD) | 会话工作区独立 Git 仓库管理、状态、Diff 与日志查看 |
+
+---
+
+## 2. 端侧离线语音识别与合成 / On-Device Speech & AI Inference
+
+| 组件 / Component | 版本或标识 / Version | 上游项目 / Upstream | 开源协议 / License | 在 Drawork Open 中的用途 / Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| **k2-fsa / sherpa-onnx** | `2.0.3` (`sherpa-onnx-2.0.3.aar`, `libsherpa-onnx-*.so`) | https://github.com/k2-fsa/sherpa-onnx | Apache-2.0 | Android NDK 离线 ASR 与离线 VITS TTS 原生推理框架 |
+| **ONNX Runtime** | Bundled `libonnxruntime.so` | https://github.com/microsoft/onnxruntime | MIT | `sherpa-onnx` 神经网络计算后端 |
+| **SenseVoice-Small (int8)** | `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09` | https://github.com/FunAudioLLM/SenseVoice | Apache-2.0 | **按需下载（不内置于 APK）**，提供中/英/粤/日/韩离线语音转文字与 ITN |
+| **MeloTTS zh-en (int8)** | `csukuangfj/vits-melo-tts-zh_en` | https://github.com/myshell-ai/MeloTTS | MIT | **按需下载（不内置于 APK）**，为无系统 TTS 的设备提供中英离线语音朗读 |
+
+---
+
+## 3. Android Jetpack、Kotlin 与基础库 / AndroidX, Kotlin & Core Libraries
+
+| 组件 / Component | 版本或标识 / Version | 上游项目 / Upstream | 开源协议 / License | 用途 / Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| **Kotlin & Kotlinx Coroutines** | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0` | https://github.com/Kotlin/kotlinx.coroutines | Apache-2.0 | 异步协程调度与多模型并发流式执行 |
+| **Jetpack Compose BOM & Material 3** | `androidx.compose:compose-bom:2024.12.01`, `activity-compose:1.9.3`, `navigation-compose:2.8.3` | https://developer.android.com/jetpack/compose | Apache-2.0 | 声明式 UI、Warm Paper 主题与单页路由导航 |
+| **AndroidX Security Crypto** | `androidx.security:security-crypto:1.1.0-alpha06` | https://developer.android.com/jetpack/androidx/releases/security | Apache-2.0 | `EncryptedSharedPreferences (AES-256-GCM)` 本地 API Key 加密存储 |
+| **AndroidX WorkManager** | `androidx.work:work-runtime-ktx:2.9.1` | https://developer.android.com/jetpack/androidx/releases/work | Apache-2.0 | 周期定时简报与网页监控后台调度 |
+| **AndroidX CameraX** | `androidx.camera:camera-{camera2,lifecycle,view}:1.3.4` | https://developer.android.com/jetpack/androidx/releases/camera | Apache-2.0 | 相机图像采集与扫码预览 |
+| **AndroidX Lifecycle, Core, DocumentFile** | `lifecycle-*:2.8.7`, `core-ktx:1.13.1`, `documentfile:1.0.1` | https://developer.android.com/jetpack | Apache-2.0 | SAF 外部目录授权读写与生命周期管理 |
+| **Android Core Library Desugaring** | `com.android.tools:desugar_jdk_libs_nio:2.1.5` | https://github.com/google/desugar_jdk_libs | BSD / GPL+Classpath | 低版本 Android 的 Java 17 / NIO API 兼容支持 |
+| **Google ML Kit Barcode Scanning** | `com.google.mlkit:barcode-scanning:17.3.0` | https://developers.google.com/ml-kit/vision/barcode-scanning | Google APIs Terms / Apache-2.0 SDK wrapper | 本地离线二维码/条码识别能力 |
+| **JUnit & org.json** | `junit:4.13.2`, `org.json:20240303` | https://junit.org/ · https://github.com/stleary/JSON-java | EPL-1.0 / Public Domain | JVM 单元测试框架与测试 JSON 解析 |
+
+---
+
+## 4. 协议规范与工程设计参考 / Protocol Specs & Engineering References
+
+- **Model Context Protocol (MCP)** (https://modelcontextprotocol.io/): JSON-RPC 2.0 外部工具接入规范，Drawork Open 在 `SkillMarketMcp.kt` 中实现了纯客户端 HTTP/离线 MCP 桥接。
+- **OpenAI Chat/Responses & Anthropic Messages API Specifications**: 标准模型流式（SSE）对话、推理努力度（reasoning effort）与多模态视觉输入协议适配。
+- **GitHub Release 工程化流程参考 — `ccch1mneyyy/dsh-go`** (https://github.com/ccch1mneyyy/dsh-go, AGPL-3.0): 本项目在规划独立开源版的 GitHub Release 产物命名、`SHA256SUMS` 校验清单、`update.json (schema 1)` 结构及草稿先传后验流程时参考了其公开工程实践思路；Drawork Open 所有源码均由本仓库独立实现，未直接复制该仓库代码。
+
+---
+
+如发现任何署名遗漏或许可证声明需要补充，欢迎提交 Issue 或 Pull Request 指正。

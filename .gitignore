@@ -13,3 +13,4 @@ releases/*.apk
 local.properties
 .idea/
 *.iml
+dist/

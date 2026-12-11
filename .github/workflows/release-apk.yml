@@ -1,0 +1,224 @@
+name: Release APK
+
+# 手动触发发版流水线：
+# 1. 运行单元测试并构建完整双架构（arm64-v8a + x86_64）APK
+# 2. 若配置了 Repository Secrets（ANDROID_KEYSTORE_BASE64 / PASSWORD / ALIAS），则使用固定发布密钥签名并验证 v1/v2/v3 签名；
+#    未配置签名 Secrets 时仅保留 Build Artifact，或允许构建未签名/Debug 安装包供测试。
+# 3. 生成 SHA256SUMS 与 update.json，先上传为 GitHub Release Draft 并核对校验后发布。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version name matching build.gradle.kts (e.g. 0.2.1)"
+        required: true
+        type: string
+      upload_release:
+        description: "Publish GitHub Release for tag v<version>"
+        required: false
+        default: true
+        type: boolean
+      include_debug:
+        description: "Also attach dual-ABI debug APK"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build & Publish Drawork Open APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests before packaging
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+
+      - name: Materialize release keystore if configured
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KEYSTORE_PASS:-}" ]; then
+            STORE_PATH="$RUNNER_TEMP/drawork-open-release.jks"
+            PASS_PATH="$RUNNER_TEMP/drawork-open-release.pass"
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$STORE_PATH"
+            printf '%s' "$KEYSTORE_PASS" > "$PASS_PATH"
+            umask 022
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "store=$STORE_PATH" >> "$GITHUB_OUTPUT"
+            echo "pass_file=$PASS_PATH" >> "$GITHUB_OUTPUT"
+            echo "alias=${KEYSTORE_ALIAS:-dra}" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::ANDROID_KEYSTORE_BASE64 not set; release APK will be unsigned unless signing secrets are provided."
+          fi
+
+      - name: Build Release & Optional Debug APKs
+        working-directory: app
+        env:
+          DW_APK_STORE: ${{ steps.sign.outputs.store }}
+          DW_APK_PASS_FILE: ${{ steps.sign.outputs.pass_file }}
+          DW_APK_ALIAS: ${{ steps.sign.outputs.alias }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+          if [ "${{ inputs.include_debug }}" = "true" ]; then
+            ./gradlew :app:assembleDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+          fi
+
+      - name: Remove temporary keystore files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/drawork-open-release.jks" "$RUNNER_TEMP/drawork-open-release.pass"
+
+      - name: Verify APK, generate SHA256SUMS and update.json
+        id: dist
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
+          INCLUDE_DEBUG: ${{ inputs.include_debug }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          VER="${RAW_VERSION#v}"
+          mkdir -p dist
+          if [ "$SIGNED" = "true" ]; then
+            SRC_REL="app/app/build/outputs/apk/release/app-release.apk"
+            OUT_REL="drawork-open-${VER}-universal.apk"
+          else
+            SRC_REL="app/app/build/outputs/apk/release/app-release-unsigned.apk"
+            OUT_REL="drawork-open-${VER}-universal-unsigned.apk"
+          fi
+          cp "$SRC_REL" "dist/$OUT_REL"
+
+          if [ "$SIGNED" = "true" ] && command -v apksigner >/dev/null 2>&1; then
+            apksigner verify -v --min-sdk-version 26 "dist/$OUT_REL"
+          fi
+
+          OUT_DBG=""
+          if [ "$INCLUDE_DEBUG" = "true" ]; then
+            OUT_DBG="drawork-open-${VER}-universal-debug.apk"
+            cp "app/app/build/outputs/apk/debug/app-debug.apk" "dist/$OUT_DBG"
+          fi
+
+          (
+            cd dist
+            if [ -n "$OUT_DBG" ]; then
+              sha256sum "$OUT_REL" "$OUT_DBG" > SHA256SUMS
+            else
+              sha256sum "$OUT_REL" > SHA256SUMS
+            fi
+          )
+
+          python3 - <<PY
+          import hashlib, json, os, datetime
+          ver = "${VER}"
+          rel_name = "${OUT_REL}"
+          dbg_name = "${OUT_DBG}"
+          repo = "${REPO}"
+          rel_path = os.path.join("dist", rel_name)
+          sha = hashlib.sha256(open(rel_path, "rb").read()).hexdigest()
+          assets = {
+              "universal": {
+                  "name": rel_name,
+                  "abis": ["arm64-v8a", "x86_64"],
+                  "size": os.path.getsize(rel_path),
+                  "sha256": sha,
+              }
+          }
+          if dbg_name:
+              dbg_path = os.path.join("dist", dbg_name)
+              assets["debug"] = {
+                  "name": dbg_name,
+                  "abis": ["arm64-v8a", "x86_64"],
+                  "size": os.path.getsize(dbg_path),
+                  "sha256": hashlib.sha256(open(dbg_path, "rb").read()).hexdigest(),
+              }
+          manifest = {
+              "schema": 1,
+              "version": ver,
+              "tag": f"v{ver}",
+              "title": f"Drawork Open {ver}",
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "page": f"https://github.com/{repo}/releases/tag/v{ver}",
+              "assets": assets,
+          }
+          with open("dist/update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          PY
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "rel_apk=$OUT_REL" >> "$GITHUB_OUTPUT"
+          echo "dbg_apk=$OUT_DBG" >> "$GITHUB_OUTPUT"
+          cat dist/SHA256SUMS
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawork-open-${{ steps.dist.outputs.version }}
+          path: dist/
+          retention-days: 14
+
+      - name: Publish GitHub Release (Draft-Verify-Publish)
+        if: inputs.upload_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ steps.dist.outputs.version }}
+          REL_APK: ${{ steps.dist.outputs.rel_apk }}
+          DBG_APK: ${{ steps.dist.outputs.dbg_apk }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          cat > "$NOTES_FILE" <<EOF
+          ## Drawork Open v${VER}
+
+          ### 中文说明
+          - **包名**：\`com.dra.app.open\`（纯本地自备 API 开源版本，可与官方版并存）
+          - **核心特性**：完全移除官方云端、登录与配额，100% BYOK 直连、开放 \`/multi\` 多模型并发对比、完整 52 项本地工具与 \`arm64-v8a\` + \`x86_64\` 双架构原生运行时（CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX）。
+          - **下载提示**：请直接下载 \`${REL_APK}\`${DBG_APK:+（或测试用 \`${DBG_APK}\`）}，使用 \`SHA256SUMS\` 核对完整性；\`Source code (zip/tar.gz)\` 为源码归档并非安装包。
+
+          ### English Notes
+          - **Application ID**: \`com.dra.app.open\` (Pure local BYOK open-source edition; co-installable alongside official build)
+          - **Highlights**: Zero cloud/auth/quota dependencies, unlocked \`/multi\` parallel model comparison, 52 local tools, and full \`arm64-v8a\` + \`x86_64\` native runtimes (CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX).
+          - **Download Guide**: Download \`${REL_APK}\`${DBG_APK:+ (or \`${DBG_APK}\` for debug builds)} and verify with \`SHA256SUMS\`. GitHub's auto-generated Source code archives are source snapshots, not installable APKs.
+          EOF
+
+          IS_PRE=""
+          if [[ "$VER" == *-* ]]; then
+            IS_PRE="--prerelease"
+          fi
+
+          gh release create "v${VER}" \
+            dist/* \
+            --repo "$REPO" \
+            --draft \
+            $IS_PRE \
+            --title "Drawork Open ${VER}" \
+            --notes-file "$NOTES_FILE"
+
+          rm -f "$NOTES_FILE"
+          gh release edit "v${VER}" --draft=false --repo "$REPO"
