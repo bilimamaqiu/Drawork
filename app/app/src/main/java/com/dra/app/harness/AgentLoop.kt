@@ -1,0 +1,1298 @@
+package com.dra.app.harness
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+data class ProcessStep(
+    val id: String,
+    val title: String,
+    val detail: String,
+    val toolName: String = "",
+    val done: Boolean = true,
+    val ok: Boolean = true,
+    val ts: Long = System.currentTimeMillis(),
+    val turnId: String = ""
+)
+
+data class SessionTodo(
+    val id: String,
+    val text: String,
+    val status: String // "pending", "doing", "done"
+)
+
+data class SubagentRecord(
+    val id: String,
+    val role: String,
+    val prompt: String,
+    val status: String, // "running", "done", "error"
+    val output: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val sessionId: String = "main",
+    val name: String = "",
+    val steps: List<ProcessStep> = emptyList(),
+    val reasoning: String = "",
+    val finishedAt: Long = 0L
+) {
+    val displayName: String get() = name.ifBlank { role }.ifBlank { id }
+}
+
+data class VideoProgressState(
+    val url: String = "",
+    val platform: String = "",
+    val stageLabel: String = "",
+    val pct: Int = 0,
+    val stagesDone: List<String> = emptyList(),
+    val state: String = "running", // "running" | "done" | "error"
+    val startedAt: Long = System.currentTimeMillis(),
+    val detail: String = ""
+)
+
+interface HarnessCallbacks {
+    fun currentTier(): String
+    fun isDesktopPaired(): Boolean
+    fun forwardDesktopTool(toolName: String, args: Map<String, Any?>): ToolOutput
+    fun requestApproval(req: PendingApproval): ApprovalOutcome
+    fun askUserQuestion(question: String): String
+    fun onTodosUpdated(todos: List<SessionTodo>)
+    fun onSubagentUpdated(records: List<SubagentRecord>)
+    fun onProcessStep(step: ProcessStep)
+    fun onStreamDelta(textChunk: String)
+    fun onReasoningDelta(reasonChunk: String)
+    fun onVideoFastLook(res: VideoAnalysisResult) {}
+    fun onVideoProgress(progress: VideoProgressState?) {}
+    fun onMissingPermission(kind: String) {}
+    fun onWorkspaceFileWritten(path: String) {}
+}
+
+data class LlmEndpointConfig(
+    val url: String,
+    val fallbackUrl: String = "",
+    val apiKeyOrBearer: String,
+    val protocol: String,
+    val modelId: String,
+    val effort: String,
+    val maxTokens: Int,
+    val deviceId: String,
+    val reasoningEffortMap: Map<String, String> = emptyMap()
+)
+
+/**
+ * Full local Drawork ReAct agent harness: executes the 42-tool roster, enforces
+ * `AccessTier`, tracks file changes, runs subagents & workflows, and streams live UI updates.
+ */
+class AgentHarness(
+    val ws: WorkspaceManager,
+    val fs: EngineFs,
+    val net: EngineNet,
+    val runtimes: EngineRuntimes,
+    val memory: MemoryStore,
+    val skills: SkillStore,
+    val mcp: McpManager,
+    val market: PluginMarket,
+    val gateway: LlmGateway,
+    val phoneControl: PhoneControlEngine? = null,
+    val videoFrames: VideoFrameEngine? = null,
+    val globalKernel: GlobalKernelConfig? = null,
+    val scheduler: AutomationScheduler? = null,
+    val appCtx: android.content.Context? = null
+) {
+    private val abortedSessions = ConcurrentHashMap<String, Boolean>()
+    private val abortedSubagents = ConcurrentHashMap<String, Boolean>()
+    private val steeringQueues = ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<String>>()
+    private val subagents = ConcurrentHashMap<String, SubagentRecord>()
+    private val subSeq = AtomicInteger(1)
+    private val sessionAllowedTools = ConcurrentHashMap<String, MutableSet<String>>()
+    private val approvalLock = Any()
+
+    fun steerSession(sessionId: String, instruction: String): Boolean {
+        val clean = instruction.trim()
+        if (sessionId.isBlank() || clean.isBlank()) return false
+        steeringQueues.computeIfAbsent(sessionId) { java.util.concurrent.ConcurrentLinkedQueue() }.add(clean)
+        return true
+    }
+
+    fun drainSteering(sessionId: String): List<String> {
+        val q = steeringQueues[sessionId] ?: return emptyList()
+        val out = ArrayList<String>()
+        while (true) {
+            val item = q.poll() ?: break
+            if (item.isNotBlank()) out.add(item)
+        }
+        return out
+    }
+
+    fun clearSteering(sessionId: String) {
+        steeringQueues.remove(sessionId)
+    }
+
+    fun isAborted(sessionId: String = "main"): Boolean = abortedSessions[sessionId] == true
+
+    fun isSubagentAborted(subId: String): Boolean = abortedSubagents[subId] == true
+
+    fun abortSubagent(subId: String) {
+        if (subId.isBlank()) return
+        abortedSubagents[subId] = true
+        gateway.cancelSession("sub::$subId")
+        PhoneHttp.cancelTag("sub::$subId")
+        subagents[subId]?.let { cur ->
+            if (cur.status == "running") {
+                subagents[subId] = cur.copy(
+                    status = "error",
+                    output = cur.output.ifBlank { "已手动停止该子智能体" },
+                    finishedAt = System.currentTimeMillis()
+                )
+            }
+        }
+    }
+
+    fun abort(sessionId: String? = null) {
+        if (sessionId.isNullOrBlank()) {
+            for (k in abortedSessions.keys) abortedSessions[k] = true
+            abortedSessions["main"] = true
+            gateway.cancelActive()
+            PhoneHttp.cancelAll()
+        } else {
+            abortedSessions[sessionId] = true
+            gateway.cancelSession(sessionId)
+            PhoneHttp.cancelTag(sessionId)
+        }
+    }
+
+    fun resetAbort(sessionId: String = "main") {
+        abortedSessions[sessionId] = false
+    }
+
+    fun allSubagents(): List<SubagentRecord> = subagents.values.sortedByDescending { it.createdAt }
+
+    fun getSubagent(id: String): SubagentRecord? = subagents[id]
+
+    fun restoreSubagents(records: List<SubagentRecord>) {
+        var maxNum = subSeq.get()
+        for (r in records) {
+            if (r.id.isBlank()) continue
+            val normalized = if (r.status == "running") {
+                r.copy(status = "stopped", finishedAt = r.finishedAt.takeIf { it > 0L } ?: System.currentTimeMillis())
+            } else r
+            subagents[normalized.id] = normalized
+            val tailNum = Regex("\\d+$").find(normalized.id)?.value?.toIntOrNull()
+            if (tailNum != null && tailNum >= maxNum) maxNum = tailNum + 1
+        }
+        subSeq.set(maxNum)
+    }
+
+    fun runTurn(
+        endpoint: LlmEndpointConfig,
+        history: List<Map<String, Any?>>,
+        lang: String,
+        cb: HarnessCallbacks,
+        sessionId: String = "main",
+        workspaceId: String = "",
+        goalMode: Boolean = false,
+        turnId: String = "",
+        sessionFactLedger: String = "",
+        contextCharBudget: Int = 36_000
+    ): LlmTurnResponse {
+        val targetWs = workspaceId.ifBlank { ws.activeWorkspaceId() }
+        val resolvedTurnId = turnId.ifBlank { "turn_${System.currentTimeMillis()}" }
+        return ws.withScope(targetWs, sessionId) {
+            runTurnScoped(endpoint, history, lang, cb, sessionId, targetWs, goalMode, resolvedTurnId, sessionFactLedger, contextCharBudget)
+        }
+    }
+
+    private fun runTurnScoped(
+        endpoint: LlmEndpointConfig,
+        history: List<Map<String, Any?>>,
+        lang: String,
+        cb: HarnessCallbacks,
+        sessionId: String,
+        targetWs: String,
+        goalMode: Boolean = false,
+        turnId: String = "",
+        sessionFactLedger: String = "",
+        contextCharBudget: Int = 36_000
+    ): LlmTurnResponse {
+        resetAbort(sessionId)
+        val mcpTools = mcp.activeTools()
+        val schemas = ToolsCatalog.toOpenAiSchemas(cb.isDesktopPaired(), mcpTools)
+        val compactedHistory = ContextCompactor.compactHistoryMessages(history, maxCharsBudget = contextCharBudget)
+
+        val lastUserText = ModelCap.extractPlainTextContent(compactedHistory.lastOrNull { it["role"] == "user" }?.get("content"))
+        val detectedVideos = HarnessCore.extractVideoUrls(lastUserText)
+        val detectedLocalVideos = extractLocalVideoPaths(lastUserText)
+        val hasVisionImages = ModelCap.hasImageContent(compactedHistory)
+
+        val pinnedList = memory.all().filter { it.pinned }.take(5)
+        val pinnedIds = pinnedList.map { it.id }.toHashSet()
+        val memHints = pinnedList.joinToString("\n") { "- ${it.title}: ${it.content.take(180)}" }
+        val autoProfileHints = MemoryAutoDistiller.buildCrossSessionProfileBlock(memory)
+        val autoRecalled = if (lastUserText.isNotBlank()) {
+            memory.searchBm25(lastUserText, 4)
+                .filter { (m, _) -> m.id !in pinnedIds }
+                .joinToString("\n") { (m, sc) ->
+                    "- [relevance=${"%.2f".format(java.util.Locale.US, sc)}] ${m.title}: ${m.content.take(200)}"
+                }
+        } else ""
+        val kernelBlock = globalKernel?.buildKernelPromptBlock(lang, isSubagent = false)
+            ?: GlobalKernelConfig.buildKernelPromptFromSettings(GlobalKernelSettings(), lang, isSubagent = false)
+        val sysPrompt = buildString {
+            append(kernelBlock).append('\n')
+            if (autoProfileHints.isNotBlank()) {
+                append("[CROSS-SESSION USER & PROJECT MEMORY]\n").append(autoProfileHints).append("\n\n")
+            }
+            append("You are Drawork running natively on Android as a high-efficiency local AI execution engine.\n")
+            val curWs = ws.activeInfo()
+            append("Active storage directory: ").append(curWs.name).append(" (id=").append(curWs.id)
+                .append(", type=").append(if (curWs.isSaf) "SAF/phone folder" else "app directory")
+                .append(", prefix=").append(curWs.pathPrefix)
+                .append("). Always use relative paths inside this active directory.\n")
+            append("Access tier: ").append(cb.currentTier()).append("\n")
+            val langLabel = if (lang == "en") "English" else "Simplified Chinese (简体中文)"
+            append("Locale preference: ").append(langLabel).append(". Always respond in ").append(langLabel).append(", including reasoning and summaries.\n")
+            append("Runtimes: CPython 3.13=").append(runtimes.pythonAvailableShallow())
+                .append(", Node.js=").append(runtimes.nodeAvailableShallow())
+                .append(", JGit=true (both `git_*` tools and `shell_exec` `git ...` use embedded JGit), Java=").append(EngineRuntimes.javaShortVersion())
+                .append(" (ART JVM; no standalone javac CLI), PairedDesktop=").append(cb.isDesktopPaired())
+                .append(", PhoneAccessibility=").append(DraAccessibilityService.isRunning()).append("\n")
+            append("Truthfulness rule: Never fabricate tool results, file contents, URLs, video transcripts, or execution outputs. Call the appropriate tool.\n")
+            append("API & MCP FIRST RULE: For launching apps, searching in third-party apps (Douyin/Bilibili/Xiaohongshu/Taobao/JD/Amap/Zhihu/etc.), alarms, calendar events, sharing, system settings, or reading device status, ALWAYS prefer native protocol/API MCP tools (`mcp__offline_android_api__app_deeplink`, `mcp__offline_android_api__system_api`, `mcp__offline_android_api__device_status`, `browser_control`, `web_fetch`) FIRST! When opening a webpage for interactive browsing/automation, call `browser_control(action='open', url='...')` so the visible floating mini-browser opens on screen (if the user later minimizes it, DOM automation automatically keeps running in background).\n")
+            append("Phone UI fallback rule: Only use `computer_control` when no API/DeepLink exists. Always call `computer_control(action='screen')` or `desktop_ground` first, and click/type by node `#index` or exact text/viewId (resize-safe semantic Accessibility ACTION_CLICK). Never guess x,y image coordinates or retry failed coordinate taps when a small window is shrunk/minimized.\n")
+            append("VIDEO FRAME TOOL AVAILABLE: You HAVE a built-in native Android frame extractor `video_extract_frames` (powered by MediaMetadataRetriever, no external ffmpeg needed). Never claim there is no frame extraction tool!\n")
+            if (hasVisionImages) {
+                append("VISION INPUT: One or more images are directly attached in the user message payload. Inspect the images directly with your multimodal vision and do NOT say you cannot view images.\n")
+            }
+            if (detectedLocalVideos.isNotEmpty()) {
+                append("IMPORTANT LOCAL VIDEO RULE: The user attached local video file(s): ").append(detectedLocalVideos.joinToString(", "))
+                append(". Immediately call `video_extract_frames(path=...)` to extract keyframes and storyboard visual context, then analyze the actual frames.\n")
+            }
+            if (detectedVideos.isNotEmpty()) {
+                append("IMPORTANT VIDEO RULE: The user just sent video URL(s): ").append(detectedVideos.joinToString(", "))
+                append(". Immediately call `video_analyze` on each URL in parallel (default depth='deep' unless user asked quick/ultra). Do NOT tell the user to open another screen and do NOT use generic web_fetch to guess video contents. Only quote spoken transcript lines if `Transcript available: YES`; describe visual scenes accurately if storyboard keyframes are attached.\n")
+            }
+            if (goalMode) {
+                append("GOAL MODE ACTIVE: Work persistently until the user's goal is completely achieved and verified. Break tasks down with `todo_write`, execute and verify every deliverable, and do not stop early with incomplete work unless genuinely blocked.\n")
+            }
+            if (sessionFactLedger.isNotBlank()) {
+                append("\n[SESSION WORKING MEMORY — DO NOT FORGET PRIOR FACTS/FILES]\n")
+                append(sessionFactLedger).append('\n')
+            }
+            if (memHints.isNotBlank()) append("\nPinned Memories:\n").append(memHints).append('\n')
+            if (autoRecalled.isNotBlank()) append("\nAuto-Recalled Session Context Memories:\n").append(autoRecalled).append('\n')
+            append(skills.activePromptSection())
+        }
+
+        val convo = ArrayList<Map<String, Any?>>()
+        convo.add(mapOf("role" to "system", "content" to sysPrompt))
+        convo.addAll(compactedHistory)
+
+        var round = 0
+        val finalContent = StringBuilder()
+        val finalReasoning = StringBuilder()
+        var consecutiveErrors = 0
+        var roundTransientRetries = 0
+        var emptyRecoveryCount = 0
+        var executedAnyTool = false
+        val toolFailCounts = HashMap<String, Int>()
+        var sumPromptTok = 0
+        var sumCompTok = 0
+        var sumCacheTok = 0
+        var sumTotalTok = 0
+        var firstTtft = 0L
+        var sumGenMs = 0L
+        val turnT0 = System.currentTimeMillis()
+        val maxRounds = if (goalMode) 48 else 24
+
+        fun sleepInterruptibly(totalMs: Long): Boolean {
+            var left = totalMs
+            while (left > 0L) {
+                if (isAborted(sessionId)) return false
+                val chunk = minOf(left, 250L)
+                runCatching { Thread.sleep(chunk) }
+                left -= chunk
+            }
+            return !isAborted(sessionId)
+        }
+
+        fun totalUsage(): LlmUsage = LlmUsage(
+            promptTokens = sumPromptTok,
+            completionTokens = sumCompTok,
+            cachedTokens = sumCacheTok,
+            totalTokens = sumTotalTok.coerceAtLeast(sumPromptTok + sumCompTok),
+            ttftMs = firstTtft,
+            elapsedMs = (System.currentTimeMillis() - turnT0).coerceAtLeast(1L),
+            genMs = sumGenMs.coerceAtLeast(if (sumCompTok > 0) 1L else 0L)
+        )
+
+        while (!isAborted(sessionId) && round < maxRounds) {
+            round++
+            if (round > 2) {
+                ContextCompactor.pruneStaleToolMessagesInPlace(convo, keepLastToolMessages = 4, staleMaxChars = 750)
+            }
+            TurnsLedger.recordTurn(sessionId, endpoint.modelId, cb.currentTier(), round, ToolsCatalog.ALL.map { it.name })
+
+            val resp = gateway.streamChat(
+                endpointUrl = endpoint.url,
+                fallbackUrl = endpoint.fallbackUrl,
+                bearerOrKey = endpoint.apiKeyOrBearer,
+                protocol = endpoint.protocol,
+                modelId = endpoint.modelId,
+                messages = convo,
+                tools = schemas,
+                effort = endpoint.effort,
+                maxTokens = endpoint.maxTokens,
+                deviceId = endpoint.deviceId,
+                onTextDelta = { chunk ->
+                    finalContent.append(chunk)
+                    cb.onStreamDelta(chunk)
+                },
+                onReasoningDelta = { rc ->
+                    finalReasoning.append(rc)
+                    cb.onReasoningDelta(rc)
+                },
+                reasoningEffortMap = endpoint.reasoningEffortMap,
+                cancelKey = sessionId
+            )
+            if (resp.usage.promptTokens > 0) sumPromptTok = resp.usage.promptTokens
+            sumCompTok += resp.usage.completionTokens
+            if (resp.usage.cachedTokens > 0) sumCacheTok = resp.usage.cachedTokens
+            if (resp.usage.totalTokens > 0) sumTotalTok = resp.usage.totalTokens
+            if (firstTtft == 0L && resp.usage.ttftMs > 0L) firstTtft = resp.usage.ttftMs
+            if (resp.usage.genMs > 0L) {
+                sumGenMs += resp.usage.genMs
+            } else if (resp.usage.completionTokens > 0 && resp.usage.elapsedMs > 0L) {
+                sumGenMs += (resp.usage.elapsedMs - resp.usage.ttftMs).coerceAtLeast(1L)
+            }
+
+            if (isAborted(sessionId)) {
+                return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), "Stopped by user", totalUsage())
+            }
+
+            if (resp.error.isNotBlank() && resp.toolCalls.isEmpty() && resp.content.isBlank()) {
+                val canRetryRound = LlmGateway.isTransientStreamError(resp.error) && roundTransientRetries < 2 && !isAborted(sessionId)
+                if (canRetryRound) {
+                    roundTransientRetries++
+                    val retryStepId = "retry_${System.currentTimeMillis()}_$roundTransientRetries"
+                    cb.onProcessStep(
+                        ProcessStep(
+                            id = retryStepId,
+                            title = if (lang == "en") "Network hiccup, auto-retrying ($roundTransientRetries/2)…" else "网络波动，自动重连续跑 ($roundTransientRetries/2)…",
+                            detail = resp.error.take(120),
+                            toolName = "stream_retry",
+                            done = false,
+                            ok = true,
+                            turnId = turnId
+                        )
+                    )
+                    val okWait = sleepInterruptibly(2_000L * roundTransientRetries)
+                    cb.onProcessStep(
+                        ProcessStep(
+                            id = retryStepId,
+                            title = if (lang == "en") "Retrying request ($roundTransientRetries/2)" else "已发起第 $roundTransientRetries 次自动续跑",
+                            detail = resp.error.take(120),
+                            toolName = "stream_retry",
+                            done = true,
+                            ok = okWait,
+                            turnId = turnId
+                        )
+                    )
+                    if (!okWait) {
+                        return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), "Stopped by user", totalUsage())
+                    }
+                    round = (round - 1).coerceAtLeast(0)
+                    continue
+                }
+                return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), resp.error, totalUsage())
+            }
+            roundTransientRetries = 0
+
+            if (resp.toolCalls.isEmpty()) {
+                val lateSteers = drainSteering(sessionId)
+                if (lateSteers.isNotEmpty() && round < maxRounds && !isAborted(sessionId)) {
+                    val steerCombined = lateSteers.joinToString("\n")
+                    cb.onProcessStep(
+                        ProcessStep(
+                            id = "steer_${System.currentTimeMillis()}",
+                            title = if (lang == "en") "Mid-turn steering received" else "收到中途插话",
+                            detail = steerCombined.take(120),
+                            toolName = "mid_turn_steer",
+                            done = true,
+                            ok = true,
+                            turnId = turnId
+                        )
+                    )
+                    if (resp.content.isNotBlank()) {
+                        convo.add(mapOf("role" to "assistant", "content" to resp.content))
+                        finalContent.append("\n\n---\n\n")
+                        cb.onStreamDelta("\n\n---\n\n")
+                    }
+                    convo.add(
+                        mapOf(
+                            "role" to "user",
+                            "content" to "[用户中途插话补充指令 — 请立即按此最新要求继续并调整输出]:\n$steerCombined"
+                        )
+                    )
+                    continue
+                }
+                // Prevent silent "(Done)" when upstream finishes with empty text / reasoning-only / truncated turn
+                if (resp.content.isBlank() && resp.error.isBlank() && !isAborted(sessionId) && emptyRecoveryCount < 2) {
+                    emptyRecoveryCount++
+                    val nudge = when {
+                        executedAnyTool -> if (lang == "en") {
+                            "[System] You executed tools but returned an empty message. Continue any remaining steps or provide the full final answer clearly."
+                        } else {
+                            "[系统续跑提示] 你刚才执行了工具但未输出最终正文回复。若任务尚未完成请继续调用工具，若已完成请直接输出完整清晰的结果总结。"
+                        }
+                        resp.reasoning.isNotBlank() -> if (lang == "en") {
+                            "[System] You only returned reasoning without a visible answer. Please output the final answer now."
+                        } else {
+                            "[系统续跑提示] 你刚才仅输出了思考过程而未输出正文回复。请直接把最终答复写出来。"
+                        }
+                        else -> if (lang == "en") {
+                            "[System] Received an empty reply. Please continue and provide a complete response."
+                        } else {
+                            "[系统续跑提示] 刚才上游返回了空回复，请继续完成用户请求并输出完整正文。"
+                        }
+                    }
+                    cb.onProcessStep(
+                        ProcessStep(
+                            id = "recover_empty_${System.currentTimeMillis()}_$emptyRecoveryCount",
+                            title = if (lang == "en") "Empty reply recovered ($emptyRecoveryCount/2)" else "检测到空回复，自动续写 ($emptyRecoveryCount/2)",
+                            detail = if (executedAnyTool) "已基于前置工具结果提示模型补全正文" else "自动重试补全最终答复",
+                            toolName = "empty_recovery",
+                            done = true,
+                            ok = true,
+                            turnId = turnId
+                        )
+                    )
+                    convo.add(mapOf("role" to "user", "content" to nudge))
+                    continue
+                }
+                return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), resp.error, totalUsage())
+            }
+            executedAnyTool = true
+
+            // Append assistant tool_calls turn
+            val assistantMsg = LinkedHashMap<String, Any?>()
+            assistantMsg["role"] = "assistant"
+            assistantMsg["content"] = resp.content.ifEmpty { null }
+            assistantMsg["tool_calls"] = resp.toolCalls.map { tc ->
+                mapOf(
+                    "id" to tc.id,
+                    "type" to "function",
+                    "function" to mapOf("name" to tc.name, "arguments" to tc.argumentsJson)
+                )
+            }
+            convo.add(assistantMsg)
+
+            val runInParallel = resp.toolCalls.size > 1 && resp.toolCalls.none { it.name == "ask_user" }
+            val outputs: List<Pair<ToolCallPart, ToolOutput>> = if (runInParallel) {
+                val pool = Executors.newFixedThreadPool(minOf(4, resp.toolCalls.size))
+                try {
+                    val futures = resp.toolCalls.map { tc ->
+                        tc to pool.submit(Callable {
+                            ws.withScope(targetWs, sessionId) {
+                                if (isAborted(sessionId)) {
+                                    tc to ToolOutput(false, "cancelled", "Stopped by user")
+                                } else {
+                                    val argsMap = JsonCodec.parseMap(tc.argumentsJson)
+                                    tc to dispatchTool(tc.name, argsMap, endpoint, lang, cb, sessionId, turnId)
+                                }
+                            }
+                        })
+                    }
+                    futures.map { (tc, fut) ->
+                        runCatching { fut.get() }.getOrElse { e ->
+                            tc to ToolOutput(false, "${tc.name} failed", "Tool error: ${e.message ?: e.javaClass.simpleName}")
+                        }
+                    }
+                } finally {
+                    if (isAborted(sessionId)) pool.shutdownNow() else pool.shutdown()
+                }
+            } else {
+                resp.toolCalls.mapNotNull { tc ->
+                    if (isAborted(sessionId)) return@mapNotNull null
+                    val argsMap = JsonCodec.parseMap(tc.argumentsJson)
+                    tc to dispatchTool(tc.name, argsMap, endpoint, lang, cb, sessionId, turnId)
+                }
+            }
+
+            val pendingVisionImages = ArrayList<String>()
+            for ((tc, out) in outputs) {
+                consecutiveErrors = if (out.ok) 0 else consecutiveErrors + 1
+                val toolBody = if (out.ok) {
+                    toolFailCounts[tc.name] = 0
+                    val imgs = (out.meta["vision_images"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf { p -> p.isNotBlank() } }.orEmpty()
+                    pendingVisionImages.addAll(imgs)
+                    out.body
+                } else {
+                    val failCount = (toolFailCounts[tc.name] ?: 0) + 1
+                    toolFailCounts[tc.name] = failCount
+                    val reflection = when {
+                        tc.name in setOf("computer_control", "desktop_ground") ->
+                            "\n[HARNESS REFLECTION #$failCount] UI node action failed. Switch to deterministic APIs/DeepLinks (`mcp__offline_android_api__app_deeplink`, `mcp__offline_android_api__system_api`, or `browser_control` with headless=true) instead of retrying screen clicks."
+                        failCount >= 2 ->
+                            "\n[HARNESS REFLECTION #$failCount] Repeated failures on '${tc.name}'. Pause and pick an alternative tool/approach or call `ask_user` rather than repeating identical parameters."
+                        else -> ""
+                    }
+                    out.body + reflection
+                }
+                convo.add(mapOf(
+                    "role" to "tool",
+                    "tool_call_id" to tc.id,
+                    "content" to toolBody
+                ))
+            }
+
+            // Inject extracted video storyboard frames into multimodal context so the model sees real video frames
+            if (pendingVisionImages.isNotEmpty() && videoFrames != null) {
+                val imgParts = ArrayList<Map<String, Any?>>()
+                imgParts.add(mapOf(
+                    "type" to "text",
+                    "text" to "[视频原生抽帧视觉上下文] 以下是刚抽取的视频分镜宫格图（每格左上角标注真实时间戳）。请直接结合这些真实画面分析视频内容、镜头切换、画面文字与节奏："
+                ))
+                var attachedCount = 0
+                for (imgPath in pendingVisionImages.distinct().take(2)) {
+                    val dataUrl = videoFrames.encodeImageToDataUrl(imgPath) ?: continue
+                    imgParts.add(mapOf(
+                        "type" to "image_url",
+                        "image_url" to mapOf("url" to dataUrl)
+                    ))
+                    attachedCount++
+                }
+                if (attachedCount > 0) {
+                    convo.add(mapOf("role" to "user", "content" to imgParts))
+                }
+            }
+
+            // Mid-turn steering: immediately inject any user interjection before next LLM round
+            val midSteers = drainSteering(sessionId)
+            if (midSteers.isNotEmpty() && !isAborted(sessionId)) {
+                val steerCombined = midSteers.joinToString("\n")
+                cb.onProcessStep(
+                    ProcessStep(
+                        id = "steer_${System.currentTimeMillis()}",
+                        title = if (lang == "en") "Mid-turn steering received" else "收到中途插话",
+                        detail = steerCombined.take(120),
+                        toolName = "mid_turn_steer",
+                        done = true,
+                        ok = true,
+                        turnId = turnId
+                    )
+                )
+                convo.add(
+                    mapOf(
+                        "role" to "user",
+                        "content" to "[用户中途插话补充指令 — 请立即按此最新要求调整后续步骤]:\n$steerCombined"
+                    )
+                )
+            }
+
+            if (consecutiveErrors >= 5) {
+                return LlmTurnResponse(
+                    finalContent.toString(),
+                    finalReasoning.toString(),
+                    emptyList(),
+                    "Circuit breaker triggered after 5 consecutive tool failures.",
+                    totalUsage()
+                )
+            }
+        }
+        if (isAborted(sessionId)) {
+            return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), "Stopped by user", totalUsage())
+        }
+        // Reached maxRounds without user cancellation: ask for one final tool-less summary instead of returning "Cancelled"
+        convo.add(
+            mapOf(
+                "role" to "user",
+                "content" to if (lang == "en") {
+                    "[System] Reached the max step limit for this turn. Summarize completed work and remaining next steps clearly without calling tools."
+                } else {
+                    "[系统提示] 已达到本轮最大工具步数上限，请立即清晰总结目前已完成的进展、结果以及剩余待办，不要再调用工具。"
+                }
+            )
+        )
+        val wrapUp = gateway.streamChat(
+            endpointUrl = endpoint.url,
+            fallbackUrl = endpoint.fallbackUrl,
+            bearerOrKey = endpoint.apiKeyOrBearer,
+            protocol = endpoint.protocol,
+            modelId = endpoint.modelId,
+            messages = convo,
+            tools = emptyList(),
+            effort = endpoint.effort,
+            maxTokens = endpoint.maxTokens,
+            deviceId = endpoint.deviceId,
+            onTextDelta = { chunk ->
+                finalContent.append(chunk)
+                cb.onStreamDelta(chunk)
+            },
+            onReasoningDelta = { rc ->
+                finalReasoning.append(rc)
+                cb.onReasoningDelta(rc)
+            },
+            reasoningEffortMap = endpoint.reasoningEffortMap,
+            cancelKey = sessionId
+        )
+        if (wrapUp.usage.promptTokens > 0) sumPromptTok = wrapUp.usage.promptTokens
+        sumCompTok += wrapUp.usage.completionTokens
+        return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), wrapUp.error, totalUsage())
+    }
+
+    private val toolExecPool = Executors.newCachedThreadPool { r ->
+        Thread(r, "drawork-tool").apply { isDaemon = true }
+    }
+
+    private fun timeoutMsForTool(name: String): Long = when (name) {
+        "ask_user" -> 0L
+        "download_job", "video_analyze", "video_extract_frames", "install_tool", "subagent_start", "subagent_send" -> 180_000L
+        else -> EngineRuntimes.activeToolTimeoutMs.coerceIn(15_000L, 180_000L)
+    }
+
+    private fun extractLocalVideoPaths(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        val rx = Regex("""([^\s\[\],;:"'<>]+\.(?:mp4|mov|mkv|webm|m4v|3gp|avi|flv))""", RegexOption.IGNORE_CASE)
+        return rx.findAll(text)
+            .map { it.groupValues[1].trim() }
+            .filter { !it.startsWith("http://", true) && !it.startsWith("https://", true) }
+            .distinct()
+            .take(4)
+            .toList()
+    }
+
+    private fun executeBoundedTool(
+        name: String,
+        targetWs: String,
+        sessionId: String,
+        block: () -> ToolOutput
+    ): ToolOutput {
+        val ms = timeoutMsForTool(name)
+        if (ms <= 0L) return block()
+        val fut = toolExecPool.submit(Callable {
+            ws.withScope(targetWs, sessionId) { block() }
+        })
+        return try {
+            fut.get(ms, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            fut.cancel(true)
+            ToolOutput(false, "$name timeout (${ms / 1000}s)", "Tool '$name' timed out after ${ms / 1000}s and was cancelled to prevent hanging.")
+        } catch (e: Exception) {
+            ToolOutput(false, "$name error", "Tool '$name' failed: ${e.cause?.message ?: e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    fun dispatchTool(
+        rawName: String,
+        args: Map<String, Any?>,
+        endpoint: LlmEndpointConfig?,
+        lang: String,
+        cb: HarnessCallbacks,
+        sessionId: String = "main",
+        turnId: String = ""
+    ): ToolOutput {
+        val name = when (rawName.trim()) {
+            "fs_read" -> "read_file"
+            "fs_write" -> "write_file"
+            "fs_list" -> "list_dir"
+            else -> rawName.trim()
+        }
+        val stepId = "step_${System.currentTimeMillis()}_${subSeq.getAndIncrement()}_${name}"
+        cb.onProcessStep(ProcessStep(stepId, name, JsonCodec.write(args).take(120), name, done = false, ok = true, turnId = turnId))
+
+        val scopedWsId = ws.activeWorkspaceId()
+
+        val isMcpDynamic = name.startsWith("mcp__")
+        val spec = if (isMcpDynamic) null else ToolsCatalog.find(name)
+        val act = if (isMcpDynamic) AccessTier.ACT_SYSTEM else (spec?.act ?: AccessTier.ACT_SYSTEM)
+        val tier = cb.currentTier()
+        val allowedSet = sessionAllowedTools.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }
+        val needsAsk = AccessTier.mustAsk(name, act, tier, toolKnown = (spec != null || isMcpDynamic), args = args) && name !in allowedSet
+
+        if (needsAsk) {
+            val outcome = run {
+                val req = PendingApproval(
+                    id = "appr_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(4)}",
+                    tool = name,
+                    act = act,
+                    title = if (lang == "en") (spec?.titleEn ?: name) else (spec?.titleZh ?: name),
+                    detail = JsonCodec.write(args),
+                    paths = listOfNotNull(HarnessCore.mapStr(args, "path").takeIf { it.isNotBlank() }),
+                    previewDiff = HarnessCore.mapStr(args, "content").take(400)
+                )
+                cb.requestApproval(req)
+            }
+            val granted = outcome == ApprovalOutcome.ALLOW_ONCE || outcome == ApprovalOutcome.ALLOW_TOOL_SESSION
+            TurnsLedger.recordGate(name, act, tier, asked = true, ok = granted)
+            if (outcome == ApprovalOutcome.ALLOW_TOOL_SESSION) allowedSet.add(name)
+            if (!granted) {
+                val denied = ToolOutput(false, "$name denied by user", "User declined confirmation for tool '$name'.")
+                cb.onProcessStep(ProcessStep(stepId, denied.step, denied.body, name, done = true, ok = false, turnId = turnId))
+                return denied
+            }
+        } else {
+            TurnsLedger.recordGate(name, act, tier, asked = false, ok = true)
+        }
+
+        // Handle MCP dynamically registered tools (`mcp__serverId__toolName`) AFTER approval gate & emergency stop check
+        if (isMcpDynamic) {
+            if (EmergencyStopOverlay.emergencyFlag.get()) {
+                val halted = ToolOutput(false, "已触发急停", "用户已点击急停胶囊，停止 MCP 设备/外部操作。")
+                cb.onProcessStep(ProcessStep(stepId, halted.step, halted.body, name, done = true, ok = false, turnId = turnId))
+                return halted
+            }
+            val parts = name.removePrefix("mcp__").split("__", limit = 2)
+            val res = executeBoundedTool(name, scopedWsId, sessionId) {
+                if (parts.size == 2) mcp.callTool(parts[0], parts[1], args)
+                else ToolOutput(false, "mcp invalid tool", "Invalid MCP tool format: $name")
+            }
+            TurnsLedger.recordCall(sessionId, name, res.step)
+            cb.onProcessStep(ProcessStep(stepId, res.step, res.body.take(180), name, done = true, ok = res.ok, turnId = turnId))
+            return res
+        }
+
+        if (name in setOf("computer_control", "browser_control", "desktop_ground", "desktop_recover", "quick_app_action")) {
+            if (EmergencyStopOverlay.emergencyFlag.get()) {
+                val halted = ToolOutput(false, "已触发急停", "用户已点击急停胶囊，停止所有自动化设备操作。")
+                cb.onProcessStep(ProcessStep(stepId, halted.step, halted.body, name, done = true, ok = false, turnId = turnId))
+                return halted
+            }
+            val targetPref = HarnessCore.mapStr(args, "target").lowercase()
+            val showEmergency = appCtx != null && targetPref != "desktop" && name != "browser_control"
+            if (showEmergency && appCtx != null) {
+                EmergencyStopOverlay.show(appCtx, "AI 控机中 ($name) · 点此急停")
+            }
+            val out = try {
+                executeBoundedTool(name, scopedWsId, sessionId) {
+                    if (name == "quick_app_action" && appCtx != null) {
+                        LocalAppScripts.execute(appCtx, phoneControl, args)
+                    } else if (cb.isDesktopPaired() && targetPref == "desktop") {
+                        cb.forwardDesktopTool(name, args)
+                    } else if (phoneControl != null && targetPref != "desktop") {
+                        when (name) {
+                            "computer_control" -> phoneControl.executeComputerControl(args)
+                            "browser_control" -> phoneControl.executeBrowserControl(args)
+                            "desktop_ground" -> phoneControl.executeGround(args)
+                            else -> phoneControl.executeRecover()
+                        }
+                    } else if (cb.isDesktopPaired()) {
+                        cb.forwardDesktopTool(name, args)
+                    } else {
+                        ToolOutput(false, "$name unavailable", "Phone Accessibility / Control engine unavailable and Desktop not paired.")
+                    }
+                }
+            } finally {
+                if (showEmergency) EmergencyStopOverlay.hide()
+            }
+            if (!out.ok && name in setOf("computer_control", "desktop_ground", "desktop_recover")) {
+                val actLower = HarnessCore.mapStr(args, "action").trim().lowercase()
+                val needsAccessibility = name != "computer_control" || actLower !in setOf(
+                    "open_app", "launch", "apps", "clip", "setclip", "location", "gps"
+                )
+                if (out.step.contains("location", ignoreCase = true) || out.body.contains("定位权限")) {
+                    cb.onMissingPermission("location")
+                } else if (needsAccessibility && !DraAccessibilityService.isRunning()) {
+                    cb.onMissingPermission("accessibility")
+                }
+            }
+            TurnsLedger.recordCall(sessionId, name, out.step)
+            cb.onProcessStep(ProcessStep(stepId, out.step, out.body.take(180), name, done = true, ok = out.ok, turnId = turnId))
+            return out
+        }
+
+        val out: ToolOutput = executeBoundedTool(name, scopedWsId, sessionId) {
+            when (name) {
+            // File & Git
+            "read_file" -> fs.readFile(args)
+            "write_file" -> fs.writeFile(args).also { if (it.ok) cb.onWorkspaceFileWritten(HarnessCore.mapStr(args, "path")) }
+            "edit_file" -> fs.editFile(args).also { if (it.ok) cb.onWorkspaceFileWritten(HarnessCore.mapStr(args, "path")) }
+            "delete_file" -> fs.deleteFile(args)
+            "move_file" -> fs.moveFile(args)
+            "list_dir" -> fs.listDir(args)
+            "search_text" -> fs.searchText(args)
+            "diff" -> fs.diffChanges(args)
+            "git_status", "git_diff", "git_log", "git_commit" -> runtimes.runGit(name, args)
+
+            // Web & Download
+            "web_search" -> net.webSearch(args)
+            "web_fetch" -> net.webFetch(args)
+            "page_recipes" -> net.pageRecipes(args)
+            "tech_hot" -> net.techHot(args)
+            "download_job" -> net.downloadJob(args)
+            "video_fastlook" -> {
+                val u = HarnessCore.mapStr(args, "url")
+                val r = net.fastLookVideo(u)
+                if (r.ok) cb.onVideoFastLook(r)
+                if (r.ok) ToolOutput(true, "fastlook ${r.platform}: ${r.title.take(30)}", r.reportMarkdown.ifBlank { "${r.platform}: ${r.title}" })
+                else ToolOutput(false, "fastlook unavailable", r.error)
+            }
+            "video_extract_frames" -> {
+                val vf = videoFrames
+                if (vf == null) {
+                    ToolOutput(false, "video_extract_frames unavailable", "Android 原生抽帧引擎未初始化。")
+                } else {
+                    val (res, visionImgs) = vf.executeExtractFramesTool(args)
+                    res.copy(meta = res.meta + mapOf("vision_images" to visionImgs))
+                }
+            }
+            "video_analyze" -> {
+                val u = HarnessCore.mapStr(args, "url")
+                val plat = HarnessCore.detectVideoPlatform(u)
+                val tStart = System.currentTimeMillis()
+                val doneStages = ArrayList<String>()
+                cb.onVideoProgress(VideoProgressState(u, plat, "准备解析视频链接…", 10, emptyList(), "running", tStart))
+                val outRes = net.videoAnalyzeTool(
+                    args = args,
+                    lang = lang,
+                    onFastLook = { fl -> cb.onVideoFastLook(fl) },
+                    onProgress = { stage, pct ->
+                        doneStages.add(stage)
+                        cb.onVideoProgress(VideoProgressState(u, plat, stage, pct, doneStages.toList(), "running", tStart))
+                    },
+                    cancelTag = sessionId
+                )
+                cb.onVideoProgress(
+                    VideoProgressState(
+                        url = u,
+                        platform = plat,
+                        stageLabel = if (outRes.ok) "视频拆解完成" else "解析未完成",
+                        pct = if (outRes.ok) 100 else 100,
+                        stagesDone = doneStages.toList(),
+                        state = if (outRes.ok) "done" else "error",
+                        startedAt = tStart,
+                        detail = if (outRes.ok) "" else outRes.body.take(120)
+                    )
+                )
+                outRes
+            }
+
+            // Data & Scripting
+            "run_python" -> runtimes.runPython(args)
+            "run_js" -> runtimes.runJs(args)
+            "shell" -> runtimes.runShell(args)
+            "now" -> {
+                val tz = TimeZone.getDefault()
+                val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss EEEE", Locale.US).apply { timeZone = tz }
+                val now = Date()
+                ToolOutput(true, "now", "${fmt.format(now)} | TZ=${tz.id} | epoch=${now.time}")
+            }
+            "calc" -> {
+                val expr = HarnessCore.mapStr(args, "expr").ifEmpty { HarnessCore.mapStr(args, "expression") }
+                HarnessCore.evalCalc(expr).fold(
+                    onSuccess = { v -> ToolOutput(true, "calc $expr", "$expr = ${if (v % 1.0 == 0.0 && kotlin.math.abs(v) < 1e15) v.toLong() else v}") },
+                    onFailure = { e -> ToolOutput(false, "calc error", "Calc error: ${e.message}") }
+                )
+            }
+
+            // Docs & Tables
+            "read_table" -> fs.readTable(args)
+            "export_file" -> fs.exportFile(args)
+
+            // Memory & Chat
+            "memory_save" -> {
+                val title = HarnessCore.mapStr(args, "title")
+                val content = HarnessCore.mapStr(args, "content")
+                val pinned = HarnessCore.mapBool(args, "pinned", false)
+                val saved = memory.saveMemory(title, content, pinned = pinned)
+                ToolOutput(true, "saved memory: ${saved.title}", "Saved memory '${saved.title}' (${saved.id}).")
+            }
+            "memory_get" -> {
+                val q = HarnessCore.mapStr(args, "query")
+                val lim = HarnessCore.mapInt(args, "limit", 6)
+                val hits = memory.searchBm25(q, lim)
+                val txt = if (hits.isEmpty()) "No relevant memories found for '$q'."
+                else hits.joinToString("\n\n") { (m, sc) ->
+                    "[${m.id} score=${"%.2f".format(java.util.Locale.US, sc)}] ${m.title}\n${m.content}"
+                }
+                ToolOutput(true, "memory_get '${q}' (${hits.size} hits)", txt)
+            }
+            "memory_list" -> {
+                val all = memory.all()
+                val edges = memory.graphEdges()
+                val txt = if (all.isEmpty()) "(no saved memories)"
+                else all.joinToString("\n") { "- [${it.id}] ${if (it.pinned) "[PIN] " else ""}${it.title}: ${it.content.take(90)}" } +
+                    (if (edges.isNotEmpty()) "\n\nWikilink Graph (${edges.size} edges):\n" + edges.joinToString("\n") { "${it.first} -> [[${it.second}]] (${it.third})" } else "")
+                ToolOutput(true, "memory_list (${all.size})", txt)
+            }
+            "memory_delete" -> {
+                val id = HarnessCore.mapStr(args, "id")
+                val ok = memory.deleteMemory(id)
+                ToolOutput(ok, if (ok) "deleted memory $id" else "memory not found", if (ok) "Deleted $id." else "Memory '$id' not found.")
+            }
+            "ask_user" -> {
+                val q = HarnessCore.mapStr(args, "question")
+                val ans = cb.askUserQuestion(q)
+                ToolOutput(true, "user replied", "User answer: $ans")
+            }
+
+            // Planning & Decisions
+            "todo_write" -> {
+                val rawTodos = (args["todos"] as? List<*>) ?: emptyList<Any>()
+                val parsed = rawTodos.mapIndexedNotNull { idx, it ->
+                    val m = it as? Map<*, *> ?: return@mapIndexedNotNull null
+                    val t = HarnessCore.mapStr(m, "text").ifEmpty { HarnessCore.mapStr(m, "title") }
+                    if (t.isBlank()) return@mapIndexedNotNull null
+                    val st = HarnessCore.mapStr(m, "status", "pending").let { s -> if (s in setOf("pending", "doing", "done")) s else "pending" }
+                    SessionTodo(HarnessCore.mapStr(m, "id", "t_${idx + 1}"), t, st)
+                }
+                cb.onTodosUpdated(parsed)
+                ToolOutput(true, "updated ${parsed.size} todos", "Updated todo list (${parsed.count { it.status == "done" }}/${parsed.size} done).")
+            }
+            "score_options" -> ToolOutput(true, "score_options", "Decision matrix initialized for topic: ${HarnessCore.mapStr(args, "topic")}")
+            "expert_panel" -> ToolOutput(true, "expert_panel", "Expert review frame prepared for: ${HarnessCore.mapStr(args, "topic")}")
+
+            // Subagents & Background Jobs
+            "subagent_start" -> startSubagent(args, endpoint, lang, cb, sessionId)
+            "subagent_send" -> sendSubagent(args, endpoint, lang, cb)
+            "subagent_list" -> {
+                val list = allSubagents()
+                val txt = if (list.isEmpty()) "No subagents spawned in this session."
+                else list.joinToString("\n") { "${it.id} [${it.role}] status=${it.status}: ${it.output.take(100)}" }
+                ToolOutput(true, "subagent_list (${list.size})", txt)
+            }
+            "job_start" -> runtimes.startJob(args, sessionId)
+            "job_list" -> runtimes.jobListTool()
+            "job_output" -> runtimes.jobOutputTool(args)
+            "job_kill" -> runtimes.jobKillTool(args)
+            "schedule_task" -> {
+                val sc = scheduler
+                if (sc == null) {
+                    ToolOutput(false, "scheduler unavailable", "定时自动化引擎未初始化。")
+                } else {
+                    val created = sc.addOrUpdate(
+                        title = HarnessCore.mapStr(args, "title", "定时任务"),
+                        kind = HarnessCore.mapStr(args, "kind", "daily_briefing"),
+                        prompt = HarnessCore.mapStr(args, "prompt"),
+                        watchUrl = HarnessCore.mapStr(args, "watch_url"),
+                        intervalMinutes = HarnessCore.mapInt(args, "interval_minutes", 720),
+                        notifyAlways = HarnessCore.mapBool(args, "notify_always", false)
+                    )
+                    ToolOutput(true, "已设定时任务：${created.title}", "已注册 AlarmManager + WorkManager 双通道定时任务 ${created.id}（每 ${created.intervalMinutes} 分钟执行一次，类型=${created.kind}，结果自动写入对话「定时 · ${created.title}」并弹窗通知）。")
+                }
+            }
+            "list_scheduled_tasks" -> {
+                val list = scheduler?.list().orEmpty()
+                if (list.isEmpty()) ToolOutput(true, "暂无定时任务", "当前没有配置后台定时任务。")
+                else ToolOutput(
+                    true,
+                    "共 ${list.size} 个定时任务",
+                    list.joinToString("\n") { t ->
+                        "${t.id} [${if (t.enabled) "ON" else "OFF"}] ${t.title} (${t.kind}, 每${t.intervalMinutes}m) | 上次结果: ${t.lastSummary.ifBlank { "待执行" }.take(80)}"
+                    }
+                )
+            }
+
+            // Apps & MCP
+            "install_tool" -> runtimes.installTool(args)
+            "remove_tool" -> runtimes.removeTool(args)
+            "mcp_call" -> {
+                @Suppress("UNCHECKED_CAST")
+                val innerArgs = (args["arguments"] as? Map<String, Any?>) ?: args
+                mcp.callTool(HarnessCore.mapStr(args, "server_id"), HarnessCore.mapStr(args, "tool"), innerArgs)
+            }
+
+            else -> ToolOutput(false, "unknown tool $name", "Tool '$name' is not available.")
+            }
+        }
+
+        val finalOut = if (!out.ok) trySelfHealToolError(name, args, out) else out
+
+        TurnsLedger.recordCall(sessionId, name, finalOut.step)
+        cb.onProcessStep(ProcessStep(stepId, finalOut.step, finalOut.body.take(180), name, done = true, ok = finalOut.ok, turnId = turnId))
+        return finalOut
+    }
+
+    /**
+     * Structured deterministic self-heal on transient/recoverable tool errors:
+     * - Auto-resolves fuzzy workspace path typos for `read_file` / `edit_file`
+     * - Auto-retries simplified query on `web_search` miss
+     * - Attaches concrete recovery candidates so the LLM fixes issues in 1 step instead of guessing.
+     */
+    private fun trySelfHealToolError(name: String, args: Map<String, Any?>, failed: ToolOutput): ToolOutput {
+        val lowBody = failed.body.lowercase()
+        when (name) {
+            "read_file", "edit_file" -> {
+                if (lowBody.contains("not found") || lowBody.contains("missing")) {
+                    val reqPath = HarnessCore.mapStr(args, "path").trim()
+                    val wantName = reqPath.substringAfterLast('/').lowercase()
+                    if (wantName.length >= 2) {
+                        val root = ws.activeDir()
+                        val matches = runCatching {
+                            root.walkTopDown()
+                                .maxDepth(4)
+                                .filter { it.isFile && !it.path.contains(".git") && !it.path.contains(".drawork") }
+                                .map { it.relativeTo(root).path.replace('\\', '/') }
+                                .filter { rel ->
+                                    val bn = rel.substringAfterLast('/').lowercase()
+                                    bn == wantName || bn.contains(wantName) || wantName.contains(bn.substringBeforeLast('.'))
+                                }
+                                .take(5)
+                                .toList()
+                        }.getOrDefault(emptyList())
+                        if (matches.size == 1 && name == "read_file") {
+                            val healedArgs = LinkedHashMap(args).apply { put("path", matches.first()) }
+                            val retry = fs.readFile(healedArgs)
+                            if (retry.ok) {
+                                return retry.copy(
+                                    step = "自愈读取 ${matches.first()}",
+                                    body = "[Self-Healed Path: '$reqPath' -> '${matches.first()}']\n" + retry.body
+                                )
+                            }
+                        } else if (matches.isNotEmpty()) {
+                            return failed.copy(
+                                body = failed.body + "\n[Self-Heal 候选文件]: " + matches.joinToString(", ")
+                            )
+                        }
+                    }
+                }
+            }
+            "web_search" -> {
+                val q = HarnessCore.mapStr(args, "query").trim()
+                val simplified = q.replace(Regex("[\\p{Punct}，。？！、（）【】《》]"), " ")
+                    .split(Regex("\\s+")).filter { it.isNotBlank() }.take(5).joinToString(" ")
+                if (simplified.isNotBlank() && simplified != q) {
+                    val retry = net.webSearch(LinkedHashMap(args).apply { put("query", simplified) })
+                    if (retry.ok && retry.body.isNotBlank()) {
+                        return retry.copy(step = "自愈重搜: $simplified")
+                    }
+                }
+            }
+        }
+        return failed
+    }
+
+    private fun subagentToolSchemas(): List<Map<String, Any>> {
+        val allowedNames = setOf(
+            "read_file", "write_file", "edit_file", "list_dir", "search_text", "diff",
+            "git_status", "git_diff", "git_log",
+            "web_search", "web_fetch", "page_recipes", "tech_hot",
+            "video_analyze", "video_fastlook", "video_extract_frames",
+            "run_python", "run_js", "now", "calc", "read_table", "export_file",
+            "memory_get", "memory_list", "memory_save", "score_options", "expert_panel"
+        )
+        val safeMcp = mcp.activeTools().filter {
+            it.serverId in setOf("offline_fs", "offline_time", "offline_think", "offline_json", "offline_memory", "offline_web", "offline_git", "offline_device") ||
+                it.name in setOf("device_status", "permission_pipeline")
+        }
+        return ToolsCatalog.ALL.filter { it.name in allowedNames }.map { t ->
+            linkedMapOf(
+                "type" to "function",
+                "function" to linkedMapOf(
+                    "name" to t.name,
+                    "description" to "${t.titleZh} (${t.titleEn}): ${t.descEn}",
+                    "parameters" to t.parameters
+                )
+            )
+        } + safeMcp.map { mt ->
+            linkedMapOf(
+                "type" to "function",
+                "function" to linkedMapOf(
+                    "name" to "mcp__${mt.serverId}__${mt.name}".take(64),
+                    "description" to "[MCP:${mt.serverName}] ${mt.description}",
+                    "parameters" to mt.inputSchema
+                )
+            )
+        }
+    }
+
+    private fun runSubagentLoop(
+        subId: String,
+        displayName: String,
+        endpoint: LlmEndpointConfig,
+        initialConvo: List<Map<String, Any?>>,
+        lang: String,
+        cb: HarnessCallbacks,
+        sessionId: String
+    ): Pair<Boolean, String> {
+        abortedSubagents[subId] = false
+        val subCancelKey = "sub::$subId"
+        val convo = ArrayList(initialConvo)
+        val schemas = subagentToolSchemas()
+        val finalText = StringBuilder()
+        val reasonText = StringBuilder()
+        var lastEmitAt = 0L
+
+        fun pushLive(force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastEmitAt < 140L) return
+            lastEmitAt = now
+            subagents[subId]?.let { cur ->
+                subagents[subId] = cur.copy(
+                    output = finalText.toString().ifBlank { cur.output },
+                    reasoning = reasonText.toString().ifBlank { cur.reasoning }
+                )
+                cb.onSubagentUpdated(allSubagents())
+            }
+        }
+
+        // Scoped callbacks so this subagent's own tool steps record into SubagentRecord.steps cleanly
+        val subCb = object : HarnessCallbacks {
+            override fun currentTier() = cb.currentTier()
+            override fun isDesktopPaired() = cb.isDesktopPaired()
+            override fun forwardDesktopTool(toolName: String, args: Map<String, Any?>) = cb.forwardDesktopTool(toolName, args)
+            override fun requestApproval(req: PendingApproval) = cb.requestApproval(req)
+            override fun askUserQuestion(question: String) = cb.askUserQuestion(question)
+            override fun onTodosUpdated(todos: List<SessionTodo>) {}
+            override fun onSubagentUpdated(records: List<SubagentRecord>) = cb.onSubagentUpdated(records)
+            override fun onProcessStep(step: ProcessStep) {
+                subagents[subId]?.let { cur ->
+                    val next = cur.steps.toMutableList()
+                    val i = next.indexOfFirst { it.id == step.id }
+                    if (i >= 0) next[i] = step else next.add(step)
+                    subagents[subId] = cur.copy(steps = next)
+                    cb.onSubagentUpdated(allSubagents())
+                }
+            }
+            override fun onStreamDelta(textChunk: String) {}
+            override fun onReasoningDelta(reasonChunk: String) {}
+            override fun onWorkspaceFileWritten(path: String) = cb.onWorkspaceFileWritten(path)
+        }
+
+        val maxRounds = 8
+        for (round in 1..maxRounds) {
+            if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
+            if (round > 2) {
+                ContextCompactor.pruneStaleToolMessagesInPlace(convo, keepLastToolMessages = 3, staleMaxChars = 650)
+            }
+            val res = gateway.streamChat(
+                endpointUrl = endpoint.url,
+                fallbackUrl = endpoint.fallbackUrl,
+                bearerOrKey = endpoint.apiKeyOrBearer,
+                protocol = endpoint.protocol,
+                modelId = endpoint.modelId,
+                messages = convo,
+                tools = if (round < maxRounds) schemas else emptyList(),
+                effort = endpoint.effort,
+                maxTokens = endpoint.maxTokens,
+                deviceId = endpoint.deviceId,
+                onTextDelta = { chunk ->
+                    finalText.append(chunk)
+                    pushLive(false)
+                },
+                onReasoningDelta = { rc ->
+                    reasonText.append(rc)
+                    pushLive(false)
+                },
+                reasoningEffortMap = endpoint.reasoningEffortMap,
+                cancelKey = subCancelKey
+            )
+            pushLive(true)
+            if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
+            if (res.toolCalls.isEmpty()) {
+                val out = finalText.toString().ifBlank { res.content }.ifBlank { res.error }
+                return (res.error.isBlank() || out.isNotBlank() && !out.startsWith("HTTP ")) to out
+            }
+            val assistantMsg = LinkedHashMap<String, Any?>()
+            assistantMsg["role"] = "assistant"
+            assistantMsg["content"] = res.content.ifEmpty { null }
+            assistantMsg["tool_calls"] = res.toolCalls.map { tc ->
+                mapOf("id" to tc.id, "type" to "function", "function" to mapOf("name" to tc.name, "arguments" to tc.argumentsJson))
+            }
+            convo.add(assistantMsg)
+            for (tc in res.toolCalls) {
+                if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
+                val argsMap = JsonCodec.parseMap(tc.argumentsJson)
+                val toolOut = dispatchTool(tc.name, argsMap, endpoint, lang, subCb, sessionId, turnId = subId)
+                convo.add(mapOf("role" to "tool", "tool_call_id" to tc.id, "content" to toolOut.body))
+            }
+        }
+        return true to finalText.toString().ifBlank { "[$displayName] 已完成全部工具执行轮次。" }
+    }
+
+    private fun buildSubagentSystemPrompt(displayName: String, role: String, lang: String): String {
+        val kernelBlock = globalKernel?.buildKernelPromptBlock(lang, isSubagent = true)
+            ?: GlobalKernelConfig.buildKernelPromptFromSettings(GlobalKernelSettings(), lang, isSubagent = true)
+        val curWs = ws.activeInfo()
+        return buildString {
+            append(kernelBlock).append('\n')
+            append("You are focused subagent '$displayName' (Role: $role) inside workspace '${curWs.name}'.\n")
+            append("Execute your assigned subtask directly using available read/write/search/compute/MCP tools, verify results, and deliver a concise, high-signal conclusion.\n")
+        }
+    }
+
+    private fun startSubagent(
+        args: Map<String, Any?>,
+        endpoint: LlmEndpointConfig?,
+        lang: String,
+        cb: HarnessCallbacks,
+        sessionId: String = "main"
+    ): ToolOutput {
+        val role = HarnessCore.mapStr(args, "role", "Worker").ifBlank { "Worker" }
+        val name = HarnessCore.mapStr(args, "name").ifBlank { role }
+        val prompt = HarnessCore.mapStr(args, "prompt")
+        if (prompt.isBlank()) return ToolOutput(false, "subagent_start missing prompt", "Error: 'prompt' is required.")
+        val id = "sub_${subSeq.getAndIncrement()}"
+        abortedSubagents[id] = false
+        val rec = SubagentRecord(
+            id = id,
+            role = role,
+            prompt = prompt,
+            status = "running",
+            sessionId = sessionId,
+            name = name
+        )
+        subagents[id] = rec
+        cb.onSubagentUpdated(allSubagents())
+
+        if (endpoint == null) {
+            val done = rec.copy(
+                status = "error",
+                output = "未配置可用的云端或自备模型端点，无法启动子智能体。",
+                finishedAt = System.currentTimeMillis()
+            )
+            subagents[id] = done
+            cb.onSubagentUpdated(allSubagents())
+            return ToolOutput(false, "subagent $name 失败", done.output)
+        }
+
+        val subConvo = listOf(
+            mapOf("role" to "system", "content" to buildSubagentSystemPrompt(name, role, lang)),
+            mapOf("role" to "user", "content" to prompt)
+        )
+        val (ok, body) = runSubagentLoop(id, name, endpoint, subConvo, lang, cb, sessionId)
+        val latest = subagents[id] ?: rec
+        val finished = latest.copy(
+            status = if (ok) "done" else "error",
+            output = body.ifBlank { latest.output },
+            finishedAt = System.currentTimeMillis()
+        )
+        subagents[id] = finished
+        cb.onSubagentUpdated(allSubagents())
+        return ToolOutput(ok, "子智能体「$name」(${finished.status})", finished.output)
+    }
+
+    private fun sendSubagent(args: Map<String, Any?>, endpoint: LlmEndpointConfig?, lang: String, cb: HarnessCallbacks): ToolOutput {
+        val id = HarnessCore.mapStr(args, "id")
+        val msg = HarnessCore.mapStr(args, "message")
+        val prev = subagents[id] ?: return ToolOutput(false, "subagent missing", "Subagent '$id' not found.")
+        if (endpoint == null) return ToolOutput(false, "subagent_send failed", "No active LLM endpoint.")
+        abortedSubagents[id] = false
+        subagents[id] = prev.copy(status = "running", finishedAt = 0L)
+        cb.onSubagentUpdated(allSubagents())
+        val convo = listOf(
+            mapOf("role" to "system", "content" to buildSubagentSystemPrompt(prev.displayName, prev.role, lang)),
+            mapOf("role" to "user", "content" to prev.prompt),
+            mapOf("role" to "assistant", "content" to prev.output),
+            mapOf("role" to "user", "content" to msg)
+        )
+        val (ok, body) = runSubagentLoop(id, prev.displayName, endpoint, convo, lang, cb, prev.sessionId)
+        val latest = subagents[id] ?: prev
+        val mergedOutput = if (prev.output.isNotBlank() && body.isNotBlank()) {
+            prev.output + "\n\n---\n\n" + body
+        } else body.ifBlank { latest.output }
+        val updated = latest.copy(
+            status = if (ok) "done" else "error",
+            output = mergedOutput,
+            finishedAt = System.currentTimeMillis()
+        )
+        subagents[id] = updated
+        cb.onSubagentUpdated(allSubagents())
+        return ToolOutput(ok, "子智能体「${prev.displayName}」回复", body.ifBlank { updated.output })
+    }
+}

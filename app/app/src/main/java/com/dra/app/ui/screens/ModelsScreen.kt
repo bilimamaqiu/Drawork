@@ -1,0 +1,1278 @@
+package com.dra.app.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.dra.app.harness.ByokModelConfig
+import com.dra.app.harness.ByokProvider
+import com.dra.app.harness.ByokStore
+import com.dra.app.harness.ModelCap
+import com.dra.app.harness.ProbedModel
+import com.dra.app.ui.LocalLang
+import com.dra.app.ui.LocalSkin
+import com.dra.app.ui.T
+import com.dra.app.ui.kit.*
+import com.dra.app.vm.AppState
+import com.dra.app.vm.Route
+import kotlinx.coroutines.launch
+
+private val PROVIDER_ID_REGEX = Regex("^[a-z][a-z0-9_-]{0,31}$")
+
+private data class ModelRowDraft(
+    val id: String,
+    val name: String = "",
+    val contextWindowText: String = "",
+    val maxTokensText: String = "",
+    val inputTypes: List<String> = listOf("text", "image"),
+    val reasoningOn: Boolean = false,
+    val reasoningEfforts: Map<String, String> = emptyMap()
+)
+
+private data class ProviderDraft(
+    val id: String = "",
+    val displayName: String = "",
+    val baseUrl: String = "",
+    val apiProtocol: String = "openai-completions",
+    val apiKey: String = "",
+    val hasExistingKey: Boolean = false,
+    val maskedKey: String = "",
+    val defaultContextWindowText: String = "",
+    val models: List<ModelRowDraft> = emptyList(),
+    val isNew: Boolean = true
+)
+
+private fun effortLevelLabel(level: String, zh: Boolean): String = when (level) {
+    "off" -> if (zh) "关闭" else "Off"
+    "minimal" -> if (zh) "极低" else "Minimal"
+    "low" -> if (zh) "低" else "Low"
+    "medium" -> if (zh) "中" else "Medium"
+    "high" -> if (zh) "高" else "High"
+    "xhigh" -> if (zh) "很高" else "XHigh"
+    "max" -> if (zh) "极高" else "Max"
+    else -> level
+}
+
+private fun protocolDisplayLabel(proto: String): String = when (proto) {
+    "openai-responses" -> "OpenAI Responses"
+    "anthropic-messages" -> "Anthropic Messages"
+    else -> "OpenAI Chat Completions"
+}
+
+private fun providerToDraft(p: ByokProvider): ProviderDraft {
+    val rows = p.models.map { mid ->
+        val cfg = p.configFor(mid)
+        ModelRowDraft(
+            id = mid,
+            name = cfg.name,
+            contextWindowText = if (cfg.contextWindow != 0) ModelCap.capPretty(cfg.contextWindow) else "",
+            maxTokensText = if (cfg.maxTokens != 0) ModelCap.capPretty(cfg.maxTokens) else "",
+            inputTypes = cfg.inputTypes.ifEmpty { listOf("text", "image") },
+            reasoningOn = cfg.reasoningOn,
+            reasoningEfforts = cfg.reasoningEfforts
+        )
+    }
+    return ProviderDraft(
+        id = p.id,
+        displayName = p.displayName,
+        baseUrl = p.baseUrl,
+        apiProtocol = p.apiProtocol,
+        apiKey = "",
+        hasExistingKey = p.hasKey,
+        maskedKey = p.maskedKey,
+        defaultContextWindowText = if (p.defaultContextWindow > 0 && p.defaultContextWindow != 128_000) {
+            ModelCap.capPretty(p.defaultContextWindow)
+        } else "",
+        models = rows,
+        isNew = false
+    )
+}
+
+/**
+ * Personal Model Providers (BYOK) Management Screen — full parity with Desktop `ModelProviders.jsx`,
+ * plus JSON import/export & one-tap E2EE sync from paired Desktop.
+ */
+@Composable
+fun ModelsScreen(st: AppState) {
+    val skin = LocalSkin.current
+    val zh = LocalLang.current != "en"
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+
+    var draft by remember { mutableStateOf<ProviderDraft?>(null) }
+    var showAddModeChooser by remember { mutableStateOf(false) }
+    var showPresetPicker by remember { mutableStateOf(false) }
+    var showJsonDialog by remember { mutableStateOf(false) }
+    var statusErr by remember { mutableStateOf("") }
+    var statusOk by remember { mutableStateOf("") }
+
+    // Editor state
+    var showKeyPlain by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var testOkCount by remember { mutableStateOf<Int?>(null) }
+    var testErrDetail by remember { mutableStateOf("") }
+    var probedList by remember { mutableStateOf<List<ProbedModel>?>(null) }
+    var probeSearch by remember { mutableStateOf("") }
+    var probeSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var expandedModelIdx by remember { mutableStateOf<Int?>(null) }
+    var manualModelId by remember { mutableStateOf("") }
+    var confirmDeleteId by remember { mutableStateOf("") }
+
+    fun resetEditorTransient() {
+        showKeyPlain = false
+        testing = false
+        testOkCount = null
+        testErrDetail = ""
+        probedList = null
+        probeSearch = ""
+        probeSelected = emptySet()
+        expandedModelIdx = null
+        manualModelId = ""
+        confirmDeleteId = ""
+        statusErr = ""
+        statusOk = ""
+    }
+
+    fun startAddCustom() {
+        resetEditorTransient()
+        showAddModeChooser = false
+        showPresetPicker = false
+        draft = ProviderDraft(isNew = true)
+    }
+
+    fun startAddFromPreset(preset: ByokProvider) {
+        resetEditorTransient()
+        showAddModeChooser = false
+        showPresetPicker = false
+        val existing = st.byokProviders.firstOrNull { it.id == preset.id }
+        draft = if (existing != null) {
+            providerToDraft(existing)
+        } else {
+            ProviderDraft(
+                id = preset.id,
+                displayName = preset.displayName,
+                baseUrl = preset.baseUrl,
+                apiProtocol = preset.apiProtocol,
+                isNew = true
+            )
+        }
+    }
+
+    fun startEdit(p: ByokProvider) {
+        resetEditorTransient()
+        showAddModeChooser = false
+        showPresetPicker = false
+        draft = providerToDraft(p)
+    }
+
+    fun runProbe(openPicker: Boolean) {
+        val cur = draft ?: return
+        if (cur.baseUrl.trim().isBlank()) {
+            statusErr = if (zh) "请先填写 API 地址（以 http:// 或 https:// 开头）" else "Enter API Base URL first"
+            return
+        }
+        testing = true
+        testOkCount = null
+        testErrDetail = ""
+        statusErr = ""
+        scope.launch {
+            val res = st.probeByokProviderModels(
+                baseUrl = cur.baseUrl.trim(),
+                apiKey = cur.apiKey.trim(),
+                protocol = cur.apiProtocol,
+                existingProviderId = if (!cur.isNew) cur.id else ""
+            )
+            testing = false
+            res.onSuccess { list ->
+                testOkCount = list.size
+                if (openPicker) {
+                    if (list.isEmpty()) {
+                        statusErr = if (zh) "端点返回 0 个模型，请手动填写模型 ID。" else "Endpoint returned 0 models."
+                    } else {
+                        probedList = list
+                        probeSearch = ""
+                        probeSelected = emptySet()
+                    }
+                }
+            }
+            res.onFailure { e ->
+                testErrDetail = e.message ?: if (zh) "未能连上该端点" else "Connection failed"
+            }
+        }
+    }
+
+    fun saveDraft() {
+        val cur = draft ?: return
+        val pid = cur.id.trim().lowercase()
+        if (!PROVIDER_ID_REGEX.matches(pid)) {
+            statusErr = if (zh) "标识须以小写字母开头，仅含小写字母/数字/下划线/短横线（1~32位）" else "Invalid provider ID"
+            return
+        }
+        val base = cur.baseUrl.trim()
+        if (!base.startsWith("http://", true) && !base.startsWith("https://", true)) {
+            statusErr = if (zh) "API 地址必须以 http:// 或 https:// 开头" else "Base URL must start with http:// or https://"
+            return
+        }
+        val defCtx = if (cur.defaultContextWindowText.trim().isEmpty()) {
+            128_000
+        } else {
+            val parsed = ModelCap.parseCapacity(cur.defaultContextWindowText)
+            if (parsed == 0) {
+                statusErr = if (zh) "提供商默认上下文窗口格式无效（例如 128K、256K、1M）" else "Invalid default context window"
+                return
+            }
+            parsed
+        }
+
+        val outIds = ArrayList<String>()
+        val outCfgs = LinkedHashMap<String, ByokModelConfig>()
+        val seenLower = HashSet<String>()
+        for ((idx, m) in cur.models.withIndex()) {
+            val mid = m.id.trim()
+            if (mid.isBlank()) {
+                statusErr = if (zh) "第 ${idx + 1} 个模型的 ID 不能为空" else "Model #${idx + 1} ID is blank"
+                return
+            }
+            if (!seenLower.add(mid.lowercase())) {
+                statusErr = if (zh) "模型 ID 不能重复：$mid" else "Duplicate model ID: $mid"
+                return
+            }
+            val cw = if (m.contextWindowText.trim().isEmpty()) 0 else {
+                val v = ModelCap.parseCapacity(m.contextWindowText)
+                if (v == 0) {
+                    statusErr = if (zh) "$mid 的上下文窗口格式无效（支持数字 + K/M 或 -1 不限制）" else "Invalid context window for $mid"
+                    return
+                }
+                v
+            }
+            val mt = if (m.maxTokensText.trim().isEmpty()) 0 else {
+                val v = ModelCap.parseCapacity(m.maxTokensText)
+                if (v == 0) {
+                    statusErr = if (zh) "$mid 的最大输出 token 数格式无效（支持数字 + K/M 或 -1 不限制）" else "Invalid max tokens for $mid"
+                    return
+                }
+                v
+            }
+            val cleanEff = LinkedHashMap<String, String>()
+            if (m.reasoningOn) {
+                val nonOffKeys = m.reasoningEfforts.keys.filter { it != "off" }
+                if (nonOffKeys.isEmpty()) {
+                    statusErr = if (zh) "$mid 开启了推理等级，请至少添加一个「关闭」以外的档位" else "$mid needs at least one non-off effort level"
+                    return
+                }
+                for ((ek, ev) in m.reasoningEfforts) {
+                    val v = ev.trim()
+                    if (ek != "off" && v.isBlank()) {
+                        statusErr = if (zh) "$mid 的「${effortLevelLabel(ek, zh)}」档位未填写 API 参数值" else "$mid effort '$ek' requires API value"
+                        return
+                    }
+                    cleanEff[ek] = if (ek == "off") "" else v
+                }
+            }
+            outIds.add(mid)
+            outCfgs[mid] = ByokModelConfig(
+                id = mid,
+                name = m.name.trim(),
+                contextWindow = cw,
+                maxTokens = mt,
+                inputTypes = m.inputTypes.ifEmpty { listOf("text") },
+                reasoningOn = m.reasoningOn,
+                reasoningEfforts = cleanEff
+            )
+        }
+
+        val provider = ByokProvider(
+            id = pid,
+            displayName = cur.displayName.trim().ifBlank { pid },
+            baseUrl = ByokStore.normBase(base),
+            apiProtocol = cur.apiProtocol,
+            apiKey = cur.apiKey.trim(),
+            models = outIds,
+            defaultContextWindow = defCtx,
+            defaultMaxTokens = 8192,
+            modelConfigs = outCfgs
+        )
+        st.upsertByokProvider(provider)
+        val savedName = provider.displayName
+        draft = null
+        resetEditorTransient()
+        statusOk = if (zh) "已保存 $savedName（${outIds.size} 个模型）" else "Saved $savedName"
+        st.showToast(statusOk)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(skin.paper)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        val editing = draft
+        TopBar(
+            title = when {
+                editing != null && editing.isNew -> if (zh) "添加模型提供商" else "Add Model Provider"
+                editing != null -> if (zh) "编辑 ${editing.displayName.ifBlank { editing.id }}" else "Edit ${editing.displayName.ifBlank { editing.id }}"
+                else -> if (zh) "模型服务与自备模型" else "Personal Model Providers"
+            },
+            leftIcon = Lu.ArrowLeft,
+            onLeft = {
+                if (draft != null) {
+                    draft = null
+                    resetEditorTransient()
+                } else {
+                    st.popBack()
+                }
+            },
+            rightIcon = if (draft == null) Lu.Plus else null,
+            rightSolid = draft == null,
+            onRight = if (draft == null) ({ showAddModeChooser = true }) else null
+        )
+
+        if (editing == null) {
+            // ── List View (mirrors Desktop ModelProviders.jsx) ─────────────────
+            LazyColumn(
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item("intro_card") {
+                    WarmCard {
+                        Txt(
+                            value = if (zh) "个人自备模型（BYOK）与桌面端配置一致" else "Personal BYOK Model Providers",
+                            style = T.bodyBold,
+                            color = skin.ink
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Txt(
+                            value = if (zh) "添加 OpenAI、Anthropic、DeepSeek 或任意兼容中转站并拉取勾选模型即可直连使用（加密保存密钥，不消耗云端额度）；未切换时默认走 Drawork 云端。"
+                            else "Add OpenAI, Anthropic, DeepSeek, or custom gateways to connect directly with encrypted local API keys.",
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SolidBtn(if (zh) "+ 添加提供商" else "+ Add Provider", Modifier.weight(1f), height = 36.dp) {
+                                showAddModeChooser = true
+                            }
+                            OutlineBtn(if (zh) "JSON 导入/导出" else "JSON I/O", height = 36.dp) {
+                                showJsonDialog = true
+                            }
+                        }
+                    }
+                }
+
+                if (statusOk.isNotBlank()) {
+                    item("ok_banner") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(skin.ok.copy(alpha = 0.12f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Txt(value = statusOk, style = T.microBold, color = skin.ok)
+                        }
+                    }
+                }
+                if (statusErr.isNotBlank()) {
+                    item("err_banner") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(skin.bad.copy(alpha = 0.10f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Txt(value = statusErr, style = T.microBold, color = skin.bad)
+                        }
+                    }
+                }
+
+                // Current active model banner
+                item("active_banner") {
+                    val hasByok = st.hasReadyByokProvider()
+                    WarmCard(accentBorder = hasByok) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(
+                                    value = if (zh) "当前生效模型" else "Active Model",
+                                    style = T.micro,
+                                    color = skin.sub
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Txt(
+                                    value = st.activeModelDisplayLabel(),
+                                    style = T.bodyBold,
+                                    color = skin.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Pill(
+                                text = if (hasByok) (if (zh) "个人 API" else "BYOK") else (if (zh) "未配置" else "Unset"),
+                                bg = if (hasByok) skin.ok.copy(alpha = 0.15f) else skin.accentSoft,
+                                fg = if (hasByok) skin.ok else skin.accent
+                            )
+                        }
+                    }
+                }
+
+                item("providers_header") {
+                    SectionHeader(
+                        title = if (zh) "已导入的个人模型提供商 (${st.byokProviders.size})" else "Personal Providers (${st.byokProviders.size})"
+                    )
+                }
+
+                if (st.byokProviders.isEmpty()) {
+                    item("empty_providers") {
+                        WarmCard {
+                            Txt(
+                                value = if (zh) "还没有配置任何个人模型提供商。点击上方「+ 添加提供商」从内置目录选择或接入中转站，也可以通过「JSON 导入/导出」直接批量导入。"
+                                else "No personal model providers yet. Tap '+ Add Provider' or import JSON.",
+                                style = T.cap,
+                                color = skin.sub
+                            )
+                        }
+                    }
+                } else {
+                    items(st.byokProviders, key = { it.id }) { p ->
+                        val isActiveProv = st.activeProviderId == p.id
+                        val ready = p.hasKey || p.isLocalNoKey
+                        WarmCard(accentBorder = isActiveProv) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (ready) skin.ok else skin.faint)
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Txt(
+                                            value = p.displayName,
+                                            style = T.bodyBold,
+                                            color = skin.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isActiveProv) {
+                                            Pill(if (zh) "当前生效" else "Active", skin.ok.copy(alpha = 0.15f), skin.ok)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Txt(
+                                        value = p.baseUrl,
+                                        style = T.mono,
+                                        color = skin.sub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val keyTag = when {
+                                    p.hasKey -> if (zh) "密钥 ${p.maskedKey}" else "Key ${p.maskedKey}"
+                                    p.isLocalNoKey -> if (zh) "本地免密钥" else "Local"
+                                    else -> if (zh) "未填密钥" else "No Key"
+                                }
+                                Txt(
+                                    value = "${if (zh) "模型" else "Models"} ${p.models.size} · $keyTag · ${ModelCap.capPretty(p.defaultContextWindow).ifBlank { "128K" }}",
+                                    style = T.micro,
+                                    color = skin.faint,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (p.models.isNotEmpty() && ready) {
+                                    SolidBtn(if (zh) "用它" else "Use", height = 30.dp) {
+                                        val firstMid = p.models.first()
+                                        st.selectByokModel(p.id, firstMid)
+                                        st.showToast(if (zh) "已切换至 ${p.displayName} · $firstMid" else "Active: $firstMid")
+                                    }
+                                }
+                                OutlineBtn(if (zh) "编辑" else "Edit", height = 30.dp) {
+                                    startEdit(p)
+                                }
+                            }
+                            if (p.models.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    p.models.forEach { mid ->
+                                        val selected = isActiveProv && st.activeModelId == mid
+                                        val cfg = p.configFor(mid)
+                                        val label = cfg.name.ifBlank { mid }
+                                        Pill(
+                                            text = if (selected) "✓ $label" else label,
+                                            bg = if (selected) skin.accent else skin.card2,
+                                            fg = if (selected) skin.on else skin.ink2
+                                        ) {
+                                            if (ready) {
+                                                st.selectByokModel(p.id, mid)
+                                                st.showToast(if (zh) "已切换模型：$label" else "Selected $label")
+                                            } else {
+                                                st.showToast(if (zh) "请先编辑填入 API 密钥" else "Add API key first")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // ── Provider Editor View (Desktop ModelProviders.jsx parity) ───────
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                WarmCard {
+                    Txt(value = if (zh) "基本信息与协议" else "Provider & Protocol", style = T.capBold, color = skin.ink)
+                    Spacer(Modifier.height(8.dp))
+                    WarmInput(
+                        value = editing.displayName,
+                        onValueChange = { draft = editing.copy(displayName = it) },
+                        placeholder = if (zh) "显示名称（如 DeepSeek 官方 / 我的中转站）" else "Display Name"
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    WarmInput(
+                        value = editing.id,
+                        onValueChange = { v ->
+                            if (editing.isNew) {
+                                draft = editing.copy(id = v.lowercase().replace(Regex("[^a-z0-9_-]"), ""))
+                            }
+                        },
+                        placeholder = if (zh) "提供商标识 ID（小写字母开头，建后不可改，如 deepseek）" else "Provider ID (e.g. deepseek)"
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Txt(value = if (zh) "API 协议" else "API Protocol", style = T.microBold, color = skin.sub)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("openai-completions", "openai-responses", "anthropic-messages").forEach { proto ->
+                            val on = editing.apiProtocol == proto
+                            Pill(
+                                text = protocolDisplayLabel(proto),
+                                bg = if (on) skin.btn else skin.card2,
+                                fg = if (on) skin.on else skin.sub
+                            ) { draft = editing.copy(apiProtocol = proto) }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Txt(value = if (zh) "API 地址（写到 /v1 层，中转站按文档填）" else "API Base URL", style = T.microBold, color = skin.sub)
+                    Spacer(Modifier.height(4.dp))
+                    WarmInput(
+                        value = editing.baseUrl,
+                        onValueChange = { draft = editing.copy(baseUrl = it) },
+                        placeholder = "https://api.openai.com/v1"
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Txt(value = if (zh) "API 密钥（仅本机加密存储）" else "API Key (encrypted locally)", style = T.microBold, color = skin.sub)
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            WarmInput(
+                                value = editing.apiKey,
+                                onValueChange = { draft = editing.copy(apiKey = it) },
+                                placeholder = if (editing.hasExistingKey) {
+                                    if (zh) "留空 = 保持已存密钥 (${editing.maskedKey})" else "Blank keeps saved key"
+                                } else {
+                                    if (zh) "粘贴 API Key（本地 Ollama 可留空）" else "Paste API Key"
+                                },
+                                visualTransformation = if (showKeyPlain) VisualTransformation.None else PasswordVisualTransformation()
+                            )
+                        }
+                        OutlineBtn(if (showKeyPlain) (if (zh) "隐藏" else "Hide") else (if (zh) "显示" else "Show"), height = 42.dp) {
+                            showKeyPlain = !showKeyPlain
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlineBtn(
+                            text = if (testing) (if (zh) "检测中…" else "Testing…") else (if (zh) "测试连接" else "Test Connection"),
+                            modifier = Modifier.weight(1f),
+                            height = 36.dp
+                        ) { if (!testing) runProbe(openPicker = false) }
+                        SolidBtn(
+                            text = if (testing) (if (zh) "拉取中…" else "Fetching…") else (if (zh) "获取可用模型" else "Fetch Models"),
+                            modifier = Modifier.weight(1.2f),
+                            height = 36.dp,
+                            enabled = !testing
+                        ) { runProbe(openPicker = true) }
+                    }
+                    if (testOkCount != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(skin.ok.copy(alpha = 0.12f))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Txt(
+                                value = if (zh) "✓ 连通正常 · 端点报了 $testOkCount 个模型" else "✓ Connected · $testOkCount models found",
+                                style = T.microBold,
+                                color = skin.ok
+                            )
+                        }
+                    }
+                    if (testErrDetail.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(skin.bad.copy(alpha = 0.10f))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Txt(value = testErrDetail, style = T.micro, color = skin.bad)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Txt(value = if (zh) "提供商默认上下文窗口（留空默认 128K，支持 256K / 1M）" else "Default Context Window", style = T.microBold, color = skin.sub)
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            WarmInput(
+                                value = editing.defaultContextWindowText,
+                                onValueChange = { draft = editing.copy(defaultContextWindowText = it) },
+                                placeholder = "256K"
+                            )
+                        }
+                        listOf("128K", "256K", "1M").forEach { presetCap ->
+                            Pill(
+                                text = presetCap,
+                                bg = if (editing.defaultContextWindowText.equals(presetCap, true)) skin.btn else skin.card2,
+                                fg = if (editing.defaultContextWindowText.equals(presetCap, true)) skin.on else skin.sub
+                            ) { draft = editing.copy(defaultContextWindowText = presetCap) }
+                        }
+                    }
+                }
+
+                // ── Probed Models Multi-Select Picker (matching Desktop) ──────
+                val probed = probedList
+                if (probed != null) {
+                    val existingIds = remember(editing.models) { editing.models.map { it.id.lowercase() }.toSet() }
+                    val filtered = remember(probed, probeSearch) {
+                        val q = probeSearch.trim().lowercase()
+                        if (q.isBlank()) probed
+                        else probed.filter { it.id.lowercase().contains(q) || it.name.lowercase().contains(q) }
+                    }
+                    WarmCard(accentBorder = true) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Txt(
+                                value = if (zh) "选择要添加的模型 (${filtered.size}/${probed.size})" else "Select Models (${filtered.size})",
+                                style = T.capBold,
+                                color = skin.ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Pill(if (zh) "关闭" else "Close", skin.card2, skin.sub) {
+                                probedList = null
+                                probeSelected = emptySet()
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        WarmInput(
+                            value = probeSearch,
+                            onValueChange = { probeSearch = it },
+                            placeholder = if (zh) "搜索模型 ID 或名称…" else "Search models…"
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlineBtn(if (zh) "全选当前" else "Select All", height = 30.dp) {
+                                probeSelected = probeSelected + filtered.map { it.id }.filter { it.lowercase() !in existingIds }
+                            }
+                            OutlineBtn(if (zh) "取消全选" else "Clear", height = 30.dp) {
+                                probeSelected = emptySet()
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (filtered.isEmpty()) {
+                                Txt(value = if (zh) "没有匹配的模型" else "No matching models", style = T.micro, color = skin.sub)
+                            }
+                            filtered.forEach { pm ->
+                                val alreadyIn = pm.id.lowercase() in existingIds
+                                val checked = pm.id in probeSelected
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (checked) skin.accentSoft else skin.card2)
+                                        .clickable(enabled = !alreadyIn) {
+                                            probeSelected = if (checked) probeSelected - pm.id else probeSelected + pm.id
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(when {
+                                                alreadyIn -> skin.hair
+                                                checked -> skin.accent
+                                                else -> Color.Transparent
+                                            })
+                                            .border(1.dp, if (checked) skin.accent else skin.faint, RoundedCornerShape(4.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (checked || alreadyIn) {
+                                            Icon(Lu.Check, contentDescription = null, tint = skin.on, modifier = Modifier.size(11.dp))
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Txt(
+                                            value = pm.id,
+                                            style = T.mono,
+                                            color = if (alreadyIn) skin.faint else skin.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (pm.name.isNotBlank() && pm.name != pm.id) {
+                                            Txt(value = pm.name, style = T.micro, color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    if (alreadyIn) {
+                                        Txt(value = if (zh) "已添加" else "Added", style = T.micro, color = skin.faint)
+                                    } else if (pm.contextWindow > 0) {
+                                        Txt(value = ModelCap.capPretty(pm.contextWindow), style = T.micro, color = skin.sub)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SolidBtn(
+                            text = if (zh) "添加所选 (${probeSelected.size})" else "Add Selected (${probeSelected.size})",
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = probeSelected.isNotEmpty(),
+                            height = 38.dp
+                        ) {
+                            val addRows = probed.filter { it.id in probeSelected && it.id.lowercase() !in existingIds }.map { pm ->
+                                ModelRowDraft(
+                                    id = pm.id,
+                                    name = if (pm.name == pm.id) "" else pm.name,
+                                    contextWindowText = if (pm.contextWindow > 0) ModelCap.capPretty(pm.contextWindow) else "",
+                                    maxTokensText = if (pm.maxTokens > 0) ModelCap.capPretty(pm.maxTokens) else "",
+                                    inputTypes = listOf("text", "image")
+                                )
+                            }
+                            draft = editing.copy(models = editing.models + addRows)
+                            statusOk = if (zh) "已添加 ${addRows.size} 个模型，记得点底部保存" else "Added ${addRows.size} models"
+                            probedList = null
+                            probeSelected = emptySet()
+                        }
+                    }
+                }
+
+                // ── Model Directory (with expandable Desktop-parity model options) ──
+                WarmCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Txt(
+                            value = if (zh) "模型目录 (${editing.models.size})" else "Models (${editing.models.size})",
+                            style = T.capBold,
+                            color = skin.ink,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (editing.models.isNotEmpty()) {
+                            Txt(
+                                value = if (zh) "恢复默认选项" else "Reset Options",
+                                style = T.microBold,
+                                color = skin.accent,
+                                modifier = Modifier.clickable {
+                                    draft = editing.copy(
+                                        models = editing.models.map { ModelRowDraft(id = it.id, name = it.name) }
+                                    )
+                                    st.showToast(if (zh) "已重置所有模型容量与推理参数为默认" else "Reset model options")
+                                }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            WarmInput(
+                                value = manualModelId,
+                                onValueChange = { manualModelId = it },
+                                placeholder = if (zh) "手动输入模型 ID（如 gpt-5.4 / deepseek-chat）" else "Add model ID manually"
+                            )
+                        }
+                        SolidBtn(if (zh) "添加" else "Add", height = 42.dp) {
+                            val mid = manualModelId.trim()
+                            if (mid.isNotBlank()) {
+                                if (editing.models.any { it.id.equals(mid, true) }) {
+                                    statusErr = if (zh) "模型 $mid 已在列表中" else "$mid already exists"
+                                } else {
+                                    draft = editing.copy(models = editing.models + ModelRowDraft(id = mid))
+                                    manualModelId = ""
+                                    statusErr = ""
+                                }
+                            }
+                        }
+                    }
+
+                    if (editing.models.isEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Txt(
+                            value = if (zh) "还没有模型。可点上方「获取可用模型」一键拉取勾选，或直接手动输入模型 ID。"
+                            else "No models yet. Fetch available models or add manually.",
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                    } else {
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            editing.models.forEachIndexed { idx, row ->
+                                val expanded = expandedModelIdx == idx
+                                fun updateRow(transform: (ModelRowDraft) -> ModelRowDraft) {
+                                    val next = editing.models.toMutableList()
+                                    if (idx in next.indices) {
+                                        next[idx] = transform(next[idx])
+                                        draft = editing.copy(models = next)
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(skin.card2)
+                                        .border(0.75.dp, if (expanded) skin.accent.copy(0.45f) else skin.hair, RoundedCornerShape(12.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(
+                                            imageVector = if (expanded) Lu.ChevronDown else Lu.ChevronRight,
+                                            contentDescription = null,
+                                            tint = skin.sub,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clickable { expandedModelIdx = if (expanded) null else idx }
+                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { expandedModelIdx = if (expanded) null else idx }
+                                        ) {
+                                            Txt(value = row.id, style = T.mono, color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            val meta = buildList {
+                                                if (row.name.isNotBlank()) add(row.name)
+                                                if (row.contextWindowText.isNotBlank()) add("ctx ${row.contextWindowText}")
+                                                if ("image" in row.inputTypes) add(if (zh) "识图" else "Vision")
+                                                if (row.reasoningOn) add(if (zh) "推理档位" else "Reasoning")
+                                            }.joinToString(" · ")
+                                            if (meta.isNotBlank()) {
+                                                Txt(value = meta, style = T.micro, color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = Lu.X,
+                                            contentDescription = "Remove",
+                                            tint = skin.bad,
+                                            modifier = Modifier.size(16.dp).clickable {
+                                                draft = editing.copy(models = editing.models.filterIndexed { j, _ -> j != idx })
+                                                if (expandedModelIdx == idx) expandedModelIdx = null
+                                            }
+                                        )
+                                    }
+
+                                    if (expanded) {
+                                        Box(Modifier.fillMaxWidth().height(0.6.dp).background(skin.hair))
+                                        WarmInput(
+                                            value = row.id,
+                                            onValueChange = { v -> updateRow { it.copy(id = v) } },
+                                            placeholder = if (zh) "模型 ID" else "Model ID"
+                                        )
+                                        WarmInput(
+                                            value = row.name,
+                                            onValueChange = { v -> updateRow { it.copy(name = v) } },
+                                            placeholder = if (zh) "显示名称（可留空）" else "Display name (optional)"
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Column(Modifier.weight(1f)) {
+                                                Txt(value = if (zh) "上下文窗口" else "Context Window", style = T.micro, color = skin.sub)
+                                                Spacer(Modifier.height(3.dp))
+                                                WarmInput(
+                                                    value = row.contextWindowText,
+                                                    onValueChange = { v -> updateRow { it.copy(contextWindowText = v) } },
+                                                    placeholder = editing.defaultContextWindowText.ifBlank { "256K" }
+                                                )
+                                            }
+                                            Column(Modifier.weight(1f)) {
+                                                Txt(value = if (zh) "最大输出 token" else "Max Output Tokens", style = T.micro, color = skin.sub)
+                                                Spacer(Modifier.height(3.dp))
+                                                WarmInput(
+                                                    value = row.maxTokensText,
+                                                    onValueChange = { v -> updateRow { it.copy(maxTokensText = v) } },
+                                                    placeholder = "32K"
+                                                )
+                                            }
+                                        }
+                                        // Input Types (Text + Image)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Txt(value = if (zh) "输入能力：" else "Inputs:", style = T.microBold, color = skin.sub)
+                                            val hasText = "text" in row.inputTypes
+                                            val hasImage = "image" in row.inputTypes
+                                            Pill(
+                                                text = (if (hasText) "✓ " else "") + if (zh) "文本" else "Text",
+                                                bg = if (hasText) skin.accentSoft else skin.card,
+                                                fg = if (hasText) skin.accent else skin.sub
+                                            ) {
+                                                val next = if (hasText && hasImage) row.inputTypes - "text" else (row.inputTypes + "text").distinct()
+                                                updateRow { it.copy(inputTypes = next) }
+                                            }
+                                            Pill(
+                                                text = (if (hasImage) "✓ " else "") + if (zh) "图片识图" else "Vision",
+                                                bg = if (hasImage) skin.accentSoft else skin.card,
+                                                fg = if (hasImage) skin.accent else skin.sub
+                                            ) {
+                                                val next = if (hasImage) (row.inputTypes - "image").ifEmpty { listOf("text") } else (row.inputTypes + "image").distinct()
+                                                updateRow { it.copy(inputTypes = next) }
+                                            }
+                                        }
+                                        // Reasoning Effort Toggle & Level Mapping
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Txt(value = if (zh) "自定义推理强度档位" else "Custom Reasoning Efforts", style = T.microBold, color = skin.ink)
+                                                Txt(value = if (zh) "开启后可逐档配置发给接口的 reasoning_effort 参数值" else "Map UI levels to API parameter values", style = T.nano, color = skin.faint)
+                                            }
+                                            Switch(
+                                                checked = row.reasoningOn,
+                                                onCheckedChange = { on ->
+                                                    val seeded = if (on && row.reasoningEfforts.isEmpty()) {
+                                                        linkedMapOf("low" to "low", "medium" to "medium", "high" to "high")
+                                                    } else row.reasoningEfforts
+                                                    updateRow { it.copy(reasoningOn = on, reasoningEfforts = seeded) }
+                                                }
+                                            )
+                                        }
+                                        if (row.reasoningOn) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                ModelCap.BYOK_EFFORT_KEYS.forEach { lvl ->
+                                                    val active = lvl in row.reasoningEfforts
+                                                    Pill(
+                                                        text = (if (active) "✓ " else "+ ") + effortLevelLabel(lvl, zh),
+                                                        bg = if (active) skin.accentSoft else skin.card,
+                                                        fg = if (active) skin.accent else skin.sub
+                                                    ) {
+                                                        val nextMap = LinkedHashMap(row.reasoningEfforts)
+                                                        if (active) nextMap.remove(lvl) else nextMap[lvl] = if (lvl == "off") "" else lvl
+                                                        updateRow { it.copy(reasoningEfforts = nextMap) }
+                                                    }
+                                                }
+                                            }
+                                            ModelCap.BYOK_EFFORT_KEYS.filter { it in row.reasoningEfforts }.forEach { lvl ->
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Txt(
+                                                        value = effortLevelLabel(lvl, zh),
+                                                        style = T.microBold,
+                                                        color = skin.ink,
+                                                        modifier = Modifier.width(44.dp)
+                                                    )
+                                                    if (lvl == "off") {
+                                                        Txt(value = if (zh) "关闭思考（不传参数）" else "Disable reasoning", style = T.micro, color = skin.faint)
+                                                    } else {
+                                                        Box(Modifier.weight(1f)) {
+                                                            WarmInput(
+                                                                value = row.reasoningEfforts[lvl].orEmpty(),
+                                                                onValueChange = { v ->
+                                                                    val nextMap = LinkedHashMap(row.reasoningEfforts)
+                                                                    nextMap[lvl] = v
+                                                                    updateRow { it.copy(reasoningEfforts = nextMap) }
+                                                                },
+                                                                placeholder = lvl
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (statusErr.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(skin.bad.copy(alpha = 0.10f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Txt(value = statusErr, style = T.microBold, color = skin.bad)
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SolidBtn(if (zh) "保存提供商" else "Save Provider", Modifier.weight(1.3f), height = 42.dp) {
+                        saveDraft()
+                    }
+                    OutlineBtn(if (zh) "取消" else "Cancel", Modifier.weight(0.7f), height = 42.dp) {
+                        draft = null
+                        resetEditorTransient()
+                    }
+                }
+                if (!editing.isNew) {
+                    if (confirmDeleteId == editing.id) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlineBtn(if (zh) "确认删除这家提供商" else "Confirm Delete", Modifier.weight(1f), fg = skin.bad, height = 38.dp) {
+                                st.deleteByokProvider(editing.id)
+                                draft = null
+                                resetEditorTransient()
+                                st.showToast(if (zh) "已删除提供商" else "Provider deleted")
+                            }
+                            OutlineBtn(if (zh) "保留" else "Keep", height = 38.dp) { confirmDeleteId = "" }
+                        }
+                    } else {
+                        OutlineBtn(if (zh) "删除这家提供商" else "Delete Provider", Modifier.fillMaxWidth(), fg = skin.bad, height = 38.dp) {
+                            confirmDeleteId = editing.id
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    // ── Add Mode Chooser (2-step like Desktop) ────────────────────────────────
+    if (showAddModeChooser) {
+        AlertDialog(
+            onDismissRequest = { showAddModeChooser = false },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "添加模型提供商" else "Add Model Provider", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WarmCard(onClick = {
+                        showAddModeChooser = false
+                        showPresetPicker = true
+                    }) {
+                        Txt(value = if (zh) "第三方模型提供商（内置目录）" else "Preset Provider Directory", style = T.bodyBold, color = skin.ink)
+                        Spacer(Modifier.height(3.dp))
+                        Txt(
+                            value = if (zh) "从 OpenAI、Anthropic、DeepSeek、Moonshot、智谱、百炼、豆包、硅基流动、OpenRouter、Ollama 等预设中选择，只需填密钥。"
+                            else "Pick OpenAI, Anthropic, DeepSeek, OpenRouter, Ollama, etc. with prefilled endpoints.",
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                    }
+                    WarmCard(onClick = { startAddCustom() }) {
+                        Txt(value = if (zh) "自定义模型 API（中转站 / 自部署）" else "Custom API Gateway", style = T.bodyBold, color = skin.ink)
+                        Spacer(Modifier.height(3.dp))
+                        Txt(
+                            value = if (zh) "连接任意兼容 OpenAI Chat / Responses 或 Anthropic Messages 协议的中转站与私有模型接口。"
+                            else "Connect any OpenAI or Anthropic compatible gateway or self-hosted endpoint.",
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                    }
+                    WarmCard(onClick = {
+                        showAddModeChooser = false
+                        showJsonDialog = true
+                    }) {
+                        Txt(value = if (zh) "从 JSON 批量导入（兼容桌面端格式）" else "Import from JSON", style = T.bodyBold, color = skin.ink)
+                        Spacer(Modifier.height(3.dp))
+                        Txt(
+                            value = if (zh) "直接粘贴桌面端或本机导出的模型提供商 JSON，一次导入多家提供商与完整模型清单。"
+                            else "Paste exported provider JSON to bulk-import providers and model lists.",
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                    }
+                }
+            },
+            confirmButton = { OutlineBtn(if (zh) "关闭" else "Close") { showAddModeChooser = false } }
+        )
+    }
+
+    // ── Built-in Preset Directory Picker ──────────────────────────────────────
+    if (showPresetPicker) {
+        val existingIds = remember(st.byokProviders) { st.byokProviders.map { it.id }.toSet() }
+        AlertDialog(
+            onDismissRequest = { showPresetPicker = false },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "选择内置模型提供商" else "Choose Preset Provider", style = T.h2, color = skin.ink) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    st.app.byok.presetProviders.forEach { preset ->
+                        val configured = preset.id in existingIds
+                        WarmCard(onClick = { startAddFromPreset(preset) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Txt(value = preset.displayName, style = T.capBold, color = skin.ink)
+                                    Txt(value = preset.baseUrl, style = T.micro, color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (preset.hint.isNotBlank()) {
+                                        Txt(value = preset.hint, style = T.nano, color = skin.faint)
+                                    }
+                                }
+                                if (configured) {
+                                    Pill(if (zh) "已配·编辑" else "Edit", skin.ok.copy(0.14f), skin.ok)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { OutlineBtn(if (zh) "返回" else "Back") { showPresetPicker = false } }
+        )
+    }
+
+    // ── JSON Import / Export Dialog ───────────────────────────────────────────
+    if (showJsonDialog) {
+        var jsonTab by remember { mutableIntStateOf(0) } // 0 = import, 1 = export
+        var importText by remember { mutableStateOf("") }
+        var importErr by remember { mutableStateOf("") }
+        var exportIncludeKeys by remember { mutableStateOf(false) }
+        val exportedJson = remember(st.byokProviders, exportIncludeKeys) {
+            st.exportByokProvidersJson(includeKeys = exportIncludeKeys)
+        }
+        AlertDialog(
+            onDismissRequest = { showJsonDialog = false },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "模型配置 JSON 导入 / 导出" else "JSON Import / Export", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill(
+                            text = if (zh) "导入 JSON" else "Import",
+                            bg = if (jsonTab == 0) skin.btn else skin.card2,
+                            fg = if (jsonTab == 0) skin.on else skin.sub
+                        ) { jsonTab = 0; importErr = "" }
+                        Pill(
+                            text = if (zh) "导出当前配置" else "Export",
+                            bg = if (jsonTab == 1) skin.btn else skin.card2,
+                            fg = if (jsonTab == 1) skin.on else skin.sub
+                        ) { jsonTab = 1 }
+                    }
+                    if (jsonTab == 0) {
+                        Txt(
+                            value = if (zh) "支持粘贴单家提供商 JSON 或 {\"providers\":[...]} 批量配置（兼容桌面端 baseURL / api / models 对象格式）。"
+                            else "Paste a single provider or {\"providers\":[...]} JSON (Desktop-compatible).",
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                        OutlineBtn(if (zh) "从剪贴板粘贴" else "Paste from Clipboard", Modifier.fillMaxWidth(), height = 34.dp) {
+                            val clip = clipboard.getText()?.text.orEmpty()
+                            if (clip.isNotBlank()) {
+                                importText = clip
+                                importErr = ""
+                            } else {
+                                st.showToast(if (zh) "剪贴板为空" else "Clipboard is empty")
+                            }
+                        }
+                        Box(Modifier.heightIn(min = 120.dp, max = 220.dp)) {
+                            WarmInput(
+                                value = importText,
+                                onValueChange = { importText = it; importErr = "" },
+                                placeholder = "{\"providers\":[{\"id\":\"deepseek\",\"displayName\":\"DeepSeek\",\"baseURL\":\"https://api.deepseek.com/v1\",\"apiKey\":\"sk-...\",\"models\":[\"deepseek-chat\"]}]}",
+                                singleLine = false
+                            )
+                        }
+                        if (importErr.isNotBlank()) {
+                            Txt(value = importErr, style = T.micro, color = skin.bad)
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Txt(
+                                value = if (zh) "导出包含明文 API 密钥（仅用于跨设备迁移）" else "Include plaintext API keys",
+                                style = T.micro,
+                                color = skin.sub,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(checked = exportIncludeKeys, onCheckedChange = { exportIncludeKeys = it })
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState())
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(skin.card2)
+                                .padding(10.dp)
+                        ) {
+                            Txt(value = exportedJson, style = T.mono, color = skin.ink2)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (jsonTab == 0) {
+                    SolidBtn(if (zh) "立即导入" else "Import Now") {
+                        val res = st.importByokProvidersJson(importText)
+                        res.onSuccess { cnt ->
+                            showJsonDialog = false
+                            statusOk = if (zh) "已成功导入 $cnt 家模型提供商" else "Imported $cnt provider(s)"
+                            st.showToast(statusOk)
+                        }
+                        res.onFailure { e ->
+                            importErr = e.message ?: if (zh) "导入失败" else "Import failed"
+                        }
+                    }
+                } else {
+                    SolidBtn(if (zh) "复制全部 JSON" else "Copy JSON") {
+                        clipboard.setText(AnnotatedString(exportedJson))
+                        st.showToast(if (zh) "已复制模型配置 JSON 到剪贴板" else "Copied JSON to clipboard")
+                        showJsonDialog = false
+                    }
+                }
+            },
+            dismissButton = { OutlineBtn(if (zh) "取消" else "Cancel") { showJsonDialog = false } }
+        )
+    }
+}

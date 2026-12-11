@@ -1,0 +1,470 @@
+package com.dra.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.core.content.ContextCompat
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.dra.app.ui.DraTheme
+import com.dra.app.ui.LocalSkin
+import com.dra.app.ui.S
+import com.dra.app.ui.T
+import com.dra.app.ui.kit.AttachmentPickerModal
+import com.dra.app.ui.kit.BgJobSideDrawer
+import com.dra.app.ui.kit.CrashRecoveryModal
+import com.dra.app.ui.kit.FloatingMiniBrowserOverlay
+import com.dra.app.ui.kit.ImageDoodleOverlay
+import com.dra.app.ui.kit.ImageLightboxOverlay
+import com.dra.app.ui.kit.OfflineAsrDownloadModal
+import com.dra.app.ui.kit.OfflineTtsDownloadModal
+import com.dra.app.ui.kit.SubagentSideDrawer
+import com.dra.app.ui.kit.TabBar
+import com.dra.app.ui.kit.TriNodeSplashOverlay
+import com.dra.app.ui.kit.Txt
+import com.dra.app.ui.screens.*
+import com.dra.app.ui.skinOf
+import com.dra.app.vm.AppState
+import com.dra.app.vm.Route
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    private var pendingTargetSession by mutableStateOf<String?>(null)
+    private var pendingOpenPanel by mutableStateOf(false)
+    private var pendingShareText by mutableStateOf<String?>(null)
+    private var pendingShareUris by mutableStateOf<List<android.net.Uri>>(emptyList())
+    private var pendingShareNonce by mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
+        }
+        enableEdgeToEdge()
+        S.init(this)
+        handleIncomingIntent(intent)
+        setContent {
+            DraRoot(
+                pendingTargetSession = pendingTargetSession,
+                pendingOpenPanel = pendingOpenPanel,
+                onConsumeTargetSession = {
+                    pendingTargetSession = null
+                    pendingOpenPanel = false
+                },
+                pendingShareNonce = pendingShareNonce,
+                pendingShareText = pendingShareText,
+                pendingShareUris = pendingShareUris,
+                onConsumeShare = {
+                    pendingShareText = null
+                    pendingShareUris = emptyList()
+                }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val act = intent.action
+        if (act == Intent.ACTION_SEND || act == Intent.ACTION_SEND_MULTIPLE) {
+            val subj = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+            val txt = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+            val combinedText = listOf(subj, txt).filter { it.isNotBlank() }.distinct().joinToString("\n")
+            val uris = ArrayList<android.net.Uri>()
+            if (act == Intent.ACTION_SEND) {
+                @Suppress("DEPRECATION")
+                val u = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (u != null) uris.add(u)
+            } else {
+                @Suppress("DEPRECATION")
+                val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                } else {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
+                if (list != null) uris.addAll(list)
+            }
+            if (combinedText.isNotBlank() || uris.isNotEmpty()) {
+                pendingShareText = combinedText
+                pendingShareUris = uris
+                pendingShareNonce++
+                return
+            }
+        }
+        val tab = intent.getIntExtra(com.dra.app.harness.DynamicIslandBridge.EXTRA_TARGET_TAB, -1)
+        val sid = intent.getStringExtra(com.dra.app.harness.DynamicIslandBridge.EXTRA_TARGET_SESSION)
+        val expand = intent.getBooleanExtra(com.dra.app.harness.DynamicIslandBridge.EXTRA_EXPAND_PANEL, false)
+        if (expand || tab == 1) {
+            pendingOpenPanel = true
+            if (!sid.isNullOrBlank()) pendingTargetSession = sid
+        } else if (!sid.isNullOrBlank()) {
+            pendingTargetSession = sid
+        }
+    }
+}
+
+@Composable
+private fun DraRoot(
+    pendingTargetSession: String? = null,
+    pendingOpenPanel: Boolean = false,
+    onConsumeTargetSession: () -> Unit = {},
+    pendingShareNonce: Int = 0,
+    pendingShareText: String? = null,
+    pendingShareUris: List<android.net.Uri> = emptyList(),
+    onConsumeShare: () -> Unit = {}
+) {
+    val ctx = LocalContext.current
+    var appear by remember { mutableStateOf(S.appear(ctx)) }
+    var lang by remember { mutableStateOf(S.lang(ctx)) }
+    var scaleKey by remember { mutableStateOf(S.scaleKey(ctx)) }
+    val skin = skinOf(appear)
+    val st = remember { DraApp.instance.appState }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(pendingTargetSession, pendingOpenPanel) {
+        val target = pendingTargetSession?.trim().orEmpty()
+        if (pendingOpenPanel || target.isNotBlank()) {
+            st.openSessionFromIsland(sessionId = target, openPanel = pendingOpenPanel)
+            onConsumeTargetSession()
+        }
+    }
+
+    LaunchedEffect(pendingShareNonce) {
+        if (pendingShareNonce > 0 && (!pendingShareText.isNullOrBlank() || pendingShareUris.isNotEmpty())) {
+            st.handleIncomingShare(pendingShareText, pendingShareUris)
+            onConsumeShare()
+        }
+    }
+
+    val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    st.onActivityResumed()
+                    st.onAppForegroundChanged(true)
+                }
+                Lifecycle.Event.ON_START -> {
+                    st.refreshDevicePerms()
+                    st.onAppForegroundChanged(true)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    st.onAppForegroundChanged(false)
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(skin.dark) {
+        val window = (ctx as? ComponentActivity)?.window ?: return@LaunchedEffect
+        val ctrl = WindowInsetsControllerCompat(window, view)
+        ctrl.isAppearanceLightStatusBars = !skin.dark
+        ctrl.isAppearanceLightNavigationBars = !skin.dark
+    }
+
+    val safLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) st.onSafTreeSelected(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { st.importFileToWorkspaceAndKb(it, attachToComposer = true) }
+    }
+    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { st.importFileToWorkspaceAndKb(it, attachToComposer = true) }
+    }
+    val videoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { st.attachLocalVideoUri(it) }
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null) st.attachCapturedBitmap(bmp)
+    }
+    val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) cameraLauncher.launch(null)
+        else st.showToast("未授权相机权限")
+    }
+    val launchCameraSafe = {
+        val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) cameraLauncher.launch(null)
+        else cameraPermLauncher.launch(Manifest.permission.CAMERA)
+    }
+    var lastPermReqAt by remember { mutableLongStateOf(0L) }
+    var lastPermReqMode by remember { mutableStateOf("init") }
+    var lastPermReqList by remember { mutableStateOf<List<String>>(emptyList()) }
+    val runtimePermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        val elapsed = System.currentTimeMillis() - lastPermReqAt
+        st.refreshDevicePerms()
+        val denied = results.entries.filter { !it.value }.map { it.key }
+            .ifEmpty {
+                lastPermReqList.filter { p ->
+                    ContextCompat.checkSelfPermission(ctx, p) != PackageManager.PERMISSION_GRANTED
+                }
+            }
+        if (denied.isNotEmpty() && lastPermReqMode != "init") {
+            val activity = ctx as? ComponentActivity
+            val cantAskAgain = activity == null || denied.all { p ->
+                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, p)
+            }
+            if (elapsed < 700L || cantAskAgain) {
+                st.onRuntimePermsSilentOrDenied(lastPermReqMode, denied)
+            }
+        }
+    }
+
+    DisposableEffect(st) {
+        st.onRequestRuntimePerms = { perms, mode ->
+            if (perms.isNotEmpty()) {
+                lastPermReqAt = System.currentTimeMillis()
+                lastPermReqMode = mode
+                lastPermReqList = perms
+                runtimePermLauncher.launch(perms.toTypedArray())
+            }
+        }
+        st.onOpenSafPicker = { safLauncher.launch(null) }
+        onDispose {
+            st.onRequestRuntimePerms = null
+            st.onOpenSafPicker = null
+        }
+    }
+
+    LaunchedEffect(st.currentRoute) {
+        st.promptNotificationsOnFirstLaunchIfNeeded()
+    }
+
+    BackHandler(enabled = st.inspectingSubagentId != null || st.inspectingJobId != null || st.drawerOpen || st.backStack.size > 1) {
+        if (st.inspectingSubagentId != null || st.inspectingJobId != null) {
+            st.closeInspectorDrawers()
+        } else {
+            st.popBack()
+        }
+    }
+
+    LaunchedEffect(st.toastMessage) {
+        if (st.toastMessage != null) {
+            delay(2800)
+            st.toastMessage = null
+        }
+    }
+
+    DraTheme(skin = skin, lang = lang, textScale = S.scaleFactor(scaleKey)) {
+        Box(Modifier.fillMaxSize().background(skin.paper)) {
+            val route = st.currentRoute
+            val isHome = route is Route.Home
+
+            Column(Modifier.fillMaxSize().imePadding()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .let { if (isHome) it.statusBarsPadding() else it }
+                ) {
+                    AnimatedContent(
+                        targetState = route,
+                        transitionSpec = {
+                            val toSub = targetState !is Route.Home
+                            val fromSub = initialState !is Route.Home
+                            when {
+                                toSub && !fromSub ->
+                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(200)))
+                                        .togetherWith(slideOutHorizontally(tween(220)) { -it / 6 } + fadeOut(tween(140)))
+                                !toSub && fromSub ->
+                                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(200)))
+                                        .togetherWith(slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(150)))
+                                toSub && fromSub ->
+                                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(180)))
+                                        .togetherWith(fadeOut(tween(130)))
+                                else -> fadeIn(tween(170)) togetherWith fadeOut(tween(120))
+                            }
+                        },
+                        label = "route"
+                    ) { r ->
+                        when (r) {
+                            is Route.Home -> when (r.tab) {
+                                0 -> ThreadScreen(st = st, sessionId = st.currentSession().id, isHomeTab = true) { st.showAttachmentSheet = true }
+                                1 -> TaskPanelScreen(st)
+                                2 -> CapsScreen(st)
+                                else -> ProfileScreen(
+                                    st = st,
+                                    appear = appear,
+                                    onAppearChange = { appear = it; S.setAppear(ctx, it) }
+                                )
+                            }
+                            is Route.Settings -> SettingsScreen(
+                                st = st,
+                                appear = appear,
+                                scaleKey = scaleKey,
+                                onAppearChange = { appear = it; S.setAppear(ctx, it) },
+                                onLangChange = { lang = it; S.setLang(ctx, it) },
+                                onScaleChange = { scaleKey = it; S.setScaleKey(ctx, it) }
+                            )
+                            is Route.About -> AboutScreen(st)
+                            is Route.Thread -> ThreadScreen(st = st, sessionId = r.sessionId, isHomeTab = false) { st.showAttachmentSheet = true }
+                            is Route.Approval -> ApprovalScreen(st)
+                            is Route.Process -> ProcessScreen(st)
+                            is Route.Files -> FilesScreen(st) { importLauncher.launch(arrayOf("*/*")) }
+                            is Route.Preview -> PreviewScreen(st)
+                            is Route.Jobs -> JobsScreen(st)
+                            is Route.Tasks -> TasksScreen(st)
+                            is Route.Agents -> AgentsScreen(st)
+                            is Route.ToolList -> ToolListScreen(st)
+                            is Route.Market -> MarketScreen(st)
+                            is Route.Skills -> SkillsScreen(st)
+                            is Route.Mcp -> McpScreen(st)
+                            is Route.Memory -> MemoryScreen(st) { importLauncher.launch(arrayOf("*/*")) }
+                            is Route.Tier -> TierScreen(st) { safLauncher.launch(null) }
+                            is Route.Models -> ModelsScreen(st)
+                            is Route.Workspaces -> WorkspacesScreen(st) { safLauncher.launch(null) }
+                            is Route.Diag -> DiagScreen(st)
+                            is Route.GitManager -> GitManagerScreen(st, r.initialSessionId)
+                        }
+                    }
+                }
+            }
+
+            if (route is Route.Home && !st.drawerOpen) {
+                var edgeDragSum = 0f
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .width(22.dp)
+                        .align(Alignment.CenterStart)
+                        .pointerInput(route, st.drawerOpen) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { edgeDragSum = 0f },
+                                onHorizontalDrag = { _, dragAmount ->
+                                    edgeDragSum += dragAmount
+                                    if (edgeDragSum > 30f && !st.drawerOpen) {
+                                        st.drawerOpen = true
+                                    }
+                                }
+                            )
+                        }
+                )
+            }
+
+            // Floating Apple-style frosted-glass capsule bottom navigation bar (auto-hidden when keyboard opens)
+            val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            AnimatedVisibility(
+                visible = route is Route.Home && !imeOpen,
+                enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(200)),
+                exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                if (route is Route.Home) {
+                    TabBar(currentTab = route.tab, onSelect = { st.navigate(Route.Home(it)) })
+                }
+            }
+
+            AnimatedVisibility(
+                visible = st.drawerOpen,
+                enter = fadeIn(tween(180)) + slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 2 },
+                exit = fadeOut(tween(160)) + slideOutHorizontally(tween(200)) { -it / 2 }
+            ) {
+                DrawerPanel(st)
+            }
+
+            // Right-side slide-over inspector drawers (isolated from left DrawerPanel & FloatingMiniBrowserOverlay)
+            SubagentSideDrawer(st)
+            BgJobSideDrawer(st)
+
+            FloatingMiniBrowserOverlay(st)
+
+            AttachmentPickerModal(
+                st = st,
+                onPickPhotos = { photoPickerLauncher.launch(arrayOf("image/*")) },
+                onPickVideos = { videoPickerLauncher.launch(arrayOf("video/*")) },
+                onTakePhoto = { launchCameraSafe() },
+                onPickFiles = { importLauncher.launch(arrayOf("*/*")) }
+            )
+
+            ImageLightboxOverlay(st)
+
+            ImageDoodleOverlay(st)
+
+            CrashRecoveryModal(st)
+
+            OfflineAsrDownloadModal(st)
+
+            OfflineTtsDownloadModal(st)
+
+            PermissionPipelineModal(st)
+
+            AnimatedVisibility(
+                visible = st.toastMessage != null,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 78.dp, start = 24.dp, end = 24.dp),
+                enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(150))
+            ) {
+                val msg = st.toastMessage.orEmpty()
+                val sk = LocalSkin.current
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = sk.band,
+                    shadowElevation = 6.dp
+                ) {
+                    Txt(
+                        value = msg,
+                        style = T.capBold,
+                        color = sk.bandInk,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
+            if (showSplash) {
+                TriNodeSplashOverlay(
+                    skin = skin,
+                    onFinished = { showSplash = false }
+                )
+            }
+        }
+    }
+}

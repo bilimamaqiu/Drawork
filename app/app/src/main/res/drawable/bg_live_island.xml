@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- 透明底避免与系统通知卡片产生“框套框”双重边框，各品牌浅/深通知栏原生融合 -->
+    <solid android:color="@android:color/transparent" />
+</shape>

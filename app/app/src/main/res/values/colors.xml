@@ -1,0 +1,21 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 冷启动底色与 Compose Skin.paper 一致，避免日夜间模式跳色闪白 -->
+    <color name="win_bg">#FFFFFFFF</color>
+
+    <!-- 通知栏实时灵动岛卡片（浅色主题：暖霜白纸感 + 铜橙点缀） -->
+    <color name="island_surface">#FFFCFAF7</color>
+    <color name="island_surface_stroke">#FFE5DFD5</color>
+    <color name="island_surface_elevated">#FFF4EFE6</color>
+    <color name="island_ink">#FF191815</color>
+    <color name="island_sub">#FF6B665D</color>
+    <color name="island_accent">#FF9A5D28</color>
+    <color name="island_accent_soft">#1E9A5D28</color>
+    <color name="island_accent_border">#3D9A5D28</color>
+    <color name="island_track">#FFE9E3D9</color>
+    <color name="island_btn_primary_bg">#FF191815</color>
+    <color name="island_btn_primary_fg">#FFFFFFFF</color>
+    <color name="island_btn_stop_bg">#18D9383A</color>
+    <color name="island_btn_stop_border">#36D9383A</color>
+    <color name="island_btn_stop_fg">#FFB82325</color>
+</resources>

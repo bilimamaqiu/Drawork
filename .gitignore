@@ -1,0 +1,15 @@
+keystore/*.jks
+keystore/*.pass
+*.keystore
+releases/*.apk
+*.apk
+*.aab
+.gradle/
+**/.gradle/
+**/build/
+**/.kotlin/
+**/.cxx/
+*.log
+local.properties
+.idea/
+*.iml

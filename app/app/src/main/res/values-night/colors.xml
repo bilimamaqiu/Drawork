@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="win_bg">#FF0E0E10</color>
+
+    <!-- 通知栏实时灵动岛卡片（深色主题：深曜石质感 + 暖铜光晕） -->
+    <color name="island_surface">#FF181A20</color>
+    <color name="island_surface_stroke">#FF2A2D36</color>
+    <color name="island_surface_elevated">#FF22252D</color>
+    <color name="island_ink">#FFF4F5F8</color>
+    <color name="island_sub">#FFA0A6B4</color>
+    <color name="island_accent">#FFE39A54</color>
+    <color name="island_accent_soft">#26E39A54</color>
+    <color name="island_accent_border">#47E39A54</color>
+    <color name="island_track">#FF2A2D36</color>
+    <color name="island_btn_primary_bg">#FFF4F5F8</color>
+    <color name="island_btn_primary_fg">#FF141518</color>
+    <color name="island_btn_stop_bg">#28F26C6D</color>
+    <color name="island_btn_stop_border">#4DF26C6D</color>
+    <color name="island_btn_stop_fg">#FFFF9697</color>
+</resources>
