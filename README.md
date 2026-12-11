@@ -1,11 +1,20 @@
-# Drawork Open
+<div align="center">
+  <img src="app/app/src/main/res/drawable-xxxhdpi/brand.png" width="112" height="112" alt="Drawork Logo" />
+  <h1>Drawork</h1>
+  <p><strong>开源纯本地自备 API 版 · Open-Source On-Device AI Agent Studio</strong></p>
+  <p>
+    <a href="README.md">中文</a> ·
+    <a href="README_EN.md">English</a> ·
+    <a href="THIRD_PARTY_NOTICES.md">第三方开源致谢 / Third-Party Notices</a>
+  </p>
+  <p>
+    <code>com.dra.app.open</code> · Apache-2.0 · Bring Your Own Key (BYOK) · <code>/multi</code> 多模型并发对比 · 52 项本地工具 · <code>arm64-v8a</code> + <code>x86_64</code>
+  </p>
+</div>
 
-> **[中文](README.md) · [English](README_EN.md) · [第三方开源致谢 / Third-Party Notices](THIRD_PARTY_NOTICES.md)**
->
-> **纯本地自备 API 的开源 Android 智能体工作站（`com.dra.app.open`）**  
-> Bring Your Own Key (BYOK) · `/multi` 多模型并发对比 · 52 项本地工具 · `arm64-v8a` + `x86_64` 完整双架构原生运行时
+---
 
-**Drawork Open** 是 Drawork 手机端的纯本地开源版本：彻底剥离官方云端账号、服务器连接、5 小时/周配额与桌面端中继耦合。**安装包冷启动直达本地会话工作区，模型请求 100% 由你自己的 API Key 直连发出**，同时完整开放多模型并发对比、完整工具目录与双 64 位嵌入式开发/语音/自动化运行环境。
+**Drawork**（开源版包名 `com.dra.app.open`）是一款把完整 AI 智能体运行时装进 Android 手机的开源本地工作站：彻底剥离官方云端账号、服务器连接、5 小时/周配额与桌面端中继耦合。**安装包冷启动直达本地会话工作区，模型请求 100% 由你自己的 API Key 直连发出**，同时完整开放多模型并发对比、完整工具目录与双 64 位嵌入式开发/语音/自动化运行环境。
 
 ---
 

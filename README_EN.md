@@ -1,11 +1,20 @@
-# Drawork Open
+<div align="center">
+  <img src="app/app/src/main/res/drawable-xxxhdpi/brand.png" width="112" height="112" alt="Drawork Logo" />
+  <h1>Drawork</h1>
+  <p><strong>Open-Source, Pure On-Device Android AI Agent Studio</strong></p>
+  <p>
+    <a href="README.md">中文</a> ·
+    <a href="README_EN.md">English</a> ·
+    <a href="THIRD_PARTY_NOTICES.md">Third-Party Notices</a>
+  </p>
+  <p>
+    <code>com.dra.app.open</code> · Apache-2.0 · Bring Your Own Key (BYOK) · <code>/multi</code> Parallel Comparison · 52 Local Tools · <code>arm64-v8a</code> + <code>x86_64</code>
+  </p>
+</div>
 
-> **[中文](README.md) · [English](README_EN.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)**
->
-> **Pure On-Device, Open-Source Android AI Agent Studio (`com.dra.app.open`)**  
-> Bring Your Own Key (BYOK) · `/multi` Parallel Model Comparison · 52 Built-in Local Tools · Full Dual-ABI Native Runtimes (`arm64-v8a` + `x86_64`)
+---
 
-**Drawork Open** is the standalone, pure local open-source edition of Drawork Mobile. All official cloud authentication, server endpoints, 5-hour/weekly quota limits, top-up views, and desktop E2EE relay coupling have been completely stripped out. **Cold launch takes you directly into the local agent workspace using 100% your own API keys**, with full multi-model parallel comparison and the complete on-device tool & runtime stack unlocked.
+**Drawork** (Open-Source Edition, package ID `com.dra.app.open`) is a standalone, pure on-device Android AI Agent workstation. All official cloud authentication, server endpoints, 5-hour/weekly quota limits, top-up views, and desktop E2EE relay coupling have been completely stripped out. **Cold launch takes you directly into the local agent workspace using 100% your own API keys**, with full multi-model parallel comparison and the complete on-device tool & runtime stack unlocked.
 
 ---
 

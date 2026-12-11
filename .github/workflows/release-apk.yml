@@ -162,7 +162,7 @@ jobs:
               "schema": 1,
               "version": ver,
               "tag": f"v{ver}",
-              "title": f"Drawork Open {ver}",
+              "title": f"Drawork {ver} (Open Edition)",
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "page": f"https://github.com/{repo}/releases/tag/v{ver}",
               "assets": assets,
@@ -217,7 +217,7 @@ jobs:
             --repo "$REPO" \
             --draft \
             $IS_PRE \
-            --title "Drawork Open ${VER}" \
+            --title "Drawork ${VER} (Open Edition)" \
             --notes-file "$NOTES_FILE"
 
           rm -f "$NOTES_FILE"
