@@ -2,14 +2,46 @@ package com.dra.app.harness
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.KeyStore
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+object ByokVaultCrypto {
+    private const val PREFIX = "v1:"
+    private const val GCM_TAG_BITS = 128
+
+    fun encrypt(key: SecretKey, plain: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val ivB64 = Base64.getEncoder().encodeToString(cipher.iv)
+        val ctB64 = Base64.getEncoder().encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
+        return "$PREFIX$ivB64:$ctB64"
+    }
+
+    fun decrypt(key: SecretKey, payload: String): String? = runCatching {
+        if (!payload.startsWith(PREFIX)) return null
+        val rest = payload.removePrefix(PREFIX)
+        val parts = rest.split(':', limit = 2)
+        if (parts.size != 2) return null
+        val iv = Base64.getDecoder().decode(parts[0])
+        val ct = Base64.getDecoder().decode(parts[1])
+        if (iv.size != 12 || ct.size < 16) return null
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        String(cipher.doFinal(ct), Charsets.UTF_8)
+    }.getOrNull()
+}
 
 // ── Model capabilities & parsing (parity with ModelProviders.jsx + ModelPicker.jsx) ─
 object ModelCap {
@@ -61,18 +93,19 @@ object ModelCap {
     )
 
     private val MULTIMODAL_MODEL_PATTERNS = listOf(
-        "gpt-4o", "chatgpt-4o", "gpt-4.1", "gpt-4.5", "gpt-5", "gpt-6", "gpt-4-turbo", "gpt-4-vision",
+        "gpt-6", "gpt-5", "gpt-4o", "chatgpt-4o", "gpt-4.1", "gpt-4.5", "gpt-4-turbo", "gpt-4-vision",
         "o1", "o3", "o4",
+        "claude-fable-5", "claude-opus-5", "claude-sonnet-5", "claude-haiku-5",
         "claude-3", "claude-4", "claude-5", "claude-sonnet-4", "claude-opus-4", "claude-haiku-4",
-        "claude-opus-5", "claude-sonnet-5", "claude-fable",
-        "gemini",
+        "claude-fable",
+        "gemini-4", "gemini",
         "deepseek-flash",
-        "qwen-vl", "qwen2-vl", "qwen2.5-vl", "qwen3-vl", "qwen3.8", "qvq", "qwen-omni",
-        "glm-4v", "glm-4.1v", "glm-4.5v", "glm-4.6v", "glm-4-vision", "glm-5",
-        "doubao-1.5-vision", "doubao-vision", "doubao-seed", "seed-1.6", "seed-1-6", "seed-2",
-        "kimi-k2.5", "kimi-k3", "kimi-latest", "moonshot-v1-8k-vision", "moonshot-v1-32k-vision", "moonshot-v1-128k-vision",
-        "hunyuan-hy4", "minimax-m3",
-        "grok-2-vision", "grok-3", "grok-4",
+        "qwen3.8", "qwen4", "qwen-vl", "qwen2-vl", "qwen2.5-vl", "qwen3-vl", "qvq", "qwen-omni",
+        "glm-5.3-flash", "glm-5v", "glm-4v", "glm-4.1v", "glm-4.5v", "glm-4.6v", "glm-4-vision", "glm-5",
+        "doubao-seed-2", "doubao-1.5-vision", "doubao-vision", "doubao-seed", "seed-1.6", "seed-1-6", "seed-2",
+        "kimi-k3", "kimi-k2.5", "kimi-latest", "moonshot-v1-8k-vision", "moonshot-v1-32k-vision", "moonshot-v1-128k-vision",
+        "hunyuan-hy4", "minimax-m4", "minimax-m3",
+        "grok-4.7", "grok-2-vision", "grok-3", "grok-4",
         "llama-4", "llama-3.2-11b-vision", "llama-3.2-90b-vision",
         "pixtral", "internvl", "minicpm-v", "step-1v", "yi-vision", "deepseek-vl",
         "vision", "multimodal", "-vl", "_vl", "vl-"
@@ -276,35 +309,231 @@ data class ByokProvider(
 }
 
 class ByokStore(ctx: Context) {
-    private val prefs: SharedPreferences = runCatching {
-        val mk = MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-        EncryptedSharedPreferences.create(
-            ctx,
-            "dra_byok_sec",
-            mk,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    private val vaultPrefs: SharedPreferences = ctx.getSharedPreferences("dra_byok_v2", Context.MODE_PRIVATE)
+    private val fallbackPrefs: SharedPreferences = ctx.getSharedPreferences("dra_byok_fallback", Context.MODE_PRIVATE)
+    private val keystoreKey: SecretKey? = runCatching { getOrCreateAesKey() }.getOrNull()
+    val usingHardwareKeystore: Boolean get() = keystoreKey != null
+
+    init {
+        migrateLegacyFallbackIfNeeded()
+    }
+
+    private fun getOrCreateAesKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "dra_byok_aes256_v1"
+        val existing = (ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        if (existing != null) return existing
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
         )
-    }.getOrElse {
-        ctx.getSharedPreferences("dra_byok_fallback", Context.MODE_PRIVATE)
+        return gen.generateKey()
+    }
+
+    private fun migrateLegacyFallbackIfNeeded() {
+        val key = keystoreKey ?: return
+        val hasNew = vaultPrefs.contains("providers_v1_enc")
+        if (!hasNew && fallbackPrefs.contains("providers_v1")) {
+            val rawProv = fallbackPrefs.getString("providers_v1", "[]").orEmpty()
+            val ed = vaultPrefs.edit()
+                .putString("providers_v1_enc", ByokVaultCrypto.encrypt(key, rawProv))
+                .putString("active_provider", fallbackPrefs.getString("active_provider", "") ?: "")
+                .putString("active_model", fallbackPrefs.getString("active_model", "") ?: "")
+                .putString("effort", fallbackPrefs.getString("effort", "") ?: "")
+                .putInt("max_tokens", fallbackPrefs.getInt("max_tokens", 0))
+                .putInt("max_context", fallbackPrefs.getInt("max_context", 0))
+            fallbackPrefs.all.forEach { (k, v) ->
+                if (k.startsWith("key_") && v is String && v.isNotBlank()) {
+                    ed.putString("key_enc_${k.removePrefix("key_")}", ByokVaultCrypto.encrypt(key, v))
+                }
+            }
+            ed.apply()
+            fallbackPrefs.edit().clear().apply()
+        }
+    }
+
+    private val prefs: SharedPreferences
+        get() = if (keystoreKey != null) vaultPrefs else fallbackPrefs
+
+    private fun readProvidersJson(): String {
+        val key = keystoreKey
+        if (key == null) return fallbackPrefs.getString("providers_v1", "[]") ?: "[]"
+        val enc = vaultPrefs.getString("providers_v1_enc", "").orEmpty()
+        if (enc.isBlank()) return "[]"
+        return ByokVaultCrypto.decrypt(key, enc) ?: "[]"
+    }
+
+    private fun writeProvidersJson(rawJson: String) {
+        val key = keystoreKey
+        if (key != null) {
+            vaultPrefs.edit().putString("providers_v1_enc", ByokVaultCrypto.encrypt(key, rawJson)).apply()
+        } else {
+            fallbackPrefs.edit().putString("providers_v1", rawJson).apply()
+        }
     }
 
     val presetProviders = listOf(
-        ByokProvider("openai", "OpenAI", "https://api.openai.com/v1", "openai-completions", "GPT-5.6 / o-series"),
-        ByokProvider("anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "anthropic-messages", "Claude 4 / Sonnet"),
-        ByokProvider("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "openai-completions", "deepseek-chat / reasoner"),
-        ByokProvider("moonshot", "Moonshot 月之暗面", "https://api.moonshot.cn/v1", "openai-completions", "kimi-k2"),
-        ByokProvider("zhipu", "智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", "openai-completions", "glm-4"),
-        ByokProvider("qwen", "阿里云百炼 Qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", "openai-completions", "qwen-max / plus"),
-        ByokProvider("doubao", "火山方舟 豆包", "https://ark.cn-beijing.volces.com/api/v3", "openai-completions", "Endpoint ID"),
-        ByokProvider("siliconflow", "硅基流动 SiliconFlow", "https://api.siliconflow.cn/v1", "openai-completions", "开源模型聚合"),
-        ByokProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai-completions", "Multi-provider"),
-        ByokProvider("ollama", "Ollama (本机/局域网)", "http://127.0.0.1:11434/v1", "openai-completions", "本地模型，免 Key"),
-        ByokProvider("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1", "openai-completions", "本地模型，免 Key")
+        ByokProvider(
+            id = "deepseek",
+            displayName = "DeepSeek",
+            baseUrl = "https://api.deepseek.com/v1",
+            apiProtocol = "openai-completions",
+            hint = "deepseek-flash (1M 视觉+思考) / deepseek-v4-pro",
+            models = listOf("deepseek-flash", "deepseek-v4-pro"),
+            defaultContextWindow = 1_048_576,
+            defaultMaxTokens = 16_384,
+            modelConfigs = mapOf(
+                "deepseek-flash" to ByokModelConfig(
+                    id = "deepseek-flash",
+                    name = "DeepSeek V4.1 Flash",
+                    contextWindow = 1_048_576,
+                    maxTokens = 16_384,
+                    inputTypes = listOf("text", "image"),
+                    reasoningOn = true,
+                    reasoningEfforts = mapOf("off" to "", "low" to "low", "medium" to "medium", "high" to "high")
+                ),
+                "deepseek-v4-pro" to ByokModelConfig(
+                    id = "deepseek-v4-pro",
+                    name = "DeepSeek V4 Pro",
+                    contextWindow = 1_048_576,
+                    maxTokens = 32_768,
+                    inputTypes = listOf("text"),
+                    reasoningOn = true
+                )
+            )
+        ),
+        ByokProvider(
+            id = "openai",
+            displayName = "OpenAI",
+            baseUrl = "https://api.openai.com/v1",
+            apiProtocol = "openai-responses",
+            hint = "gpt-6.3-astra / gpt-6.2-sol / gpt-6.1-terra / gpt-6-luna",
+            models = listOf("gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"),
+            defaultContextWindow = 400_000,
+            defaultMaxTokens = 32_768
+        ),
+        ByokProvider(
+            id = "anthropic",
+            displayName = "Anthropic Claude",
+            baseUrl = "https://api.anthropic.com/v1",
+            apiProtocol = "anthropic-messages",
+            hint = "claude-opus-5-5 / sonnet-5-5 / haiku-5-5 / fable-5-2",
+            models = listOf("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
+            defaultContextWindow = 200_000,
+            defaultMaxTokens = 32_768
+        ),
+        ByokProvider(
+            id = "gemini",
+            displayName = "Google Gemini",
+            baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+            apiProtocol = "openai-completions",
+            hint = "gemini-4-neon / gemini-4-carbon / gemini-4-hydrogen / gemini-3.8-flash",
+            models = listOf("gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-3.8-flash"),
+            defaultContextWindow = 1_048_576,
+            defaultMaxTokens = 32_768
+        ),
+        ByokProvider(
+            id = "moonshot",
+            displayName = "Moonshot Kimi 月之暗面",
+            baseUrl = "https://api.moonshot.cn/v1",
+            apiProtocol = "openai-completions",
+            hint = "kimi-k3.1-pro / kimi-k3.1-pro-highspeed / kimi-k3",
+            models = listOf("kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3"),
+            defaultContextWindow = 1_048_576,
+            defaultMaxTokens = 16_384
+        ),
+        ByokProvider(
+            id = "zhipu",
+            displayName = "智谱 GLM",
+            baseUrl = "https://open.bigmodel.cn/api/paas/v4",
+            apiProtocol = "openai-completions",
+            hint = "glm-5.3 / glm-5.3-flash / glm-5.3-flashx / glm-5v-turbo",
+            models = listOf("glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5v-turbo"),
+            defaultContextWindow = 1_048_576,
+            defaultMaxTokens = 16_384
+        ),
+        ByokProvider(
+            id = "qwen",
+            displayName = "阿里云百炼 Qwen",
+            baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            apiProtocol = "openai-completions",
+            hint = "qwen3.8-max / qwen3.8-flash / qwen3-vl-plus / qwen4-35b-a3b",
+            models = listOf("qwen3.8-max", "qwen3.8-flash", "qwen3-vl-plus", "qwen4-35b-a3b"),
+            defaultContextWindow = 1_048_576,
+            defaultMaxTokens = 16_384
+        ),
+        ByokProvider(
+            id = "minimax",
+            displayName = "MiniMax",
+            baseUrl = "https://api.minimax.chat/v1",
+            apiProtocol = "openai-completions",
+            hint = "MiniMax-M4 / MiniMax-M3.1-Flash / MiniMax-M3",
+            models = listOf("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"),
+            defaultContextWindow = 1_048_576,
+            defaultMaxTokens = 16_384
+        ),
+        ByokProvider(
+            id = "grok",
+            displayName = "xAI Grok",
+            baseUrl = "https://api.x.ai/v1",
+            apiProtocol = "openai-completions",
+            hint = "grok-4.7 / grok-4.20-0309-reasoning / grok-4.6",
+            models = listOf("grok-4.7", "grok-4.20-0309-reasoning", "grok-4.6"),
+            defaultContextWindow = 512_000,
+            defaultMaxTokens = 32_768
+        ),
+        ByokProvider(
+            id = "doubao",
+            displayName = "火山方舟 豆包",
+            baseUrl = "https://ark.cn-beijing.volces.com/api/v3",
+            apiProtocol = "openai-completions",
+            hint = "doubao-seed-2-1-pro-260915 / turbo / lite 或 Endpoint ID",
+            models = listOf("doubao-seed-2-1-pro-260915", "doubao-seed-2.1-turbo", "doubao-seed-2.1-lite"),
+            defaultContextWindow = 1_048_576,
+            defaultMaxTokens = 16_384
+        ),
+        ByokProvider(
+            id = "siliconflow",
+            displayName = "硅基流动 SiliconFlow",
+            baseUrl = "https://api.siliconflow.cn/v1",
+            apiProtocol = "openai-completions",
+            hint = "DeepSeek / Qwen / GLM 聚合端点",
+            models = listOf("deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3.8-Max"),
+            defaultContextWindow = 128_000,
+            defaultMaxTokens = 8192
+        ),
+        ByokProvider(
+            id = "openrouter",
+            displayName = "OpenRouter",
+            baseUrl = "https://openrouter.ai/api/v1",
+            apiProtocol = "openai-completions",
+            hint = "Multi-provider router (openrouter/auto)",
+            models = listOf("openrouter/auto", "anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"),
+            defaultContextWindow = 200_000,
+            defaultMaxTokens = 16_384
+        ),
+        ByokProvider(
+            id = "ollama",
+            displayName = "Ollama (本机/局域网)",
+            baseUrl = "http://127.0.0.1:11434/v1",
+            apiProtocol = "openai-completions",
+            hint = "本地模型，免 Key（点击探测器自动拉取已安装模型）"
+        ),
+        ByokProvider(
+            id = "lmstudio",
+            displayName = "LM Studio",
+            baseUrl = "http://127.0.0.1:1234/v1",
+            apiProtocol = "openai-completions",
+            hint = "本地模型，免 Key"
+        )
     )
 
     fun listProviders(): List<ByokProvider> {
-        val raw = JsonCodec.parseList(prefs.getString("providers_v1", "[]"))
+        val raw = JsonCodec.parseList(readProvidersJson())
         val saved = raw.mapNotNull { r ->
             val m = r as? Map<*, *> ?: return@mapNotNull null
             val id = HarnessCore.mapStr(m, "id")
@@ -338,7 +567,7 @@ class ByokStore(ctx: Context) {
                 baseUrl = HarnessCore.mapStr(m, "baseUrl"),
                 apiProtocol = HarnessCore.mapStr(m, "apiProtocol", "openai-completions"),
                 hint = HarnessCore.mapStr(m, "hint"),
-                apiKey = prefs.getString("key_$id", "") ?: "",
+                apiKey = readProviderKey(id),
                 models = models,
                 defaultContextWindow = HarnessCore.mapInt(m, "defaultContextWindow", 128_000),
                 defaultMaxTokens = HarnessCore.mapInt(m, "defaultMaxTokens", 8192),
@@ -374,20 +603,36 @@ class ByokStore(ctx: Context) {
         )
     }
 
+    private fun readProviderKey(id: String): String {
+        val key = keystoreKey
+        if (key == null) return fallbackPrefs.getString("key_$id", "") ?: ""
+        val enc = vaultPrefs.getString("key_enc_$id", "").orEmpty()
+        return if (enc.isNotBlank()) ByokVaultCrypto.decrypt(key, enc).orEmpty() else ""
+    }
+
+    private fun writeProviderKey(id: String, apiKey: String) {
+        val key = keystoreKey
+        if (key != null) {
+            vaultPrefs.edit().putString("key_enc_$id", ByokVaultCrypto.encrypt(key, apiKey)).apply()
+        } else {
+            fallbackPrefs.edit().putString("key_$id", apiKey).apply()
+        }
+    }
+
     fun upsertProvider(p: ByokProvider, keepExistingKeyIfBlank: Boolean = true) {
         val current = listProviders().filter { it.id != p.id }.toMutableList()
-        val finalKey = if (p.apiKey.isBlank() && keepExistingKeyIfBlank) (prefs.getString("key_${p.id}", "") ?: "") else p.apiKey.trim()
+        val finalKey = if (p.apiKey.isBlank() && keepExistingKeyIfBlank) readProviderKey(p.id) else p.apiKey.trim()
         current.add(p.copy(apiKey = finalKey))
         val serialized = current.map { serializeProvider(it) }
-        prefs.edit()
-            .putString("providers_v1", JsonCodec.write(serialized))
-            .putString("key_${p.id}", finalKey)
-            .apply()
+        writeProvidersJson(JsonCodec.write(serialized))
+        writeProviderKey(p.id, finalKey)
     }
 
     fun deleteProvider(id: String) {
         val remain = listProviders().filter { it.id != id }.map { serializeProvider(it) }
-        prefs.edit().putString("providers_v1", JsonCodec.write(remain)).remove("key_$id").apply()
+        writeProvidersJson(JsonCodec.write(remain))
+        vaultPrefs.edit().remove("key_enc_$id").apply()
+        fallbackPrefs.edit().remove("key_$id").apply()
     }
 
     fun serverCaps(): Map<String, ServerModelCap> {

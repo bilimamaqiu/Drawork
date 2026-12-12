@@ -1,24 +1,14 @@
 name: Release APK
 
-# 手动触发发版流水线：
-# 1. 运行单元测试并构建完整双架构（arm64-v8a + x86_64）APK
-# 2. 若配置了 Repository Secrets（ANDROID_KEYSTORE_BASE64 / PASSWORD / ALIAS），则使用固定发布密钥签名并验证 v1/v2/v3 签名；
-#    未配置签名 Secrets 时仅保留 Build Artifact，或允许构建未签名/Debug 安装包供测试。
-# 3. 生成 SHA256SUMS 与 update.json，先上传为 GitHub Release Draft 并核对校验后发布。
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version name matching build.gradle.kts (e.g. 0.2.1)"
+        description: "Version name matching build.gradle.kts (e.g. 0.2.2)"
         required: true
         type: string
       upload_release:
-        description: "Publish GitHub Release for tag v<version>"
-        required: false
-        default: true
-        type: boolean
-      include_debug:
-        description: "Also attach dual-ABI debug APK"
+        description: "Publish signed GitHub Release for tag v<version>"
         required: false
         default: true
         type: boolean
@@ -32,12 +22,15 @@ concurrency:
 
 jobs:
   build-and-release:
-    name: Build & Publish Drawork Open APK
+    name: Build & Publish Signed Drawork Release
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify binary provenance
+        run: bash scripts/verify-binaries.sh
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -50,149 +43,139 @@ jobs:
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
 
-      - name: Run unit tests before packaging
+      - name: Run unit tests & Lint before packaging
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+          ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
-      - name: Materialize release keystore if configured
+      - name: Materialize release keystore (fail-closed for public releases)
         id: sign
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          DO_RELEASE: ${{ inputs.upload_release }}
         run: |
           set -euo pipefail
-          if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KEYSTORE_PASS:-}" ]; then
-            STORE_PATH="$RUNNER_TEMP/drawork-open-release.jks"
-            PASS_PATH="$RUNNER_TEMP/drawork-open-release.pass"
-            umask 077
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$STORE_PATH"
-            printf '%s' "$KEYSTORE_PASS" > "$PASS_PATH"
-            umask 022
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "store=$STORE_PATH" >> "$GITHUB_OUTPUT"
-            echo "pass_file=$PASS_PATH" >> "$GITHUB_OUTPUT"
-            echo "alias=${KEYSTORE_ALIAS:-dra}" >> "$GITHUB_OUTPUT"
-          else
+          if [ -z "${KEYSTORE_B64:-}" ] || [ -z "${KEYSTORE_PASS:-}" ]; then
+            if [ "$DO_RELEASE" = "true" ]; then
+              echo "ERROR: Signing secrets ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD are required to publish a release." >&2
+              exit 1
+            fi
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::ANDROID_KEYSTORE_BASE64 not set; release APK will be unsigned unless signing secrets are provided."
+            exit 0
           fi
+          STORE_PATH="$RUNNER_TEMP/drawork-release.jks"
+          PASS_PATH="$RUNNER_TEMP/drawork-release.pass"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$STORE_PATH"
+          printf '%s' "$KEYSTORE_PASS" > "$PASS_PATH"
+          umask 022
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "store=$STORE_PATH" >> "$GITHUB_OUTPUT"
+          echo "pass_file=$PASS_PATH" >> "$GITHUB_OUTPUT"
+          echo "alias=${KEYSTORE_ALIAS:-drawork}" >> "$GITHUB_OUTPUT"
 
-      - name: Build Release & Optional Debug APKs
+      - name: Build ABI-Split Signed Release APKs
         working-directory: app
         env:
           DW_APK_STORE: ${{ steps.sign.outputs.store }}
           DW_APK_PASS_FILE: ${{ steps.sign.outputs.pass_file }}
           DW_APK_ALIAS: ${{ steps.sign.outputs.alias }}
-        run: |
-          set -euo pipefail
-          ./gradlew :app:assembleRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
-          if [ "${{ inputs.include_debug }}" = "true" ]; then
-            ./gradlew :app:assembleDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
-          fi
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Remove temporary keystore files
         if: always()
-        run: rm -f "$RUNNER_TEMP/drawork-open-release.jks" "$RUNNER_TEMP/drawork-open-release.pass"
+        run: rm -f "$RUNNER_TEMP/drawork-release.jks" "$RUNNER_TEMP/drawork-release.pass"
 
-      - name: Verify APK, generate SHA256SUMS and update.json
+      - name: Verify signatures, package split APKs, SHA256SUMS & update.json
         id: dist
         env:
           RAW_VERSION: ${{ inputs.version }}
           SIGNED: ${{ steps.sign.outputs.signed }}
-          INCLUDE_DEBUG: ${{ inputs.include_debug }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           VER="${RAW_VERSION#v}"
           mkdir -p dist
-          if [ "$SIGNED" = "true" ]; then
-            SRC_REL="app/app/build/outputs/apk/release/app-release.apk"
-            OUT_REL="drawork-open-${VER}-universal.apk"
-          else
-            SRC_REL="app/app/build/outputs/apk/release/app-release-unsigned.apk"
-            OUT_REL="drawork-open-${VER}-universal-unsigned.apk"
-          fi
-          cp "$SRC_REL" "dist/$OUT_REL"
+          REL_DIR="app/app/build/outputs/apk/release"
+          ARM_APK="Drawork-${VER}-arm64-stable.apk"
+          X86_APK="Drawork-${VER}-x86_64-stable.apk"
+          UNI_APK="Drawork-${VER}-universal-stable.apk"
 
+          cp "$REL_DIR/app-arm64-v8a-release.apk" "dist/$ARM_APK"
+          cp "$REL_DIR/app-x86_64-release.apk" "dist/$X86_APK"
+          cp "$REL_DIR/app-universal-release.apk" "dist/$UNI_APK"
+
+          CERT_SHA256=""
           APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1 || true)"
           if [ "$SIGNED" = "true" ] && [ -n "${APKSIGNER:-}" ]; then
-            "$APKSIGNER" verify -v --min-sdk-version 26 "dist/$OUT_REL"
+            for f in "dist/$ARM_APK" "dist/$X86_APK" "dist/$UNI_APK"; do
+              "$APKSIGNER" verify -v --min-sdk-version 26 --print-certs "$f"
+            done
+            CERT_SHA256="$("$APKSIGNER" verify --print-certs "dist/$ARM_APK" | sed -n 's/.*SHA-256 digest: //p' | head -n1)"
           fi
 
-          OUT_DBG=""
-          if [ "$INCLUDE_DEBUG" = "true" ]; then
-            OUT_DBG="drawork-open-${VER}-universal-debug.apk"
-            cp "app/app/build/outputs/apk/debug/app-debug.apk" "dist/$OUT_DBG"
-          fi
-
-          (
-            cd dist
-            if [ -n "$OUT_DBG" ]; then
-              sha256sum "$OUT_REL" "$OUT_DBG" > SHA256SUMS
-            else
-              sha256sum "$OUT_REL" > SHA256SUMS
-            fi
-          )
+          (cd dist && sha256sum "$ARM_APK" "$X86_APK" "$UNI_APK" > SHA256SUMS)
 
           python3 - <<PY
           import hashlib, json, os, datetime
           ver = "${VER}"
-          rel_name = "${OUT_REL}"
-          dbg_name = "${OUT_DBG}"
           repo = "${REPO}"
-          rel_path = os.path.join("dist", rel_name)
-          sha = hashlib.sha256(open(rel_path, "rb").read()).hexdigest()
-          assets = {
-              "universal": {
-                  "name": rel_name,
-                  "abis": ["arm64-v8a", "x86_64"],
-                  "size": os.path.getsize(rel_path),
-                  "sha256": sha,
-              }
-          }
-          if dbg_name:
-              dbg_path = os.path.join("dist", dbg_name)
-              assets["debug"] = {
-                  "name": dbg_name,
-                  "abis": ["arm64-v8a", "x86_64"],
-                  "size": os.path.getsize(dbg_path),
-                  "sha256": hashlib.sha256(open(dbg_path, "rb").read()).hexdigest(),
+          entries = [
+              ("arm64-v8a", "${ARM_APK}", ["arm64-v8a"]),
+              ("x86_64", "${X86_APK}", ["x86_64"]),
+              ("universal", "${UNI_APK}", ["arm64-v8a", "x86_64"]),
+          ]
+          assets = {}
+          for key, name, abis in entries:
+              p = os.path.join("dist", name)
+              assets[key] = {
+                  "name": name,
+                  "abis": abis,
+                  "size": os.path.getsize(p),
+                  "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(),
               }
           manifest = {
-              "schema": 1,
+              "schema": 2,
               "version": ver,
               "tag": f"v{ver}",
               "title": f"Drawork v{ver}",
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "page": f"https://github.com/{repo}/releases/tag/v{ver}",
+              "certSha256": "${CERT_SHA256}",
               "assets": assets,
           }
           with open("dist/update.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, ensure_ascii=False, indent=2)
           PY
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-          echo "rel_apk=$OUT_REL" >> "$GITHUB_OUTPUT"
-          echo "dbg_apk=$OUT_DBG" >> "$GITHUB_OUTPUT"
+          echo "arm_apk=$ARM_APK" >> "$GITHUB_OUTPUT"
+          echo "x86_apk=$X86_APK" >> "$GITHUB_OUTPUT"
+          echo "uni_apk=$UNI_APK" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
           cat dist/SHA256SUMS
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: drawork-open-${{ steps.dist.outputs.version }}
+          name: drawork-${{ steps.dist.outputs.version }}
           path: dist/
           retention-days: 14
 
-      - name: Publish GitHub Release (Draft-Verify-Publish)
-        if: inputs.upload_release
+      - name: Publish Signed GitHub Release
+        if: inputs.upload_release && steps.sign.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER: ${{ steps.dist.outputs.version }}
-          REL_APK: ${{ steps.dist.outputs.rel_apk }}
-          DBG_APK: ${{ steps.dist.outputs.dbg_apk }}
+          ARM_APK: ${{ steps.dist.outputs.arm_apk }}
+          X86_APK: ${{ steps.dist.outputs.x86_apk }}
+          UNI_APK: ${{ steps.dist.outputs.uni_apk }}
+          CERT: ${{ steps.dist.outputs.cert_sha256 }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -200,15 +183,16 @@ jobs:
           cat > "$NOTES_FILE" <<EOF
           ## Drawork v${VER}
 
-          ### 中文说明
-          - **端侧独立 Agent + 手机端内核**：ReAct 多步决策循环、并行子智能体调度、权限风险闸门、每轮文件快照回滚与 52 项本地工具 **100% 运行在手机端**。
-          - **核心特性**：原生支持 **CPython 3.13** + **Node.js v26 (Javet)** + **Eclipse JGit** + **Sherpa-ONNX 离线语音（SenseVoice / MeloTTS）**，完整打包 \`arm64-v8a\` + \`x86_64\` 双架构；支持 100% 自备 API（BYOK，\`AES-256-GCM\` 加密存储）与 \`/multi\` 多模型并发对比。
-          - **安装提示**：直接下载 \`${DBG_APK:-$REL_APK}\` 即可在 Android 8.0+ 真机或模拟器安装体验（\`Source code (zip/tar.gz)\` 为源码归档并非安装包），可使用 \`SHA256SUMS\` 核对文件完整性。
+          ### English Release Notes
+          - **Recommended Phone Download**: \`${ARM_APK}\` (\`arm64-v8a\`, full CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX included).
+          - **Emulator / WSA Download**: \`${X86_APK}\` (\`x86_64\`) or \`${UNI_APK}\` (universal fallback).
+          - **Security & Trust**: Formally signed release APK (\`cert SHA-256: ${CERT}\`), \`AndroidKeyStore (AES-256-GCM)\` BYOK vault, notifications-only startup permissions with pre-request rationales, irreversible action + untrusted source taint guard, and verified binary provenance (\`BINARY_PROVENANCE.md\`).
+          - **Verify Integrity**: Check \`SHA256SUMS\` before installing.
 
-          ### English Notes
-          - **On-Device Agent & On-Device Kernel**: The full ReAct execution loop, parallel named subagents, risk-gated permissions, per-turn rollback checkpoints, and 52 local tools **execute directly on your phone**.
-          - **Highlights**: Bundled **CPython 3.13** + **Node.js v26 (Javet)** + **Eclipse JGit** + **Sherpa-ONNX offline speech (SenseVoice / MeloTTS)** across both \`arm64-v8a\` and \`x86_64\`; 100% Bring Your Own Key (BYOK stored with \`AES-256-GCM\`) and unlocked \`/multi\` side-by-side model comparison.
-          - **Install Guide**: Download \`${DBG_APK:-$REL_APK}\` to install directly on Android 8.0+ phones or emulators and verify checksums with \`SHA256SUMS\`. GitHub's Source code archives are source snapshots, not installable APKs.
+          ### 中文说明
+          - **真机推荐下载**：\`${ARM_APK}\`（\`arm64-v8a\`，保留完整 CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX 本地内核与工具环境）。
+          - **模拟器 / 通用包**：\`${X86_APK}\`（\`x86_64\`）或 \`${UNI_APK}\`（双架构通用包）。
+          - **安全与体验**：正式证书签名发版（证书 SHA-256：\`${CERT}\`）、原生 \`AndroidKeyStore\` 加密存储、首次启动仅通知权限+敏感权限前先弹说明、不可逆动作与外源输入防注入硬闸、内置演示预览与脱敏 GitHub 反馈闭环。
           EOF
 
           IS_PRE=""

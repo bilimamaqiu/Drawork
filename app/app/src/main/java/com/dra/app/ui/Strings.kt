@@ -541,25 +541,25 @@ object L {
         "auto_connect" to "Connect"
     )
 
-    const val TERMS_TEXT_ZH = """Drawork Open 开源许可与使用说明
+    const val TERMS_TEXT_ZH = """Drawork 开源许可与使用说明
 
-Drawork Open 是基于 Apache-2.0 协议开源的纯本地手机端 AI 执行引擎，不内置任何官方服务端账号体系、云端配额或强制中继连接。
+Drawork 是基于 Apache-2.0 协议开源的纯本地手机端 AI Agent 与执行内核，不依赖外部云端调度。
 
 1. 开源协议
 本软件源代码遵循 Apache License 2.0 协议开放，你可以自由使用、修改、二次编译与分发，并需保留原作者版权及协议声明。
 
 2. 自备 API 与第三方模型
-本软件仅通过你自行配置或导入的第三方模型 API（OpenAI / Anthropic / DeepSeek / 本地 Ollama 等）发起推理请求；所有 API Key 均采用 Android EncryptedSharedPreferences (AES-256-GCM) 加密存储于你的设备本地。
+本软件仅通过你自行配置或导入的第三方/本地模型 API（DeepSeek / OpenAI / Anthropic / Gemini / Ollama 等）发起推理请求；所有 API Key 均采用 Android Keystore (AES-256-GCM) 加密存储于你的设备本地。
 
 3. 本地数据与隐私边界
-会话记录、记忆库、知识库、文件改动快照及内置 Python/Node/JGit 工作区数据均只保存在你的手机本地，不会向任何官方服务器上传。
+会话记录、记忆库、知识库、每轮文件改动快照及内置 Python/Node/JGit 工作区数据均只保存在你的手机本地，不会上传给任何未授权服务器。
 
 4. 免责声明
 本软件按“现状 (AS IS)”提供；大模型输出及端侧自动化动作具有概率性与系统操作风险，请在执行写入、Shell 或无障碍操控前仔细审阅与核验。"""
 
     val PRIVACY_LOCAL_BOUNDARY = listOf(
         "会话正文与耗时交付物 · 仅存于手机本机应用私有目录与选定工作区，不上云备份",
-        "API Key 与模型配置 · 本地 EncryptedSharedPreferences (AES-256-GCM) 加密保存，仅直连你填入的 Base URL",
+        "API Key 与模型配置 · 本地 Android Keystore (AES-256-GCM) 加密保存，仅直连你填入的 Base URL",
         "记忆库与压缩摘要 · 本地 JSON 持久化存储，可随时单条编辑或清除",
         "知识库与离线语音模型 · 导入文件与离线 ASR/TTS 模型完全在设备端运行，不离开当前设备"
     )

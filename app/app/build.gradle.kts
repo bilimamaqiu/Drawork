@@ -12,23 +12,33 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.2.1"
+        versionName = "0.2.2"
         versionCode = versionName!!.split('.').let { p ->
             p[0].toInt() * 10000 + (p.getOrNull(1) ?: "0").toInt() * 100 + (p.getOrNull(2) ?: "0").toInt()
         }
         resourceConfigurations += listOf("zh", "en")
-        // 开源完整包：恢复 arm64-v8a + x86_64 双 64 位架构完整原生工具运行库（CPython / Node / JGit / Sherpa-ONNX）
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    // 开源完整包：按架构拆分 APK（arm64-v8a / x86_64 / universal），每份保留完整 CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
     }
 
     signingConfigs {
         create("dra") {
-            val ks = System.getenv("DW_APK_STORE")
+            val ks = System.getenv("ANDROID_KEYSTORE_PATH") ?: System.getenv("DW_APK_STORE")
             if (!ks.isNullOrEmpty() && file(ks).exists()) {
                 storeFile = file(ks)
-                storePassword = System.getenv("DW_APK_PASS")
-                    ?: file(System.getenv("DW_APK_PASS_FILE")).readText().trim()
-                keyAlias = System.getenv("DW_APK_ALIAS") ?: "dra"
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    ?: System.getenv("DW_APK_PASS")
+                    ?: System.getenv("DW_APK_PASS_FILE")?.let { file(it).readText().trim() }
+                    ?: ""
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: System.getenv("DW_APK_ALIAS") ?: "drawork"
                 keyPassword = storePassword
             }
         }
@@ -42,7 +52,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val ks = System.getenv("DW_APK_STORE")
+            val ks = System.getenv("ANDROID_KEYSTORE_PATH") ?: System.getenv("DW_APK_STORE")
             if (!ks.isNullOrEmpty() && file(ks).exists()) signingConfig = signingConfigs.getByName("dra")
         }
         getByName("debug") { applicationIdSuffix = ".debug" }
@@ -81,7 +91,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // Embedded local runtimes (JGit + Javet Node.js v26 + CameraX / MLKit QR + Sherpa-ONNX offline ASR)

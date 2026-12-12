@@ -1,0 +1,18 @@
+name: Feature Request
+description: Propose an improvement to local tools, BYOK adapters, UI, or safety gates
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe what workflow you are trying to complete on your phone.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true

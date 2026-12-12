@@ -124,11 +124,20 @@ object CrashGuard {
             .reversed()
     }
 
+    private val SECRET_KEY_RX = Regex("""\b(sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,})\b""")
+    private val BEARER_RX = Regex("""(?i)Bearer\s+[A-Za-z0-9._-]{12,}""")
+    private val PRIVATE_DATA_PATH_RX = Regex("""/data/user/\d+/[^\s:)\]]+""")
+
+    fun sanitizeDiagnosticText(raw: String): String = raw
+        .replace(SECRET_KEY_RX, "[REDACTED_KEY]")
+        .replace(BEARER_RX, "Bearer [REDACTED]")
+        .replace(PRIVATE_DATA_PATH_RX, "<app-data>")
+
     fun buildDiagnosticBundle(ctx: Context, snap: CrashSnapshot? = null): String {
         val target = snap ?: loadPendingCrash(ctx) ?: recentCrashes(ctx).firstOrNull()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
         val gates = runCatching { TurnsLedger.recentGates(10) }.getOrDefault(emptyList())
-        return buildString {
+        val rawText = buildString {
             append("=== Drawork Android 诊断报告 ===\n")
             append("导出时间: ").append(fmt.format(Date())).append('\n')
             append("设备型号: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
@@ -148,11 +157,47 @@ object CrashGuard {
                 append("\n--- 最近工具与审批审计 ---\n")
                 gates.forEach { g ->
                     val status = if (g.ok) "ALLOW" else "DENY"
-                    append("- ").append(g.tool).append(" [").append(status).append(" / ").append(g.tier).append("] ")
-                        .append(g.act).append('\n')
+                    append("- ").append(g.tool).append(" [").append(status).append(" / ").append(g.tier)
+                    if (g.risk != "safe") append(" / ").append(g.risk)
+                    append("] ").append(g.act)
+                    if (g.note.isNotBlank()) append(" (").append(g.note.take(80)).append(')')
+                    append('\n')
                 }
             }
         }
+        return sanitizeDiagnosticText(rawText)
+    }
+
+    fun buildGitHubIssueUrl(
+        ctx: Context,
+        versionName: String,
+        snap: CrashSnapshot? = null
+    ): String {
+        val target = snap ?: loadPendingCrash(ctx) ?: recentCrashes(ctx).firstOrNull()
+        val device = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
+        val title = if (target != null) {
+            "[Bug v$versionName] ${sanitizeDiagnosticText(target.exceptionSummary).take(72)}"
+        } else {
+            "[Feedback v$versionName] "
+        }
+        val body = buildString {
+            append("### Environment\n")
+            append("- **Drawork Version**: `").append(versionName).append("`\n")
+            append("- **Device**: `").append(device).append("`\n")
+            append("- **Android**: `").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")`\n")
+            append("- **ABI**: `").append(abi).append("`\n\n")
+            append("### What happened / Steps to reproduce\n")
+            append("<!-- Describe what you were doing (no API keys or personal data) -->\n\n")
+            if (target != null) {
+                append("### Sanitized Crash Summary\n```\n")
+                append(sanitizeDiagnosticText(target.exceptionSummary)).append('\n')
+                append(sanitizeDiagnosticText(target.stackTrace).take(1200)).append('\n')
+                append("```\n")
+            }
+        }
+        val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20") }
+        return "https://github.com/bilimamaqiu/Drawork/issues/new?title=${enc(title)}&body=${enc(body)}"
     }
 
     private fun toMap(s: CrashSnapshot): Map<String, Any?> = linkedMapOf(

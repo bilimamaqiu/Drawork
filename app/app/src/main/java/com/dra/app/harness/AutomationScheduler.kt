@@ -25,6 +25,7 @@ import androidx.work.WorkerParameters
 import com.dra.app.DraApp
 import com.dra.app.data.local.ChatMessage
 import com.dra.app.data.local.SessionEntry
+import com.dra.app.vm.refreshSessions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

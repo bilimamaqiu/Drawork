@@ -157,22 +157,26 @@ class PhoneControlEngine(private val ctx: Context) {
         )
     }
 
-    fun missingRuntimePermissions(): List<String> {
-        val out = ArrayList<String>()
+    /** First-launch minimal runtime permissions ONLY (Notifications on Android 13+; zero sensitive upfront prompts). */
+    fun missingBasicFirstLaunchPermissions(): List<String> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            out.add(Manifest.permission.POST_NOTIFICATIONS)
+            return listOf(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            out.add(Manifest.permission.CAMERA)
-        }
+        return emptyList()
+    }
+
+    fun missingLocationPermissions(): List<String> {
         val fineGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarseGranted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fineGranted && !coarseGranted) {
-            out.add(Manifest.permission.ACCESS_FINE_LOCATION)
-            out.add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
+        return if (!fineGranted && !coarseGranted) {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else emptyList()
+    }
+
+    fun missingMediaStoragePermissions(): List<String> {
+        val out = ArrayList<String>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
                 out.add(Manifest.permission.READ_MEDIA_IMAGES)
@@ -191,6 +195,17 @@ class PhoneControlEngine(private val ctx: Context) {
         ) {
             out.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
+        return out
+    }
+
+    fun missingRuntimePermissions(): List<String> {
+        val out = ArrayList<String>()
+        out.addAll(missingBasicFirstLaunchPermissions())
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            out.add(Manifest.permission.CAMERA)
+        }
+        out.addAll(missingLocationPermissions())
+        out.addAll(missingMediaStoragePermissions())
         return out.distinct()
     }
 

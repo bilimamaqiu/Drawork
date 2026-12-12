@@ -42,6 +42,8 @@ class VoiceStateController(
     var showTtsDownloadDialog by mutableStateOf(false)
     private var pendingAutoSpeak: Triple<String, String, Boolean>? = null
 
+    var asrInstalledMb by mutableStateOf(0.0)
+    var ttsInstalledMb by mutableStateOf(0.0)
     var playingVoiceMsgId by mutableStateOf<String?>(null)
     var playingVoiceProgress by mutableStateOf(0f)
     var speakingMsgId by mutableStateOf<String?>(null)
@@ -49,6 +51,8 @@ class VoiceStateController(
     fun refreshAsrState() {
         asrModelReady = app.offlineAsr.isModelReady()
         ttsModelReady = app.voiceTts.isOfflineModelReady()
+        asrInstalledMb = app.offlineAsr.installedSizeBytes() / (1024.0 * 1024.0)
+        ttsInstalledMb = app.voiceTts.installedSizeBytes() / (1024.0 * 1024.0)
     }
 
     fun startAsrDownload() {
@@ -83,6 +87,7 @@ class VoiceStateController(
             }
             asrDownloading = false
             asrModelReady = app.offlineAsr.isModelReady()
+            asrInstalledMb = app.offlineAsr.installedSizeBytes() / (1024.0 * 1024.0)
             if (res.isSuccess && asrModelReady) {
                 asrDownloadFraction = 1f
                 asrDownloadError = ""
@@ -109,6 +114,7 @@ class VoiceStateController(
         scope.launch {
             withContext(Dispatchers.IO) { app.offlineAsr.clearModel() }
             asrModelReady = false
+            asrInstalledMb = 0.0
             onToast("已清理离线语音识别模型缓存")
         }
     }
@@ -145,6 +151,7 @@ class VoiceStateController(
             }
             ttsDownloading = false
             ttsModelReady = app.voiceTts.isOfflineModelReady()
+            ttsInstalledMb = app.voiceTts.installedSizeBytes() / (1024.0 * 1024.0)
             if (res.isSuccess && ttsModelReady) {
                 ttsDownloadFraction = 1f
                 ttsDownloadError = ""
@@ -171,6 +178,7 @@ class VoiceStateController(
         scope.launch {
             withContext(Dispatchers.IO) { app.voiceTts.clearOfflineModel() }
             ttsModelReady = false
+            ttsInstalledMb = 0.0
             onToast("已清理离线朗读引擎缓存")
         }
     }

@@ -1,0 +1,675 @@
+package com.dra.app.vm
+
+import android.app.ActivityOptions
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.concurrent.ConcurrentHashMap
+import com.dra.app.DraApp
+import com.dra.app.data.local.AgentSpace
+import com.dra.app.data.local.ChatMessage
+import com.dra.app.data.local.CrashGuard
+import com.dra.app.data.local.CrashSnapshot
+import com.dra.app.data.local.IslandOverlayService
+import com.dra.app.data.local.LocalRunService
+import com.dra.app.data.local.SessionEntry
+import com.dra.app.data.local.SessionStats
+import com.dra.app.data.local.TurnFileChange
+import com.dra.app.harness.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+
+internal fun AppState.initialRoute(): Route = Route.Thread(resolveLandingSessionId())
+
+internal fun AppState.resolveLandingSessionId(): String {
+    val activeSessions = AppState.filterChatTabSessions(sessions)
+    val savedId = uiPrefs.getString("last_session_id", "").orEmpty()
+    if (savedId.isNotBlank() && activeSessions.any { it.id == savedId }) return savedId
+    return activeSessions.maxByOrNull { it.updatedAt }?.id
+        ?: sessions.firstOrNull { it.mode != "muse" }?.id
+        ?: "sess_welcome"
+}
+
+internal fun AppState.rememberLastSession(id: String, syncWorkspace: Boolean = false) {
+    val sess = app.sessions.get(id)
+    if (sess?.mode == "muse") {
+        activeMuseSessionId = id
+        uiPrefs.edit().putString("last_muse_session_id", id).apply()
+        return
+    }
+    currentSessionId = id
+    uiPrefs.edit().putString("last_session_id", id).apply()
+    if (syncWorkspace) {
+        if (sess != null && sess.messages.isNotEmpty() && sess.workspaceId.isNotBlank()) {
+            val exists = app.workspaces.listWorkspaces().any { it.id == sess.workspaceId }
+            if (exists && sess.workspaceId != activeWorkspace.id) {
+                app.workspaces.setActiveWorkspace(sess.workspaceId)
+                activeWorkspace = app.workspaces.activeInfo()
+                fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+            }
+        }
+    }
+}
+
+internal fun AppState.landOnLastSession() {
+    val landingId = resolveLandingSessionId()
+    rememberLastSession(landingId, syncWorkspace = true)
+    drawerOpen = false
+    backStack.clear()
+    backStack.add(Route.Home(0))
+}
+
+fun AppState.showToast(msg: String) {
+    toastMessage = msg
+}
+
+fun AppState.navigate(r: Route) {
+    drawerOpen = false
+    if (r is Route.Home) {
+        backStack.clear()
+        backStack.add(r)
+    } else if (backStack.lastOrNull() != r) {
+        backStack.add(r)
+    }
+}
+
+fun AppState.popBack(): Boolean {
+    if (drawerOpen) { drawerOpen = false; return true }
+    if (backStack.size > 1) {
+        backStack.removeAt(backStack.lastIndex)
+        return true
+    }
+    return false
+}
+
+// ── Local Model Effort & Version Info ─────────────────────────────────────
+fun AppState.effectiveCloudEffort(): String {
+    val prov = activeByokProvider()
+    val cfg = prov?.configFor(activeModelId)
+    val cur = effortLevel.trim().lowercase()
+    if (cfg != null && cfg.reasoningOn && cfg.reasoningEfforts.isNotEmpty()) {
+        return if (cur in cfg.reasoningEfforts.keys) cur
+        else cfg.reasoningEfforts.keys.firstOrNull { it != "off" } ?: "off"
+    }
+    return if (cur in setOf("off", "minimal", "low", "medium", "high", "xhigh", "max")) cur else "off"
+}
+
+fun AppState.activeEffortOptions(): List<String> {
+    val cfg = activeByokProvider()?.configFor(activeModelId)
+    if (cfg != null && cfg.reasoningOn && cfg.reasoningEfforts.isNotEmpty()) {
+        return ModelCap.BYOK_EFFORT_KEYS.filter { it in cfg.reasoningEfforts.keys }
+    }
+    return listOf("off", "low", "medium", "high")
+}
+
+fun AppState.cycleMobileEffort(): String {
+    val opts = activeEffortOptions().ifEmpty { listOf("off", "low", "medium", "high") }
+    val cur = effectiveCloudEffort()
+    val idx = opts.indexOf(cur)
+    val next = opts[(idx + 1) % opts.size]
+    saveEffort(next)
+    return next
+}
+
+fun AppState.localVersionName(): String =
+    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
+        .getOrNull()
+        .orEmpty()
+        .ifBlank { "0.2.1" }
+
+// ── Sessions ──────────────────────────────────────────────────────────────
+fun AppState.currentSession(): SessionEntry =
+    sessions.firstOrNull { it.id == currentSessionId }
+        ?: sessions.firstOrNull()
+        ?: createNewSession(openThread = false)
+
+fun AppState.refreshSessions() {
+    sessions = app.sessions.all()
+}
+
+fun AppState.openSession(id: String) {
+    rememberLastSession(id, syncWorkspace = true)
+    navigate(Route.Home(0))
+}
+
+fun AppState.updateSessionWorkspaceScope(scopeVal: String) {
+    sessionWorkspaceScope = if (scopeVal == "current") "current" else "all"
+    uiPrefs.edit().putString("sess_ws_scope", sessionWorkspaceScope).apply()
+}
+
+fun AppState.updateSessionSortMode(sortVal: String) {
+    sessionSortBy = sortVal
+    uiPrefs.edit().putString("sess_sort", sortVal).apply()
+}
+
+fun AppState.createNewSession(openThread: Boolean = true): SessionEntry {
+    val defTitle = if (com.dra.app.ui.S.lang(ctx) == "en") "New Session" else "新会话"
+    val s = app.sessions.create(
+        title = defTitle,
+        mode = "local",
+        workspaceId = activeWorkspace.id
+    )
+    refreshSessions()
+    rememberLastSession(s.id)
+    if (openThread) navigate(Route.Home(0))
+    return s
+}
+
+fun AppState.togglePinSession(id: String) {
+    app.sessions.update(id) { it.copy(pinned = !it.pinned) }
+    refreshSessions()
+}
+
+fun AppState.renameSession(id: String, title: String) {
+    if (title.isBlank()) return
+    app.sessions.update(id) { it.copy(title = title.trim()) }
+    refreshSessions()
+}
+
+fun AppState.forkSession(id: String) {
+    val forked = app.sessions.fork(id) ?: return
+    refreshSessions()
+    rememberLastSession(forked.id)
+    navigate(Route.Home(0))
+}
+
+fun AppState.archiveSession(id: String) {
+    app.sessions.update(id) { it.copy(archived = true) }
+    refreshSessions()
+    if (sessions.isEmpty()) {
+        createNewSession(openThread = false)
+    } else if (currentSessionId == id) {
+        rememberLastSession(sessions.first().id)
+    }
+}
+
+fun AppState.deleteSession(id: String) {
+    app.sessions.deleteIds(setOf(id))
+    refreshSessions()
+    if (sessions.isEmpty()) {
+        createNewSession(openThread = false)
+    } else if (currentSessionId == id) {
+        rememberLastSession(sessions.first().id)
+    }
+}
+
+// ── Local Agent Harness Turn Execution (BYOK Only) ───────────────────────
+internal fun AppState.resolveEndpointConfig(): Result<LlmEndpointConfig> {
+    val pid = activeProviderId.trim()
+    val mid = activeModelId.trim()
+    val primary = resolveEndpointConfigFor(pid, mid)
+    if (primary.isSuccess) return primary
+    // Fallback cleanly to first ready BYOK provider if saved provider was removed
+    val fallbackProv = byokProviders.firstOrNull { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+    if (fallbackProv != null) {
+        return resolveEndpointConfigFor(fallbackProv.id, fallbackProv.models.first())
+    }
+    return primary
+}
+
+internal fun AppState.resolveEndpointConfigFor(providerId: String, modelId: String): Result<LlmEndpointConfig> {
+    val pid = providerId.trim()
+    if (pid.isBlank()) {
+        val firstReady = byokProviders.firstOrNull { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+            ?: return Result.failure(IllegalStateException("请先在「设置 -> 模型与 API 导入」中添加你的 API Key 与模型。"))
+        return resolveEndpointConfigFor(firstReady.id, modelId.ifBlank { firstReady.models.first() })
+    }
+    val p = byokProviders.firstOrNull { it.id == pid }
+        ?: return Result.failure(IllegalStateException("未找到已配置的模型提供商 '$pid'，请重新选择或导入 API。"))
+    val model = modelId.ifBlank { p.models.firstOrNull().orEmpty() }
+    if (model.isBlank()) return Result.failure(IllegalStateException("请为 ${p.displayName} 选择或添加至少一个模型 ID。"))
+    val url = ByokStore.normBase(p.baseUrl) + when (p.apiProtocol) {
+        "anthropic-messages" -> ""
+        "openai-responses" -> ""
+        else -> "/chat/completions"
+    }
+    val cfg = p.configFor(model)
+    val (_, effMaxTok) = p.effectiveLimits(model)
+    val finalMaxTok = when {
+        maxTokensOverride > 0 -> maxTokensOverride
+        effMaxTok < 0 -> 0
+        else -> effMaxTok
+    }
+    return Result.success(LlmEndpointConfig(
+        url = url,
+        fallbackUrl = "",
+        apiKeyOrBearer = p.apiKey,
+        protocol = p.apiProtocol,
+        modelId = model,
+        effort = effectiveCloudEffort(),
+        maxTokens = finalMaxTok,
+        deviceId = "open",
+        reasoningEffortMap = if (cfg.reasoningOn) cfg.reasoningEfforts else emptyMap()
+    ))
+}
+
+fun AppState.modelDisplayNameFor(providerId: String, modelId: String): String {
+    val p = byokProviders.firstOrNull { it.id == providerId }
+    val cfg = p?.configFor(modelId)
+    return cfg?.name?.takeIf { it.isNotBlank() } ?: modelId.ifBlank { p?.displayName ?: providerId }
+}
+
+fun AppState.effectiveContextWindow(): Int {
+    if (maxContextOverride > 0) return maxContextOverride
+    val p = activeByokProvider()
+    if (p != null) {
+        val m = activeModelId.ifBlank { p.models.firstOrNull().orEmpty() }
+        val (ctxWin, _) = p.effectiveLimits(m)
+        if (ctxWin > 0) return ctxWin
+    }
+    return 128_000
+}
+
+fun AppState.activeModelSupportsVision(): Boolean {
+    val p = activeByokProvider()
+    val mId = activeModelId.ifBlank { p?.models?.firstOrNull().orEmpty() }
+    if (mId.isBlank()) return true
+    return p?.supportsVision(mId) ?: ModelCap.inferVisionSupport(mId, explicitVision = null)
+}
+
+fun AppState.hasReadyByokProvider(): Boolean =
+    byokProviders.any { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+
+fun AppState.isUsingPersonalByok(): Boolean =
+    activeProviderId.isNotBlank() && byokProviders.any { it.id == activeProviderId }
+
+fun AppState.activeByokProvider(): ByokProvider? =
+    byokProviders.firstOrNull { it.id == activeProviderId }
+        ?: byokProviders.firstOrNull { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+
+fun AppState.selectByokModel(providerId: String, modelId: String) {
+    val pid = providerId.trim()
+    val mid = modelId.trim()
+    if (pid.isBlank() || mid.isBlank()) return
+    activeProviderId = pid
+    activeModelId = mid
+    app.byok.setActiveSelection(pid, mid)
+}
+
+fun AppState.importByokProvidersJson(rawJson: String): Result<Int> {
+    val parsed = ByokStore.parseProvidersJson(rawJson)
+    return parsed.map { list ->
+        var count = 0
+        for (p in list) {
+            app.byok.upsertProvider(p, keepExistingKeyIfBlank = true)
+            count++
+        }
+        byokProviders = app.byok.listProviders()
+        if (activeProviderId.isBlank() || activeModelId.isBlank()) {
+            val firstReady = byokProviders.firstOrNull { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+            if (firstReady != null) selectByokModel(firstReady.id, firstReady.models.first())
+        }
+        count
+    }
+}
+
+fun AppState.exportByokProvidersJson(includeKeys: Boolean = false): String =
+    ByokStore.exportProvidersJson(byokProviders, includeKeys = includeKeys)
+
+suspend fun AppState.probeByokProviderModels(
+    baseUrl: String,
+    apiKey: String,
+    protocol: String,
+    existingProviderId: String = ""
+): Result<List<ProbedModel>> = withContext(Dispatchers.IO) {
+    val effKey = apiKey.trim().ifBlank {
+        if (existingProviderId.isNotBlank()) {
+            byokProviders.firstOrNull { it.id == existingProviderId }?.apiKey.orEmpty()
+        } else ""
+    }
+    app.byok.probeModelsRich(baseUrl, effKey, protocol)
+}
+
+fun AppState.activeModelDisplayLabel(): String {
+    val p = activeByokProvider()
+    if (p == null) {
+        return if (com.dra.app.ui.S.lang(ctx) == "en") "Add API Key" else "请导入 API"
+    }
+    val mId = activeModelId.ifBlank { p.models.firstOrNull().orEmpty() }
+    return modelDisplayNameFor(p.id, mId)
+}
+
+fun AppState.composerKey(sessionId: String?): String = sessionId?.takeIf { it.isNotBlank() } ?: "__draft__"
+
+fun AppState.composerChipsFor(sessionId: String?): List<ComposerChip> =
+    composerChipsMap[composerKey(sessionId)].orEmpty()
+
+fun AppState.hasComposerChip(sessionId: String?, kind: String): Boolean =
+    composerChipsFor(sessionId).any { it.kind == kind }
+
+fun AppState.addComposerChip(sessionId: String?, chip: ComposerChip) {
+    val k = composerKey(sessionId)
+    val cur = composerChipsMap[k].orEmpty().toMutableList()
+    if (chip.kind in setOf("goal", "plan", "compact", "models")) {
+        cur.removeAll { it.kind == chip.kind }
+        cur.add(chip)
+    } else {
+        val dup = cur.any { it.kind == chip.kind && it.value == chip.value && it.label == chip.label }
+        if (!dup) cur.add(chip)
+    }
+    composerChipsMap[k] = cur
+}
+
+fun AppState.removeComposerChip(sessionId: String?, chip: ComposerChip) {
+    val k = composerKey(sessionId)
+    val next = composerChipsMap[k].orEmpty().filterNot { it == chip }
+    if (next.isEmpty()) composerChipsMap.remove(k) else composerChipsMap[k] = next
+}
+
+fun AppState.toggleComposerChip(sessionId: String?, chip: ComposerChip): Boolean {
+    val exists = hasComposerChip(sessionId, chip.kind)
+    if (exists) {
+        val k = composerKey(sessionId)
+        val next = composerChipsMap[k].orEmpty().filterNot { it.kind == chip.kind }
+        if (next.isEmpty()) composerChipsMap.remove(k) else composerChipsMap[k] = next
+    } else {
+        addComposerChip(sessionId, chip)
+    }
+    return !exists
+}
+
+fun AppState.clearComposerChips(sessionId: String?) {
+    composerChipsMap.remove(composerKey(sessionId))
+}
+
+internal fun AppState.consumeComposerTurnSpec(sessionId: String?, rawPrompt: String): Triple<String, Boolean, List<Pair<String, String>>> {
+    val k = composerKey(sessionId)
+    val chips = composerChipsMap.remove(k).orEmpty()
+    val goalMode = chips.any { it.kind == "goal" }
+    val modelsChip = chips.firstOrNull { it.kind == "models" }
+    val multiModels = AppState.parseMultiModelPairs(modelsChip?.value.orEmpty())
+
+    val prefixes = ArrayList<String>()
+    chips.forEach { chip ->
+        when (chip.kind) {
+            "file" -> if (chip.value.isNotBlank()) {
+                if (!pendingAttachments.contains(chip.value)) pendingAttachments.add(chip.value)
+                prefixes.add("【引用工作区文件：${chip.value}】")
+            }
+            "session" -> if (chip.value.isNotBlank()) prefixes.add("【引用了会话：${chip.value}】")
+            "turn" -> if (chip.value.isNotBlank()) prefixes.add("【引用了某一轮：${chip.value}】")
+            "plan" -> prefixes.add("先列一份计划，等我确认再动手。")
+            "compact" -> prefixes.add(
+                chip.value.ifBlank { "压缩一下当前上下文，把较早的内容收拢成摘要，保留结论与关键事实。" }
+            )
+        }
+    }
+    val cleanBody = rawPrompt.trim().removePrefix("/").trimStart()
+        .takeIf { rawPrompt.trim().startsWith("/") } ?: rawPrompt.trim()
+    val merged = (prefixes + listOfNotNull(cleanBody.takeIf { it.isNotBlank() })).joinToString("\n")
+    return Triple(merged, goalMode, multiModels)
+}
+
+fun AppState.createWorktreeBranchForComposer(sessionId: String?) {
+    val sid = sessionId ?: currentSessionId
+    scope.launch {
+        val wsInfo = workspaceInfoForSession(sid)
+        val dir = app.workspaces.dirForWorkspace(wsInfo.id)
+        val snap = withContext(Dispatchers.IO) {
+            app.workspaces.withScope(wsInfo.id, sid) { app.workspaces.pullSafToMirrorIfNeeded() }
+            app.runtimes.inspectGitRepo(dir)
+        }
+        if (!snap.isRepo) {
+            val initOut = gitInitForSession(sid)
+            if (!initOut.ok) {
+                showToast("没能建隔离副本：${initOut.body.take(80)}")
+                return@launch
+            }
+        }
+        val branchName = "wt-${(System.currentTimeMillis() / 1000).toString(36)}"
+        val out = gitCheckoutForSession(sid, branchName, create = true)
+        if (out.ok) {
+            showToast("已建好隔离副本分支：$branchName")
+        } else {
+            showToast("没能建隔离副本：${out.body.take(80)}")
+        }
+    }
+}
+
+fun AppState.exportTurnMarkdownForComposer(sessionId: String?) {
+    val sid = sessionId ?: currentSessionId
+    val sess = app.sessions.get(sid)
+    if (sess == null || sess.messages.isEmpty()) {
+        showToast("当前会话还没有可导出的对话")
+        return
+    }
+    val lastAssistantIdx = sess.messages.indexOfLast { it.role == "assistant" }
+    val userBefore = if (lastAssistantIdx > 0) {
+        sess.messages.subList(0, lastAssistantIdx).lastOrNull { it.role == "user" }
+    } else null
+    val lastAssistant = if (lastAssistantIdx >= 0) sess.messages[lastAssistantIdx] else null
+    val md = buildString {
+        append("# ").append(sess.title.ifBlank { "Drawork 对话导出" }).append("\n\n")
+        if (userBefore != null && lastAssistant != null) {
+            append("## 提问\n\n").append(userBefore.content).append("\n\n")
+            append("## 回答\n\n").append(lastAssistant.content).append("\n")
+        } else {
+            sess.messages.forEach { m ->
+                val roleLabel = if (m.role == "user") "用户" else "助手"
+                append("## ").append(roleLabel).append("\n\n").append(m.content).append("\n\n")
+            }
+        }
+    }
+    scope.launch {
+        val relPath = withContext(Dispatchers.IO) {
+            val wsId = sess.workspaceId.ifBlank { activeWorkspace.id }
+            val slug = HarnessCore.safeName(sess.title, "session")
+            val rel = "exports/${slug}_${System.currentTimeMillis() / 1000}.md"
+            app.workspaces.withScope(wsId, sid) {
+                app.workspaces.pullSafToMirrorIfNeeded()
+                val f = java.io.File(app.workspaces.dirForWorkspace(wsId), rel)
+                f.parentFile?.mkdirs()
+                f.writeText(md, Charsets.UTF_8)
+                app.workspaces.syncMirrorToSafSince(System.currentTimeMillis() - 2000)
+            }
+            rel
+        }
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Drawork Markdown", md))
+        fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+        showToast("已导出到工作区 $relPath 并复制到剪贴板")
+    }
+}
+
+fun AppState.sendPromptFromSessions(rawPrompt: String) {
+    val (merged, goalMode, multiModels) = consumeComposerTurnSpec(null, rawPrompt)
+    if (merged.isBlank() && pendingAttachments.isEmpty()) return
+    val s = createNewSession(openThread = true)
+    sendMessage(s.id, merged, goalMode = goalMode, multiModels = multiModels)
+}
+
+fun AppState.queueOrSendMessage(sessionId: String, rawText: String) {
+    val (merged, goalMode, multiModels) = consumeComposerTurnSpec(sessionId, rawText)
+    if (merged.isBlank() && pendingAttachments.isEmpty()) return
+    if (isSessionRunning(sessionId)) {
+        if (merged.isNotBlank() && steerActiveTurn(sessionId, merged)) {
+            return
+        }
+        val curTurns = sessionQueuedTurns[sessionId].orEmpty() + QueuedComposerTurn(merged, goalMode, multiModels)
+        sessionQueuedTurns[sessionId] = curTurns
+        sessionQueues[sessionId] = curTurns.map { it.text }
+        showToast("Queued (${curTurns.size})")
+    } else if (runningSessionIds.size >= maxConcurrentTurns) {
+        val curTurns = sessionQueuedTurns[sessionId].orEmpty() + QueuedComposerTurn(merged, goalMode, multiModels)
+        sessionQueuedTurns[sessionId] = curTurns
+        sessionQueues[sessionId] = curTurns.map { it.text }
+        if (!slotWaitQueue.contains(sessionId)) slotWaitQueue.addLast(sessionId)
+        showToast(if (com.dra.app.ui.S.lang(ctx) == "en") "Concurrency limit (${runningSessionIds.size}/$maxConcurrentTurns) — queued" else "当前并发已满 (${runningSessionIds.size}/$maxConcurrentTurns)，已自动排队")
+    } else {
+        sendMessage(sessionId, merged, goalMode = goalMode, multiModels = multiModels)
+    }
+}
+
+fun AppState.removeQueuedPrompt(sessionId: String, idx: Int) {
+    val curTurns = sessionQueuedTurns[sessionId].orEmpty().toMutableList()
+    if (idx in curTurns.indices) {
+        curTurns.removeAt(idx)
+        if (curTurns.isEmpty()) {
+            sessionQueuedTurns.remove(sessionId)
+            sessionQueues.remove(sessionId)
+            slotWaitQueue.remove(sessionId)
+        } else {
+            sessionQueuedTurns[sessionId] = curTurns
+            sessionQueues[sessionId] = curTurns.map { it.text }
+        }
+    }
+}
+
+
+fun AppState.stopTurn(sessionId: String = currentSessionId) {
+    updateLive(sessionId) { cur ->
+        val vp = cur.videoProgress
+        val nextVp = if (vp?.state == "running") {
+            vp.copy(state = "error", stageLabel = if (com.dra.app.ui.S.lang(ctx) == "en") "Stopped" else "已停止")
+        } else vp
+        cur.copy(pausedByStop = true, running = false, videoProgress = nextVp)
+    }
+    app.harness.abort(sessionId)
+    if (!anyRunning) {
+        LocalRunService.stop(ctx)
+        IslandOverlayService.hide(ctx)
+    }
+    resolveApproval(ApprovalOutcome.DENY, sessionId)
+    resolveQuestion("Cancelled", sessionId)
+}
+
+fun AppState.continuePausedTurn(sessionId: String) {
+    updateLive(sessionId) { it.copy(pausedByStop = false) }
+    val prompt = if (com.dra.app.ui.S.lang(ctx) == "en") "Please continue from where you stopped." else "请继续完成刚才中断的任务。"
+    sendMessage(sessionId, prompt)
+}
+
+fun AppState.retryFromMessage(sessionId: String, msgIdx: Int) {
+    if (isSessionRunning(sessionId)) return
+    val s = app.sessions.get(sessionId) ?: return
+    if (msgIdx !in s.messages.indices) return
+    var targetUserIdx = msgIdx
+    while (targetUserIdx >= 0 && s.messages[targetUserIdx].role != "user") targetUserIdx--
+    if (targetUserIdx < 0) return
+    val promptText = s.messages[targetUserIdx].content
+    app.sessions.update(sessionId) { cur ->
+        cur.copy(messages = cur.messages.take(targetUserIdx))
+    }
+    refreshSessions()
+    sendMessage(sessionId, promptText)
+}
+
+fun AppState.forkAtMessage(sessionId: String, msgIdx: Int) {
+    val s = app.sessions.get(sessionId) ?: return
+    val sliced = s.messages.take((msgIdx + 1).coerceAtMost(s.messages.size))
+    val forked = app.sessions.create("${s.title.take(28)} (Fork)", s.mode)
+    app.sessions.update(forked.id) { it.copy(messages = sliced, reserves = s.reserves) }
+    refreshSessions()
+    currentSessionId = forked.id
+    navigate(Route.Thread(forked.id))
+}
+
+fun AppState.toggleProcessInline() {
+    showProcessInline = !showProcessInline
+    uiPrefs.edit().putBoolean("show_process_inline", showProcessInline).apply()
+}
+
+fun AppState.toggleThinkingInline() {
+    showThinkingInline = !showThinkingInline
+    uiPrefs.edit().putBoolean("show_thinking_inline", showThinkingInline).apply()
+}
+
+fun AppState.addReserveFile(sessionId: String, name: String) {
+    app.sessions.update(sessionId) { cur ->
+        if (name in cur.reserves) cur else cur.copy(reserves = cur.reserves + name)
+    }
+    refreshSessions()
+}
+
+fun AppState.removeReserveFile(sessionId: String, name: String) {
+    app.sessions.update(sessionId) { cur -> cur.copy(reserves = cur.reserves - name) }
+    refreshSessions()
+}
+
+internal fun AppState.cleanImmediateTitle(raw: String): String {
+    val vids = HarnessCore.extractVideoUrls(raw)
+    val withoutUrls = raw.replace(Regex("""https?://\S+"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    if (withoutUrls.length >= 4) return withoutUrls.take(26)
+    if (vids.isNotEmpty()) {
+        val plat = HarnessCore.detectVideoPlatform(vids.first()).ifBlank { "视频" }
+        return if (com.dra.app.ui.S.lang(ctx) == "en") "Analyze $plat video" else "拆解 · $plat"
+    }
+    return raw.trim().take(26).ifBlank { if (com.dra.app.ui.S.lang(ctx) == "en") "New Session" else "新会话" }
+}
+
+internal fun AppState.upgradeTitleWithLlmIfNeeded(
+    sid: String,
+    endpoint: LlmEndpointConfig,
+    userText: String,
+    assistantText: String
+) {
+    val cur = app.sessions.get(sid) ?: return
+    val userTurns = cur.messages.count { it.role == "user" }
+    if (userTurns != 1 || assistantText.startsWith("Error:")) return
+    val genericPrefix = cur.title.startsWith("拆解 ·") || cur.title.startsWith("Analyze ") ||
+        cur.title == "新会话" || cur.title == "New Session" || cur.title == cleanImmediateTitle(userText)
+    if (!genericPrefix) return
+    val lang = if (com.dra.app.ui.S.lang(ctx) == "en") "English" else "简体中文"
+    scope.launch(Dispatchers.IO) {
+        val promptMsgs = listOf(
+            mapOf("role" to "system", "content" to "Generate a concise 6-14 character conversation title in $lang summarizing the user's intent. Output ONLY the title, no quotes, no punctuation."),
+            mapOf("role" to "user", "content" to "User: ${userText.take(220)}\nAssistant: ${assistantText.take(220)}")
+        )
+        val titleResp = app.gateway.streamChat(
+            endpointUrl = endpoint.url,
+            bearerOrKey = endpoint.apiKeyOrBearer,
+            protocol = endpoint.protocol,
+            modelId = endpoint.modelId,
+            messages = promptMsgs,
+            tools = emptyList(),
+            maxTokens = 32,
+            deviceId = endpoint.deviceId,
+            onTextDelta = {},
+            onReasoningDelta = {},
+            fallbackUrl = endpoint.fallbackUrl,
+            cancelKey = "title_$sid"
+        )
+        val cleaned = titleResp.content.trim()
+            .replace(Regex("""["'“”《》【】「」`#\n\r]"""), "")
+            .trim()
+            .take(24)
+        if (cleaned.length >= 2) {
+            app.sessions.update(sid) { s ->
+                val stillGeneric = s.title == cur.title
+                if (stillGeneric) s.copy(title = cleaned) else s
+            }
+            scope.launch { refreshSessions() }
+        }
+    }
+}
+

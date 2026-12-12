@@ -36,7 +36,7 @@ import com.dra.app.ui.LocalLang
 import com.dra.app.ui.LocalSkin
 import com.dra.app.ui.T
 import com.dra.app.ui.kit.*
-import com.dra.app.vm.AppState
+import com.dra.app.vm.*
 import com.dra.app.vm.Route
 import kotlinx.coroutines.launch
 
@@ -112,8 +112,8 @@ private fun providerToDraft(p: ByokProvider): ProviderDraft {
 }
 
 /**
- * Personal Model Providers (BYOK) Management Screen — full parity with Desktop `ModelProviders.jsx`,
- * plus JSON import/export & one-tap E2EE sync from paired Desktop.
+ * Personal Model Providers (BYOK) Management Screen — multi-protocol provider editor,
+ * model probing, and JSON import/export.
  */
 @Composable
 fun ModelsScreen(st: AppState) {
@@ -171,13 +171,7 @@ fun ModelsScreen(st: AppState) {
         draft = if (existing != null) {
             providerToDraft(existing)
         } else {
-            ProviderDraft(
-                id = preset.id,
-                displayName = preset.displayName,
-                baseUrl = preset.baseUrl,
-                apiProtocol = preset.apiProtocol,
-                isNew = true
-            )
+            providerToDraft(preset).copy(isNew = true)
         }
     }
 

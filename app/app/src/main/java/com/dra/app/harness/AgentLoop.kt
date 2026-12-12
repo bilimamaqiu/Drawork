@@ -71,6 +71,8 @@ interface HarnessCallbacks {
     fun onVideoProgress(progress: VideoProgressState?) {}
     fun onMissingPermission(kind: String) {}
     fun onWorkspaceFileWritten(path: String) {}
+    fun isFreeRiskPromptEnabled(): Boolean = true
+    fun ensurePreActionBackup(sessionId: String, reason: String) {}
 }
 
 data class LlmEndpointConfig(
@@ -111,6 +113,7 @@ class AgentHarness(
     private val subagents = ConcurrentHashMap<String, SubagentRecord>()
     private val subSeq = AtomicInteger(1)
     private val sessionAllowedTools = ConcurrentHashMap<String, MutableSet<String>>()
+    private val sessionUntrustedSources = ConcurrentHashMap<String, String>()
     private val approvalLock = Any()
 
     fun steerSession(sessionId: String, instruction: String): Boolean {
@@ -712,32 +715,58 @@ class AgentHarness(
         val spec = if (isMcpDynamic) null else ToolsCatalog.find(name)
         val act = if (isMcpDynamic) AccessTier.ACT_SYSTEM else (spec?.act ?: AccessTier.ACT_SYSTEM)
         val tier = cb.currentTier()
+        val normTier = AccessTier.normalize(tier)
         val allowedSet = sessionAllowedTools.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }
-        val needsAsk = AccessTier.mustAsk(name, act, tier, toolKnown = (spec != null || isMcpDynamic), args = args) && name !in allowedSet
+        val activeTaint = sessionUntrustedSources[sessionId]
+        val riskEval = AccessTier.evaluateRisk(name, act, args, activeTaint)
+
+        // FREE mode: always capture pre-action snapshot backup + audit trail for high-risk ops
+        if (normTier == AccessTier.FREE && riskEval.forceHardConfirmInGuarded) {
+            runCatching { cb.ensurePreActionBackup(sessionId, riskEval.reasons.joinToString("; ").ifBlank { name }) }
+        }
+
+        val mustAskGuarded = normTier == AccessTier.GUARDED && (
+            riskEval.forceHardConfirmInGuarded ||
+                (AccessTier.mustAsk(name, act, tier, toolKnown = (spec != null || isMcpDynamic), args = args) && name !in allowedSet)
+            )
+        val freeCountdownPrompt = normTier == AccessTier.FREE &&
+            riskEval.forceHardConfirmInGuarded &&
+            cb.isFreeRiskPromptEnabled()
+        val needsAsk = mustAskGuarded || freeCountdownPrompt
+        val riskLabel = riskEval.riskClass.name.lowercase()
+        val riskNote = riskEval.reasons.joinToString("; ")
 
         if (needsAsk) {
             val outcome = run {
+                val baseTitle = if (lang == "en") (spec?.titleEn ?: name) else (spec?.titleZh ?: name)
                 val req = PendingApproval(
                     id = "appr_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(4)}",
                     tool = name,
                     act = act,
-                    title = if (lang == "en") (spec?.titleEn ?: name) else (spec?.titleZh ?: name),
+                    title = baseTitle,
                     detail = JsonCodec.write(args),
                     paths = listOfNotNull(HarnessCore.mapStr(args, "path").takeIf { it.isNotBlank() }),
-                    previewDiff = HarnessCore.mapStr(args, "content").take(400)
+                    previewDiff = HarnessCore.mapStr(args, "content").take(400),
+                    riskClass = riskEval.riskClass,
+                    riskReasons = riskEval.reasons,
+                    taintSource = if (riskEval.taintedByUntrustedInput) activeTaint.orEmpty() else "",
+                    allowSessionBypass = !riskEval.forceHardConfirmInGuarded && !freeCountdownPrompt,
+                    countdownAutoAllowSec = if (freeCountdownPrompt) 4 else 0
                 )
                 cb.requestApproval(req)
             }
             val granted = outcome == ApprovalOutcome.ALLOW_ONCE || outcome == ApprovalOutcome.ALLOW_TOOL_SESSION
-            TurnsLedger.recordGate(name, act, tier, asked = true, ok = granted)
-            if (outcome == ApprovalOutcome.ALLOW_TOOL_SESSION) allowedSet.add(name)
+            TurnsLedger.recordGate(name, act, tier, asked = true, ok = granted, risk = riskLabel, note = riskNote)
+            if (outcome == ApprovalOutcome.ALLOW_TOOL_SESSION && !riskEval.forceHardConfirmInGuarded) {
+                allowedSet.add(name)
+            }
             if (!granted) {
                 val denied = ToolOutput(false, "$name denied by user", "User declined confirmation for tool '$name'.")
                 cb.onProcessStep(ProcessStep(stepId, denied.step, denied.body, name, done = true, ok = false, turnId = turnId))
                 return denied
             }
         } else {
-            TurnsLedger.recordGate(name, act, tier, asked = false, ok = true)
+            TurnsLedger.recordGate(name, act, tier, asked = false, ok = true, risk = riskLabel, note = riskNote)
         }
 
         // Handle MCP dynamically registered tools (`mcp__serverId__toolName`) AFTER approval gate & emergency stop check
@@ -751,6 +780,9 @@ class AgentHarness(
             val res = executeBoundedTool(name, scopedWsId, sessionId) {
                 if (parts.size == 2) mcp.callTool(parts[0], parts[1], args)
                 else ToolOutput(false, "mcp invalid tool", "Invalid MCP tool format: $name")
+            }
+            if (res.ok) {
+                AccessTier.untrustedSourceTag(name, args)?.let { tag -> sessionUntrustedSources[sessionId] = tag }
             }
             TurnsLedger.recordCall(sessionId, name, res.step)
             cb.onProcessStep(ProcessStep(stepId, res.step, res.body.take(180), name, done = true, ok = res.ok, turnId = turnId))
@@ -1003,6 +1035,11 @@ class AgentHarness(
 
         val finalOut = if (!out.ok) trySelfHealToolError(name, args, out) else out
 
+        if (finalOut.ok) {
+            AccessTier.untrustedSourceTag(name, args)?.let { tag ->
+                sessionUntrustedSources[sessionId] = tag
+            }
+        }
         TurnsLedger.recordCall(sessionId, name, finalOut.step)
         cb.onProcessStep(ProcessStep(stepId, finalOut.step, finalOut.body.take(180), name, done = true, ok = finalOut.ok, turnId = turnId))
         return finalOut

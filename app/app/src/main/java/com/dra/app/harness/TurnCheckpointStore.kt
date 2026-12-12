@@ -69,6 +69,42 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
         cp
     }
 
+    /** Pre-execution workspace snapshot used when FREE mode executes potentially destructive/untrusted actions. */
+    fun savePreActionWorkspaceSnapshot(
+        snapshotId: String,
+        sessionId: String,
+        workspaceId: String,
+        workspaceRoot: File
+    ): TurnCheckpoint? = synchronized(lock) {
+        if (!workspaceRoot.isDirectory) return null
+        val skipDirs = setOf(".git", ".drawork", "node_modules", "__pycache__", ".venv", "build")
+        val entries = ArrayList<CheckpointFileEntry>()
+        val rootPathLen = workspaceRoot.absolutePath.length + 1
+        workspaceRoot.walkTopDown()
+            .onEnter { d -> d.name !in skipDirs }
+            .filter { it.isFile && it.length() in 0..256_000L }
+            .take(60)
+            .forEach { f ->
+                val rel = f.absolutePath.drop(rootPathLen).replace('\\', '/')
+                if (rel.isNotBlank()) {
+                    val content = runCatching { f.readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
+                    entries.add(CheckpointFileEntry(path = rel, existedBefore = true, beforeContent = content))
+                }
+            }
+        if (entries.isEmpty()) return null
+        val cp = TurnCheckpoint(
+            id = snapshotId,
+            sessionId = sessionId,
+            workspaceId = workspaceId.ifBlank { "default" },
+            ts = System.currentTimeMillis(),
+            files = entries,
+            rolledBack = false
+        )
+        writeCheckpoint(cp)
+        pruneOldLocked()
+        cp
+    }
+
     private fun writeCheckpoint(cp: TurnCheckpoint) {
         dir.mkdirs()
         val payload = linkedMapOf<String, Any?>(

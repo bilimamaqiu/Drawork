@@ -165,6 +165,13 @@ class VoiceTtsEngine(private val ctx: Context) {
             File(dictDir, "hmm_model.utf8").isFile
     }
 
+    fun installedSizeBytes(): Long {
+        if (!ttsDir.exists()) return 0L
+        return ttsDir.walkTopDown()
+            .filter { it.isFile && !it.name.endsWith(".part") }
+            .sumOf { it.length() }
+    }
+
     fun cancelDownload() {
         downloadCancelled.set(true)
     }

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & Usage Discussions
+    url: https://github.com/bilimamaqiu/Drawork/discussions
+    about: Ask questions, share BYOK setups, or discuss local workflows
+  - name: Security & Binary Provenance
+    url: https://github.com/bilimamaqiu/Drawork/blob/main/BINARY_PROVENANCE.md
+    about: Verify prebuilt library hashes and upstream sources

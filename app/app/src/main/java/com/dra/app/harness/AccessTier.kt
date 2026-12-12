@@ -67,7 +67,135 @@ object AccessTier {
         if (isReadOnlyControlCall(toolName, args)) return false
         return true
     }
+
+    /** External untrusted-source tools whose output can carry prompt injections. */
+    private val UNTRUSTED_NETWORK_TOOLS = setOf(
+        "web_search", "web_fetch", "page_recipes", "tech_hot",
+        "video_analyze", "video_fastlook", "download_job"
+    )
+
+    private val UNTRUSTED_DOC_EXTS = setOf(
+        ".html", ".htm", ".pdf", ".docx", ".doc", ".eml", ".ics", ".txt", ".csv"
+    )
+
+    /** Returns a human-readable untrusted source label if calling [toolName] ingests external/untrusted content. */
+    fun untrustedSourceTag(toolName: String, args: Map<String, Any?> = emptyMap()): String? {
+        if (toolName in UNTRUSTED_NETWORK_TOOLS) return toolName
+        if (toolName.startsWith("mcp__")) return toolName
+        if (toolName == "read_file" || toolName == "read_table") {
+            val path = HarnessCore.mapStr(args, "path").trim().lowercase()
+            if (path.contains("/download") || path.contains("shared_inbox") || path.startsWith("/sdcard")) {
+                return "$toolName(${HarnessCore.mapStr(args, "path").substringAfterLast('/')})"
+            }
+            if (UNTRUSTED_DOC_EXTS.any { path.endsWith(it) }) {
+                return "$toolName(${HarnessCore.mapStr(args, "path").substringAfterLast('/')})"
+            }
+        }
+        return null
+    }
+
+    private val IRREVERSIBLE_KEYWORDS = listOf(
+        "付款", "支付", "转账", "买单", "结账", "下单", "提现", "充值", "退款", "确认支付", "免密",
+        "发送", "群发", "发布", "发表", "寄出", "提交订单",
+        "删除", "清空", "销毁", "移除", "注销", "退群", "解绑",
+        "卸载", "格式化", "恢复出厂",
+        "pay", "payment", "checkout", "transfer", "withdraw", "purchase", "order", "refund",
+        "send", "publish", "post", "submit", "broadcast",
+        "delete", "remove", "erase", "wipe", "uninstall", "destroy", "drop table"
+    )
+
+    private val PAYMENT_OR_SYSTEM_PACKAGES = setOf(
+        "com.eg.android.alipaygphone", "com.tencent.mm", "com.unionpay",
+        "com.android.packageinstaller", "com.google.android.packageinstaller",
+        "com.miui.packageinstaller"
+    )
+
+    private val DESTRUCTIVE_SHELL_RX = Regex(
+        """(^|\s|;|&|\|)(rm\s+-[a-z]*[rf]|rmdir|unlink|shred|mkfs|dd\s+if=|pm\s+uninstall|am\s+force-stop|curl\s+.*-X\s*(POST|DELETE|PUT)|wget\s+--post)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Evaluates whether a tool call executes an irreversible action or is influenced by untrusted external data. */
+    fun evaluateRisk(
+        toolName: String,
+        act: String,
+        args: Map<String, Any?>,
+        taintedSource: String?
+    ): RiskEvaluation {
+        if (isReadOnlyControlCall(toolName, args) || toolName in ASK_EXEMPT || act == ACT_FS_READ) {
+            return RiskEvaluation(RiskClass.SAFE, emptyList(), false, false)
+        }
+        val reasons = ArrayList<String>()
+        var irreversible = false
+        val argBlob = JsonCodec.write(args)
+        val argLower = argBlob.lowercase()
+
+        when (toolName) {
+            "delete_file", "remove_tool", "memory_delete", "job_kill" -> {
+                irreversible = true
+                reasons += "Destructive/removal operation ($toolName)"
+            }
+            "shell", "run_python", "run_js", "job_start" -> {
+                if (DESTRUCTIVE_SHELL_RX.containsMatchIn(argBlob) ||
+                    argLower.contains("os.remove") || argLower.contains("shutil.rmtree") ||
+                    argLower.contains("unlink(") || argLower.contains("fs.rm")
+                ) {
+                    irreversible = true
+                    reasons += "Potentially destructive command/script"
+                }
+            }
+            "computer_control", "browser_control", "quick_app_action", "desktop_recover" -> {
+                val ctrlAct = HarnessCore.mapStr(args, "action").ifBlank { HarnessCore.mapStr(args, "op") }.lowercase()
+                val textBlob = listOf(
+                    HarnessCore.mapStr(args, "text"),
+                    HarnessCore.mapStr(args, "target"),
+                    HarnessCore.mapStr(args, "label"),
+                    HarnessCore.mapStr(args, "app"),
+                    HarnessCore.mapStr(args, "package"),
+                    HarnessCore.mapStr(args, "url"),
+                    argBlob
+                ).joinToString(" ").lowercase()
+                val isMutatingUi = ctrlAct in setOf("click", "tap", "long_click", "type", "input", "paste", "press", "submit", "eval", "js", "script") ||
+                    toolName == "quick_app_action"
+                if (isMutatingUi && IRREVERSIBLE_KEYWORDS.any { textBlob.contains(it) }) {
+                    irreversible = true
+                    reasons += "Irreversible UI/app action (pay/send/delete/uninstall)"
+                }
+                if (isMutatingUi && PAYMENT_OR_SYSTEM_PACKAGES.any { textBlob.contains(it) }) {
+                    irreversible = true
+                    reasons += "Sensitive payment/system package interaction"
+                }
+            }
+        }
+
+        val untrustedDrivingControlOrShell = !taintedSource.isNullOrBlank() &&
+            (act == ACT_SHELL || act == ACT_SYSTEM || toolName == "delete_file" || toolName == "remove_tool")
+        if (untrustedDrivingControlOrShell) {
+            reasons += "External untrusted source active ($taintedSource)"
+        }
+
+        val riskClass = when {
+            irreversible -> RiskClass.IRREVERSIBLE
+            untrustedDrivingControlOrShell || act == ACT_SHELL || act == ACT_SYSTEM || act == ACT_FS_WRITE -> RiskClass.MUTATING
+            else -> RiskClass.SAFE
+        }
+        return RiskEvaluation(
+            riskClass = riskClass,
+            reasons = reasons,
+            taintedByUntrustedInput = untrustedDrivingControlOrShell,
+            forceHardConfirmInGuarded = irreversible || untrustedDrivingControlOrShell
+        )
+    }
 }
+
+enum class RiskClass { SAFE, MUTATING, IRREVERSIBLE }
+
+data class RiskEvaluation(
+    val riskClass: RiskClass,
+    val reasons: List<String>,
+    val taintedByUntrustedInput: Boolean,
+    val forceHardConfirmInGuarded: Boolean
+)
 
 enum class ApprovalOutcome {
     ALLOW_ONCE,
@@ -82,7 +210,12 @@ data class PendingApproval(
     val title: String,
     val detail: String,
     val paths: List<String> = emptyList(),
-    val previewDiff: String = ""
+    val previewDiff: String = "",
+    val riskClass: RiskClass = RiskClass.MUTATING,
+    val riskReasons: List<String> = emptyList(),
+    val taintSource: String = "",
+    val allowSessionBypass: Boolean = true,
+    val countdownAutoAllowSec: Int = 0
 )
 
 data class GateAuditEntry(
@@ -91,7 +224,9 @@ data class GateAuditEntry(
     val tier: String,
     val asked: Boolean,
     val ok: Boolean,
-    val ts: Long
+    val ts: Long,
+    val risk: String = "safe",
+    val note: String = ""
 )
 
 data class DailyUsageBar(
@@ -140,15 +275,26 @@ object TurnsLedger {
         ))
     }
 
-    fun recordGate(tool: String, act: String, tier: String, asked: Boolean, ok: Boolean) {
-        line(linkedMapOf(
+    fun recordGate(
+        tool: String,
+        act: String,
+        tier: String,
+        asked: Boolean,
+        ok: Boolean,
+        risk: String = "mutating",
+        note: String = ""
+    ) {
+        val m = linkedMapOf<String, Any?>(
             "k" to "gate",
             "tool" to tool,
             "act" to act,
             "tier" to tier,
             "asked" to asked,
-            "ok" to ok
-        ))
+            "ok" to ok,
+            "risk" to risk
+        )
+        if (note.isNotBlank()) m["note"] = note.take(180)
+        line(m)
     }
 
     fun recentGates(limit: Int = 12): List<GateAuditEntry> = synchronized(lock) {
@@ -168,7 +314,9 @@ object TurnsLedger {
                     tier = HarnessCore.mapStr(m, "tier", AccessTier.GUARDED),
                     asked = HarnessCore.mapBool(m, "asked", false),
                     ok = HarnessCore.mapBool(m, "ok", true),
-                    ts = (m["t"] as? Number)?.toLong() ?: 0L
+                    ts = (m["t"] as? Number)?.toLong() ?: 0L,
+                    risk = HarnessCore.mapStr(m, "risk", "safe"),
+                    note = HarnessCore.mapStr(m, "note")
                 )
             )
         }

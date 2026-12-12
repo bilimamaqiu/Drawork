@@ -24,7 +24,7 @@ data class GlobalKernelSettings(
 /**
  * Single source of truth for global kernel execution discipline, reply formatting directives,
  * and user-defined persistent system instructions.
- * Injected unconditionally inside `AgentHarness` for Cloud, local BYOK, Desktop-BYOK, and all Subagents
+ * Injected unconditionally inside `AgentHarness` for local BYOK providers and all Subagents
  * so switching models never drops global behavior or style rules.
  */
 class GlobalKernelConfig(ctx: Context) {
@@ -64,7 +64,7 @@ class GlobalKernelConfig(ctx: Context) {
             lang: String,
             isSubagent: Boolean = false
         ): String = buildString {
-            append("[GLOBAL KERNEL DIRECTIVE — ACTIVE ACROSS ALL MODELS (CLOUD / BYOK / SUBAGENTS)]\n")
+            append("[GLOBAL KERNEL DIRECTIVE — ACTIVE ACROSS ALL MODELS (ON-DEVICE / BYOK / SUBAGENTS)]\n")
             if (cfg.conciseActionFirst) {
                 if (lang == "en") {
                     append("- ACTION-FIRST, ZERO FLUFF: Never open with greetings, apologies, filler, or repeating the user's request. Execute tools directly, solve the task end-to-end, and report concrete outcomes, numbers, and file paths concisely.\n")

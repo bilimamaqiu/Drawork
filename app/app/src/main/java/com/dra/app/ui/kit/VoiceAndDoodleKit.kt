@@ -67,7 +67,7 @@ import com.dra.app.harness.VoiceAudioCodec
 import com.dra.app.ui.LocalLang
 import com.dra.app.ui.LocalSkin
 import com.dra.app.ui.T
-import com.dra.app.vm.AppState
+import com.dra.app.vm.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -1376,9 +1376,14 @@ fun CrashRecoveryModal(st: AppState) {
             }
         },
         confirmButton = {
-            SolidBtn(if (zh) "复制诊断包" else "Copy Diagnostics") {
-                st.copyCrashDiagnostics(crash)
-                st.dismissPendingCrash()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlineBtn(if (zh) "GitHub 反馈" else "Report Issue") {
+                    st.openGitHubFeedbackIssue(crash)
+                }
+                SolidBtn(if (zh) "复制诊断包" else "Copy") {
+                    st.copyCrashDiagnostics(crash)
+                    st.dismissPendingCrash()
+                }
             }
         },
         dismissButton = {

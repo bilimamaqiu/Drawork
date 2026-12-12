@@ -1,0 +1,754 @@
+package com.dra.app.vm
+
+import android.app.ActivityOptions
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.concurrent.ConcurrentHashMap
+import com.dra.app.DraApp
+import com.dra.app.data.local.AgentSpace
+import com.dra.app.data.local.ChatMessage
+import com.dra.app.data.local.CrashGuard
+import com.dra.app.data.local.CrashSnapshot
+import com.dra.app.data.local.IslandOverlayService
+import com.dra.app.data.local.LocalRunService
+import com.dra.app.data.local.SessionEntry
+import com.dra.app.data.local.SessionStats
+import com.dra.app.data.local.TurnFileChange
+import com.dra.app.harness.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+
+fun AppState.sendMessage(
+    sessionId: String,
+    rawText: String,
+    goalMode: Boolean = false,
+    multiModels: List<Pair<String, String>> = emptyList(),
+    existingUserMsgId: String? = null
+) {
+    val text = rawText.trim()
+    val attaches = if (existingUserMsgId == null) pendingAttachments.toList() else emptyList()
+    if ((text.isBlank() && attaches.isEmpty()) || isSessionRunning(sessionId)) return
+
+    val sid = sessionId
+    EmergencyStopOverlay.resetFlag()
+    rememberLastSession(sid)
+    val sessCur = app.sessions.get(sid)
+    val reservesList = sessCur?.reserves.orEmpty()
+    val targetWsId = sessCur?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
+    if (existingUserMsgId == null) pendingAttachments.clear()
+
+    val displayBody = text.ifBlank {
+        if (attaches.all { isImageAttachment(it) }) "请查看并分析我发送的图片" else "请处理我发送的附件"
+    }
+    val existingMsg = existingUserMsgId?.let { id -> sessCur?.messages?.firstOrNull { it.id == id } }
+    val finalPrompt = existingMsg?.content ?: buildString {
+        append(displayBody)
+        if (attaches.isNotEmpty()) {
+            append("\n\n[Attached files: ").append(attaches.joinToString(", ")).append("]")
+        }
+        if (reservesList.isNotEmpty()) {
+            append("\n[Working reserves in workspace: ").append(reservesList.joinToString(", ")).append("]")
+        }
+    }
+    val userMsg = existingMsg ?: ChatMessage("m_${System.currentTimeMillis()}", "user", finalPrompt)
+    val isMuseTarget = sessCur?.mode == "muse"
+    val isMultiTurn = multiModels.size >= 2
+    if (existingMsg == null) {
+        app.sessions.update(sid) { cur ->
+            val newTitle = if (cur.messages.isEmpty()) cleanImmediateTitle(displayBody) else cur.title
+            val wsId = if (cur.messages.isEmpty()) activeWorkspace.id else cur.workspaceId
+            val nextMode = if (cur.mode == "muse" || isMuseTarget) "muse" else "local"
+            cur.copy(title = newTitle, mode = nextMode, workspaceId = wsId, messages = cur.messages + userMsg)
+        }
+        refreshSessions()
+    }
+
+    val epRes = if (isMultiTurn) null else resolveEndpointConfig()
+    if (epRes != null && epRes.isFailure) {
+        val errTxt = epRes.exceptionOrNull()?.message ?: "请先导入个人 API Key 后再发起对话。"
+        val botMsg = ChatMessage("e_${System.currentTimeMillis()}", "assistant", errTxt)
+        app.sessions.update(sid) { it.copy(messages = it.messages + botMsg) }
+        refreshSessions()
+        return
+    }
+    val endpoint = epRes?.getOrNull() ?: resolveEndpointConfigFor(
+        multiModels.first().first,
+        multiModels.first().second
+    ).getOrElse {
+        LlmEndpointConfig(
+            url = "",
+            fallbackUrl = "",
+            apiKeyOrBearer = "",
+            protocol = "openai-completions",
+            modelId = "",
+            effort = effortLevel,
+            maxTokens = 8192,
+            deviceId = ""
+        )
+    }
+    val turnId = "turn_${System.currentTimeMillis()}_${(Math.random() * 9000 + 1000).toInt()}"
+    val detectedVideos = HarnessCore.extractVideoUrls(text)
+    val hasLocalVideoAttachment = Regex("""\.(?:mp4|mov|mkv|webm|m4v|3gp|avi|flv)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
+        com.dra.app.ui.kit.parseUserPromptParts(text).attachedFiles.any { isVideoAttachment(it) }
+    val initialVideoProgress = if (detectedVideos.isNotEmpty()) {
+        val vUrl = detectedVideos.first()
+        val plat = HarnessCore.detectVideoPlatform(vUrl)
+        VideoProgressState(vUrl, plat, "正在识别链接并直连抓取…", 14, emptyList(), "running", System.currentTimeMillis())
+    } else null
+    updateLive(sid) {
+        SessionLiveState(
+            running = true,
+            pausedByStop = false,
+            runStartedAt = System.currentTimeMillis(),
+            streamingText = "",
+            streamingReasoning = "",
+            currentTurnId = turnId,
+            currentTurnSteps = emptyList(),
+            videoFastLook = null,
+            videoProgress = initialVideoProgress
+        )
+    }
+
+    if (detectedVideos.isNotEmpty()) {
+        val vUrl = detectedVideos.first()
+        scope.launch {
+            val fl = withContext(Dispatchers.IO) { app.net.fastLookVideo(vUrl) }
+            if (fl.ok) {
+                updateLive(sid) { cur ->
+                    val nextVp = if (cur.videoProgress?.state == "running" && cur.videoProgress.pct < 35) {
+                        cur.videoProgress.copy(
+                            stageLabel = "已获得快速看，正在提取字幕并本地拆解…",
+                            pct = 32,
+                            stagesDone = listOf("识别链接与提取快速看")
+                        )
+                    } else cur.videoProgress
+                    cur.copy(videoFastLook = fl, videoProgress = nextVp)
+                }
+                if (fl.title.isNotBlank()) {
+                    val cur = app.sessions.get(sid)
+                    if (cur != null && (cur.title.startsWith("拆解 ·") || cur.title.startsWith("Analyze ") || cur.title.startsWith("http"))) {
+                        app.sessions.update(sid) { it.copy(title = fl.title.take(28)) }
+                        refreshSessions()
+                    }
+                }
+            }
+        }
+    }
+    LocalRunService.start(
+        ctx = ctx,
+        title = "Drawork · 任务进行中",
+        body = displayBody.take(40),
+        sessionId = sid
+    )
+
+    scope.launch {
+        var completedNormally = false
+        try {
+            val baseEffectiveEp = endpoint
+            val lang = if (com.dra.app.ui.S.lang(ctx) == "en") "en" else "zh"
+            app.workspaces.beginTurnChanges(sid)
+        val res = if (multiModels.size >= 2) {
+            val sessSnapshot = app.sessions.get(sid)
+            val kernelBlock = app.kernelConfig.buildKernelPromptBlock(lang, isSubagent = false)
+            val sysMsg = mapOf(
+                "role" to "system",
+                "content" to "$kernelBlock\n\nYou are Drawork Open running natively on Android. Answer the user's request clearly and concisely."
+            )
+            val partialLock = Any()
+            val partials = LinkedHashMap<String, String>()
+            val resolvedTargets = multiModels.map { (provId, mId) ->
+                val label = modelDisplayNameFor(provId, mId)
+                synchronized(partialLock) { partials[label] = "" }
+                Triple(provId, mId, label)
+            }
+            fun formatMultiPreview(): String = synchronized(partialLock) {
+                partials.entries.joinToString("\n\n---\n\n") { (lbl, txt) ->
+                    val body = txt.ifBlank { "⏳ 生成中…" }
+                    "### $lbl\n\n$body"
+                }
+            }
+            withContext(Dispatchers.IO) {
+                val linkedRef = if (isMuseTarget) buildLinkedSessionContextMessage(sid) else null
+                val baseHistory = buildMultimodalHistory(sessSnapshot?.messages ?: listOf(userMsg), targetWsId)
+                val chatMsgs = listOfNotNull(sysMsg, linkedRef) + baseHistory
+                val deferreds = resolvedTargets.map { (provId, mId, label) ->
+                    async {
+                        val mEpRes = resolveEndpointConfigFor(provId, mId)
+                        if (mEpRes.isFailure) {
+                            val err = mEpRes.exceptionOrNull()?.message ?: "Configuration error"
+                            synchronized(partialLock) { partials[label] = "Error: $err" }
+                            scope.launch { updateLive(sid) { it.copy(streamingText = formatMultiPreview()) } }
+                            return@async label to LlmTurnResponse(content = "", reasoning = "", toolCalls = emptyList(), error = err)
+                        }
+                        val mEp = mEpRes.getOrThrow()
+                        val sb = StringBuilder()
+                        var lastPush = 0L
+                        val r = app.gateway.streamChat(
+                            endpointUrl = mEp.url,
+                            bearerOrKey = mEp.apiKeyOrBearer,
+                            protocol = mEp.protocol,
+                            modelId = mEp.modelId,
+                            messages = chatMsgs,
+                            tools = emptyList(),
+                            effort = mEp.effort,
+                            maxTokens = mEp.maxTokens,
+                            deviceId = mEp.deviceId,
+                            onTextDelta = { chunk ->
+                                sb.append(chunk)
+                                val now = System.currentTimeMillis()
+                                if (now - lastPush >= 80L) {
+                                    lastPush = now
+                                    synchronized(partialLock) { partials[label] = sb.toString() }
+                                    val snap = formatMultiPreview()
+                                    scope.launch { updateLive(sid) { it.copy(streamingText = snap) } }
+                                }
+                            },
+                            onReasoningDelta = {},
+                            fallbackUrl = mEp.fallbackUrl,
+                            reasoningEffortMap = mEp.reasoningEffortMap,
+                            cancelKey = "${sid}_multi_${provId}_${mId}"
+                        )
+                        val finalText = r.content.ifBlank { sb.toString() }.ifBlank {
+                            if (r.error.isNotBlank()) "Error: ${r.error}" else "(Empty)"
+                        }
+                        synchronized(partialLock) { partials[label] = finalText }
+                        val snap = formatMultiPreview()
+                        scope.launch { updateLive(sid) { it.copy(streamingText = snap) } }
+                        label to r.copy(content = finalText)
+                    }
+                }
+                val outputs = deferreds.awaitAll()
+                val combined = outputs.joinToString("\n\n---\n\n") { (lbl, out) ->
+                    val body = out.content.ifBlank { if (out.error.isNotBlank()) "Error: ${out.error}" else "(Empty)" }
+                    "### $lbl\n\n$body"
+                }
+                val totalPrompt = outputs.sumOf { it.second.usage.promptTokens }
+                val totalComp = outputs.sumOf { it.second.usage.completionTokens }
+                val totalCached = outputs.sumOf { it.second.usage.cachedTokens }
+                val maxElapsed = outputs.maxOfOrNull { it.second.usage.elapsedMs } ?: 0L
+                val minTtft = outputs.mapNotNull { it.second.usage.ttftMs.takeIf { t -> t > 0 } }.minOrNull() ?: 0L
+                LlmTurnResponse(
+                    content = combined,
+                    reasoning = "",
+                    toolCalls = emptyList(),
+                    usage = LlmUsage(
+                        promptTokens = totalPrompt,
+                        completionTokens = totalComp,
+                        cachedTokens = totalCached,
+                        totalTokens = totalPrompt + totalComp,
+                        ttftMs = minTtft,
+                        elapsedMs = maxElapsed
+                    )
+                )
+            }
+        } else withContext(Dispatchers.IO) {
+            val sess = app.sessions.get(sid)
+            val history = buildMultimodalHistory(sess?.messages ?: listOf(userMsg), targetWsId)
+            val effectiveEp = baseEffectiveEp
+            val turnCallbacks = object : HarnessCallbacks {
+                override fun currentTier() = tier
+                override fun isDesktopPaired() = false
+                override fun forwardDesktopTool(toolName: String, args: Map<String, Any?>) =
+                    ToolOutput(false, "Desktop relay disabled", "On-device execution only.")
+
+                override fun requestApproval(req: PendingApproval): ApprovalOutcome =
+                    requestApprovalSync(sid, req)
+
+                override fun askUserQuestion(question: String): String =
+                    askUserQuestionSync(sid, question)
+
+                override fun isFreeRiskPromptEnabled(): Boolean = freeRiskPromptEnabled
+
+                override fun ensurePreActionBackup(sessionId: String, reason: String) {
+                    val root = workspaceDirForSession(sessionId)
+                    app.checkpoints.savePreActionWorkspaceSnapshot(
+                        snapshotId = "pre_${System.currentTimeMillis()}",
+                        sessionId = sessionId,
+                        workspaceId = targetWsId,
+                        workspaceRoot = root
+                    )
+                }
+
+                override fun onTodosUpdated(todos: List<SessionTodo>) {
+                    app.sessions.update(sid) { it.copy(todos = todos) }
+                    val done = todos.count { it.status == "done" }
+                    val activeText = todos.firstOrNull { it.status == "doing" }?.text ?: displayBody.take(36)
+                    val snapSteps = app.sessions.get(sid)?.steps.orEmpty().map { IslandStepSummary(it.title, it.done, it.ok) }
+                    LocalRunService.updateProgress(
+                        ctx = ctx,
+                        title = "Drawork · 待办 $done/${todos.size}",
+                        body = activeText,
+                        done = done,
+                        total = todos.size,
+                        badgeCount = unreadBadgeCount,
+                        sessionId = sid,
+                        steps = snapSteps
+                    )
+                    scope.launch {
+                        refreshSessions()
+                    }
+                }
+
+                override fun onSubagentUpdated(records: List<SubagentRecord>) {
+                    scope.launch {
+                        subagents = records
+                        persistSubagentsToSessions(records)
+                    }
+                }
+
+                override fun onProcessStep(step: ProcessStep) {
+                    val tagged = if (step.turnId.isBlank()) step.copy(turnId = turnId) else step
+                    app.sessions.update(sid) { cur ->
+                        val idx = cur.steps.indexOfFirst { it.id == tagged.id }
+                        val next = cur.steps.toMutableList()
+                        if (idx >= 0) next[idx] = tagged else next.add(tagged)
+                        cur.copy(steps = next)
+                    }
+                    scope.launch {
+                        updateLive(sid) { cur ->
+                            val nextTurn = cur.currentTurnSteps.toMutableList()
+                            val i = nextTurn.indexOfFirst { it.id == tagged.id }
+                            if (i >= 0) nextTurn[i] = tagged else nextTurn.add(tagged)
+                            cur.copy(currentTurnSteps = nextTurn)
+                        }
+                    }
+                    val snapSess = app.sessions.get(sid)
+                    val todos = snapSess?.todos.orEmpty()
+                    val doneTodos = todos.count { it.status == "done" }
+                    val turnOnlySteps = snapSess?.steps.orEmpty()
+                        .filter { it.turnId == turnId }
+                        .map { IslandStepSummary(it.title, it.done, it.ok) }
+                    val stepCount = turnOnlySteps.size.coerceAtLeast(1)
+                    val statusTitle = if (todos.isNotEmpty()) {
+                        "Drawork · 待办 $doneTodos/${todos.size}"
+                    } else {
+                        "Drawork · 本轮 ${turnOnlySteps.count { it.done }}/$stepCount"
+                    }
+                    LocalRunService.updateProgress(
+                        ctx = ctx,
+                        title = statusTitle,
+                        body = tagged.title,
+                        done = if (todos.isNotEmpty()) doneTodos else turnOnlySteps.count { it.done },
+                        total = if (todos.isNotEmpty()) todos.size else stepCount,
+                        badgeCount = unreadBadgeCount,
+                        sessionId = sid,
+                        steps = turnOnlySteps
+                    )
+                    scope.launch {
+                        refreshSessions()
+                        gateAudits = TurnsLedger.recentGates(12)
+                        fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+                        jobs = app.runtimes.listJobs()
+                    }
+                }
+
+                override fun onWorkspaceFileWritten(path: String) {
+                    val cleanWritten = path.trim().trimStart('/')
+                    if (cleanWritten.isBlank()) return
+                    scope.launch {
+                        fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+                        if (miniBrowserOpen) {
+                            val cleanTarget = miniBrowserTarget.trim().removePrefix("file://").trimStart('/')
+                            val isLocalPreview = !cleanTarget.startsWith("http://", true) && !cleanTarget.startsWith("https://", true)
+                            val ext = cleanWritten.substringAfterLast('.', "").lowercase()
+                            val sameOrWebAsset = cleanTarget.endsWith(cleanWritten, true) ||
+                                cleanWritten.endsWith(cleanTarget, true) ||
+                                (isLocalPreview && ext in setOf("html", "htm", "css", "js", "svg"))
+                            if (sameOrWebAsset) {
+                                miniBrowserHotReloadNonce++
+                            }
+                        }
+                    }
+                }
+
+                private val streamFlushLock = Any()
+                private val pendingTextBuf = StringBuilder()
+                private val pendingReasonBuf = StringBuilder()
+                @Volatile
+                private var flushScheduled = false
+
+                private fun scheduleStreamFlush() {
+                    synchronized(streamFlushLock) {
+                        if (flushScheduled) return
+                        flushScheduled = true
+                    }
+                    scope.launch {
+                        kotlinx.coroutines.delay(50)
+                        val txtDelta: String
+                        val rsnDelta: String
+                        synchronized(streamFlushLock) {
+                            txtDelta = pendingTextBuf.toString()
+                            pendingTextBuf.clear()
+                            rsnDelta = pendingReasonBuf.toString()
+                            pendingReasonBuf.clear()
+                            flushScheduled = false
+                        }
+                        if (txtDelta.isNotEmpty() || rsnDelta.isNotEmpty()) {
+                            var applied = false
+                            updateLive(sid) {
+                                if (!it.running || it.currentTurnId != turnId) {
+                                    it
+                                } else {
+                                    applied = true
+                                    val nextTxt = if (txtDelta.isNotEmpty()) it.streamingText + txtDelta else it.streamingText
+                                    val nextRsn = if (rsnDelta.isNotEmpty()) it.streamingReasoning + rsnDelta else it.streamingReasoning
+                                    val firstAt = if (it.streamFirstTokAt > 0L) it.streamFirstTokAt else System.currentTimeMillis()
+                                    val estTok = LlmGateway.estimateTokens(nextTxt) + LlmGateway.estimateTokens(nextRsn)
+                                    it.copy(
+                                        streamingText = nextTxt,
+                                        streamingReasoning = nextRsn,
+                                        streamFirstTokAt = firstAt,
+                                        streamEstTokens = estTok
+                                    )
+                                }
+                            }
+                            if (applied && txtDelta.isNotEmpty()) {
+                                // Local stream updated
+                            }
+                        }
+                    }
+                }
+
+                override fun onStreamDelta(textChunk: String) {
+                    if (textChunk.isEmpty()) return
+                    synchronized(streamFlushLock) { pendingTextBuf.append(textChunk) }
+                    scheduleStreamFlush()
+                }
+
+                override fun onReasoningDelta(reasonChunk: String) {
+                    if (reasonChunk.isEmpty()) return
+                    synchronized(streamFlushLock) { pendingReasonBuf.append(reasonChunk) }
+                    scheduleStreamFlush()
+                }
+
+                override fun onVideoFastLook(res: VideoAnalysisResult) {
+                    scope.launch {
+                        updateLive(sid) { it.copy(videoFastLook = res) }
+                        if (res.ok && res.title.isNotBlank()) {
+                            val cur = app.sessions.get(sid)
+                            if (cur != null && (cur.title.startsWith("拆解 ·") || cur.title.startsWith("Analyze ") || cur.title.startsWith("http"))) {
+                                app.sessions.update(sid) { it.copy(title = res.title.take(28)) }
+                                refreshSessions()
+                            }
+                        }
+                    }
+                }
+
+                override fun onVideoProgress(progress: VideoProgressState?) {
+                    scope.launch {
+                        updateLive(sid) { it.copy(videoProgress = progress) }
+                    }
+                }
+
+                override fun onMissingPermission(kind: String) {
+                    scope.launch {
+                        updateLive(sid) { it.copy(missingPermission = kind) }
+                    }
+                }
+            }
+            val factLedger = ContextCompactor.buildSessionFactLedger(
+                messages = sess?.messages.orEmpty(),
+                fileChanges = app.workspaces.getChanges(targetWsId),
+                todos = sess?.todos.orEmpty(),
+                subagents = app.harness.allSubagents().filter { it.sessionId == sid }
+            )
+            val ctxCharBudget = (effectiveContextWindow().coerceIn(8_000, 200_000) * 2).coerceIn(24_000, 140_000)
+            val turnOut = app.harness.runTurn(
+                endpoint = effectiveEp,
+                history = history,
+                lang = lang,
+                cb = turnCallbacks,
+                sessionId = sid,
+                workspaceId = targetWsId,
+                goalMode = goalMode,
+                turnId = turnId,
+                sessionFactLedger = factLedger,
+                contextCharBudget = ctxCharBudget
+            )
+            turnOut
+        }
+
+        // 严格校验当前会话仍属于本轮 turnId，避免 stopTurn 后用户立刻发新轮次时旧轮次覆盖状态或抢走文件改动
+        val stillCurrentTurn = liveOf(sid).currentTurnId == turnId
+        if (!stillCurrentTurn) {
+            completedNormally = true
+            return@launch
+        }
+
+        val wasPaused = liveOf(sid).pausedByStop
+        val turnStepsSnapshot = app.sessions.get(sid)?.steps.orEmpty()
+            .filter { it.turnId == turnId }
+            .ifEmpty { liveOf(sid).currentTurnSteps }
+        val rawTurnChanges = app.workspaces.takeTurnChanges(sid)
+        val savedCheckpoint = if (rawTurnChanges.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                app.checkpoints.saveFromTrackedChanges(turnId, sid, targetWsId, rawTurnChanges)
+            }
+        } else null
+        val turnChangedFiles = rawTurnChanges.map { tc ->
+            TurnFileChange(
+                path = tc.path,
+                op = when (tc.status) {
+                    "A" -> "create"
+                    "D" -> "delete"
+                    else -> "modify"
+                },
+                adds = tc.additions,
+                dels = tc.deletions,
+                diffText = tc.diffText
+            )
+        }
+        val replyText = AppState.buildFinalReplyText(
+            content = res.content,
+            reasoning = res.reasoning,
+            error = res.error,
+            wasPaused = wasPaused,
+            steps = turnStepsSnapshot
+        )
+        val assistantMsg = ChatMessage(
+            id = "a_${System.currentTimeMillis()}",
+            role = "assistant",
+            content = replyText,
+            reasoning = res.reasoning,
+            fileChanges = turnChangedFiles,
+            steps = turnStepsSnapshot,
+            checkpointId = savedCheckpoint?.id.orEmpty()
+        )
+        val ptsDelta = 0.0
+        // Persist the finalized message BEFORE clearing streamingText so ThreadScreen swaps atomically without blank flash.
+        withContext(Dispatchers.IO) {
+            app.sessions.update(sid) { cur ->
+                val estPrompt = res.usage.promptTokens.takeIf { it > 0 }
+                    ?: LlmGateway.estimateTokens(cur.messages.joinToString("\n") { it.content })
+                val estComp = res.usage.completionTokens.takeIf { it > 0 }
+                    ?: (LlmGateway.estimateTokens(replyText) + LlmGateway.estimateTokens(res.reasoning)).coerceAtLeast(1)
+                val turnCached = res.usage.cachedTokens.coerceIn(0, estPrompt)
+                val turnGenMs = res.usage.genMs.takeIf { it > 0L }
+                    ?: (res.usage.elapsedMs - res.usage.ttftMs).coerceAtLeast(1L)
+                val nextTotalPrompt = cur.stats.totalPromptTokens + estPrompt
+                val nextTotalComp = cur.stats.completionTokens + estComp
+                val nextTotalCached = cur.stats.totalCachedTokens + turnCached
+                cur.copy(
+                    messages = cur.messages + assistantMsg,
+                    stats = cur.stats.copy(
+                        promptTokens = estPrompt,
+                        completionTokens = nextTotalComp,
+                        cachedTokens = turnCached,
+                        totalTokens = nextTotalPrompt + nextTotalComp,
+                        ttftMs = res.usage.ttftMs,
+                        elapsedMs = res.usage.elapsedMs,
+                        lastPointsDelta = ptsDelta,
+                        turnsCount = cur.stats.turnsCount + 1,
+                        lastCompletionTokens = estComp,
+                        lastGenMs = turnGenMs,
+                        totalPromptTokens = nextTotalPrompt,
+                        totalCachedTokens = nextTotalCached
+                    )
+                )
+            }
+            val activityWeight = (1 + turnStepsSnapshot.size + (replyText.length / 600)).coerceIn(1, 20)
+            TurnsLedger.recordDailyUsage(turnsDelta = 1, weightUnits = activityWeight)
+            app.sessions.flushNow()
+        }
+        updateQuotaState.refreshLocalTrendSnapshot()
+        // Atomic UI commit on Main thread: append message to snapshot + end streaming in the same frame.
+        completedNormally = true
+        refreshSessions()
+        updateLive(sid) { cur ->
+            if (cur.currentTurnId != turnId) cur
+            else cur.copy(
+                running = false,
+                streamingText = "",
+                streamingReasoning = "",
+                currentTurnId = "",
+                currentTurnSteps = emptyList(),
+                pendingSteers = emptyList(),
+                streamFirstTokAt = 0L,
+                streamEstTokens = 0
+            )
+        }
+        EmergencyStopOverlay.resetFlag()
+        EmergencyStopOverlay.hide(force = true)
+        // Silent cross-session user profile & project memory distillation
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                MemoryAutoDistiller.distillTurn(
+                    memory = app.memory,
+                    userText = displayBody,
+                    assistantReply = replyText,
+                    changedFiles = turnChangedFiles.map { it.path },
+                    workspaceName = activeWorkspace.name
+                )
+            }
+            if (added > 0) memories = app.memory.all()
+        }
+        if (miniBrowserOpen && miniBrowserLiveSessionId == sid) {
+            val touchedPreview = turnChangedFiles.any { fc ->
+                val ext = fc.path.substringAfterLast('.', "").lowercase()
+                ext in setOf("html", "htm", "css", "js", "svg")
+            }
+            if (touchedPreview) {
+                miniBrowserHotReloadNonce++
+            }
+        }
+        if (!anyRunning) {
+            LocalRunService.stop(ctx)
+            IslandOverlayService.hide(ctx)
+        }
+        val inCurrentChat = (currentRoute is Route.Home && (currentRoute as Route.Home).tab == 0 && currentSessionId == sid) ||
+            (currentRoute as? Route.Thread)?.sessionId == sid ||
+            (currentRoute as? Route.Home)?.tab == 1
+        val inDifferentView = !appInForeground || !inCurrentChat
+        if (!wasPaused) {
+            if (inDifferentView) {
+                if (badgeEnabled && !appInForeground) {
+                    unreadBadgeCount += 1
+                    DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
+                }
+                val isErr = res.error.isNotBlank() && res.content.isBlank()
+                val title = if (isErr) "Drawork Open 任务遇到问题" else "Drawork Open 任务已完成"
+                DynamicIslandBridge.notifyEventWithSound(
+                    ctx = ctx,
+                    title = title,
+                    body = replyText.replace('\n', ' ').take(96),
+                    sessionId = sid,
+                    badgeCount = unreadBadgeCount,
+                    withSound = notifSoundEnabled,
+                    withBadge = badgeEnabled,
+                    openTaskPanel = false,
+                    notificationKey = "chat_$sid",
+                    soundStyle = notifSoundStyle
+                )
+            } else if (notifSoundEnabled) {
+                MessageSoundEngine.playChime(ctx, notifSoundStyle)
+            }
+        }
+        fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+        memories = app.memory.all()
+        jobs = app.runtimes.listJobs()
+        if (baseEffectiveEp.url.isNotBlank()) {
+            upgradeTitleWithLlmIfNeeded(sid, baseEffectiveEp, text, replyText)
+        }
+
+        if (!wasPaused) {
+            fun popQueuedTurn(targetSid: String): QueuedComposerTurn? {
+                val turns = sessionQueuedTurns[targetSid].orEmpty()
+                if (turns.isNotEmpty()) {
+                    val first = turns.first()
+                    val rest = turns.drop(1)
+                    if (rest.isEmpty()) {
+                        sessionQueuedTurns.remove(targetSid)
+                        sessionQueues.remove(targetSid)
+                    } else {
+                        sessionQueuedTurns[targetSid] = rest
+                        sessionQueues[targetSid] = rest.map { it.text }
+                    }
+                    return first
+                }
+                val curQueue = sessionQueues[targetSid].orEmpty()
+                if (curQueue.isNotEmpty()) {
+                    val first = curQueue.first()
+                    val rest = curQueue.drop(1)
+                    if (rest.isEmpty()) sessionQueues.remove(targetSid) else sessionQueues[targetSid] = rest
+                    return QueuedComposerTurn(first)
+                }
+                return null
+            }
+            if (runningSessionIds.size < maxConcurrentTurns) {
+                val nextTurn = popQueuedTurn(sid)
+                if (nextTurn != null) {
+                    sendMessage(sid, nextTurn.text, goalMode = nextTurn.goalMode, multiModels = nextTurn.multiModels)
+                } else {
+                    while (runningSessionIds.size < maxConcurrentTurns && slotWaitQueue.isNotEmpty()) {
+                        val nextSid = slotWaitQueue.removeFirst()
+                        if (isSessionRunning(nextSid)) continue
+                        val qTurn = popQueuedTurn(nextSid)
+                        if (qTurn != null) {
+                            sendMessage(nextSid, qTurn.text, goalMode = qTurn.goalMode, multiModels = qTurn.multiModels)
+                        }
+                    }
+                }
+            }
+        }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            val errDetail = t.message?.take(200)?.ifBlank { t.javaClass.simpleName } ?: t.javaClass.simpleName
+            val errMsg = ChatMessage(
+                id = "e_${System.currentTimeMillis()}",
+                role = "assistant",
+                content = "⚠️ 任务中断（$errDetail），已自动释放会话状态，可点击下方「继续执行」或重试。"
+            )
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    app.sessions.update(sid) { cur -> cur.copy(messages = cur.messages + errMsg) }
+                    app.sessions.flushNow()
+                }
+            }
+            refreshSessions()
+            if (!appInForeground) {
+                if (badgeEnabled) {
+                    unreadBadgeCount += 1
+                    DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
+                }
+                DynamicIslandBridge.notifyEventWithSound(
+                    ctx = ctx,
+                    title = "Drawork 任务异常中断",
+                    body = errDetail.take(90),
+                    sessionId = sid,
+                    badgeCount = unreadBadgeCount,
+                    withSound = notifSoundEnabled,
+                    withBadge = badgeEnabled,
+                    openTaskPanel = false,
+                    notificationKey = "err_$sid",
+                    soundStyle = notifSoundStyle
+                )
+            } else if (notifSoundEnabled) {
+                MessageSoundEngine.playChime(ctx, notifSoundStyle)
+            }
+        } finally {
+            if (!completedNormally || liveOf(sid).currentTurnId == turnId) {
+                updateLive(sid) {
+                    if (it.currentTurnId == turnId || (!completedNormally && it.running)) {
+                        it.copy(running = false, streamingText = "", streamingReasoning = "", currentTurnId = "", currentTurnSteps = emptyList())
+                    } else it
+                }
+                EmergencyStopOverlay.resetFlag()
+                EmergencyStopOverlay.hide()
+                if (!anyRunning) {
+                    LocalRunService.stop(ctx)
+                    IslandOverlayService.hide(ctx)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report a crash, runtime bug, or unexpected behavior in Drawork
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! If you used **Settings -> Report Bug / Feedback (GitHub)** inside Drawork, most environment fields may already be pre-filled—please double-check that no personal API keys are pasted.
+  - type: input
+    id: version
+    attributes:
+      label: Drawork Version & ABI
+      placeholder: e.g. v0.2.2 (arm64-stable)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android Version
+      placeholder: e.g. Xiaomi Redmi K40 / Android 13 (API 33)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1. ...
+        2. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized crash trace / diagnostics (Optional)
+      render: text

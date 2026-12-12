@@ -2,7 +2,9 @@
 
 Drawork（包名 `com.dra.app.open`，Apache License 2.0）在端侧智能体运行环境、语音推理、版本控制、文档处理与界面构建中集成了以下开源项目与公开模型资源。我们尊重并遵守各上游项目的开源协议；下表按组件类别逐一列明项目来源、许可证与在 Drawork 中的用途。
 
-Drawork Open incorporates or references the following open-source software, native runtimes, and on-demand open model weights under their respective licenses.
+> **二进制来源与 SHA-256 校验**：仓内随附的全部 134 个预编译二进制文件（132 个 `.so`、`sherpa-onnx-2.0.3.aar`、`gradle-wrapper.jar`）的完整上游地址与 SHA-256 校验值请见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)；依赖稳定版治理清单见 [DEPENDENCIES.md](DEPENDENCIES.md)。
+
+Drawork incorporates or references the following open-source software, native runtimes, and on-demand open model weights under their respective licenses.
 
 ---
 
@@ -35,7 +37,7 @@ Drawork Open incorporates or references the following open-source software, nati
 | :--- | :--- | :--- | :--- | :--- |
 | **Kotlin & Kotlinx Coroutines** | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0` | https://github.com/Kotlin/kotlinx.coroutines | Apache-2.0 | 异步协程调度与多模型并发流式执行 |
 | **Jetpack Compose BOM & Material 3** | `androidx.compose:compose-bom:2024.12.01`, `activity-compose:1.9.3`, `navigation-compose:2.8.3` | https://developer.android.com/jetpack/compose | Apache-2.0 | 声明式 UI、Warm Paper 主题与单页路由导航 |
-| **AndroidX Security Crypto** | `androidx.security:security-crypto:1.1.0-alpha06` | https://developer.android.com/jetpack/androidx/releases/security | Apache-2.0 | `EncryptedSharedPreferences (AES-256-GCM)` 本地 API Key 加密存储 |
+| **Android Keystore (`AES-256-GCM`)** | Platform API (`Android SDK 26+`) | Android Security Keystore | Apache-2.0 | 使用系统级硬件/TEE 保护的 `AndroidKeyStore` (`dra_byok_aes256_v1`) 进行本地 API Key AES-256-GCM 加密存储（已于 v0.2.2 替换旧 `security-crypto` alpha 依赖） |
 | **AndroidX WorkManager** | `androidx.work:work-runtime-ktx:2.9.1` | https://developer.android.com/jetpack/androidx/releases/work | Apache-2.0 | 周期定时简报与网页监控后台调度 |
 | **AndroidX CameraX** | `androidx.camera:camera-{camera2,lifecycle,view}:1.3.4` | https://developer.android.com/jetpack/androidx/releases/camera | Apache-2.0 | 相机图像采集与扫码预览 |
 | **AndroidX Lifecycle, Core, DocumentFile** | `lifecycle-*:2.8.7`, `core-ktx:1.13.1`, `documentfile:1.0.1` | https://developer.android.com/jetpack | Apache-2.0 | SAF 外部目录授权读写与生命周期管理 |
@@ -47,7 +49,7 @@ Drawork Open incorporates or references the following open-source software, nati
 
 ## 4. 协议与规范兼容 / Protocol Specifications
 
-- **Model Context Protocol (MCP)** (https://modelcontextprotocol.io/): JSON-RPC 2.0 外部工具接入规范，Drawork Open 在 `SkillMarketMcp.kt` 中实现了纯客户端 HTTP/离线 MCP 桥接。
+- **Model Context Protocol (MCP)** (https://modelcontextprotocol.io/): JSON-RPC 2.0 外部工具接入规范，Drawork 在 `SkillMarketMcp.kt` 中实现了纯客户端 HTTP/离线 MCP 桥接。
 - **OpenAI Chat/Responses & Anthropic Messages API Specifications**: 标准模型流式（SSE）对话、推理努力度（reasoning effort）与多模态视觉输入协议适配。
 
 ---

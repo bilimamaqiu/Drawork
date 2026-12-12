@@ -59,7 +59,7 @@ import com.dra.app.ui.kit.TriNodeSplashOverlay
 import com.dra.app.ui.kit.Txt
 import com.dra.app.ui.screens.*
 import com.dra.app.ui.skinOf
-import com.dra.app.vm.AppState
+import com.dra.app.vm.*
 import com.dra.app.vm.Route
 import kotlinx.coroutines.delay
 
@@ -433,6 +433,8 @@ private fun DraRoot(
             OfflineTtsDownloadModal(st)
 
             PermissionPipelineModal(st)
+
+            PermissionRationaleModal(st)
 
             AnimatedVisibility(
                 visible = st.toastMessage != null,
