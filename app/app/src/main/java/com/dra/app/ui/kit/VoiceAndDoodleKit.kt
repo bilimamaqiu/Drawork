@@ -198,7 +198,8 @@ private class BuiltinWavRecorder(
                         break
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                com.dra.app.harness.DraLog.w("VoiceRecorder", "AudioRecord loop ended with exception", e)
             } finally {
                 runCatching { rec.stop() }
                 runCatching { rec.release() }

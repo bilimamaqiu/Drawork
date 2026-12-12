@@ -1,6 +1,19 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 全部公开版本的实质变更、缺陷修复与发行校验说明。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版）。
+
+## [0.2.4] - 2026-12-12
+
+### 新增与门面治理
+- **真机 `androidTest` Compose UI 冒烟测试与 CI 门禁**：新增 `DraworkSmokeAndroidTest.kt`，覆盖冷启动零敏感权限阻塞、设置页中英文切换、`AndroidKeyStore` 真机硬件加密闭环与 `AccessTier` 防呆/污点门禁；`.github/workflows/ci.yml` 新增 `:app:assembleDebugAndroidTest` 每次推送自动编译校验。
+- **全套英文版真机实拍 GIF 与实景图**：新增 `docs/media/en/` 下 3 条英文版实拍动图与 9 张英文 UI 实景图；修复标准 `Apache-2.0` `LICENSE` 识别、配置仓库 Homepage / 精简 About / 1280×640 社交预览横幅与 Topics 标签。
+
+### 修复与工程重构
+- **拆解剩余 5 个超 1,500 行巨型文件**：将 `FloatingMiniBrowser.kt`、`EngineRuntimes.kt`、`ModelByokGateway.kt`、`EngineNet.kt`、`PhoneControlEngine.kt` 拆分为职责清晰、均在 **800 行以内**（最高 788 行）的独立模块。
+- **消除全部 9 处 Kotlin 空 `catch` 块**：引入 `DraLog.w` 统一告警日志，不再静默吞异常。
+- **英文模式全量细节补齐与预设修复**：完成 `@` 内置子智能体模板（`@CodeReviewer` / `@MarketAnalyst` / `@PaperReader` / `@WebDesigner` / `@DataChecker`）与真机环境自检摘要双语适配；修复 DeepSeek 预设中 `deepseek-v4-pro` 缺少推理档位导致无法直接保存的问题；应用内更新日志列表收敛为显示最近 **3** 个版本，并补充 `run_js` 异步桥接单测。
+
+---
 
 ## [0.2.3] - 2026-12-12
 
@@ -27,6 +40,3 @@
 ### 体积与体验
 - **分架构 Release APK**：独立拆出 `arm64-v8a`（~64.8 MB）与 `x86_64`（~67.6 MB）正式包，保留 100% 完整运行时；内置 3 组免 Key 示例预览与脱敏 GitHub Issues 一键反馈。
 - **模块化代码治理**：拆分原有超千行大文件为单文件 800 行以内独立模块并补全单元测试。
-
-## [0.2.1] - 2026-12-11
-- 首个公开端侧 AI Agent 与本地内核独立开源版本，支持纯 BYOK、`/multi` 并发、CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX 离线语音与多工作区沙箱。

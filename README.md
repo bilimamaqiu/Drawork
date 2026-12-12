@@ -6,7 +6,7 @@
     <a href="README.md">English</a> ·
     <a href="README_ZH.md">简体中文</a> ·
     <a href="docs/ARCHITECTURE.md">Dra Kernel Architecture</a> ·
-    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">Download APK (v0.2.3)</a> ·
+    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">Download APK (v0.2.4)</a> ·
     <a href="BINARY_PROVENANCE.md">Binary Provenance</a> ·
     <a href="ROADMAP.md">Roadmap</a>
   </p>
@@ -35,12 +35,12 @@ Recorded directly on a physical `arm64-v8a` phone running signed Drawork (`BYOK`
     <th width="33%">3. Irreversible Action Hard Gate</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/media/demo_python_rollback.gif" width="230" alt="Unified Diff and 1-Tap Rollback Demo" /></td>
-    <td align="center"><img src="docs/media/demo_subagents.gif" width="230" alt="Parallel Subagents Node.js and Python Demo" /></td>
-    <td align="center"><img src="docs/media/demo_safety_gate.gif" width="230" alt="Irreversible Hard Gate Demo" /></td>
+    <td align="center"><img src="docs/media/en/demo_python_rollback_en.gif" width="230" alt="Unified Diff and 1-Tap Rollback Demo" /></td>
+    <td align="center"><img src="docs/media/en/demo_subagents_en.gif" width="230" alt="Parallel Subagents Node.js and Python Demo" /></td>
+    <td align="center"><img src="docs/media/en/demo_safety_gate_en.gif" width="230" alt="Irreversible Hard Gate Demo" /></td>
   </tr>
   <tr>
-    <td>CPython 3.13 dynamically installs <code>openpyxl</code>, builds an Excel workbook, shows Unified Diff, and reverts cleanly via <code>TurnCheckpointStore</code>.</td>
+    <td>CPython 3.13 computes numbers locally, exports an Excel workbook, shows the file diff, and reverts cleanly via <code>TurnCheckpointStore</code>.</td>
     <td>Dispatches 2 parallel subagents concurrently using embedded <b>Node.js 26.10.0</b> (<code>BigInt</code>) and <b>CPython 3.13.9</b> in ~2s tool execution.</td>
     <td>Destructive actions (<code>delete_file</code> / pay / send / uninstall) strip batch auto-allow and lock down to single-shot approval or reject.</td>
   </tr>
@@ -54,16 +54,16 @@ Recorded directly on a physical `arm64-v8a` phone running signed Drawork (`BYOK`
 <div align="center">
 <table>
   <tr>
-    <td align="center"><img src="docs/media/ui_welcome_byok.png" width="185" alt="BYOK First-Run Welcome" /><br /><sub><b>Zero-Key Welcome &amp; Quick Presets</b></sub></td>
-    <td align="center"><img src="docs/media/ui_dark.png" width="185" alt="OLED Dark Mode" /><br /><sub><b>OLED Dark Mode &amp; Subagents</b></sub></td>
-    <td align="center"><img src="docs/media/ui_usage.png" width="185" alt="Live Usage Telemetry" /><br /><sub><b>TTFT (532 ms) &amp; 320.2 tok/s Metrics</b></sub></td>
-    <td align="center"><img src="docs/media/ui_subagent_drawer.png" width="185" alt="Node.js Subagent Execution Drawer" /><br /><sub><b>Subagent Drawer (<code>run_js</code> + Tables)</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_welcome_byok_en.png" width="185" alt="BYOK First-Run Welcome" /><br /><sub><b>Zero-Key Welcome &amp; Quick Presets</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_dark_en.png" width="185" alt="OLED Dark Mode" /><br /><sub><b>OLED Dark Mode &amp; Subagents</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_usage_en.png" width="185" alt="Live Usage Telemetry" /><br /><sub><b>TTFT (435 ms) &amp; 234.6 tok/s Metrics</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_subagent_drawer_en.png" width="185" alt="Node.js Subagent Execution Drawer" /><br /><sub><b>Subagent Drawer (<code>run_js</code> BigInt)</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/media/ui_diag_bench.png" width="185" alt="On-Device Runtime Self-Check" /><br /><sub><b>CPython 3.13 + Node 26 Self-Check</b></sub></td>
-    <td align="center"><img src="docs/media/ui_taint_gate.png" width="185" alt="Untrusted Input Taint Guard" /><br /><sub><b>External Taint Prompt-Injection Gate</b></sub></td>
-    <td align="center"><img src="docs/media/ui_at_picker.png" width="185" alt="Quick Subagent Picker" /><br /><sub><b>Instant <code>@</code> Specialist Dispatch</b></sub></td>
-    <td align="center"><img src="docs/media/ui_melotts.png" width="185" alt="On-Demand Offline MeloTTS" /><br /><sub><b>On-Demand 71 MB Offline Voice</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_diag_bench_en.png" width="185" alt="On-Device Runtime Self-Check" /><br /><sub><b>CPython 3.13 + Node 26 Self-Check</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_taint_gate_en.png" width="185" alt="Untrusted Input Taint Guard" /><br /><sub><b>External Taint Prompt-Injection Gate</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_at_picker_en.png" width="185" alt="Quick Subagent Picker" /><br /><sub><b>Instant <code>@</code> Specialist Dispatch</b></sub></td>
+    <td align="center"><img src="docs/media/en/ui_melotts_en.png" width="185" alt="On-Demand Offline MeloTTS" /><br /><sub><b>On-Demand 71 MB Offline Voice</b></sub></td>
   </tr>
 </table>
 </div>
@@ -177,13 +177,13 @@ Only **Notifications** permission is asked at startup. Sensitive capabilities su
 <details>
 <summary><strong>Which APK should I install?</strong></summary>
 
-Choose `Drawork-0.2.3-arm64-stable.apk` (~64.8 MB) for almost every physical Android phone/tablet. Use `Drawork-0.2.3-x86_64-stable.apk` only on x86_64 emulators or Windows Subsystem for Android. Both include all native tool runtimes with zero stripped features.
+Choose `Drawork-0.2.4-arm64-stable.apk` (~64.9 MB) for almost every physical Android phone/tablet. Use `Drawork-0.2.4-x86_64-stable.apk` only on x86_64 emulators or Windows Subsystem for Android. Both include all native tool runtimes with zero stripped features. (The latest 3 historical releases are kept in GitHub Releases and displayed inside the in-app updater.)
 </details>
 
 <details>
 <summary><strong>How do I verify an APK before installing?</strong></summary>
 
-Compare its `sha256sum` against `SHA256SUMS` from the same Release and run `apksigner verify --print-certs Drawork-0.2.3-arm64-stable.apk` to confirm the certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`.
+Compare its `sha256sum` against `SHA256SUMS` from the same Release and run `apksigner verify --print-certs Drawork-0.2.4-arm64-stable.apk` to confirm the certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`.
 </details>
 
 ---
@@ -195,7 +195,7 @@ git clone https://github.com/bilimamaqiu/Drawork.git
 cd Drawork
 bash scripts/verify-binaries.sh
 cd app
-./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 ```
 
 - Kernel architecture & benchmarks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

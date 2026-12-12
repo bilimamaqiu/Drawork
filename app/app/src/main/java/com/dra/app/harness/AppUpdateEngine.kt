@@ -37,7 +37,7 @@ data class UpdateCheckResult(
 object AppUpdateEngine {
     const val REPO_OWNER = "bilimamaqiu"
     const val REPO_NAME = "Drawork"
-    const val RELEASES_API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=8"
+    const val RELEASES_API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=5"
     const val RELEASES_WEB_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
 
     fun primaryAbi(): String = runCatching {

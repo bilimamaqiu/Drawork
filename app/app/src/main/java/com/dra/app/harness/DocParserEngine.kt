@@ -53,7 +53,9 @@ object DocParserEngine {
                     zin.closeEntry()
                 }
             }
-        } catch (_: Throwable) { }
+        } catch (e: Throwable) {
+            DraLog.w("DocParserEngine", "Failed unzipping document bytes", e)
+        }
         return entries
     }
 
@@ -356,8 +358,9 @@ object DocParserEngine {
                     }
                 }
             }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             // Safe fallback when running on pure JVM unit tests or corrupted PDF
+            DraLog.w("DocParserEngine", "PdfRenderer unavailable or corrupted PDF", e)
         }
         return totalPages to outRelPaths
     }

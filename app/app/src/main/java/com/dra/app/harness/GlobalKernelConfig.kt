@@ -339,8 +339,15 @@ data class SubagentTemplate(
     val name: String,
     val role: String,
     val defaultPrompt: String,
-    val builtin: Boolean = false
-)
+    val builtin: Boolean = false,
+    val nameEn: String = "",
+    val roleEn: String = "",
+    val defaultPromptEn: String = ""
+) {
+    fun displayName(zh: Boolean): String = if (zh || nameEn.isBlank()) name else nameEn
+    fun displayRole(zh: Boolean): String = if (zh || roleEn.isBlank()) role else roleEn
+    fun displayPrompt(zh: Boolean): String = if (zh || defaultPromptEn.isBlank()) defaultPrompt else defaultPromptEn
+}
 
 /**
  * Persisted `@RoleTemplate` library for 1-tap subagent spawning across Chat Composer & Task Board.
@@ -396,11 +403,56 @@ class SubagentTemplateStore(ctx: Context) {
 
     companion object {
         val BUILTIN_TEMPLATES = listOf(
-            SubagentTemplate("tpl_code_audit", "代码审校员", "资深代码审查与安全工程师", "通读相关代码文件，定位潜在 Bug、边界缺陷与性能隐患，给出带文件路径和行号的精确修复清单。", true),
-            SubagentTemplate("tpl_competitor", "竞品调研员", "行业与竞品分析专家", "全网检索对比核心竞品的功能、定价与优劣势，输出简洁对齐的 Markdown 对比表格和可执行结论。", true),
-            SubagentTemplate("tpl_paper", "论文精读员", "科研文献精读助手", "提炼文档/论文的核心贡献、方法框架、关键实验指标与局限性，给出结构化速读笔记。", true),
-            SubagentTemplate("tpl_web_design", "网页设计师", "前端视觉与交互专家", "设计并生成响应式、排版考究、移动端与桌面端均美观的现代网页代码，并检查视觉细节。", true),
-            SubagentTemplate("tpl_data_check", "数据核查员", "数据分析与核验专家", "解析表格与原始数据，用 Python/JS 精确核验计算结果、发现异常值并汇总关键指标。", true)
+            SubagentTemplate(
+                id = "tpl_code_audit",
+                name = "代码审校员",
+                role = "资深代码审查与安全工程师",
+                defaultPrompt = "通读相关代码文件，定位潜在 Bug、边界缺陷与性能隐患，给出带文件路径和行号的精确修复清单。",
+                builtin = true,
+                nameEn = "CodeReviewer",
+                roleEn = "Senior Code & Security Auditor",
+                defaultPromptEn = "Inspect relevant source files to identify bugs, edge cases, and security risks with exact file paths, line numbers, and concrete fixes."
+            ),
+            SubagentTemplate(
+                id = "tpl_competitor",
+                name = "竞品调研员",
+                role = "行业与竞品分析专家",
+                defaultPrompt = "全网检索对比核心竞品的功能、定价与优劣势，输出简洁对齐的 Markdown 对比表格和可执行结论。",
+                builtin = true,
+                nameEn = "MarketAnalyst",
+                roleEn = "Market & Competitor Researcher",
+                defaultPromptEn = "Search and compare competing tools across capabilities, pricing, and tradeoffs; deliver an aligned Markdown comparison table and actionable summary."
+            ),
+            SubagentTemplate(
+                id = "tpl_paper",
+                name = "论文精读员",
+                role = "科研文献精读助手",
+                defaultPrompt = "提炼文档/论文的核心贡献、方法框架、关键实验指标与局限性，给出结构化速读笔记。",
+                builtin = true,
+                nameEn = "PaperReader",
+                roleEn = "Research Literature Analyst",
+                defaultPromptEn = "Extract core contributions, methodology, benchmark results, and limitations into structured study notes."
+            ),
+            SubagentTemplate(
+                id = "tpl_web_design",
+                name = "网页设计师",
+                role = "前端视觉与交互专家",
+                defaultPrompt = "设计并生成响应式、排版考究、移动端与桌面端均美观的现代网页代码，并检查视觉细节。",
+                builtin = true,
+                nameEn = "WebDesigner",
+                roleEn = "Frontend UI & Visual Architect",
+                defaultPromptEn = "Design and build responsive, clean modern web pages that render crisply across mobile and desktop viewports."
+            ),
+            SubagentTemplate(
+                id = "tpl_data_check",
+                name = "数据核查员",
+                role = "数据分析与核验专家",
+                defaultPrompt = "解析表格与原始数据，用 Python/JS 精确核验计算结果、发现异常值并汇总关键指标。",
+                builtin = true,
+                nameEn = "DataChecker",
+                roleEn = "Data Analytics & Verification Specialist",
+                defaultPromptEn = "Parse spreadsheets and raw datasets, verify calculations accurately via Python/JS, flag anomalies, and summarize key metrics."
+            )
         )
     }
 }

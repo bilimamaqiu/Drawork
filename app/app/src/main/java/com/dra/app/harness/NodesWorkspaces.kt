@@ -242,7 +242,9 @@ class DocKit(private val ctx: Context, private val treeUri: String, private val 
                     if (!nm.isNullOrBlank()) out.add(nm to (DocumentsContract.Document.MIME_TYPE_DIR == mime))
                 }
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            DraLog.w("NodesWorkspaces", "Failed listing SAF children for '$rel'", e)
+        }
         return out
             .sortedWith(compareBy<Pair<String, Boolean>> { !it.second }.thenBy { it.first.lowercase() })
             .map { DocNode(this, join(rel, it.first)) }

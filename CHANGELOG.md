@@ -1,6 +1,19 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file.
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
+
+## [0.2.4] - 2026-12-12
+
+### Added
+- **On-Device Instrumentation & Compose UI Smoke Suite (`androidTest`)**: Added `DraworkSmokeAndroidTest.kt` verifying cold startup without upfront sensitive blockers, live English/Chinese runtime switching, real `AndroidKeyStore` AES-256-GCM BYOK encryption roundtrips, and `AccessTier` irreversible + untrusted-taint gating; updated `.github/workflows/ci.yml` to build `:app:assembleDebugAndroidTest` on every push and PR.
+- **English Live On-Device Demos & Storefront Polish**: Added 12 real English screenshots and 3 recorded demo GIFs under `docs/media/en/`, fixed standard `Apache-2.0` `LICENSE` detection, added repository About Homepage + concise tagline + Social Preview banner.
+
+### Fixed & Refactored
+- **Modularized Remaining `>1,500`-Line Files (`<= 800` lines each)**: Split `FloatingMiniBrowser.kt`, `EngineRuntimes.kt`, `ModelByokGateway.kt`, `EngineNet.kt`, and `PhoneControlEngine.kt` cleanly into focused modules (`<= 788` lines each).
+- **Eliminated All 9 Empty Kotlin `catch` Blocks**: Replaced silent catches with `DraLog.w(...)` diagnostic logging across `AccessTier`, `DocParserEngine`, `EngineFs`, `NodesWorkspaces`, `PhoneControlEngine`, `VoiceAndDoodleKit`, and `EnginePy`.
+- **Full English Parity & Preset Reliability**: Localized built-in `@Subagent` templates (`@CodeReviewer`, `@MarketAnalyst`, `@PaperReader`, `@WebDesigner`, `@DataChecker`), runtime self-check device profile labels, and `close` dialog string; added missing `reasoningEfforts` options to the `deepseek-v4-pro` preset; tightened in-app changelog list to the latest **3** releases; verified `run_js` async result bridge regression test.
+
+---
 
 ## [0.2.3] - 2026-12-12
 
@@ -31,6 +44,3 @@ All notable changes to Drawork are documented in this file.
 
 ### Engineering
 - Split monolithic `AppState.kt` (4,357 lines), `Thread.kt` (2,728 lines), `SettingsAndParity.kt` (2,076 lines), and `HarnessUnitTest.kt` (1,938 lines) into clean focused modules under `<= 800` lines each.
-
-## [0.2.1] - 2026-12-11
-- Initial standalone open-source mobile agent & on-device kernel release with pure BYOK providers, `/multi` concurrent lane streaming, CPython 3.13 + Javet Node.js v26 + JGit + Sherpa-ONNX offline voice, and dual-ABI packaging.

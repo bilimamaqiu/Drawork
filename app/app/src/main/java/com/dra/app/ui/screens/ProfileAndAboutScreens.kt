@@ -506,11 +506,11 @@ internal fun AppUpdateDialog(st: AppState) {
                     }
 
                     Txt(
-                        value = if (zh) "发行日志（最近 ${res.recentReleases.size} 个版本）" else "Release Notes (Latest ${res.recentReleases.size})",
+                        value = if (zh) "发行日志（最近 ${res.recentReleases.take(3).size} 个版本）" else "Release Notes (Latest ${res.recentReleases.take(3).size})",
                         style = T.capBold,
                         color = skin.ink
                     )
-                    res.recentReleases.take(5).forEach { rel ->
+                    res.recentReleases.take(3).forEach { rel ->
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -525,8 +525,13 @@ internal fun AppUpdateDialog(st: AppState) {
                                         Txt(value = rel.publishedAt, style = T.micro, color = skin.sub)
                                     }
                                 }
+                                val cleanBody = rel.body
+                                    .replace(Regex("(?m)^#{1,4}\\s+"), "")
+                                    .replace("**", "")
+                                    .replace("`", "")
+                                    .trim()
                                 Txt(
-                                    value = rel.body.ifBlank { if (zh) "无详细变更说明" else "No changelog provided." },
+                                    value = cleanBody.ifBlank { if (zh) "无详细变更说明" else "No changelog provided." },
                                     style = T.micro,
                                     color = skin.ink2
                                 )

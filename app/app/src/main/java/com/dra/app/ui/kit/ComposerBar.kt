@@ -1246,16 +1246,18 @@ private fun ComposerMentionPanel(
         val tplItems = st.subagentTemplates
             .filter {
                 q.isEmpty() ||
-                    it.name.lowercase().contains(q) ||
-                    it.role.lowercase().contains(q) ||
-                    it.defaultPrompt.lowercase().contains(q)
+                    it.displayName(zh).lowercase().contains(q) ||
+                    it.displayRole(zh).lowercase().contains(q) ||
+                    it.displayPrompt(zh).lowercase().contains(q) ||
+                    it.name.lowercase().contains(q)
             }
             .take(8)
             .map { tpl ->
+                val promptPreview = tpl.displayPrompt(zh)
                 MentionRowItem(
                     id = "subtpl_${tpl.id}",
-                    title = "@${tpl.name}",
-                    sub = tpl.role + (if (tpl.defaultPrompt.isNotBlank()) " · ${tpl.defaultPrompt.take(36)}" else ""),
+                    title = "@${tpl.displayName(zh)}",
+                    sub = tpl.displayRole(zh) + (if (promptPreview.isNotBlank()) " · ${promptPreview.take(36)}" else ""),
                     meta = if (zh) "派子代理" else "Spawn",
                     icon = Lu.Sparkles,
                     accent = true,

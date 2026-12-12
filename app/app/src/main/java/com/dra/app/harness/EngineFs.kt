@@ -399,7 +399,9 @@ class EngineFs(private val ws: WorkspaceManager) {
                     }
                     ev = parser.next()
                 }
-            } catch (_: Exception) { }
+            } catch (e: Exception) {
+                DraLog.w("EngineFs", "Failed parsing XLSX sheet XML", e)
+            }
             return out
         }
 

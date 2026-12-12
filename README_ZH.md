@@ -6,7 +6,7 @@
     <a href="README.md">English</a> ·
     <a href="README_ZH.md">简体中文</a> ·
     <a href="docs/ARCHITECTURE_ZH.md">Dra Kernel 内核架构</a> ·
-    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">下载正式版 APK (v0.2.3)</a> ·
+    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">下载正式版 APK (v0.2.4)</a> ·
     <a href="BINARY_PROVENANCE.md">二进制来源清单</a> ·
     <a href="ROADMAP.md">路线图</a>
   </p>
@@ -189,7 +189,7 @@ git clone https://github.com/bilimamaqiu/Drawork.git
 cd Drawork
 bash scripts/verify-binaries.sh
 cd app
-./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 ```
 
 - 内核深度解析与基准测试：[docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md)

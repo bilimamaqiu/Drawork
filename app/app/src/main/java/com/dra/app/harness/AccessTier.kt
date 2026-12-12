@@ -370,7 +370,11 @@ object TurnsLedger {
     }
 
     fun wipe() = synchronized(lock) {
-        try { dir?.listFiles()?.forEach { it.delete() } } catch (_: Exception) { }
+        try {
+            dir?.listFiles()?.forEach { it.delete() }
+        } catch (e: Exception) {
+            DraLog.w("TurnsLedger", "Failed to wipe audit dir", e)
+        }
     }
 
     private fun line(map: LinkedHashMap<String, Any?>) = synchronized(lock) {
@@ -383,6 +387,23 @@ object TurnsLedger {
                 val keep = f.readLines().takeLast(KEEP_LINES)
                 f.writeText(keep.joinToString("\n") + "\n")
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            DraLog.w("TurnsLedger", "Failed to append audit record", e)
+        }
+    }
+}
+
+/**
+ * JVM-safe warning logger that routes to Android `Log.w` on device and `System.err` in host unit tests.
+ */
+object DraLog {
+    fun w(tag: String, msg: String, err: Throwable? = null) {
+        val line = if (err != null) "$msg: ${err.javaClass.simpleName}: ${err.message}" else msg
+        try {
+            android.util.Log.w(tag, line, err)
+        } catch (_: Throwable) {
+            // Host JVM unit tests throw "Method w in android.util.Log not mocked"; mirror to stderr.
+            System.err.println("W/$tag: $line")
+        }
     }
 }

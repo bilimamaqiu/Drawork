@@ -274,12 +274,13 @@ object L {
         "attach_file" to "手机本地文件",
         "attach_workspace" to "工作区已有文件",
         "auto_desktops" to "同账号在线电脑",
-        "auto_connect" to "一键连接"
+        "auto_connect" to "一键连接",
+        "close" to "关闭"
     )
 
     private val EN = mapOf(
         "app_name" to "Drawork",
-        "version" to "v0.2.3",
+        "version" to "v0.2.4",
         "tab_sessions" to "Sessions",
         "tab_tasks" to "Panel",
         "tab_caps" to "Caps",
@@ -538,7 +539,8 @@ object L {
         "attach_file" to "Device File",
         "attach_workspace" to "Workspace File",
         "auto_desktops" to "Account Desktops",
-        "auto_connect" to "Connect"
+        "auto_connect" to "Connect",
+        "close" to "Close"
     )
 
     const val TERMS_TEXT_ZH = """Drawork 开源许可与使用说明

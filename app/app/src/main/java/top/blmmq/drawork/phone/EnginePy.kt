@@ -113,7 +113,11 @@ class Pyx(
     @Synchronized
     fun stop() {
         if (!started) return
-        try { nativeFinalize() } catch (_: Throwable) { }
+        try {
+            nativeFinalize()
+        } catch (e: Throwable) {
+            com.dra.app.harness.DraLog.w("EnginePy", "nativeFinalize failed during shutdown", e)
+        }
         started = false
     }
 }

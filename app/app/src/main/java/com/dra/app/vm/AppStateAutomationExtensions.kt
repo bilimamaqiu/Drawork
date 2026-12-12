@@ -113,11 +113,15 @@ fun AppState.deleteSubagentTemplate(id: String) {
 }
 
 fun AppState.spawnTemplateSubagent(tpl: SubagentTemplate, userFocus: String = "", sessionId: String = currentSessionId) {
+    val zh = com.dra.app.ui.S.lang(app) != "en"
+    val dPrompt = tpl.displayPrompt(zh)
     val fullPrompt = buildString {
-        if (tpl.defaultPrompt.isNotBlank()) append(tpl.defaultPrompt).append('\n')
-        if (userFocus.isNotBlank()) append("本次任务重点：").append(userFocus.trim())
-    }.trim().ifBlank { "请基于当前会话与工作区开展专项分析。" }
-    spawnManualSubagent(role = tpl.role, prompt = fullPrompt, sessionId = sessionId, name = tpl.name)
+        if (dPrompt.isNotBlank()) append(dPrompt).append('\n')
+        if (userFocus.isNotBlank()) append(if (zh) "本次任务重点：" else "Focus: ").append(userFocus.trim())
+    }.trim().ifBlank {
+        if (zh) "请基于当前会话与工作区开展专项分析。" else "Analyze the current session and workspace carefully."
+    }
+    spawnManualSubagent(role = tpl.displayRole(zh), prompt = fullPrompt, sessionId = sessionId, name = tpl.displayName(zh))
 }
 
 fun AppState.persistSubagentsToSessions(records: List<SubagentRecord>) {

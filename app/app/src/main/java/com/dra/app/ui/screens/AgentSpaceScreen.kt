@@ -881,10 +881,10 @@ fun TaskPanelScreen(st: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         st.subagentTemplates.forEach { tpl ->
-                            Pill(text = "@${tpl.name}", bg = skin.accentSoft, fg = skin.accent) {
-                                subName = tpl.name
-                                subRole = tpl.role
-                                if (subPrompt.isBlank()) subPrompt = tpl.defaultPrompt
+                            Pill(text = "@${tpl.displayName(zh)}", bg = skin.accentSoft, fg = skin.accent) {
+                                subName = tpl.displayName(zh)
+                                subRole = tpl.displayRole(zh)
+                                if (subPrompt.isBlank()) subPrompt = tpl.displayPrompt(zh)
                             }
                         }
                     }
