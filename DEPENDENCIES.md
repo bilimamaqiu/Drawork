@@ -4,7 +4,7 @@ Drawork targets reproducible, stable production dependencies—zero `alpha` / `b
 
 ## Upgrade Cadence
 - **Monthly dependency & security review**: First week of each month (patch & minor upgrades audited against CI unit tests + `lintDebug`).
-- **Pre-alpha/unstable ban**: Gradle build dependencies must use stable tags; `androidx.security:security-crypto:1.1.0-alpha06` was removed in `v0.2.2` and replaced with native `AndroidKeyStore (AES-256-GCM)` in [ModelByokGateway.kt](app/app/src/main/java/com/dra/app/harness/ModelByokGateway.kt).
+- **Pre-alpha/unstable ban**: Gradle build dependencies must use stable tags; `androidx.security:security-crypto:1.1.0-alpha06` was removed in `v0.2.2` and replaced with native `AndroidKeyStore (AES-256-GCM)` in [ByokStore.kt](app/app/src/main/java/com/dra/app/harness/ByokStore.kt) / [ModelCapabilities.kt](app/app/src/main/java/com/dra/app/harness/ModelCapabilities.kt).
 - **Prebuilt native artifact policy**: All prebuilt `.so` / `.aar` / `.jar` files must be recorded with exact SHA-256 checksums in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ## Gradle Dependencies (`app/app/build.gradle.kts`)
@@ -27,6 +27,8 @@ Drawork targets reproducible, stable production dependencies—zero `alpha` / `b
 | `com.google.mlkit:barcode-scanning` | `17.3.0` | Stable | Offline QR / barcode parsing |
 | `junit:junit` (`testImplementation`) | `4.13.2` | Stable | JVM unit test runner |
 | `org.json:json` (`testImplementation`) | `20240303` | Stable | Standard JSON parsing in JVM tests |
+| `androidx.compose.ui:ui-test-junit4` & `ui-test-manifest` | `2024.12.01` (BOM) | Stable | On-device Compose UI instrumentation assertions |
+| `androidx.test.ext:junit` / `runner` / `rules` | `1.2.1` / `1.6.2` / `1.6.1` | Stable | Physical device & emulator `androidTest` runner |
 
 ## API Key Storage Migration (`v0.2.2`)
 - **Previous**: `androidx.security:security-crypto:1.1.0-alpha06` (`EncryptedSharedPreferences`)

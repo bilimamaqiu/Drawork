@@ -95,19 +95,19 @@ flowchart TB
 | **内嵌 Python 运行时** | **`Python 3.13.9`**（`Clang 18.0.4`），**`15 / 15`** 核心标准库模块全部就绪，支持工作区 `pylibs/` |
 | **内嵌 Node.js 运行时** | **`Node.js 26.10.0`**（`Javet`），`run_js` + `BigInt` 子智能体任务 **`~2 秒`（1 步）**完成 |
 | **硬件自适应档位** | 自动定档 **`BALANCED`**（并发=`3`，Shell 超时=`20s`，脚本超时=`35s`） |
-| **在线大模型端到端吞吐** | 首字延迟 **`532 ms`**，生成速度 **`320.2 – 346 tok/s`**，提示词缓存命中 **`88%`**（`DeepSeek V4.1 Flash`） |
+| **在线大模型端到端吞吐** | 首字延迟 **`435 – 532 ms`**，生成速度 **`234.6 – 346 tok/s`**，提示词缓存命中 **`88% – 97%`**（`DeepSeek V4.1 Flash`） |
 
 ---
 
-## 下载安装与签名校验（`v0.2.3`）
+## 下载安装与签名校验（`v0.2.4`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（应用内 **个人 -> 检查更新** 亦可直接检出新版、看发行日志并下载），全部正式版均附 `SHA256SUMS` 与固定证书签名：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认留存最近 3 个签名历史版本；应用内 **个人 -> 检查更新** 亦可直接检出新版、看发行日志并下载），全部正式版均附 `SHA256SUMS` 与固定证书签名：
 
 | 安装包 | 适用设备 | 体积 | 说明 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.3-arm64-stable.apk`** | 绝大多数现代手机 / 平板（`arm64-v8a`） | ~64.8 MB | **首选推荐** · 功能零精简，含完整运行时 |
-| **`Drawork-0.2.3-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~67.6 MB | 功能零精简，含完整运行时 |
-| **`Drawork-0.2.3-universal-stable.apk`** | 双架构通用回退包 | ~153.3 MB | 同时包含两种原生架构 |
+| **`Drawork-0.2.4-arm64-stable.apk`** | 绝大多数现代手机 / 平板（`arm64-v8a`） | ~64.9 MB | **首选推荐** · 功能零精简，含完整运行时 |
+| **`Drawork-0.2.4-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~67.6 MB | 功能零精简，含完整运行时 |
+| **`Drawork-0.2.4-universal-stable.apk`** | 双架构通用回退包 | ~153.3 MB | 同时包含两种原生架构 |
 
 **正式签名证书指纹**（`apksigner verify --print-certs`，`CN=Drawork, OU=OpenSource, O=Drawork, C=US`）：
 ```text
@@ -150,7 +150,7 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 
 ## 三步快速上手（无需注册）
 
-1. **安装 `Drawork-0.2.3-arm64-stable.apk`**：首次打开只申请系统通知权限；暂无 API Key 时也可直接在欢迎卡片点击 **「Excel / `/multi` / 视频拆解」** 查看示例演示效果。
+1. **安装 `Drawork-0.2.4-arm64-stable.apk`**：首次打开只申请系统通知权限；暂无 API Key 时也可直接在欢迎卡片点击 **「Excel / `/multi` / 视频拆解」** 查看示例演示效果。
 2. **填入个人 API Key（BYOK）**：支持 **DeepSeek / OpenAI / Anthropic / Gemini / Kimi / GLM / Qwen / MiniMax / Grok / OpenRouter / 本地 Ollama** 模板，填入 Key 即用并支持 `/models` 自动拉取模型列表。
 3. **直接跑真实任务**：
    - 发一份 `.xlsx` / `.csv` / `.docx` / `.pdf` -> 用本机 **CPython 3.13** 算完准确表格导出；

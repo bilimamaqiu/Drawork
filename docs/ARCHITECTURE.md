@@ -98,16 +98,16 @@ flowchart TB
 
 ## 3. Measured Benchmarks on Real Hardware
 
-All metrics below were directly measured on **`Xiaomi M2012K11AC` (Redmi, Snapdragon 870 class, `8 CPU cores`, `7609 MB RAM`, `Android 13 / SDK 33`, `aarch64`)** running signed **`v0.2.2`** (`arm64-v8a` release build):
+All metrics below were directly measured on **`Xiaomi M2012K11AC` (Redmi, Snapdragon 870 class, `8 CPU cores`, `7609 MB RAM`, `Android 13 / SDK 33`, `aarch64`)** running signed **`v0.2.4`** (`arm64-v8a` release build):
 
 | Metric / Capability | Measured Result on Phone (`83d7db0d`) |
 | :--- | :--- |
-| **Cold Start (`am start -W`)** | `293 ms – 406 ms` (`LaunchState: COLD`) |
-| **Release APK Size (`arm64-v8a` split)** | `64.8 MiB` (`67,980,403 bytes`) vs `153.3 MiB` universal (`-58%`) |
+| **Cold Start (`am start -W`)** | `271 ms – 406 ms` (`LaunchState: COLD`) |
+| **Release APK Size (`arm64-v8a` split)** | `64.9 MiB` (`68,004,283 bytes`) vs `153.3 MiB` universal (`-58%`) |
 | **Adaptive Hardware Profile** | `BALANCED` (`concurrency=3`, `shellTimeout=20s`, `scriptTimeout=35s`) |
 | **Embedded CPython Runtime** | `Python 3.13.9` (`Clang 18.0.4`), **`15 / 15` core modules ready** |
 | **Embedded Node.js Runtime** | `Node.js 26.10.0` (`Javet`), `run_js` BigInt task verified in `~2s` (`1 step`) |
-| **Live LLM Streaming (`DeepSeek V4.1 Flash`)** | `TTFT: 532 ms`, generation speed **`320.2 – 346 tok/s`**, **`88%` prompt cache hit** (`23.4K` cached) |
+| **Live LLM Streaming (`DeepSeek V4.1 Flash`)** | `TTFT: 435 – 532 ms`, generation speed **`234.6 – 346 tok/s`**, **`88% – 97%` prompt cache hit** |
 | **Built-in Tool Surface** | **51 built-in tools** across **8 groups** (`file`: 11, `agent`: 9, `sys`: 8, `net`: 7, `data`: 6, `mem`: 5, `plan`: 3, `doc`: 2) + **MCP** + **`SKILL.md`** |
 | **Audited Prebuilt Native Binaries** | **134** binaries cataloged in [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md) (`66` `arm64-v8a` `.so` libs) |
 
@@ -119,12 +119,16 @@ All metrics below were directly measured on **`Xiaomi M2012K11AC` (Redmi, Snapdr
 | :--- | :--- |
 | `app/app/src/main/java/com/dra/app/harness/AgentLoop.kt` | Streaming loop, context compaction injection, tool parallelization & retries |
 | `app/app/src/main/java/com/dra/app/harness/GlobalKernelConfig.kt` | Kernel prompt builder, `ContextCompactor`, tool output pruning |
-| `app/app/src/main/java/com/dra/app/harness/EngineRuntimes.kt` | Embedded CPython 3.13, Javet Node.js v26, npm SHA-512 installer, JGit, Toybox, `DiagReport` |
+| `app/app/src/main/java/com/dra/app/harness/EngineRuntimes.kt` (+ `EngineGitAndShell.kt`, `EngineNodeNpm.kt`) | Embedded CPython 3.13, Javet Node.js v26, npm SHA-512 installer, JGit, Toybox, `DiagReport` |
+| `app/app/src/main/java/com/dra/app/harness/EngineNet.kt` (+ `PhoneHttp.kt`, `VideoExtractors.kt`, `VideoDeconEngine.kt`) | HTTP transport, multi-platform video breakdown & timeline deconstruction |
 | `app/app/src/main/java/com/dra/app/harness/ToolsCatalog.kt` | 51 built-in OpenAI JSON-Schema tool definitions across 8 groups |
-| `app/app/src/main/java/com/dra/app/harness/AccessTier.kt` | `GUARDED`/`FREE` gates, `IRREVERSIBLE` hard-gate, untrusted taint evaluator |
+| `app/app/src/main/java/com/dra/app/harness/AccessTier.kt` | `GUARDED`/`FREE` gates, `IRREVERSIBLE` hard-gate, untrusted taint evaluator, `DraLog` |
 | `app/app/src/main/java/com/dra/app/harness/TurnCheckpointStore.kt` | Pre-turn & pre-action workspace backups + one-tap rollback |
-| `app/app/src/main/java/com/dra/app/harness/ModelByokGateway.kt` | Multi-protocol LLM client & `AndroidKeyStore` (`AES-256-GCM`) vault |
-| `app/app/src/main/java/com/dra/app/harness/DraAccessibilityService.kt` | Multi-window semantic Accessibility node engine & UI actions |
+| `app/app/src/main/java/com/dra/app/harness/ModelByokGateway.kt` (+ `ByokStore.kt`, `ModelCapabilities.kt`) | Multi-protocol LLM client & `AndroidKeyStore` (`AES-256-GCM`) vault |
+| `app/app/src/main/java/com/dra/app/harness/PhoneControlEngine.kt` (+ `PhoneControlAppActions.kt`, `PhoneControlCatalog.kt`, `DraAccessibilityService.kt`) | Multi-window semantic Accessibility node engine, deep links, & UI actions |
+| `app/app/src/main/java/com/dra/app/harness/AppUpdateEngine.kt` | In-app GitHub Releases updater & `SHA256SUMS` verifier |
+| `app/app/src/main/java/com/dra/app/ui/kit/FloatingMiniBrowser.kt` (+ `FloatingMiniBrowserBridge.kt`, `FloatingMiniBrowserComponents.kt`) | Draggable DOM inspector & live AI hot-reload mini-browser |
 | `app/app/src/main/java/com/dra/app/harness/DynamicIslandBridge.kt` | Android 16+ ProgressStyle & cross-OEM Focus Notification / Live Capsule bridge |
 | `app/app/src/main/java/com/dra/app/harness/AutomationScheduler.kt` | Dual `AlarmManager` + `WorkManager` recurring automation engine |
 | `app/app/src/main/java/com/dra/app/harness/MemoryStore.kt` | Local BM25 search index & `[[wikilink]]` knowledge graph |
+| `app/app/src/androidTest/java/com/dra/app/DraworkSmokeAndroidTest.kt` | On-device Compose UI, bilingual toggle, KeyStore, & AccessTier instrumentation smoke tests |

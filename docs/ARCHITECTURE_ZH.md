@@ -97,16 +97,16 @@ flowchart TB
 
 ## 3. 真机实测性能与体积数据
 
-以下数据全部来自 **`Xiaomi M2012K11AC`（Redmi，Android 13 / SDK 33，aarch64，8 核 CPU，7609 MB RAM）** 运行正式签名版 **`v0.2.2`**（`arm64-v8a` Release 包）的实机测量记录：
+以下数据全部来自 **`Xiaomi M2012K11AC`（Redmi，Android 13 / SDK 33，aarch64，8 核 CPU，7609 MB RAM）** 运行正式签名版 **`v0.2.4`**（`arm64-v8a` Release 包）的实机测量记录：
 
 | 评测维度 | 真机实测数值 (`83d7db0d`) |
 | :--- | :--- |
-| **冷启动耗时 (`am start -W`)** | `293 ms – 406 ms`（`LaunchState: COLD`） |
-| **Release APK 安装包体积** | `arm64-v8a` 分包 **`64.8 MiB`**（`67,980,403 B`），较 `universal` 版 `153.3 MiB` 瘦身 **58%** |
+| **冷启动耗时 (`am start -W`)** | `271 ms – 406 ms`（`LaunchState: COLD`） |
+| **Release APK 安装包体积** | `arm64-v8a` 分包 **`64.9 MiB`**（`68,004,283 B`），较 `universal` 版 `153.3 MiB` 瘦身 **58%** |
 | **自适应硬件档位** | `BALANCED`（并发=`3`，Shell 超时=`20s`，脚本超时=`35s`） |
 | **内嵌 CPython 运行时** | `Python 3.13.9`（`Clang 18.0.4`），**`15 / 15` 核心扩展模块就绪** |
-| **内嵌 Node.js 运行时** | `Node.js 26.10.0`（`Javet`），`run_js` `BigInt` 斐波那契 20 项核验 **`~2s`（1 步完成）** |
-| **在线模型实测吞吐 (`DeepSeek V4.1 Flash`)** | 首字延迟 **`TTFT: 532 ms`**，纯生成速度 **`320.2 – 346 tok/s`**，提示词缓存命中率 **`88%`** |
+| **内嵌 Node.js 运行时** | `Node.js 26.10.0`（`Javet`），`run_js` `BigInt` 运算核验 **`~2s`（1 步完成）** |
+| **在线模型实测吞吐 (`DeepSeek V4.1 Flash`)** | 首字延迟 **`TTFT: 435 – 532 ms`**，纯生成速度 **`234.6 – 346 tok/s`**，提示词缓存命中率 **`88% – 97%`** |
 | **内置本地工具集** | **8 大分组共 51 个内置工具**（`file`: 11, `agent`: 9, `sys`: 8, `net`: 7, `data`: 6, `mem`: 5, `plan`: 3, `doc`: 2）+ **MCP** + **`SKILL.md`** |
 | **预编译原生依赖审计** | **`134`** 个二进制资产全量建档于 [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md)（含 `66` 个 `arm64-v8a` `.so`） |
 
@@ -118,12 +118,16 @@ flowchart TB
 | :--- | :--- |
 | `app/app/src/main/java/com/dra/app/harness/AgentLoop.kt` | 流式编排主循环、上下文压缩注入、并发工具执行与自动重试 |
 | `app/app/src/main/java/com/dra/app/harness/GlobalKernelConfig.kt` | 内核提示词构建、`ContextCompactor` 与旧工具输出裁剪 |
-| `app/app/src/main/java/com/dra/app/harness/EngineRuntimes.kt` | CPython 3.13、Javet Node.js v26、npm SHA-512 安装、JGit、Toybox 与 `DiagReport` |
+| `app/app/src/main/java/com/dra/app/harness/EngineRuntimes.kt`（及 `EngineGitAndShell.kt`、`EngineNodeNpm.kt`） | CPython 3.13、Javet Node.js v26、npm SHA-512 安装、JGit、Toybox 与 `DiagReport` |
+| `app/app/src/main/java/com/dra/app/harness/EngineNet.kt`（及 `PhoneHttp.kt`、`VideoExtractors.kt`、`VideoDeconEngine.kt`） | HTTP 请求传输、多平台视频抓取与口播/时间轴拆解引擎 |
 | `app/app/src/main/java/com/dra/app/harness/ToolsCatalog.kt` | 8 大分组 51 个内置工具的 OpenAI JSON-Schema 定义 |
-| `app/app/src/main/java/com/dra/app/harness/AccessTier.kt` | `GUARDED`/`FREE` 权限网关、不可逆高危硬闸、外源污点标记 |
+| `app/app/src/main/java/com/dra/app/harness/AccessTier.kt` | `GUARDED`/`FREE` 权限网关、不可逆高危硬闸、外源污点标记与 `DraLog` |
 | `app/app/src/main/java/com/dra/app/harness/TurnCheckpointStore.kt` | 轮次前/操作前文件快照持久化与一键回滚 |
-| `app/app/src/main/java/com/dra/app/harness/ModelByokGateway.kt` | 多协议大模型直连网关与 `AndroidKeyStore`（AES-256-GCM）加密存储 |
-| `app/app/src/main/java/com/dra/app/harness/DraAccessibilityService.kt` | 多窗口语义无障碍控件树抓取与触控执行引擎 |
+| `app/app/src/main/java/com/dra/app/harness/ModelByokGateway.kt`（及 `ByokStore.kt`、`ModelCapabilities.kt`） | 多协议大模型直连网关与 `AndroidKeyStore`（AES-256-GCM）加密存储 |
+| `app/app/src/main/java/com/dra/app/harness/PhoneControlEngine.kt`（及 `PhoneControlAppActions.kt`、`PhoneControlCatalog.kt`、`DraAccessibilityService.kt`） | 多窗口语义无障碍控件树、应用 DeepLink 调度与触控执行引擎 |
+| `app/app/src/main/java/com/dra/app/harness/AppUpdateEngine.kt` | 应用内 GitHub Releases 更新检查与 `SHA256SUMS` 校验器 |
+| `app/app/src/main/java/com/dra/app/ui/kit/FloatingMiniBrowser.kt`（及 `FloatingMiniBrowserBridge.kt`、`FloatingMiniBrowserComponents.kt`） | 悬浮 DOM 点选/框选调试小窗与 AI 实时热更新器 |
 | `app/app/src/main/java/com/dra/app/harness/DynamicIslandBridge.kt` | Android 16+ 实况与多厂商系统灵动岛桥接 |
 | `app/app/src/main/java/com/dra/app/harness/AutomationScheduler.kt` | `AlarmManager` + `WorkManager` 后台定时自动化调度器 |
 | `app/app/src/main/java/com/dra/app/harness/MemoryStore.kt` | 本地 BM25 记忆检索引擎与 `[[wikilink]]` 知识图谱 |
+| `app/app/src/androidTest/java/com/dra/app/DraworkSmokeAndroidTest.kt` | 真机 Compose UI、双语切换、KeyStore 与 AccessTier 冒烟测试集 |

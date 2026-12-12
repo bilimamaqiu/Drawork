@@ -95,19 +95,19 @@ flowchart TB
 | **Embedded CPython Runtime** | **`Python 3.13.9`** (`Clang 18.0.4`), **`15 / 15`** core stdlib modules ready, dynamic `pylibs/` wheels |
 | **Embedded Node.js Runtime** | **`Node.js 26.10.0`** (`Javet`), `run_js` + `BigInt` subagent task finished in **`~2s` (1 step)** |
 | **Adaptive Device Profiling** | Auto-tuned **`BALANCED`** (`concurrency=3`, `shellTimeout=20s`, `scriptTimeout=35s`) |
-| **Live BYOK Streaming** | **`TTFT: 532 ms`**, **`320.2 – 346 tok/s`**, **`88%`** prompt cache hit (`DeepSeek V4.1 Flash`) |
+| **Live BYOK Streaming** | **`TTFT: 435 – 532 ms`**, **`234.6 – 346 tok/s`**, **`88% – 97%`** prompt cache hit (`DeepSeek V4.1 Flash`) |
 
 ---
 
-## Download & Signature Verification (`v0.2.3`)
+## Download & Signature Verification (`v0.2.4`)
 
-All official builds are distributed exclusively through [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (also accessible in-app via **Me -> Check for Updates**), formally signed and accompanied by `SHA256SUMS`.
+All official builds are distributed exclusively through [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (also accessible in-app via **Me -> Check for Updates**, which keeps the latest 3 releases), formally signed and accompanied by `SHA256SUMS`.
 
 | Artifact | Target Devices | Size | Notes |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.3-arm64-stable.apk`** | Modern Android phones & tablets (`arm64-v8a`) | ~64.8 MB | **Recommended** · Full runtimes included |
-| **`Drawork-0.2.3-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~67.6 MB | Full runtimes included |
-| **`Drawork-0.2.3-universal-stable.apk`** | Combined dual-ABI fallback | ~153.3 MB | Contains both architectures |
+| **`Drawork-0.2.4-arm64-stable.apk`** | Modern Android phones & tablets (`arm64-v8a`) | ~64.9 MB | **Recommended** · Full runtimes included |
+| **`Drawork-0.2.4-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~67.6 MB | Full runtimes included |
+| **`Drawork-0.2.4-universal-stable.apk`** | Combined dual-ABI fallback | ~153.3 MB | Contains both architectures |
 
 **Signing Certificate Fingerprint** (`apksigner verify --print-certs`, `CN=Drawork, OU=OpenSource, O=Drawork, C=US`):
 ```text
@@ -135,7 +135,7 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 
 ## First-Run Onboarding (3 Steps, Zero Sign-Up)
 
-1. **Install `Drawork-0.2.3-arm64-stable.apk`**: Only system **Notifications** permission is requested on startup. Explore built-in **keyless demo previews** (`Excel`, `/multi`, `Video Breakdown`) right on the home card.
+1. **Install `Drawork-0.2.4-arm64-stable.apk`**: Only system **Notifications** permission is requested on startup. Explore built-in **keyless demo previews** (`Excel`, `/multi`, `Video Breakdown`) right on the home card.
 2. **Import Your API Key (`BYOK`)**: Tap **Add Key ->** to use pre-configured templates for **DeepSeek**, **OpenAI**, **Anthropic**, **Google Gemini**, **Kimi**, **GLM**, **Qwen**, **MiniMax**, **Grok**, **OpenRouter**, or local **Ollama / LM Studio**, or paste JSON configs and auto-probe `/models`.
 3. **Run Real Workflows**:
    - Audit `.xlsx` / `.csv` / `.docx` / `.pdf` files with real local **Python 3.13** (`openpyxl` math instead of LLM guessing);

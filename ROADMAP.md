@@ -13,7 +13,15 @@ Our core priority is **trust** (safe to install & verify), **first-task retentio
 - **On-Disk Voice Cache Management & Feedback Loop**: Settings displays real disk MB usage for SenseVoice ASR & MeloTTS with one-tap deletion; built-in sanitized GitHub Issues feedback launcher and diagnostic redaction.
 - **Modular Refactor & Dependency Governance**: Split `AppState.kt`, `Thread.kt`, `SettingsAndParity.kt`, and `HarnessUnitTest.kt` into focused modules (`< 800` lines each); removed `androidx.security:security-crypto` alpha in favor of native `AndroidKeyStore (AES-256-GCM)`.
 
+## Completed in `v0.2.3` & `v0.2.4`
+- **In-App GitHub Release Updater & 3-Release History**: Added `AppUpdateEngine.kt` checking `api.github.com/repos/bilimamaqiu/Drawork/releases`, auto-matching device ABI APK + `SHA256SUMS`, rendering the latest 3 releases' changelogs in **Me -> Check for Updates** without requesting `REQUEST_INSTALL_PACKAGES`.
+- **Automatic Bilingual Localization & Live On-Device Demos**: Added `Auto` / `中文` / `English` system-locale sync, localized `@Subagent` templates and runtime diagnostics, and published real recorded GIFs + UI showcases in both Chinese (`docs/media/`) and English (`docs/media/en/`) alongside [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Embedded Node.js `run_js` Fix & Regression Coverage**: Enabled `V8Runtime.allowEval(true)` and verified `Node.js 26.10.0` (`BigInt`) + `CPython 3.13.9` concurrent subagents live on device (`JsAndByokRegressionTest.kt`).
+- **Second-Pass Modularization & Clean Error Logging**: Split the remaining 5 `>1,500`-line files (`ModelByokGateway.kt`, `FloatingMiniBrowser.kt`, `PhoneControlEngine.kt`, `EngineNet.kt`, `EngineRuntimes.kt`) into clean focused modules (`<= 788` lines each) and replaced all 9 empty Kotlin `catch` blocks with `DraLog.w(...)`.
+- **On-Device Instrumentation Smoke Suite (`androidTest`)**: Added `DraworkSmokeAndroidTest.kt` verifying cold startup, bilingual runtime switching, real `AndroidKeyStore` encryption roundtrips, and `AccessTier` risk gates; CI builds `:app:assembleDebugAndroidTest` on every push and PR.
+- **GitHub Storefront & Apache-2.0 Recognition**: Fixed full standard `LICENSE` detection (`Apache-2.0`), set repository About Website & Topics (`android-app`, `coding-agent`, `llm`), uploaded a `1280×640` Social Preview banner, and trimmed GitHub Releases strictly to the latest 3 signed historical releases (`v0.2.4`, `v0.2.3`, `v0.2.2`).
+
 ## Upcoming Milestones
-- **Demo Media & Interactive Walkthroughs**: Add short 30-second screen recordings showcasing mobile Excel+Python, `/multi`, and video breakdown directly in `README.md`.
-- **Expanded Instrumentation & CI Fuzzing**: Automated UI smoke tests across Android 10–15 (`arm64-v8a`) and dependency CVE checks on PRs.
+- **Modularize Remaining Medium-Large Files (`1,000–1,500` lines)**: Split `MarkdownView.kt`, `ComposerBar.kt`, `SkillMarketMcp.kt`, `AgentLoop.kt`, and `ModelsScreen.kt` down to `<= 800` lines each.
+- **Expanded Android Emulator & OEM Matrix in CI**: Automated multi-API UI smoke runs across Android 10–15 (`arm64-v8a` / `x86_64`) plus automated dependency CVE checks on PRs.
 - **Community Curated Local Skills & MCP Presets**: Verified community recipe directory for zero-backend mobile workflows.
