@@ -7,11 +7,11 @@
 <br /><br />
 
 <p>
-  <a href="README.md"><img src="https://img.shields.io/badge/Language-English-10b981?style=flat-square&labelColor=0f172a" alt="Switch to English" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/APK-%E4%B8%8B%E8%BD%BD%20v0.2.4-059669?style=flat-square&labelColor=0f172a&logo=android&logoColor=white" alt="下载正式版 APK v0.2.4" /></a>
-  <a href="docs/ARCHITECTURE_ZH.md"><img src="https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E5%86%85%E6%A0%B8%E6%9E%B6%E6%9E%84-3b82f6?style=flat-square&labelColor=0f172a" alt="Dra Kernel 内核架构" /></a>
-  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/%E5%AE%A1%E8%AE%A1-134%20%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6-8b5cf6?style=flat-square&labelColor=0f172a" alt="134 项二进制审计清单" /></a>
-  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/%E8%AE%A1%E5%88%92-%E4%BC%98%E5%8C%96%E8%B7%AF%E7%BA%BF%E5%9B%BE-f59e0b?style=flat-square&labelColor=0f172a" alt="路线图" /></a>
+  <a href="README.md"><img src="https://img.shields.io/badge/Lang-English-10b981?style=flat-square&labelColor=0f172a" alt="Switch to English" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/APK-v0.2.4-059669?style=flat-square&labelColor=0f172a&logo=android&logoColor=white" alt="下载正式版 APK v0.2.4" /></a>
+  <a href="docs/ARCHITECTURE_ZH.md"><img src="https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E6%9E%B6%E6%9E%84-3b82f6?style=flat-square&labelColor=0f172a" alt="Dra Kernel 内核架构" /></a>
+  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/%E5%AE%A1%E8%AE%A1-134%E9%A1%B9-8b5cf6?style=flat-square&labelColor=0f172a" alt="134 项二进制审计清单" /></a>
+  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/%E8%B7%AF%E7%BA%BF%E5%9B%BE-v0.3-f59e0b?style=flat-square&labelColor=0f172a" alt="路线图" /></a>
 </p>
 
 <p>
@@ -23,11 +23,11 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3ddc84?style=flat-square&labelColor=1e293b&logo=android&logoColor=white" alt="Android 8.0+" />
-  <img src="https://img.shields.io/badge/CPython-3.13.9-3b82f6?style=flat-square&labelColor=1e293b&logo=python&logoColor=white" alt="CPython 3.13.9" />
-  <img src="https://img.shields.io/badge/Node.js-26.10%20V8-22c55e?style=flat-square&labelColor=1e293b&logo=nodedotjs&logoColor=white" alt="Node.js 26.10.0" />
-  <img src="https://img.shields.io/badge/Git-Eclipse%20JGit-f59e0b?style=flat-square&labelColor=1e293b&logo=git&logoColor=white" alt="Eclipse JGit" />
-  <img src="https://img.shields.io/badge/Tools-51%20Local%20%2B%20MCP-ec4899?style=flat-square&labelColor=1e293b" alt="51 项本地工具 + MCP" />
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?style=flat-square&labelColor=1e293b&logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/CPython-3.13-3b82f6?style=flat-square&labelColor=1e293b&logo=python&logoColor=white" alt="CPython 3.13.9" />
+  <img src="https://img.shields.io/badge/Node.js-26%20V8-22c55e?style=flat-square&labelColor=1e293b&logo=nodedotjs&logoColor=white" alt="Node.js 26.10.0" />
+  <img src="https://img.shields.io/badge/Git-JGit-f59e0b?style=flat-square&labelColor=1e293b&logo=git&logoColor=white" alt="Eclipse JGit" />
+  <img src="https://img.shields.io/badge/Tools-51%20%2B%20MCP-ec4899?style=flat-square&labelColor=1e293b" alt="51 项本地工具 + MCP" />
 </p>
 
 </div>
