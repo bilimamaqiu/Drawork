@@ -1,36 +1,33 @@
 <div align="center">
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
-  <img src="docs/media/hero_banner.png" width="860" alt="Drawork — On-Device Mobile AI Agent &amp; Execution Kernel" />
+  <img src="docs/media/hero_banner.png" width="880" alt="Drawork — On-Device Mobile AI Agent &amp; Execution Kernel" />
 </a>
 
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/github/v/release/bilimamaqiu/Drawork?label=Release&color=10b981&labelColor=24292f&logo=github" alt="Latest Release" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&label=Android%20CI&labelColor=24292f&logo=githubactions&logoColor=white" alt="Android CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/bilimamaqiu/Drawork?label=License&color=5c6bc0&labelColor=24292f" alt="License Apache-2.0" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B-5c6bc0?labelColor=24292f&logo=android&logoColor=white" alt="Android 8.0+" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?label=Downloads&color=e05a47&labelColor=24292f" alt="Total Downloads" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?label=Stars&color=f59e0b&labelColor=24292f&logo=github" alt="GitHub Stars" /></a>
+  <a href="README_ZH.md"><img src="https://img.shields.io/badge/Language-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-10b981?style=flat-square&labelColor=0f172a" alt="切换到简体中文" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/APK-Download%20v0.2.4-059669?style=flat-square&labelColor=0f172a&logo=android&logoColor=white" alt="Download v0.2.4 APK" /></a>
+  <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/Docs-Architecture-3b82f6?style=flat-square&labelColor=0f172a" alt="Dra Kernel Architecture" /></a>
+  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/Audit-134%20Binaries-8b5cf6?style=flat-square&labelColor=0f172a" alt="134 Binary Provenance" /></a>
+  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/Plan-Roadmap-f59e0b?style=flat-square&labelColor=0f172a" alt="Roadmap" /></a>
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/CPython-3.13.9-3b82f6?labelColor=24292f&logo=python&logoColor=white" alt="CPython 3.13.9" />
-  <img src="https://img.shields.io/badge/Node.js-26.10.0%20(V8)-22c55e?labelColor=24292f&logo=nodedotjs&logoColor=white" alt="Node.js 26.10.0" />
-  <img src="https://img.shields.io/badge/Git-Eclipse%20JGit-f59e0b?labelColor=24292f&logo=git&logoColor=white" alt="Eclipse JGit" />
-  <img src="https://img.shields.io/badge/Tools-51%20Local%20%2B%20MCP-e05a47?labelColor=24292f" alt="51 Local Tools + MCP" />
-  <img src="https://img.shields.io/badge/BYOK-AndroidKeyStore%20AES--256-14b8a6?labelColor=24292f" alt="AndroidKeyStore BYOK" />
-  <img src="https://img.shields.io/badge/Mode-%2Fmulti%20%2B%20%40Subagents-8b5cf6?labelColor=24292f" alt="/multi and Subagents" />
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/github/v/release/bilimamaqiu/Drawork?style=flat-square&label=Release&color=10b981&labelColor=1e293b&logo=github" alt="Latest Release" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=Android%20CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/bilimamaqiu/Drawork?style=flat-square&label=License&color=6366f1&labelColor=1e293b" alt="License Apache-2.0" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Total Downloads" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=flat-square&label=Stars&color=eab308&labelColor=1e293b&logo=github" alt="GitHub Stars" /></a>
 </p>
 
 <p>
-  <strong>English</strong> ·
-  <a href="README_ZH.md">简体中文</a> ·
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">Download APK (v0.2.4)</a> ·
-  <a href="docs/ARCHITECTURE.md">Dra Kernel Architecture</a> ·
-  <a href="BINARY_PROVENANCE.md">134 Binary Provenance</a> ·
-  <a href="ROADMAP.md">Roadmap</a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3ddc84?style=flat-square&labelColor=1e293b&logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/CPython-3.13.9-3b82f6?style=flat-square&labelColor=1e293b&logo=python&logoColor=white" alt="CPython 3.13.9" />
+  <img src="https://img.shields.io/badge/Node.js-26.10%20V8-22c55e?style=flat-square&labelColor=1e293b&logo=nodedotjs&logoColor=white" alt="Node.js 26.10.0" />
+  <img src="https://img.shields.io/badge/Git-Eclipse%20JGit-f59e0b?style=flat-square&labelColor=1e293b&logo=git&logoColor=white" alt="Eclipse JGit" />
+  <img src="https://img.shields.io/badge/Tools-51%20Local%20%2B%20MCP-ec4899?style=flat-square&labelColor=1e293b" alt="51 Local Tools + MCP" />
 </p>
 
 </div>
@@ -66,9 +63,9 @@
 
 ---
 
-## Live On-Device Demos (`Xiaomi M2012K11AC · Android 13`)
+## Live On-Device Demos (`Xiaomi M2012K11AC · Android 13` & `OnePlus 15 · Android 17`)
 
-Recorded directly on a physical `arm64-v8a` phone running signed **Drawork `v0.2.4`** (`DeepSeek V4.1 Flash`, zero post-editing):
+> **Device Compatibility**: Verified on physical **`Xiaomi M2012K11AC` (Android 13)** and **`OnePlus 15` (Android 17)** — **theoretically supports all Android 8.0+ devices** (`API 26+` · `arm64-v8a` & `x86_64`). Recordings below were captured directly on signed **Drawork `v0.2.4`** (`DeepSeek V4.1 Flash`, zero post-editing):
 
 <div align="center">
 <table>
@@ -119,7 +116,7 @@ Official signed builds are published solely on [GitHub Releases](https://github.
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.4-arm64-stable.apk`** | Modern phones &amp; tablets (`arm64-v8a`) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-arm64-stable.apk) |
+| **`Drawork-0.2.4-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-arm64-stable.apk) |
 | **`Drawork-0.2.4-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.6 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-x86_64-stable.apk) |
 | **`Drawork-0.2.4-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153.3 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-universal-stable.apk) |
 
@@ -151,6 +148,8 @@ flowchart TB
 | **Embedded CPython &amp; Node.js** | **`Python 3.13.9`** (`15 / 15` core modules) + **`Node.js 26.10.0`** (`Javet`), parallel subagents **~2s** |
 | **Live Streaming (`DeepSeek V4.1 Flash`)** | **`TTFT: 435 – 532 ms`**, **`234.6 – 346 tok/s`**, **`88% – 97%`** prompt cache hit |
 | **Adaptive Hardware Profile** | Auto-tuned **`BALANCED`** (`concurrency=3`, `shell=20s`, `script=35s`) |
+
+> Verified running end-to-end on **`Xiaomi M2012K11AC` (Android 13)** and **`OnePlus 15` (Android 17)**; theoretically supports **all Android 8.0+ devices** (`API 26+` · `arm64-v8a` & `x86_64`).
 
 ---
 

@@ -1,36 +1,33 @@
 <div align="center">
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
-  <img src="docs/media/hero_banner.png" width="860" alt="Drawork — 手机端原生 AI Agent 与执行内核" />
+  <img src="docs/media/hero_banner.png" width="880" alt="Drawork — 手机端原生 AI Agent 与执行内核" />
 </a>
 
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/github/v/release/bilimamaqiu/Drawork?label=Release&color=10b981&labelColor=24292f&logo=github" alt="最新版本" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&label=Android%20CI&labelColor=24292f&logo=githubactions&logoColor=white" alt="Android CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/bilimamaqiu/Drawork?label=License&color=5c6bc0&labelColor=24292f" alt="Apache-2.0 协议" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B-5c6bc0?labelColor=24292f&logo=android&logoColor=white" alt="Android 8.0+" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?label=Downloads&color=e05a47&labelColor=24292f" alt="总下载量" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?label=Stars&color=f59e0b&labelColor=24292f&logo=github" alt="GitHub Stars" /></a>
+  <a href="README.md"><img src="https://img.shields.io/badge/Language-English-10b981?style=flat-square&labelColor=0f172a" alt="Switch to English" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/APK-%E4%B8%8B%E8%BD%BD%20v0.2.4-059669?style=flat-square&labelColor=0f172a&logo=android&logoColor=white" alt="下载正式版 APK v0.2.4" /></a>
+  <a href="docs/ARCHITECTURE_ZH.md"><img src="https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E5%86%85%E6%A0%B8%E6%9E%B6%E6%9E%84-3b82f6?style=flat-square&labelColor=0f172a" alt="Dra Kernel 内核架构" /></a>
+  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/%E5%AE%A1%E8%AE%A1-134%20%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6-8b5cf6?style=flat-square&labelColor=0f172a" alt="134 项二进制审计清单" /></a>
+  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/%E8%AE%A1%E5%88%92-%E4%BC%98%E5%8C%96%E8%B7%AF%E7%BA%BF%E5%9B%BE-f59e0b?style=flat-square&labelColor=0f172a" alt="路线图" /></a>
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/CPython-3.13.9-3b82f6?labelColor=24292f&logo=python&logoColor=white" alt="CPython 3.13.9" />
-  <img src="https://img.shields.io/badge/Node.js-26.10.0%20(V8)-22c55e?labelColor=24292f&logo=nodedotjs&logoColor=white" alt="Node.js 26.10.0" />
-  <img src="https://img.shields.io/badge/Git-Eclipse%20JGit-f59e0b?labelColor=24292f&logo=git&logoColor=white" alt="Eclipse JGit" />
-  <img src="https://img.shields.io/badge/Tools-51%20Local%20%2B%20MCP-e05a47?labelColor=24292f" alt="51 项本地工具 + MCP" />
-  <img src="https://img.shields.io/badge/BYOK-AndroidKeyStore%20AES--256-14b8a6?labelColor=24292f" alt="AndroidKeyStore 加密" />
-  <img src="https://img.shields.io/badge/Mode-%2Fmulti%20%2B%20%40Subagents-8b5cf6?labelColor=24292f" alt="多模型并发与子代理" />
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/github/v/release/bilimamaqiu/Drawork?style=flat-square&label=Release&color=10b981&labelColor=1e293b&logo=github" alt="最新版本" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=Android%20CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/bilimamaqiu/Drawork?style=flat-square&label=License&color=6366f1&labelColor=1e293b" alt="Apache-2.0 协议" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="总下载量" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=flat-square&label=Stars&color=eab308&labelColor=1e293b&logo=github" alt="GitHub Stars" /></a>
 </p>
 
 <p>
-  <a href="README.md">English</a> ·
-  <strong>简体中文</strong> ·
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">下载正式版 APK (v0.2.4)</a> ·
-  <a href="docs/ARCHITECTURE_ZH.md">Dra Kernel 内核架构</a> ·
-  <a href="BINARY_PROVENANCE.md">134 项二进制审计清单</a> ·
-  <a href="ROADMAP.md">路线图</a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3ddc84?style=flat-square&labelColor=1e293b&logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/CPython-3.13.9-3b82f6?style=flat-square&labelColor=1e293b&logo=python&logoColor=white" alt="CPython 3.13.9" />
+  <img src="https://img.shields.io/badge/Node.js-26.10%20V8-22c55e?style=flat-square&labelColor=1e293b&logo=nodedotjs&logoColor=white" alt="Node.js 26.10.0" />
+  <img src="https://img.shields.io/badge/Git-Eclipse%20JGit-f59e0b?style=flat-square&labelColor=1e293b&logo=git&logoColor=white" alt="Eclipse JGit" />
+  <img src="https://img.shields.io/badge/Tools-51%20Local%20%2B%20MCP-ec4899?style=flat-square&labelColor=1e293b" alt="51 项本地工具 + MCP" />
 </p>
 
 </div>
@@ -66,9 +63,9 @@
 
 ---
 
-## 真机实录演示（`Xiaomi M2012K11AC · Android 13`）
+## 真机实录演示（`Xiaomi M2012K11AC · Android 13` & `一加 15 · Android 17`）
 
-以下动图全部录制于安装正式签名包 **Drawork `v0.2.4`** 的 `arm64-v8a` 真机（`DeepSeek V4.1 Flash`，**零后期剪辑**）：
+> **机型兼容**：已在 **Xiaomi M2012K11AC（Android 13）** 与 **一加 15（Android 17）** 实机验证运行，**理论支持所有 Android 8.0+ 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。下方动图直接录制于安装正式签名包 **Drawork `v0.2.4`** 的 `arm64-v8a` 真机（`DeepSeek V4.1 Flash`，**零后期剪辑**）：
 
 <div align="center">
 <table>
@@ -119,7 +116,7 @@
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.4-arm64-stable.apk`** | 绝大多数现代手机 / 平板（`arm64-v8a`） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-arm64-stable.apk) |
+| **`Drawork-0.2.4-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-arm64-stable.apk) |
 | **`Drawork-0.2.4-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.6 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-x86_64-stable.apk) |
 | **`Drawork-0.2.4-universal-stable.apk`** | 双架构通用回退包 | 153.3 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-universal-stable.apk) |
 
@@ -151,6 +148,8 @@ flowchart TB
 | **内嵌 Python / Node.js 运行时** | **`Python 3.13.9`**（`15 / 15` 标准库模块）+ **`Node.js 26.10.0`**（`Javet`），子代理并行 **~2 秒**完成 |
 | **在线大模型端到端吞吐 (`DeepSeek V4.1 Flash`)** | 首字延迟 **`435 – 532 ms`**，生成速度 **`234.6 – 346 tok/s`**，提示词缓存命中 **`88% – 97%`** |
 | **硬件自适应档位** | 自动定档 **`BALANCED`**（并发=`3`，Shell 超时=`20s`，脚本超时=`35s`） |
+
+> 已于 **Xiaomi M2012K11AC（Android 13）** 与 **一加 15（Android 17）** 实机跑通全链路，理论兼容 **所有 Android 8.0+ 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。
 
 ---
 

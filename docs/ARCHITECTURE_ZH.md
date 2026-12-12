@@ -2,6 +2,8 @@
 
 Drawork 是一个完全运行在 64 位 Android 手机端（`arm64-v8a` 与 `x86_64`）的**本地 AI Agent 与执行内核**。不同于只在云端运行、本地仅套聊天壳的 AI 客户端，Drawork 将完整的编排循环（**Dra Kernel**）、双语言原生运行时（**CPython 3.13.9** 与 **Node.js 26.10.0**）、纯 JVM **Eclipse JGit**、分层权限与污染追踪门禁、文件快照回滚以及系统级无障碍操控全部内嵌在 Android 安装包中，本地直连执行。
 
+> **机型支持**：已于 **Xiaomi M2012K11AC（Android 13）** 与 **一加 15（Android 17）** 实机验证；**理论支持所有 Android 8.0+ 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。
+>
 > 📖 **English Documentation**: See [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ---

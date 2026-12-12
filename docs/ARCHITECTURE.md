@@ -2,6 +2,8 @@
 
 Drawork is a self-contained **On-Device Mobile AI Agent & Execution Kernel** built in Kotlin + Jetpack Compose + JNI for 64-bit Android (`arm64-v8a` and `x86_64`). Unlike cloud-wrapped chat clients where tool execution happens on remote servers, Drawork embeds the full agent orchestration loop (**Dra Kernel**), language runtimes (**CPython 3.13.9**, **Node.js 26.10.0**, **Eclipse JGit**), multi-layer permission & taint gating, filesystem checkpoints, and native OS accessibility automation directly on your phone.
 
+> **Device Support**: Verified on **`Xiaomi M2012K11AC` (Android 13)** and **`OnePlus 15` (Android 17)**; **theoretically supports all Android 8.0+ devices** (`API 26+` · `arm64-v8a` & `x86_64`).
+>
 > 📖 **中文架构文档**：请见 [ARCHITECTURE_ZH.md](ARCHITECTURE_ZH.md)
 
 ---
