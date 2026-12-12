@@ -12,7 +12,7 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.2.2"
+        versionName = "0.2.3"
         versionCode = versionName!!.split('.').let { p ->
             p[0].toInt() * 10000 + (p.getOrNull(1) ?: "0").toInt() * 100 + (p.getOrNull(2) ?: "0").toInt()
         }

@@ -570,6 +570,10 @@ internal fun ThreadAssistantMessageBubble(
                                     m.content.contains("未返回有效正文") ||
                                     m.content.contains("未输出正文") ||
                                     m.content.contains("未补充最终文字总结") ||
+                                    m.content.contains("Stream interrupted (") ||
+                                    m.content.contains("Task interrupted (") ||
+                                    m.content.contains("empty reply") ||
+                                    m.content.contains("reasoning without a final answer") ||
                                     m.content.startsWith("Error:")
                                 if (isInterrupted && !liveRunning) {
                                     Pill(

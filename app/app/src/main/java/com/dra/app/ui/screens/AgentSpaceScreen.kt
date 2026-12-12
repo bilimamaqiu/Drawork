@@ -554,7 +554,9 @@ fun TaskPanelScreen(st: AppState) {
                                     .padding(6.dp)
                             ) {
                                 DiffLinesViewer(
-                                    diffText = fc.diffText.ifBlank { "--- a/${fc.path}\n+++ b/${fc.path}\n(无文本差异)" },
+                                    diffText = fc.diffText.ifBlank {
+                                        "--- a/${fc.path}\n+++ b/${fc.path}\n${if (zh) "(无文本差异)" else "(no textual diff)"}"
+                                    },
                                     maxLines = 140,
                                     maxHeight = 220.dp,
                                     zh = zh
@@ -765,7 +767,11 @@ fun TaskPanelScreen(st: AppState) {
                                     else -> if (zh) "自定义" else "Custom"
                                 }
                                 Txt(
-                                    value = "$kindLbl · 每 ${task.intervalMinutes} 分钟 · ${task.watchUrl.ifBlank { task.prompt }.take(32)}",
+                                    value = if (zh) {
+                                        "$kindLbl · 每 ${task.intervalMinutes} 分钟 · ${task.watchUrl.ifBlank { task.prompt }.take(32)}"
+                                    } else {
+                                        "$kindLbl · every ${task.intervalMinutes}m · ${task.watchUrl.ifBlank { task.prompt }.take(32)}"
+                                    },
                                     style = T.micro,
                                     color = skin.sub,
                                     maxLines = 1,

@@ -340,9 +340,10 @@ fun loadPreviewTargetIntoWebView(wv: WebView, rawTarget: String, app: DraApp) {
     val ext = clean.substringAfterLast('.', "").lowercase()
     if (node == null || !node.exists()) {
         val esc = escapeHtml(clean)
+        val notFoundMsg = if (com.dra.app.ui.S.lang(app) != "en") "文件不存在" else "File not found"
         wv.loadDataWithBaseURL(
             base,
-            "<html><body style='font-family:sans-serif;padding:24px;color:#333'><h3>文件不存在</h3><p><code>$esc</code></p></body></html>",
+            "<html><body style='font-family:sans-serif;padding:24px;color:#333'><h3>$notFoundMsg</h3><p><code>$esc</code></p></body></html>",
             "text/html",
             "utf-8",
             null
@@ -433,12 +434,13 @@ internal data class NormalizedBox(
     val widthFrac: Float get() = (rightRatio - leftRatio).coerceIn(0f, 1f)
     val heightFrac: Float get() = (bottomRatio - topRatio).coerceIn(0f, 1f)
 
-    fun regionTag(): String {
+    fun regionTag(zh: Boolean = com.dra.app.ui.S.lang() != "en"): String {
         val x1 = (leftRatio * 100f).roundToInt()
         val y1 = (topRatio * 100f).roundToInt()
         val w = (widthFrac * 100f).roundToInt().coerceAtLeast(1)
         val h = (heightFrac * 100f).roundToInt().coerceAtLeast(1)
-        return "视口区域($x1%,$y1% · ${w}%×${h}%)"
+        val prefix = if (zh) "视口区域" else "Region"
+        return "$prefix($x1%,$y1% · ${w}%×${h}%)"
     }
 }
 
@@ -466,10 +468,14 @@ internal fun unwrapJsEvalString(raw: String?): String? {
     return trimmed
 }
 
-internal fun mergeBoxPayloadWithRegion(rawEvalResult: String?, box: NormalizedBox): MiniPickedPayload {
+internal fun mergeBoxPayloadWithRegion(
+    rawEvalResult: String?,
+    box: NormalizedBox,
+    zh: Boolean = com.dra.app.ui.S.lang() != "en"
+): MiniPickedPayload {
     val unwrapped = unwrapJsEvalString(rawEvalResult)
     val parsed = unwrapped?.let { parsePickedPayload(it) }
-    val regionTag = box.regionTag()
+    val regionTag = box.regionTag(zh = zh)
     if (parsed != null) {
         if (parsed.kind == "element") return parsed.copy(anchorBox = parsed.anchorBox ?: box)
         val mergedSelector = if (parsed.selector.isBlank() || parsed.selector == "viewport-region") {
@@ -495,7 +501,7 @@ internal fun mergeBoxPayloadWithRegion(rawEvalResult: String?, box: NormalizedBo
         bgColor = "",
         fontSizePx = 14,
         hidden = false,
-        summary = "已框选 $regionTag",
+        summary = if (zh) "已框选 $regionTag" else "Selected $regionTag",
         anchorBox = box,
         domAnchored = false
     )
@@ -935,7 +941,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                 modifier = Modifier.weight(1f)
                             )
                             MiniHeaderBtn(
-                                label = "小",
+                                label = if (zh) "小" else "S",
                                 active = st.miniBrowserPreset == "compact",
                                 onClick = {
                                     offsetX = 0f; offsetY = 0f
@@ -943,7 +949,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                 }
                             )
                             MiniHeaderBtn(
-                                label = "中",
+                                label = if (zh) "中" else "M",
                                 active = st.miniBrowserPreset == "medium",
                                 onClick = {
                                     offsetX = 0f; offsetY = 0f
@@ -951,7 +957,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                 }
                             )
                             MiniHeaderBtn(
-                                label = "大",
+                                label = if (zh) "大" else "L",
                                 active = st.miniBrowserPreset == "large",
                                 onClick = {
                                     offsetX = 0f; offsetY = 0f
@@ -959,7 +965,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                 }
                             )
                             MiniHeaderBtn(
-                                label = "全",
+                                label = if (zh) "全" else "Full",
                                 active = st.miniBrowserPreset == "full",
                                 onClick = {
                                     offsetX = 0f; offsetY = 0f
@@ -1590,7 +1596,11 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Txt(
-                                value = "${(liveWidthFrac * 100).roundToInt()}% × ${liveHeightDp.roundToInt()}dp · 拖动底边/右下角调节大小",
+                                value = if (zh) {
+                                    "${(liveWidthFrac * 100).roundToInt()}% × ${liveHeightDp.roundToInt()}dp · 拖动底边/右下角调节大小"
+                                } else {
+                                    "${(liveWidthFrac * 100).roundToInt()}% × ${liveHeightDp.roundToInt()}dp · Drag edge/corner to resize"
+                                },
                                 style = T.micro,
                                 color = skin.faint
                             )
@@ -1765,7 +1775,7 @@ private fun MiniBrowserSelectionDrawer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Txt(value = "字号:${editFontPx}px", style = T.micro, color = skin.sub)
+                Txt(value = if (zh) "字号:${editFontPx}px" else "Size:${editFontPx}px", style = T.micro, color = skin.sub)
                 MiniModeChip(label = "A-", active = false) { onFontPxChange(editFontPx - 2); onPreviewDom() }
                 MiniModeChip(label = "A+", active = false) { onFontPxChange(editFontPx + 2); onPreviewDom() }
                 listOf("#18181B", "#E05A47", "#2563EB", "#16A34A", "#FFFFFF").forEach { hex ->
@@ -1778,12 +1788,12 @@ private fun MiniBrowserSelectionDrawer(
                             .clickable { onColorChange(hex); onPreviewDom() }
                     )
                 }
-                MiniModeChip(label = "蓝底", active = editBgHex == "#DBEAFE") {
+                MiniModeChip(label = if (zh) "蓝底" else "Blue", active = editBgHex == "#DBEAFE") {
                     onBgChange(if (editBgHex == "#DBEAFE") "" else "#DBEAFE"); onPreviewDom()
                 }
                 Spacer(Modifier.width(4.dp))
                 Surface(onClick = onSaveToSource, shape = RoundedCornerShape(8.dp), color = skin.btn) {
-                    Txt(value = "写入源码", style = T.microBold, color = skin.on, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Txt(value = if (zh) "写入源码" else "Write Code", style = T.microBold, color = skin.on, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
             }
         } else {
@@ -1791,7 +1801,12 @@ private fun MiniBrowserSelectionDrawer(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                listOf("修改这里文案", "优化排版与配色", "改成更醒目的按钮/卡片", "删掉这一块").forEach { quick ->
+                val quickList = if (zh) {
+                    listOf("修改这里文案", "优化排版与配色", "改成更醒目的按钮/卡片", "删掉这一块")
+                } else {
+                    listOf("Update copy here", "Refine layout & colors", "Highlight as CTA card", "Remove block")
+                }
+                quickList.forEach { quick ->
                     MiniModeChip(label = quick, active = false) {
                         onAiInstructionChange(quick)
                     }
@@ -1819,7 +1834,10 @@ private fun MiniBrowserSelectionDrawer(
                     )
                 }
                 Surface(
-                    onClick = { onSendToAi(aiInstruction.ifBlank { "请根据上下文优化此处内容与样式" }) },
+                    onClick = {
+                        val fallback = if (zh) "请根据上下文优化此处内容与样式" else "Refine the content and styling of this selected region"
+                        onSendToAi(aiInstruction.ifBlank { fallback })
+                    },
                     shape = RoundedCornerShape(8.dp),
                     color = skin.btn
                 ) {

@@ -6,7 +6,7 @@
     <a href="README.md">English</a> ·
     <a href="README_ZH.md">简体中文</a> ·
     <a href="docs/ARCHITECTURE.md">Dra Kernel Architecture</a> ·
-    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">Download APK (v0.2.2)</a> ·
+    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">Download APK (v0.2.3)</a> ·
     <a href="BINARY_PROVENANCE.md">Binary Provenance</a> ·
     <a href="ROADMAP.md">Roadmap</a>
   </p>
@@ -99,15 +99,15 @@ flowchart TB
 
 ---
 
-## Download & Signature Verification (`v0.2.2`)
+## Download & Signature Verification (`v0.2.3`)
 
-All official builds are distributed exclusively through [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest), formally signed and accompanied by `SHA256SUMS`.
+All official builds are distributed exclusively through [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (also accessible in-app via **Me -> Check for Updates**), formally signed and accompanied by `SHA256SUMS`.
 
 | Artifact | Target Devices | Size | Notes |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.2-arm64-stable.apk`** | Modern Android phones & tablets (`arm64-v8a`) | ~64.8 MB | **Recommended** · Full runtimes included |
-| **`Drawork-0.2.2-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~67.6 MB | Full runtimes included |
-| **`Drawork-0.2.2-universal-stable.apk`** | Combined dual-ABI fallback | ~153.3 MB | Contains both architectures |
+| **`Drawork-0.2.3-arm64-stable.apk`** | Modern Android phones & tablets (`arm64-v8a`) | ~64.8 MB | **Recommended** · Full runtimes included |
+| **`Drawork-0.2.3-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~67.6 MB | Full runtimes included |
+| **`Drawork-0.2.3-universal-stable.apk`** | Combined dual-ABI fallback | ~153.3 MB | Contains both architectures |
 
 **Signing Certificate Fingerprint** (`apksigner verify --print-certs`, `CN=Drawork, OU=OpenSource, O=Drawork, C=US`):
 ```text
@@ -135,7 +135,7 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 
 ## First-Run Onboarding (3 Steps, Zero Sign-Up)
 
-1. **Install `Drawork-0.2.2-arm64-stable.apk`**: Only system **Notifications** permission is requested on startup. Explore built-in **keyless demo previews** (`Excel`, `/multi`, `Video Breakdown`) right on the home card.
+1. **Install `Drawork-0.2.3-arm64-stable.apk`**: Only system **Notifications** permission is requested on startup. Explore built-in **keyless demo previews** (`Excel`, `/multi`, `Video Breakdown`) right on the home card.
 2. **Import Your API Key (`BYOK`)**: Tap **Add Key ->** to use pre-configured templates for **DeepSeek**, **OpenAI**, **Anthropic**, **Google Gemini**, **Kimi**, **GLM**, **Qwen**, **MiniMax**, **Grok**, **OpenRouter**, or local **Ollama / LM Studio**, or paste JSON configs and auto-probe `/models`.
 3. **Run Real Workflows**:
    - Audit `.xlsx` / `.csv` / `.docx` / `.pdf` files with real local **Python 3.13** (`openpyxl` math instead of LLM guessing);
@@ -177,13 +177,13 @@ Only **Notifications** permission is asked at startup. Sensitive capabilities su
 <details>
 <summary><strong>Which APK should I install?</strong></summary>
 
-Choose `Drawork-0.2.2-arm64-stable.apk` (~64.8 MB) for almost every physical Android phone/tablet. Use `Drawork-0.2.2-x86_64-stable.apk` only on x86_64 emulators or Windows Subsystem for Android. Both include all native tool runtimes with zero stripped features.
+Choose `Drawork-0.2.3-arm64-stable.apk` (~64.8 MB) for almost every physical Android phone/tablet. Use `Drawork-0.2.3-x86_64-stable.apk` only on x86_64 emulators or Windows Subsystem for Android. Both include all native tool runtimes with zero stripped features.
 </details>
 
 <details>
 <summary><strong>How do I verify an APK before installing?</strong></summary>
 
-Compare its `sha256sum` against `SHA256SUMS` from the same Release and run `apksigner verify --print-certs Drawork-0.2.2-arm64-stable.apk` to confirm the certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`.
+Compare its `sha256sum` against `SHA256SUMS` from the same Release and run `apksigner verify --print-certs Drawork-0.2.3-arm64-stable.apk` to confirm the certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`.
 </details>
 
 ---
@@ -202,6 +202,6 @@ cd app
 - Contribution workflow & code standards: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Stable dependency policy: [DEPENDENCIES.md](DEPENDENCIES.md)
 - Upstream open-source attributions: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- Release history: [CHANGELOG.md](CHANGELOG.md)
+- Release history & changelogs: [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG_ZH.md](CHANGELOG_ZH.md)
 
 Licensed under **[Apache License 2.0](LICENSE)**. If Drawork helps your workflow, consider starring the repository!

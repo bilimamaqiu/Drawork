@@ -16,12 +16,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dra.app.harness.AccessTier
 import com.dra.app.harness.GlobalKernelSettings
 import com.dra.app.ui.L
 import com.dra.app.ui.LocalLang
 import com.dra.app.ui.LocalSkin
+import com.dra.app.ui.S
 import com.dra.app.ui.T
 import com.dra.app.ui.kit.*
 import com.dra.app.ui.tr
@@ -216,7 +218,7 @@ fun SettingsScreen(
                         iconBg = if (hasByok) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
                         trailing = {
                             Pill(
-                                text = if (hasByok) (if (zh) "已配置" else "Ready") else if (provCount > 0) "$provCount 家" else (if (zh) "去配置" else "Setup"),
+                                text = if (hasByok) (if (zh) "已配置" else "Ready") else if (provCount > 0) (if (zh) "$provCount 家" else "$provCount prov") else (if (zh) "去配置" else "Setup"),
                                 bg = if (hasByok) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
                                 fg = if (hasByok) skin.ok else skin.accent
                             )
@@ -335,6 +337,29 @@ fun SettingsScreen(
                     ) { st.copyCrashDiagnostics() }
                     GroupDivider()
                     GroupedRow(
+                        icon = Lu.Download,
+                        title = tr("check_update"),
+                        subtitle = st.updateResult?.let { u ->
+                            if (u.hasUpdate) {
+                                if (zh) "发现新版 ${u.latestRelease?.tagName.orEmpty()} · 点击下载或看更新日志" else "New ${u.latestRelease?.tagName.orEmpty()} available · View changelog"
+                            } else if (u.error.isBlank()) {
+                                if (zh) "当前已最新 v${st.localVersionName()} · 点击查看更新日志" else "Up to date (v${st.localVersionName()}) · Changelog"
+                            } else tr("check_update_desc")
+                        } ?: tr("check_update_desc"),
+                        iconTint = if (st.updateResult?.hasUpdate == true) skin.ok else skin.accent,
+                        iconBg = if (st.updateResult?.hasUpdate == true) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
+                        trailing = {
+                            Pill(
+                                text = if (st.updateChecking) (if (zh) "检测中" else "Checking")
+                                else if (st.updateResult?.hasUpdate == true) (st.updateResult?.latestRelease?.tagName ?: "New")
+                                else (if (zh) "检测" else "Check"),
+                                bg = if (st.updateResult?.hasUpdate == true) skin.ok.copy(alpha = 0.16f) else skin.accentSoft,
+                                fg = if (st.updateResult?.hasUpdate == true) skin.ok else skin.accent
+                            )
+                        }
+                    ) { st.checkForAppUpdates(openDialog = true, manual = true) }
+                    GroupDivider()
+                    GroupedRow(
                         icon = Lu.ExternalLink,
                         title = if (zh) "问题反馈 (GitHub Issues)" else "Report Bug / Feedback (GitHub)",
                         subtitle = if (zh) "自动预填版本号、机型与脱敏信息直达 GitHub Issues（绝不含 API Key 或聊天）" else "Opens GitHub Issues pre-filled with version, ABI & device (no keys/chats)",
@@ -406,7 +431,9 @@ fun SettingsScreen(
 
             item { SectionHeader(tr("appear_section")) }
             item {
+                val ctx = LocalContext.current
                 val lang = LocalLang.current
+                var langMode by remember(lang) { mutableStateOf(S.langMode(ctx)) }
                 WarmCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("day" to tr("day"), "night" to tr("night"), "auto" to tr("auto")).forEach { (m, label) ->
@@ -414,9 +441,17 @@ fun SettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("中文", if (lang == "zh") skin.btn else skin.card2, if (lang == "zh") skin.on else skin.sub) { onLangChange("zh") }
-                        Pill("English", if (lang == "en") skin.btn else skin.card2, if (lang == "en") skin.on else skin.sub) { onLangChange("en") }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "auto" to (if (zh) "跟随系统" else "Auto"),
+                            "zh" to "中文",
+                            "en" to "English"
+                        ).forEach { (m, label) ->
+                            Pill(label, if (langMode == m) skin.btn else skin.card2, if (langMode == m) skin.on else skin.sub) {
+                                langMode = m
+                                onLangChange(m)
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
                         listOf("S", "M", "L").forEach { k ->
                             Pill(k, if (scaleKey == k) skin.accentSoft else skin.card2, if (scaleKey == k) skin.accent else skin.sub) { onScaleChange(k) }
@@ -693,15 +728,17 @@ internal fun TermsAndPrivacyDialog(zh: Boolean, onDismiss: () -> Unit) {
                         .padding(12.dp)
                 ) {
                     if (tab == 0) {
-                        Txt(value = L.TERMS_TEXT_ZH, style = T.cap, color = skin.ink)
+                        Txt(value = if (zh) L.TERMS_TEXT_ZH else L.TERMS_TEXT_EN, style = T.cap, color = skin.ink)
                     } else {
+                        val localList = if (zh) L.PRIVACY_LOCAL_BOUNDARY else L.PRIVACY_LOCAL_BOUNDARY_EN
+                        val cloudList = if (zh) L.PRIVACY_CLOUD_BOUNDARY else L.PRIVACY_CLOUD_BOUNDARY_EN
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Txt(
                                 value = if (zh) "本机设备端留存（默认不上云）" else "On-Device Local Data",
                                 style = T.capBold,
                                 color = skin.ok
                             )
-                            L.PRIVACY_LOCAL_BOUNDARY.forEach { line ->
+                            localList.forEach { line ->
                                 Txt(value = "• $line", style = T.cap, color = skin.ink)
                             }
                             Spacer(Modifier.height(4.dp))
@@ -710,7 +747,7 @@ internal fun TermsAndPrivacyDialog(zh: Boolean, onDismiss: () -> Unit) {
                                 style = T.capBold,
                                 color = skin.accent
                             )
-                            L.PRIVACY_CLOUD_BOUNDARY.forEach { line ->
+                            cloudList.forEach { line ->
                                 Txt(value = "• $line", style = T.cap, color = skin.ink)
                             }
                         }

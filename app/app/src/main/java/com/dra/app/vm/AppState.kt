@@ -240,12 +240,67 @@ class AppState(context: Context) {
         }.onFailure { copyCrashDiagnostics(snap) }
     }
 
+    internal fun isZh(): Boolean = com.dra.app.ui.S.lang(ctx) != "en"
+
     fun openGitHubFeedbackIssue(snap: CrashSnapshot? = pendingCrash) {
         val url = CrashGuard.buildGitHubIssueUrl(ctx, localVersionName(), snap)
         runCatching {
             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure {
-            showToast(if (com.dra.app.ui.S.lang(ctx) == "en") "Unable to open browser for GitHub Issues" else "未能拉起浏览器打开 GitHub Issues")
+            showToast(if (!isZh()) "Unable to open browser for GitHub Issues" else "未能拉起浏览器打开 GitHub Issues")
+        }
+    }
+
+    var updateChecking by mutableStateOf(false)
+    var updateResult by mutableStateOf<UpdateCheckResult?>(null)
+    var showUpdateDialog by mutableStateOf(false)
+    var autoCheckUpdates by mutableStateOf(uiPrefs.getBoolean("auto_check_updates", true))
+
+    fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
+        autoCheckUpdates = enabled
+        uiPrefs.edit().putBoolean("auto_check_updates", enabled).apply()
+    }
+
+    fun checkForAppUpdates(openDialog: Boolean = true, manual: Boolean = true) {
+        if (updateChecking) return
+        if (openDialog) showUpdateDialog = true
+        updateChecking = true
+        val ver = localVersionName()
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { AppUpdateEngine.fetchUpdates(currentVersion = ver) }
+            updateChecking = false
+            updateResult = res
+            uiPrefs.edit().putLong("last_update_check_ms", System.currentTimeMillis()).apply()
+            if (manual && res.error.isNotBlank()) {
+                showToast(if (isZh()) "检查更新失败：${res.error}" else "Update check failed: ${res.error}")
+            } else if (manual && !openDialog) {
+                showToast(
+                    if (res.hasUpdate) {
+                        if (isZh()) "发现新版本 ${res.latestRelease?.tagName.orEmpty()}" else "New release ${res.latestRelease?.tagName.orEmpty()} available"
+                    } else {
+                        if (isZh()) "当前已是最新版本 v$ver" else "Up to date (v$ver)"
+                    }
+                )
+            }
+        }
+    }
+
+    fun openExternalUrl(url: String) {
+        val target = url.trim()
+        if (target.isBlank()) return
+        runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            showToast(if (isZh()) "未能拉起系统浏览器" else "Unable to open browser")
+        }
+    }
+
+    fun copyUpdateChecksum(sha256: String) {
+        if (sha256.isBlank()) return
+        runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("drawork_sha256", sha256))
+            showToast(if (isZh()) "已复制 SHA-256 校验值" else "SHA-256 copied to clipboard")
         }
     }
 
@@ -411,6 +466,12 @@ class AppState(context: Context) {
                 adaptiveScriptTimeoutSec = (recOut.scriptTimeoutMs / 1000L).toInt()
             }
             mcpServers = app.mcp.allStates()
+            if (autoCheckUpdates) {
+                val lastCheck = uiPrefs.getLong("last_update_check_ms", 0L)
+                if (System.currentTimeMillis() - lastCheck > 12L * 3600_000L) {
+                    checkForAppUpdates(openDialog = false, manual = false)
+                }
+            }
         }
     }
 
@@ -441,21 +502,30 @@ class AppState(context: Context) {
             reasoning: String,
             error: String,
             wasPaused: Boolean,
-            steps: List<ProcessStep>
+            steps: List<ProcessStep>,
+            zh: Boolean = true
         ): String {
             val isUserStop = wasPaused || error.equals("Stopped by user", ignoreCase = true)
             return when {
-                content.isNotBlank() && error.isNotBlank() && !isUserStop ->
+                content.isNotBlank() && error.isNotBlank() && !isUserStop -> if (zh) {
                     "${content.trimEnd()}\n\n> ⚠️ 输出因网络波动中断（${error.take(120)}），以上已生成内容已保留，可点下方「继续执行」或「重试」续写。"
+                } else {
+                    "${content.trimEnd()}\n\n> ⚠️ Stream interrupted (${error.take(120)}). Generated text preserved—tap Continue or Retry below."
+                }
                 content.isNotBlank() -> content
-                isUserStop -> "已停止当前任务生成。"
+                isUserStop -> if (zh) "已停止当前任务生成。" else "Stopped current task generation."
                 error.isNotBlank() -> {
                     val doneSteps = steps.filter { it.done && it.ok }
                     if (doneSteps.isNotEmpty()) {
                         val doneSummary = doneSteps.takeLast(5).joinToString("\n") { "- ✓ ${it.title}" }
-                        "已完成前序 ${doneSteps.size} 个步骤：\n$doneSummary\n\n> ⚠️ 后续执行因网络波动中断（${error.take(120)}），点击下方「继续执行」可接着完成剩余步骤。"
+                        if (zh) {
+                            "已完成前序 ${doneSteps.size} 个步骤：\n$doneSummary\n\n> ⚠️ 后续执行因网络波动中断（${error.take(120)}），点击下方「继续执行」可接着完成剩余步骤。"
+                        } else {
+                            "Completed ${doneSteps.size} steps:\n$doneSummary\n\n> ⚠️ Interrupted (${error.take(120)}). Tap Continue below to resume."
+                        }
                     } else {
-                        "⚠️ 任务中断（${error.take(140)}），请点击下方「继续执行」或「重试」。"
+                        if (zh) "⚠️ 任务中断（${error.take(140)}），请点击下方「继续执行」或「重试」。"
+                        else "⚠️ Task interrupted (${error.take(140)}). Tap Continue or Retry below."
                     }
                 }
                 else -> {
@@ -463,12 +533,22 @@ class AppState(context: Context) {
                     when {
                         doneSteps.isNotEmpty() -> {
                             val list = doneSteps.takeLast(6).joinToString("\n") { "- ✓ ${it.title}" }
-                            "已完成 ${doneSteps.size} 个执行步骤：\n$list\n\n> 模型未补充最终文字总结，可点击下方「继续执行」让模型输出完整结论。"
+                            if (zh) {
+                                "已完成 ${doneSteps.size} 个执行步骤：\n$list\n\n> 模型未补充最终文字总结，可点击下方「继续执行」让模型输出完整结论。"
+                            } else {
+                                "Completed ${doneSteps.size} steps:\n$list\n\n> Tap Continue if you want a detailed summary."
+                            }
                         }
-                        reasoning.isNotBlank() ->
+                        reasoning.isNotBlank() -> if (zh) {
                             "> ⚠️ 模型仅返回了思考过程而未输出正文，可展开上方思考过程或点击下方「继续执行」补全最终回答。"
-                        else ->
+                        } else {
+                            "> ⚠️ Model returned reasoning without a final answer—expand Reasoning above or tap Continue."
+                        }
+                        else -> if (zh) {
                             "> ⚠️ 模型本次未返回有效正文，请点击下方「继续执行」或「重试」。"
+                        } else {
+                            "> ⚠️ Model returned an empty reply. Tap Continue or Retry below."
+                        }
                     }
                 }
             }

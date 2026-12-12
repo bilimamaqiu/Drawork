@@ -764,7 +764,9 @@ fun MarketScreen(st: AppState) {
                             st.uninstallMarketEntry(e)
                         }
                         val openLabel = when {
-                            !zh -> "Open"
+                            !zh && e.kind == "mcp" -> "View MCP"
+                            !zh && e.kind == "skill" -> "View Skills"
+                            !zh -> "Open Tools"
                             e.kind == "mcp" -> "去 MCP 查看"
                             e.kind == "skill" -> "去 Skills 查看"
                             else -> "去工具列表"
@@ -803,16 +805,16 @@ fun MarketScreen(st: AppState) {
                     WarmInput(
                         value = importSource,
                         onValueChange = { importSource = it },
-                        placeholder = "owner/repo 或 https://.../SKILL.md"
+                        placeholder = if (zh) "owner/repo 或 https://.../SKILL.md" else "owner/repo or https://.../SKILL.md"
                     )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Pill("GitHub 仓库示例", skin.card2, skin.ink, skin.hair) {
+                        Pill(if (zh) "GitHub 仓库示例" else "GitHub Repo Example", skin.card2, skin.ink, skin.hair) {
                             importSource = "anthropics/skills"
                         }
-                        Pill("MCP URL 示例", skin.card2, skin.ink, skin.hair) {
+                        Pill(if (zh) "MCP URL 示例" else "MCP URL Example", skin.card2, skin.ink, skin.hair) {
                             importSource = "https://mcp.deepwiki.com/mcp"
                         }
                     }

@@ -6,7 +6,7 @@
     <a href="README.md">English</a> ·
     <a href="README_ZH.md">简体中文</a> ·
     <a href="docs/ARCHITECTURE_ZH.md">Dra Kernel 内核架构</a> ·
-    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">下载正式版 APK (v0.2.2)</a> ·
+    <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">下载正式版 APK (v0.2.3)</a> ·
     <a href="BINARY_PROVENANCE.md">二进制来源清单</a> ·
     <a href="ROADMAP.md">路线图</a>
   </p>
@@ -99,15 +99,15 @@ flowchart TB
 
 ---
 
-## 下载安装与签名校验（`v0.2.2`）
+## 下载安装与签名校验（`v0.2.3`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)，全部正式版均附 `SHA256SUMS` 与固定证书签名：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（应用内 **个人 -> 检查更新** 亦可直接检出新版、看发行日志并下载），全部正式版均附 `SHA256SUMS` 与固定证书签名：
 
 | 安装包 | 适用设备 | 体积 | 说明 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.2-arm64-stable.apk`** | 绝大多数现代手机 / 平板（`arm64-v8a`） | ~64.8 MB | **首选推荐** · 功能零精简，含完整运行时 |
-| **`Drawork-0.2.2-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~67.6 MB | 功能零精简，含完整运行时 |
-| **`Drawork-0.2.2-universal-stable.apk`** | 双架构通用回退包 | ~153.3 MB | 同时包含两种原生架构 |
+| **`Drawork-0.2.3-arm64-stable.apk`** | 绝大多数现代手机 / 平板（`arm64-v8a`） | ~64.8 MB | **首选推荐** · 功能零精简，含完整运行时 |
+| **`Drawork-0.2.3-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~67.6 MB | 功能零精简，含完整运行时 |
+| **`Drawork-0.2.3-universal-stable.apk`** | 双架构通用回退包 | ~153.3 MB | 同时包含两种原生架构 |
 
 **正式签名证书指纹**（`apksigner verify --print-certs`，`CN=Drawork, OU=OpenSource, O=Drawork, C=US`）：
 ```text
@@ -150,7 +150,7 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 
 ## 三步快速上手（无需注册）
 
-1. **安装 `Drawork-0.2.2-arm64-stable.apk`**：首次打开只申请系统通知权限；暂无 API Key 时也可直接在欢迎卡片点击 **「Excel / `/multi` / 视频拆解」** 查看示例演示效果。
+1. **安装 `Drawork-0.2.3-arm64-stable.apk`**：首次打开只申请系统通知权限；暂无 API Key 时也可直接在欢迎卡片点击 **「Excel / `/multi` / 视频拆解」** 查看示例演示效果。
 2. **填入个人 API Key（BYOK）**：支持 **DeepSeek / OpenAI / Anthropic / Gemini / Kimi / GLM / Qwen / MiniMax / Grok / OpenRouter / 本地 Ollama** 模板，填入 Key 即用并支持 `/models` 自动拉取模型列表。
 3. **直接跑真实任务**：
    - 发一份 `.xlsx` / `.csv` / `.docx` / `.pdf` -> 用本机 **CPython 3.13** 算完准确表格导出；
@@ -165,7 +165,7 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 <details>
 <summary><strong>为什么安装后不会立刻索要无障碍、所有文件、定位等权限？</strong></summary>
 
-`v0.2.2` 已移除 `REQUEST_INSTALL_PACKAGES` 与 `QUERY_ALL_PACKAGES`。首次启动仅申请通知权限；无障碍、所有文件（`MANAGE_EXTERNAL_STORAGE`）、悬浮窗与定位都会在你用到相关功能前先弹出用途说明与「不开启的影响」说明，拒绝后其余全部能力（对话、Python/Node、单目录 SAF 文件访问）照常使用。
+`v0.2.2+` 已移除 `REQUEST_INSTALL_PACKAGES` 与 `QUERY_ALL_PACKAGES`。首次启动仅申请通知权限；无障碍、所有文件（`MANAGE_EXTERNAL_STORAGE`）、悬浮窗与定位都会在你用到相关功能前先弹出用途说明与「不开启的影响」说明，拒绝后其余全部能力（对话、Python/Node、单目录 SAF 文件访问）照常使用。
 </details>
 
 <details>
@@ -196,6 +196,6 @@ cd app
 - 贡献规范：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 依赖版本与治理：[DEPENDENCIES.md](DEPENDENCIES.md)
 - 开源组件致谢：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- 更新日志：[CHANGELOG.md](CHANGELOG.md)
+- 更新日志：[CHANGELOG_ZH.md](CHANGELOG_ZH.md) | [CHANGELOG.md](CHANGELOG.md)
 
 基于 **[Apache License 2.0](LICENSE)** 开源。如果 Drawork 对你有帮助，欢迎点亮 **Star ⭐**！

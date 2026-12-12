@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 object L {
     private val ZH = mapOf(
         "app_name" to "Drawork",
-        "version" to "v0.2.1",
+        "version" to "v0.2.3",
         "tab_sessions" to "会话",
         "tab_tasks" to "面板",
         "tab_caps" to "能力",
@@ -265,7 +265,7 @@ object L {
 
         // Updates, Terms & Auto Pairing
         "check_update" to "检查更新",
-        "check_update_desc" to "检测 Android 客户端最新版本并直接下载安装",
+        "check_update_desc" to "检测 GitHub 最新正式版、更新日志与 SHA-256 校验值",
         "terms_privacy" to "开源协议与隐私边界",
         "terms_privacy_desc" to "Apache-2.0 开源许可协议及本地/API 数据边界",
         "attach_sheet_title" to "添加到会话输入",
@@ -279,7 +279,7 @@ object L {
 
     private val EN = mapOf(
         "app_name" to "Drawork",
-        "version" to "v0.2.1",
+        "version" to "v0.2.3",
         "tab_sessions" to "Sessions",
         "tab_tasks" to "Panel",
         "tab_caps" to "Caps",
@@ -529,7 +529,7 @@ object L {
 
         // Updates, Terms & Auto Pairing
         "check_update" to "Check for Updates",
-        "check_update_desc" to "Check latest Android APK release and install in-app",
+        "check_update_desc" to "Check latest GitHub Release, changelog & SHA-256 checksum",
         "terms_privacy" to "License & Privacy Boundaries",
         "terms_privacy_desc" to "Apache-2.0 Open Source License & local/API boundaries",
         "attach_sheet_title" to "Add to Message",
@@ -567,6 +567,34 @@ Drawork 是基于 Apache-2.0 协议开源的纯本地手机端 AI Agent 与执�
     val PRIVACY_CLOUD_BOUNDARY = listOf(
         "自备模型推理 · 仅向你自己配置的第三方/本地大模型 API 端点发起对话与工具调用请求",
         "联网检索与工具下载 · 仅在调用 web_search / web_fetch / npm 插件或下载开源离线语音模型时直连公开网络"
+    )
+
+    const val TERMS_TEXT_EN = """Drawork Open-Source License & Usage Notice
+
+Drawork is an Apache-2.0 open-source, purely on-device AI Agent & Execution Kernel for Android with zero cloud relay or telemetry.
+
+1. Open-Source License
+The source code is licensed under Apache License 2.0. You may inspect, modify, compile, and redistribute while preserving copyright and notice files.
+
+2. BYOK & Model APIs
+All inference requests go directly from your device to your own configured endpoints (DeepSeek, OpenAI, Anthropic, Gemini, local Ollama, etc.). Keys are stored locally inside hardware-backed AndroidKeyStore (AES-256-GCM).
+
+3. Local Data & Privacy Boundaries
+Sessions, BM25 memory cards, knowledge docs, per-turn rollback checkpoints, and CPython/Node/JGit workspaces stay exclusively on your device.
+
+4. Disclaimer
+Provided "AS IS". AI outputs and on-device automation carry inherent risk; review file writes, shell commands, and accessibility actions carefully."""
+
+    val PRIVACY_LOCAL_BOUNDARY_EN = listOf(
+        "Sessions & Artifacts · Stored only inside app-private storage or user-selected SAF folders; never synced to our servers",
+        "API Keys & Providers · Encrypted locally via AndroidKeyStore (AES-256-GCM) and sent only to your configured Base URLs",
+        "Memory & Summaries · Persisted locally in JSON/BM25 stores with per-item edit/delete",
+        "Knowledge Base & Offline Voice · Imported docs, SenseVoice ASR, and MeloTTS run 100% locally on device"
+    )
+
+    val PRIVACY_CLOUD_BOUNDARY_EN = listOf(
+        "Model Inference (BYOK) · Requests go directly to your chosen LLM API endpoint",
+        "Optional Web / Update Checks · Triggered only when running web_search/fetch, npm installs, voice downloads, or checking GitHub Releases"
     )
 
     fun get(lang: String, key: String): String =

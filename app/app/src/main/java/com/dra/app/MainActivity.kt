@@ -186,6 +186,8 @@ private fun DraRoot(
         val obs = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    lang = S.lang(ctx)
+                    appear = S.appear(ctx)
                     st.onActivityResumed()
                     st.onAppForegroundChanged(true)
                 }
@@ -339,7 +341,10 @@ private fun DraRoot(
                                 appear = appear,
                                 scaleKey = scaleKey,
                                 onAppearChange = { appear = it; S.setAppear(ctx, it) },
-                                onLangChange = { lang = it; S.setLang(ctx, it) },
+                                onLangChange = { mode ->
+                                    S.setLangMode(ctx, mode)
+                                    lang = S.lang(ctx)
+                                },
                                 onScaleChange = { scaleKey = it; S.setScaleKey(ctx, it) }
                             )
                             is Route.About -> AboutScreen(st)
@@ -435,6 +440,10 @@ private fun DraRoot(
             PermissionPipelineModal(st)
 
             PermissionRationaleModal(st)
+
+            if (st.showUpdateDialog) {
+                AppUpdateDialog(st)
+            }
 
             AnimatedVisibility(
                 visible = st.toastMessage != null,

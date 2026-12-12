@@ -1,6 +1,19 @@
-# Changelog
+# Changelog ([简体中文](CHANGELOG_ZH.md))
 
 All notable changes to Drawork are documented in this file.
+
+## [0.2.3] - 2026-12-12
+
+### Added
+- **In-App GitHub Release Updater & Changelog Viewer**: Queries `api.github.com/repos/bilimamaqiu/Drawork/releases` directly on device (`AppUpdateEngine.kt`), detects newer semantic versions with debounced background checks, selects the matching `arm64-v8a` / `x86_64` APK asset, reads `SHA256SUMS` for one-tap verification, renders multi-release changelogs inside **Me -> Check for Updates**, **About**, and **Settings**, and hands off downloads via system browser (`zero` `REQUEST_INSTALL_PACKAGES` permission).
+- **Automatic Bilingual Localization (`Auto` / `中文` / `English`)**: Added system-locale auto-detection (`S.langMode = "auto"`) with manual override in **Settings**, live `ON_RESUME` locale sync, and full English/Chinese parity across BYOK onboarding, license & data-boundary dialogs, runtime diagnostics, file inspector, mini-browser controls, share cards, and error/toast prompts.
+- **Dra Kernel Documentation & Live Demos**: Added [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) / [docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md), measured hardware benchmarks (`Xiaomi M2012K11AC`), real recorded demo GIFs, and UI gallery.
+
+### Fixed
+- **Embedded Node.js `run_js` Code Evaluation**: Enabled `V8Runtime.allowEval(true)` (`allowCodeGenerationFromStrings`) when initializing `NodeRuntime` isolates (`EngineRuntimes.kt`), cleared `globalThis.result` cleanly between runs, and added `result` fallback extraction alongside expression and `console.log` returns. Verified live on device running `Node.js 26.10.0` (`BigInt`) concurrently with `CPython 3.13.9`.
+- **Unified Branding**: Standardized remaining in-app references cleanly to `Drawork`.
+
+---
 
 ## [0.2.2] - 2026-12-12
 

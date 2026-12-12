@@ -6,14 +6,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dra.app.harness.AccessTier
+import com.dra.app.harness.AppUpdateEngine
 import com.dra.app.ui.LocalLang
 import com.dra.app.ui.LocalSkin
 import com.dra.app.ui.S
@@ -50,7 +57,10 @@ fun ProfileScreen(
             title = tr("tab_settings"),
             leftIcon = Lu.Menu,
             onLeft = { st.drawerOpen = true },
-            rightBadge = "v$localVer"
+            rightBadge = st.updateResult?.takeIf { it.hasUpdate }?.latestRelease?.tagName?.let {
+                if (zh) "新版本 $it" else "New $it"
+            } ?: "v$localVer",
+            onRight = { st.checkForAppUpdates(openDialog = true, manual = true) }
         )
 
         LazyColumn(
@@ -230,6 +240,29 @@ fun ProfileScreen(
                         iconBg = skin.card2
                     ) { st.navigate(Route.About) }
                     GroupDivider()
+                    val upd = st.updateResult
+                    GroupedRow(
+                        icon = Lu.Download,
+                        title = tr("check_update"),
+                        subtitle = when {
+                            st.updateChecking -> if (zh) "正在连接 GitHub Releases 检测更新…" else "Checking GitHub Releases…"
+                            upd?.hasUpdate == true -> if (zh) "发现新版 ${upd.latestRelease?.tagName.orEmpty()} · 点击查看更新日志与下载" else "Update ${upd.latestRelease?.tagName.orEmpty()} available · View changelog"
+                            upd != null && upd.error.isBlank() -> if (zh) "当前已是最新 v$localVer · 点击查看发布日志" else "Up to date (v$localVer) · View release notes"
+                            else -> tr("check_update_desc")
+                        },
+                        iconTint = if (upd?.hasUpdate == true) skin.ok else skin.accent,
+                        iconBg = if (upd?.hasUpdate == true) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
+                        trailing = {
+                            if (upd?.hasUpdate == true) {
+                                Pill(
+                                    text = upd.latestRelease?.tagName ?: (if (zh) "更新" else "Update"),
+                                    bg = skin.ok.copy(alpha = 0.16f),
+                                    fg = skin.ok
+                                )
+                            }
+                        }
+                    ) { st.checkForAppUpdates(openDialog = true, manual = true) }
+                    GroupDivider()
                     GroupedRow(
                         icon = Lu.Scale,
                         title = tr("terms_privacy"),
@@ -310,6 +343,20 @@ fun AboutScreen(st: AppState) {
             item {
                 GroupedCard {
                     GroupedRow(
+                        icon = Lu.Download,
+                        title = tr("check_update"),
+                        subtitle = st.updateResult?.let { u ->
+                            if (u.hasUpdate) {
+                                if (zh) "发现新版 ${u.latestRelease?.tagName.orEmpty()} · 点击下载并查看完整更新日志" else "New ${u.latestRelease?.tagName.orEmpty()} available · View changelog"
+                            } else if (u.error.isBlank()) {
+                                if (zh) "当前已是最新版本 v$localVer · 点击查看历史发行日志" else "Up to date (v$localVer) · View changelog"
+                            } else tr("check_update_desc")
+                        } ?: tr("check_update_desc"),
+                        iconTint = if (st.updateResult?.hasUpdate == true) skin.ok else skin.accent,
+                        iconBg = if (st.updateResult?.hasUpdate == true) skin.ok.copy(alpha = 0.14f) else skin.accentSoft
+                    ) { st.checkForAppUpdates(openDialog = true, manual = true) }
+                    GroupDivider()
+                    GroupedRow(
                         icon = Lu.Brain,
                         title = if (zh) "个人模型与 API 管理" else "BYOK Model Providers",
                         subtitle = if (zh) "支持 OpenAI / Anthropic / DeepSeek / Gemini / Ollama 与多模型并发" else "OpenAI, Anthropic, DeepSeek, Gemini, Ollama & /multi compare",
@@ -348,4 +395,167 @@ fun AboutScreen(st: AppState) {
     if (showTerms) {
         TermsAndPrivacyDialog(zh = zh) { showTerms = false }
     }
+}
+
+@Composable
+internal fun AppUpdateDialog(st: AppState) {
+    val skin = LocalSkin.current
+    val zh = LocalLang.current != "en"
+    val localVer = remember { st.localVersionName() }
+    val res = st.updateResult
+    val latest = res?.latestRelease
+    val prefAsset = res?.preferredAsset
+    val sha = res?.preferredSha256.orEmpty()
+
+    AlertDialog(
+        onDismissRequest = { st.showUpdateDialog = false },
+        containerColor = skin.card,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Lu.Download, contentDescription = null, tint = skin.accent, modifier = Modifier.size(18.dp))
+                Txt(
+                    value = if (zh) "版本检测与更新日志" else "App Updates & Changelog",
+                    style = T.h2,
+                    color = skin.ink
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Pill(text = if (zh) "当前 v$localVer" else "Installed v$localVer", bg = skin.card2, fg = skin.ink2)
+                    if (latest != null) {
+                        Pill(
+                            text = if (res.hasUpdate) {
+                                if (zh) "最新 ${latest.tagName}（可更新）" else "Latest ${latest.tagName}"
+                            } else {
+                                if (zh) "已是最新 ${latest.tagName}" else "Up to date"
+                            },
+                            bg = if (res.hasUpdate) skin.ok.copy(alpha = 0.16f) else skin.accentSoft,
+                            fg = if (res.hasUpdate) skin.ok else skin.accent
+                        )
+                    }
+                }
+
+                if (st.updateChecking) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = skin.accent)
+                        Txt(
+                            value = if (zh) "正在从 GitHub 获取最新 Release 与日志…" else "Fetching GitHub Releases & changelog…",
+                            style = T.cap,
+                            color = skin.sub
+                        )
+                    }
+                } else if (res != null && res.error.isNotBlank()) {
+                    QuoteCard {
+                        Txt(
+                            value = if (zh) "检测失败：${res.error}\n若国内网络直连 GitHub 超时，可在设置中开启代理或点击下方打开网页。"
+                            else "Check failed: ${res.error}\nVerify network or open GitHub Releases directly.",
+                            style = T.cap,
+                            color = skin.bad
+                        )
+                    }
+                } else if (res != null && latest != null) {
+                    if (prefAsset != null) {
+                        val sizeMb = String.format("%.1f MB", prefAsset.sizeBytes / (1024.0 * 1024.0))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(skin.card2)
+                                .padding(10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Txt(
+                                    value = if (zh) "适配本机安装包 (${AppUpdateEngine.primaryAbi()})" else "Matched APK (${AppUpdateEngine.primaryAbi()})",
+                                    style = T.microBold,
+                                    color = skin.accent
+                                )
+                                Txt(value = "${prefAsset.name} · $sizeMb", style = T.capBold, color = skin.ink)
+                                if (sha.isNotBlank()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Txt(
+                                            value = "SHA-256: ${sha.take(16)}…${sha.takeLast(8)}",
+                                            style = T.mono,
+                                            color = skin.sub,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Pill(text = if (zh) "复制" else "Copy", bg = skin.card, fg = skin.ink) {
+                                            st.copyUpdateChecksum(sha)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Txt(
+                        value = if (zh) "发行日志（最近 ${res.recentReleases.size} 个版本）" else "Release Notes (Latest ${res.recentReleases.size})",
+                        style = T.capBold,
+                        color = skin.ink
+                    )
+                    res.recentReleases.take(5).forEach { rel ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(skin.card2)
+                                .padding(10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Txt(value = rel.name.ifBlank { rel.tagName }, style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                                    if (rel.publishedAt.isNotBlank()) {
+                                        Txt(value = rel.publishedAt, style = T.micro, color = skin.sub)
+                                    }
+                                }
+                                Txt(
+                                    value = rel.body.ifBlank { if (zh) "无详细变更说明" else "No changelog provided." },
+                                    style = T.micro,
+                                    color = skin.ink2
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlineBtn(if (zh) "重新检测" else "Refresh", height = 36.dp) {
+                    st.checkForAppUpdates(openDialog = true, manual = true)
+                }
+                val dlUrl = prefAsset?.downloadUrl ?: latest?.htmlUrl ?: AppUpdateEngine.RELEASES_WEB_URL
+                SolidBtn(
+                    text = if (res?.hasUpdate == true) {
+                        if (zh) "下载新版 APK" else "Download APK"
+                    } else {
+                        if (zh) "打开 Release 页" else "Open Releases"
+                    },
+                    height = 36.dp
+                ) {
+                    st.openExternalUrl(dlUrl)
+                }
+            }
+        },
+        dismissButton = {
+            OutlineBtn(tr("close"), height = 36.dp) { st.showUpdateDialog = false }
+        }
+    )
 }

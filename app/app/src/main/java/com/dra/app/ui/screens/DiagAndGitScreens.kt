@@ -77,13 +77,17 @@ fun DiagScreen(st: AppState) {
                             )
                         }
                         Spacer(Modifier.height(6.dp))
-                        val ramStr = if (dev.totalRamMb > 0) "${dev.availRamMb}MB 可用 / ${dev.totalRamMb}MB" else "未知"
-                        Txt(value = "机型: ${dev.manufacturer} ${dev.model} (${dev.brand})", style = T.micro, color = skin.ink2)
-                        Txt(value = "系统: Android ${dev.androidRelease} (SDK ${dev.sdkInt}) · ABI ${dev.abi}", style = T.micro, color = skin.ink2)
-                        Txt(value = "算力: ${dev.cpuCores} 核 CPU · 内存 $ramStr", style = T.micro, color = skin.ink2)
-                        Txt(value = "存储: ${dev.storageMode}", style = T.micro, color = skin.ink2)
+                        val ramStr = if (dev.totalRamMb > 0) {
+                            if (zh) "${dev.availRamMb}MB 可用 / ${dev.totalRamMb}MB" else "${dev.availRamMb}MB free / ${dev.totalRamMb}MB"
+                        } else {
+                            if (zh) "未知" else "Unknown"
+                        }
+                        Txt(value = if (zh) "机型: ${dev.manufacturer} ${dev.model} (${dev.brand})" else "Device: ${dev.manufacturer} ${dev.model} (${dev.brand})", style = T.micro, color = skin.ink2)
+                        Txt(value = if (zh) "系统: Android ${dev.androidRelease} (SDK ${dev.sdkInt}) · ABI ${dev.abi}" else "OS: Android ${dev.androidRelease} (SDK ${dev.sdkInt}) · ABI ${dev.abi}", style = T.micro, color = skin.ink2)
+                        Txt(value = if (zh) "算力: ${dev.cpuCores} 核 CPU · 内存 $ramStr" else "Compute: ${dev.cpuCores} CPU cores · RAM $ramStr", style = T.micro, color = skin.ink2)
+                        Txt(value = if (zh) "存储: ${dev.storageMode}" else "Storage: ${dev.storageMode}", style = T.micro, color = skin.ink2)
                         val binStr = dev.availableBinaries.entries.joinToString("  ") { (k, v) -> "$k:${if (v) "✓" else "✕"}" }
-                        Txt(value = "系统命令: $binStr", style = T.mono, color = skin.sub)
+                        Txt(value = if (zh) "系统命令: $binStr" else "Shell bins: $binStr", style = T.mono, color = skin.sub)
                     }
                 }
 
@@ -105,7 +109,11 @@ fun DiagScreen(st: AppState) {
                         }
                         Spacer(Modifier.height(6.dp))
                         Txt(
-                            value = "当前生效: 并发=${st.maxConcurrentTurns} · Shell超时=${st.adaptiveShellTimeoutSec}s · 脚本超时=${st.adaptiveScriptTimeoutSec}s",
+                            value = if (zh) {
+                                "当前生效: 并发=${st.maxConcurrentTurns} · Shell超时=${st.adaptiveShellTimeoutSec}s · 脚本超时=${st.adaptiveScriptTimeoutSec}s"
+                            } else {
+                                "Active: Concurrency=${st.maxConcurrentTurns} · Shell=${st.adaptiveShellTimeoutSec}s · Script=${st.adaptiveScriptTimeoutSec}s"
+                            },
                             style = T.microBold,
                             color = skin.accent
                         )

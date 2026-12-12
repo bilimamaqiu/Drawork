@@ -217,21 +217,29 @@ fun AppState.handleIncomingShare(sharedText: String?, sharedUris: List<Uri>) {
     val hasHttp = text.contains("http://", true) || text.contains("https://", true)
     when {
         videoUrls.isNotEmpty() -> {
-            val prompt = "请深度拆解我分享过来的这条视频（提取画面与核心干货）：\n${videoUrls.first()}"
-            showToast("已接收视频分享，正在自动拆解…")
+            val prompt = if (isZh()) {
+                "请深度拆解我分享过来的这条视频（提取画面与核心干货）：\n${videoUrls.first()}"
+            } else {
+                "Analyze this shared video link thoroughly (frames, hook & takeaways):\n${videoUrls.first()}"
+            }
+            showToast(if (isZh()) "已接收视频分享，正在自动拆解…" else "Video link received, analyzing…")
             queueOrSendMessage(s.id, prompt)
         }
         hasHttp -> {
-            val prompt = "请抓取并总结我分享的网页核心内容：\n$text"
+            val prompt = if (isZh()) {
+                "请抓取并总结我分享的网页核心内容：\n$text"
+            } else {
+                "Fetch and summarize the key content of this shared webpage:\n$text"
+            }
             composerDraftOverride = prompt
-            showToast("已接收网页分享，点击发送或直接补充要求")
+            showToast(if (isZh()) "已接收网页分享，点击发送或直接补充要求" else "Web link ready—tap Send or refine prompt")
         }
         text.isNotBlank() -> {
             composerDraftOverride = text
-            showToast("已接收文本分享到新会话")
+            showToast(if (isZh()) "已接收文本分享到新会话" else "Shared text loaded into new session")
         }
         else -> {
-            showToast("已导入 ${sharedUris.size} 个分享文件到待发附件")
+            showToast(if (isZh()) "已导入 ${sharedUris.size} 个分享文件到待发附件" else "Attached ${sharedUris.size} shared file(s)")
         }
     }
 }
@@ -243,7 +251,7 @@ fun AppState.emergencyStopAllAutomation() {
     subagents.filter { it.status == "running" }.forEach { app.harness.abortSubagent(it.id) }
     app.harness.abort(null)
     subagents = app.harness.allSubagents()
-    showToast("已触发急停：停止全部 AI 手机操控与执行")
+    showToast(if (isZh()) "已触发急停：停止全部 AI 手机操控与执行" else "Emergency Stop: aborted all active agent tasks")
 }
 
 fun AppState.refreshOfflineAsrState() = voiceState.refreshAsrState()
@@ -263,7 +271,7 @@ fun AppState.hasTurnCheckpoint(checkpointId: String): Boolean = app.checkpoints.
 
 fun AppState.rollbackTurnCheckpoint(sessionId: String, msgId: String, checkpointId: String) {
     if (isSessionRunning(sessionId)) {
-        showToast("请先停止当前轮次后再回滚文件")
+        showToast(if (isZh()) "请先停止当前轮次后再回滚文件" else "Stop active generation before rolling back")
         return
     }
     scope.launch {
@@ -278,9 +286,9 @@ fun AppState.rollbackTurnCheckpoint(sessionId: String, msgId: String, checkpoint
             }
             refreshSessions()
             fileChanges = app.workspaces.getChanges(activeWorkspace.id)
-            showToast("已回滚本轮 $count 个文件改动")
+            showToast(if (isZh()) "已回滚本轮 $count 个文件改动" else "Rolled back $count file change(s)")
         }.onFailure { err ->
-            showToast(err.message ?: "回滚文件失败")
+            showToast(err.message ?: if (isZh()) "回滚文件失败" else "Rollback failed")
         }
     }
 }
@@ -293,7 +301,7 @@ fun AppState.steerActiveTurn(sessionId: String, rawInstruction: String): Boolean
         updateLive(sessionId) { cur ->
             cur.copy(pendingSteers = (cur.pendingSteers + clean).takeLast(4))
         }
-        showToast("⚡ 已中途插话，本步完成后立即切入调整")
+        showToast(if (isZh()) "⚡ 已中途插话，本步完成后立即切入调整" else "⚡ Steer queued—applying after current step")
     }
     return ok
 }

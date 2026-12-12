@@ -1177,7 +1177,8 @@ private fun ComposerMentionPanel(
                 icon = Lu.Scissors,
                 onClick = {
                     val valTxt = if (trigger.query.isNotBlank() && !"compact".startsWith(q)) {
-                        "压缩一下当前上下文，重点保留这些：${trigger.query.trim()}"
+                        if (zh) "压缩一下当前上下文，重点保留这些：${trigger.query.trim()}"
+                        else "Compact the conversation context, preserving: ${trigger.query.trim()}"
                     } else ""
                     onToggleChip(ComposerChip("compact", if (zh) "压缩上下文" else "Compact", valTxt), false)
                 }
@@ -1278,7 +1279,7 @@ private fun ComposerMentionPanel(
                     meta = if (zh) "$turns 轮" else "$turns turns",
                     icon = Lu.MessageCircleQuestion,
                     onClick = {
-                        onToggleChip(ComposerChip("session", s.title.take(20).ifBlank { "会话" }, s.title), false)
+                        onToggleChip(ComposerChip("session", s.title.take(20).ifBlank { if (zh) "会话" else "Session" }, s.title), false)
                     }
                 )
             }

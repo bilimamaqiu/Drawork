@@ -277,14 +277,21 @@ private data class DecodedFilePayload(
     val encoding: String
 )
 
-private fun decodeWorkspaceFileBytes(bytes: ByteArray?): DecodedFilePayload {
-    if (bytes == null) return DecodedFilePayload("(无法读取该文件或权限不足)", 0L, isBinary = true, truncated = false, encoding = "none")
+private fun decodeWorkspaceFileBytes(bytes: ByteArray?, zh: Boolean = true): DecodedFilePayload {
+    if (bytes == null) return DecodedFilePayload(
+        if (zh) "(无法读取该文件或权限不足)" else "(Unable to read file or missing permission)",
+        0L, isBinary = true, truncated = false, encoding = "none"
+    )
     val total = bytes.size.toLong()
     val probeLen = minOf(bytes.size, 8192)
     var nulCount = 0
     for (i in 0 until probeLen) if (bytes[i] == 0.toByte()) nulCount++
     if (nulCount > 0) {
-        return DecodedFilePayload("(二进制文件，大小 $total B，暂不支持纯文本预览，可使用下方“系统打开”。)", total, isBinary = true, truncated = false, encoding = "binary")
+        return DecodedFilePayload(
+            if (zh) "(二进制文件，大小 $total B，暂不支持纯文本预览，可使用下方“系统打开”。)"
+            else "(Binary file, $total B — text preview unavailable, tap Open Externally below.)",
+            total, isBinary = true, truncated = false, encoding = "binary"
+        )
     }
     val maxBytes = 768 * 1024
     val truncated = bytes.size > maxBytes
@@ -332,7 +339,7 @@ private fun WorkspaceFileViewerDialog(
             st.app.workspaces.pullSafToMirrorIfNeeded()
             val node = st.app.workspaces.nodeFor(path)
             val bytes = node?.bytes()
-            decodeWorkspaceFileBytes(bytes)
+            decodeWorkspaceFileBytes(bytes, zh = zh)
         }
         payload = loaded
         originalText = loaded.text
@@ -387,7 +394,8 @@ private fun WorkspaceFileViewerDialog(
                             maxLines = 1
                         )
                         val infoText = payload?.let {
-                            "$path · ${lines.size} 行 · ${it.byteCount} B · ${it.encoding}"
+                            if (zh) "$path · ${lines.size} 行 · ${it.byteCount} B · ${it.encoding}"
+                            else "$path · ${lines.size} lines · ${it.byteCount} B · ${it.encoding}"
                         } ?: path
                         Text(text = infoText, color = skin.sub, fontSize = 11.sp, maxLines = 1)
                     }
@@ -455,7 +463,7 @@ private fun WorkspaceFileViewerDialog(
                         )
                         if (searchQuery.isNotBlank()) {
                             Text(
-                                text = "${matchIndices.size} 处",
+                                text = if (zh) "${matchIndices.size} 处" else "${matchIndices.size} hits",
                                 color = skin.sub,
                                 fontSize = 11.sp
                             )
@@ -627,7 +635,11 @@ private fun WorkspaceFileViewerDialog(
                                         if (payload?.truncated == true) {
                                             item {
                                                 Text(
-                                                    text = "⚠ 文件超过 768KB，当前仅预览前段内容（共 ${payload?.byteCount ?: 0} B）",
+                                                    text = if (zh) {
+                                                        "⚠ 文件超过 768KB，当前仅预览前段内容（共 ${payload?.byteCount ?: 0} B）"
+                                                    } else {
+                                                        "⚠ File exceeds 768KB; previewing leading bytes (total ${payload?.byteCount ?: 0} B)"
+                                                    },
                                                     color = skin.accent,
                                                     fontSize = 11.sp,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

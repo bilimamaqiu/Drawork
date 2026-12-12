@@ -532,7 +532,8 @@ fun AppState.sendMessage(
             reasoning = res.reasoning,
             error = res.error,
             wasPaused = wasPaused,
-            steps = turnStepsSnapshot
+            steps = turnStepsSnapshot,
+            zh = isZh()
         )
         val assistantMsg = ChatMessage(
             id = "a_${System.currentTimeMillis()}",

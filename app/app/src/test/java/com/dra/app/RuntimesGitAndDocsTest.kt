@@ -564,4 +564,73 @@ class RuntimesGitAndDocsTest {
         }
     }
 
+    @Test
+    fun appUpdateEngineParsesReleasesChangelogAndAbiAssets() {
+        assertTrue(AppUpdateEngine.compareSemver("v0.2.3", "0.2.2") > 0)
+        assertEquals(0, AppUpdateEngine.compareSemver("0.2.3", "v0.2.3-stable"))
+        assertTrue(AppUpdateEngine.compareSemver("0.2.2", "0.2.3") < 0)
+
+        val shaSums = """
+            aaaaaaaa11111111222222223333333344444444555555556666666677777777  Drawork-0.2.3-arm64-stable.apk
+            bbbbbbbb11111111222222223333333344444444555555556666666677777777  Drawork-0.2.3-x86_64-stable.apk
+        """.trimIndent()
+        val parsedSums = AppUpdateEngine.parseSha256Sums(shaSums)
+        assertEquals(
+            "aaaaaaaa11111111222222223333333344444444555555556666666677777777",
+            parsedSums["Drawork-0.2.3-arm64-stable.apk"]
+        )
+
+        val mockReleasesJson = """
+            [
+              {
+                "tag_name": "v0.2.3",
+                "name": "Drawork v0.2.3",
+                "published_at": "2026-12-12T06:40:00Z",
+                "prerelease": false,
+                "draft": false,
+                "html_url": "https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.3",
+                "body": "- Fixed run_js allowEval\n- Added built-in updater and bilingual localization",
+                "assets": [
+                  {"name": "Drawork-0.2.3-x86_64-stable.apk", "size": 70000000, "browser_download_url": "https://example.com/x86_64.apk"},
+                  {"name": "Drawork-0.2.3-arm64-stable.apk", "size": 67000000, "browser_download_url": "https://example.com/arm64.apk"}
+                ]
+              },
+              {
+                "tag_name": "v0.2.2",
+                "name": "Drawork v0.2.2",
+                "published_at": "2026-12-12T05:00:00Z",
+                "prerelease": false,
+                "draft": false,
+                "html_url": "https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.2",
+                "body": "Initial signed ABI splits",
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+
+        val resArm = AppUpdateEngine.parseReleasesJson(
+            jsonArrayStr = mockReleasesJson,
+            currentVersion = "0.2.2",
+            abi = "arm64-v8a",
+            shaSumsText = shaSums
+        )
+        assertTrue(resArm.hasUpdate)
+        assertEquals("v0.2.3", resArm.latestRelease?.tagName)
+        assertEquals(2, resArm.recentReleases.size)
+        assertEquals("Drawork-0.2.3-arm64-stable.apk", resArm.preferredAsset?.name)
+        assertEquals(
+            "aaaaaaaa11111111222222223333333344444444555555556666666677777777",
+            resArm.preferredSha256
+        )
+
+        val resSame = AppUpdateEngine.parseReleasesJson(
+            jsonArrayStr = mockReleasesJson,
+            currentVersion = "0.2.3",
+            abi = "x86_64",
+            shaSumsText = shaSums
+        )
+        assertFalse(resSame.hasUpdate)
+        assertEquals("Drawork-0.2.3-x86_64-stable.apk", resSame.preferredAsset?.name)
+    }
+
 }

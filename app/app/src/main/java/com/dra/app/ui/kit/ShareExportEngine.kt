@@ -57,7 +57,8 @@ object ShareExportEngine {
         val outDir = File(ctx.cacheDir, "exports").apply { mkdirs() }
         val outFile = File(outDir, "${prefix}_${System.currentTimeMillis() % 100000}.csv")
         outFile.writeText(csv, Charsets.UTF_8)
-        shareFile(ctx, outFile, "text/csv", "分享表格 CSV")
+        val zh = com.dra.app.ui.S.lang(ctx) != "en"
+        shareFile(ctx, outFile, "text/csv", if (zh) "分享表格 CSV" else "Share CSV Table")
         outFile
     }
 
@@ -115,7 +116,8 @@ object ShareExportEngine {
                 typeface = Typeface.DEFAULT_BOLD
                 color = if (dark) Color.parseColor("#E4E4E7") else Color.parseColor("#18181B")
             }
-            canvas.drawText("Drawork · 数据表格", pad.toFloat(), (pad + 36).toFloat(), titlePaint)
+            val zh = com.dra.app.ui.S.lang(ctx) != "en"
+            canvas.drawText(if (zh) "Drawork · 数据表格" else "Drawork · Data Table", pad.toFloat(), (pad + 36).toFloat(), titlePaint)
 
             val bgCard = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (dark) Color.parseColor("#1A1A1F") else Color.WHITE
@@ -167,7 +169,8 @@ object ShareExportEngine {
             }
             canvas.drawRoundRect(tableRect, 20f, 20f, borderPaint)
 
-            saveBitmapAndShare(ctx, bmp, "Drawork_Table_${System.currentTimeMillis() % 100000}.png", "分享表格图片")
+            val zhImg = com.dra.app.ui.S.lang(ctx) != "en"
+            saveBitmapAndShare(ctx, bmp, "Drawork_Table_${System.currentTimeMillis() % 100000}.png", if (zhImg) "分享表格图片" else "Share Table Image")
         } finally {
             runCatching { if (!bmp.isRecycled) bmp.recycle() }
         }
@@ -204,15 +207,16 @@ object ShareExportEngine {
             color = subColor
         }
 
+        val zh = com.dra.app.ui.S.lang(ctx) != "en"
         val cleanText = markdownText
-            .replace(Regex("```[a-zA-Z0-9_-]*\\n"), "\n[代码片段]\n")
+            .replace(Regex("```[a-zA-Z0-9_-]*\\n"), if (zh) "\n[代码片段]\n" else "\n[Code]\n")
             .replace("```", "\n")
             .replace("**", "")
             .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
             .trim()
             .take(8000)
 
-        val titleLayout = makeStaticLayout(title.ifBlank { "Drawork 回复卡片" }, titlePaint, contentW - 40)
+        val titleLayout = makeStaticLayout(title.ifBlank { if (zh) "Drawork 回复卡片" else "Drawork Reply Card" }, titlePaint, contentW - 40)
         val bodyLayout = makeStaticLayout(cleanText, bodyPaint, contentW - 48)
         val totalH = (pad * 2 + 90 + titleLayout.height + 44 + bodyLayout.height + 110).coerceIn(520, 9600)
 
@@ -261,7 +265,7 @@ object ShareExportEngine {
         )
 
         try {
-            saveBitmapAndShare(ctx, bmp, "Drawork_Reply_${System.currentTimeMillis() % 100000}.png", "分享精美长图")
+            saveBitmapAndShare(ctx, bmp, "Drawork_Reply_${System.currentTimeMillis() % 100000}.png", if (zh) "分享精美长图" else "Share Reply Image")
         } finally {
             runCatching { if (!bmp.isRecycled) bmp.recycle() }
         }
@@ -331,7 +335,8 @@ object ShareExportEngine {
                     lineIdx++
                 }
 
-                c.drawText("Drawork · 第 $pageNum 页", margin.toFloat(), (pageH - 22).toFloat(), footerPaint)
+                val zhPdf = com.dra.app.ui.S.lang(ctx) != "en"
+                c.drawText(if (zhPdf) "Drawork · 第 $pageNum 页" else "Drawork · Page $pageNum", margin.toFloat(), (pageH - 22).toFloat(), footerPaint)
                 pdf.finishPage(page)
                 pageNum++
                 if (pageNum > 20) break
@@ -339,7 +344,7 @@ object ShareExportEngine {
             val outDir = File(ctx.cacheDir, "exports").apply { mkdirs() }
             val outFile = File(outDir, "Drawork_Export_${System.currentTimeMillis() % 100000}.pdf")
             FileOutputStream(outFile).use { fos -> pdf.writeTo(fos) }
-            shareFile(ctx, outFile, "application/pdf", "分享 PDF 文档")
+            shareFile(ctx, outFile, "application/pdf", if (com.dra.app.ui.S.lang(ctx) != "en") "分享 PDF 文档" else "Share PDF")
             outFile
         } finally {
             pdf.close()

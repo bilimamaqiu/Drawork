@@ -269,13 +269,15 @@ fun AppState.spawnManualSubagent(
     sessionId: String = currentSessionId,
     name: String = ""
 ) {
-    val ep = resolveEndpointConfig().getOrNull() ?: return showToast("请先在设置中导入个人 API Key")
+    val ep = resolveEndpointConfig().getOrNull() ?: return showToast(
+        if (isZh()) "请先在设置中导入个人 API Key" else "Import your personal API key in Models first"
+    )
     val s = app.sessions.get(sessionId)
     val wsId = s?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
-    val subName = name.trim().ifBlank { role.trim().ifBlank { "子智能体" } }
+    val subName = name.trim().ifBlank { role.trim().ifBlank { if (isZh()) "子智能体" else "Subagent" } }
     val lang = if (com.dra.app.ui.S.lang(ctx) == "en") "en" else "zh"
     scope.launch {
-        showToast("子智能体「$subName」已启动…")
+        showToast(if (isZh()) "子智能体「$subName」已启动…" else "Subagent \"$subName\" started…")
         withContext(Dispatchers.IO) {
             app.workspaces.withScope(wsId, sessionId) {
                 app.harness.dispatchTool(
@@ -314,14 +316,16 @@ fun AppState.spawnManualSubagent(
 fun AppState.stopSubagent(subId: String) {
     app.harness.abortSubagent(subId)
     subagents = app.harness.allSubagents()
-    showToast("已请求停止子智能体")
+    showToast(if (isZh()) "已请求停止子智能体" else "Requested subagent stop")
 }
 
 fun AppState.messageSubagent(subId: String, message: String) {
     val clean = message.trim()
     if (clean.isBlank()) return
-    val existing = app.harness.getSubagent(subId) ?: return showToast("未找到该子智能体")
-    val ep = resolveEndpointConfig().getOrNull() ?: return showToast("请先在设置中导入个人 API Key")
+    val existing = app.harness.getSubagent(subId) ?: return showToast(if (isZh()) "未找到该子智能体" else "Subagent not found")
+    val ep = resolveEndpointConfig().getOrNull() ?: return showToast(
+        if (isZh()) "请先在设置中导入个人 API Key" else "Import your personal API key in Models first"
+    )
     val sid = existing.sessionId.ifBlank { currentSessionId }
     val s = app.sessions.get(sid)
     val wsId = s?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id

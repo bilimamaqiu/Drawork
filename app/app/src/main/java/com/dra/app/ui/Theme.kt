@@ -136,8 +136,43 @@ object S {
     fun appear(ctx: Context? = appCtx): String = sp(ctx)?.getString("appear", "auto") ?: "auto"
     fun setAppear(ctx: Context, mode: String) { sp(ctx)?.edit()?.putString("appear", mode)?.apply() }
 
-    fun lang(ctx: Context? = appCtx): String = sp(ctx)?.getString("lang", "zh") ?: "zh"
-    fun setLang(ctx: Context, lang: String) { sp(ctx)?.edit()?.putString("lang", lang)?.apply() }
+    fun systemLang(ctx: Context? = appCtx): String {
+        val locale = runCatching {
+            val cfg = (ctx ?: appCtx)?.resources?.configuration
+            cfg?.locales?.get(0) ?: java.util.Locale.getDefault()
+        }.getOrDefault(java.util.Locale.getDefault())
+        return if (locale.language.startsWith("zh", ignoreCase = true)) "zh" else "en"
+    }
+
+    /** `"auto"` (follow system locale), `"zh"`, or `"en"`. */
+    fun langMode(ctx: Context? = appCtx): String {
+        val prefs = sp(ctx) ?: return "auto"
+        val explicit = prefs.getString("lang_mode", null)
+        if (!explicit.isNullOrBlank()) return explicit
+        val legacy = prefs.getString("lang", null)
+        return when (legacy) {
+            "zh", "en", "auto" -> legacy
+            else -> "auto"
+        }
+    }
+
+    fun setLangMode(ctx: Context, mode: String) {
+        val norm = when (mode.trim().lowercase()) {
+            "zh", "en" -> mode.trim().lowercase()
+            else -> "auto"
+        }
+        sp(ctx)?.edit()?.putString("lang_mode", norm)?.apply()
+    }
+
+    fun lang(ctx: Context? = appCtx): String = when (langMode(ctx)) {
+        "zh" -> "zh"
+        "en" -> "en"
+        else -> systemLang(ctx)
+    }
+
+    fun setLang(ctx: Context, lang: String) {
+        setLangMode(ctx, lang)
+    }
 
     fun scaleKey(ctx: Context? = appCtx): String = sp(ctx)?.getString("scale", "M") ?: "M"
     fun setScaleKey(ctx: Context, k: String) { sp(ctx)?.edit()?.putString("scale", k)?.apply() }

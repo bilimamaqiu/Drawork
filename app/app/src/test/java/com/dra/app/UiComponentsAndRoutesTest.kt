@@ -195,12 +195,15 @@ class UiComponentsAndRoutesTest {
                 )
             )
         )
-        val merged = com.dra.app.ui.kit.mergeBoxPayloadWithRegion(domJson, box)
-        assertEquals("box", merged.kind)
-        assertTrue(merged.selector.contains("button.cta"))
-        assertTrue(merged.selector.contains("视口区域"))
-        assertEquals("立即购买", merged.originalText)
-        assertTrue(merged.summary.contains("框选 1 个元素"))
+        val mergedZh = com.dra.app.ui.kit.mergeBoxPayloadWithRegion(domJson, box, zh = true)
+        assertEquals("box", mergedZh.kind)
+        assertTrue(mergedZh.selector.contains("button.cta"))
+        assertTrue(mergedZh.selector.contains("视口区域"))
+        assertEquals("立即购买", mergedZh.originalText)
+        assertTrue(mergedZh.summary.contains("框选 1 个元素"))
+
+        val mergedEn = com.dra.app.ui.kit.mergeBoxPayloadWithRegion(domJson, box, zh = false)
+        assertTrue(mergedEn.selector.contains("Region"))
     }
 
     @Test
