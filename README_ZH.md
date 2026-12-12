@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
-  <img src="docs/media/hero_banner.png" width="880" alt="Drawork — 手机端原生 AI Agent 与执行内核" />
+  <img src="docs/media/hero_banner_zh.png" width="880" alt="Drawork — 手机端原生 AI Agent 与执行内核" />
 </a>
 
 <br /><br />
