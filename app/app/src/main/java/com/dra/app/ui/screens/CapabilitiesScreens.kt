@@ -69,7 +69,7 @@ fun CapsScreen(st: AppState) {
                 HeroBand {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(
-                            value = if (com.dra.app.ui.LocalLang.current != "en") "Drawork Open 本地执行引擎" else "Drawork Open On-Device Engine",
+                            value = if (com.dra.app.ui.LocalLang.current != "en") "Drawork 本地执行引擎" else "Drawork On-Device Engine",
                             style = T.capBold,
                             color = skin.bandInk.copy(alpha = 0.72f),
                             modifier = Modifier.weight(1f)

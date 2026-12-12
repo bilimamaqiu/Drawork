@@ -181,7 +181,7 @@ fun AppState.sendMessage(
             val kernelBlock = app.kernelConfig.buildKernelPromptBlock(lang, isSubagent = false)
             val sysMsg = mapOf(
                 "role" to "system",
-                "content" to "$kernelBlock\n\nYou are Drawork Open running natively on Android. Answer the user's request clearly and concisely."
+                "content" to "$kernelBlock\n\nYou are Drawork running natively on Android. Answer the user's request clearly and concisely."
             )
             val partialLock = Any()
             val partials = LinkedHashMap<String, String>()
@@ -635,7 +635,7 @@ fun AppState.sendMessage(
                     DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
                 }
                 val isErr = res.error.isNotBlank() && res.content.isBlank()
-                val title = if (isErr) "Drawork Open 任务遇到问题" else "Drawork Open 任务已完成"
+                val title = if (isErr) "Drawork 任务遇到问题" else "Drawork 任务已完成"
                 DynamicIslandBridge.notifyEventWithSound(
                     ctx = ctx,
                     title = title,

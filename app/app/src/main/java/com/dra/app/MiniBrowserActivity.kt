@@ -53,7 +53,7 @@ class MiniBrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val initialTarget = intent?.getStringExtra("target") ?: "about:blank"
-        val initialTitle = intent?.getStringExtra("title") ?: "Drawork Open Browser"
+        val initialTitle = intent?.getStringExtra("title") ?: "Drawork Browser"
         val lang = S.lang(this)
 
         setContent {

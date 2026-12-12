@@ -34,7 +34,7 @@ import com.dra.app.harness.VoiceTtsEngine
 import com.dra.app.harness.WorkspaceManager
 
 /**
- * Application-wide singleton wiring the embedded local Drawork Open harness,
+ * Application-wide singleton wiring the embedded local Drawork harness,
  * BYOK gateway, local runtimes, and session persistence.
  */
 class DraApp : Application() {

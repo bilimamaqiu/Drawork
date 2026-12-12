@@ -355,13 +355,13 @@ fun ModelsScreen(st: AppState) {
                 item("intro_card") {
                     WarmCard {
                         Txt(
-                            value = if (zh) "个人自备模型（BYOK）与桌面端配置一致" else "Personal BYOK Model Providers",
+                            value = if (zh) "个人自备模型与 API 配置 (BYOK)" else "Personal BYOK Model Providers",
                             style = T.bodyBold,
                             color = skin.ink
                         )
                         Spacer(Modifier.height(4.dp))
                         Txt(
-                            value = if (zh) "添加 OpenAI、Anthropic、DeepSeek 或任意兼容中转站并拉取勾选模型即可直连使用（加密保存密钥，不消耗云端额度）；未切换时默认走 Drawork 云端。"
+                            value = if (zh) "添加 OpenAI、Anthropic、DeepSeek、Ollama 或任意兼容中转站并拉取模型，使用硬件级 AndroidKeyStore (AES-256-GCM) 加密保存。"
                             else "Add OpenAI, Anthropic, DeepSeek, or custom gateways to connect directly with encrypted local API keys.",
                             style = T.micro,
                             color = skin.sub
@@ -1114,10 +1114,10 @@ fun ModelsScreen(st: AppState) {
                         showAddModeChooser = false
                         showJsonDialog = true
                     }) {
-                        Txt(value = if (zh) "从 JSON 批量导入（兼容桌面端格式）" else "Import from JSON", style = T.bodyBold, color = skin.ink)
+                        Txt(value = if (zh) "从 JSON 批量导入（标准格式）" else "Import from JSON", style = T.bodyBold, color = skin.ink)
                         Spacer(Modifier.height(3.dp))
                         Txt(
-                            value = if (zh) "直接粘贴桌面端或本机导出的模型提供商 JSON，一次导入多家提供商与完整模型清单。"
+                            value = if (zh) "直接粘贴或导入模型提供商 JSON 配置，一次导入多家提供商与完整模型清单。"
                             else "Paste exported provider JSON to bulk-import providers and model lists.",
                             style = T.micro,
                             color = skin.sub
@@ -1196,8 +1196,8 @@ fun ModelsScreen(st: AppState) {
                     }
                     if (jsonTab == 0) {
                         Txt(
-                            value = if (zh) "支持粘贴单家提供商 JSON 或 {\"providers\":[...]} 批量配置（兼容桌面端 baseURL / api / models 对象格式）。"
-                            else "Paste a single provider or {\"providers\":[...]} JSON (Desktop-compatible).",
+                            value = if (zh) "支持粘贴单家提供商 JSON 或 {\"providers\":[...]} 批量配置（支持 baseURL / api / models 对象格式）。"
+                            else "Paste a single provider or {\"providers\":[...]} JSON.",
                             style = T.micro,
                             color = skin.sub
                         )

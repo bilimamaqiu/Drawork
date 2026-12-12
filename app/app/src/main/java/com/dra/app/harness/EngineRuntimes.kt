@@ -659,13 +659,19 @@ class EngineRuntimes(private val ctx: Context, private val ws: WorkspaceManager)
                   console.warn = (...a) => __logs.push('[warn] ' + a.map(__safeStr).join(' '));
                   console.error = (...a) => __logs.push('[err] ' + a.map(__safeStr).join(' '));
                   const __src = ${JsonCodec.write(code)};
+                  try { delete globalThis.result; } catch (_) {}
                   const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
                   let __fn = null;
                   try {
                     __fn = new AsyncFunction('ws_dir', 'text', 'rows', 'return (\n' + __src + '\n)');
                   } catch (_exprErr) {
                     try {
-                      __fn = new AsyncFunction('ws_dir', 'text', 'rows', __src + '\n');
+                      __fn = new AsyncFunction(
+                        'ws_dir',
+                        'text',
+                        'rows',
+                        __src + '\n;return (typeof result !== "undefined") ? result : undefined;'
+                      );
                     } catch (_blockErr) {
                       console.log = __oldLog; console.warn = __oldWarn; console.error = __oldErr;
                       globalThis.__draLastJsOut = 'ERROR: ' + (_blockErr && (_blockErr.message || String(_blockErr)));
@@ -1177,7 +1183,10 @@ class EngineRuntimes(private val ctx: Context, private val ws: WorkspaceManager)
         prepareJavet()
         return try {
             val rt = nodePool.submit(Callable<V8Runtime> {
-                V8Host.getNodeInstance().createV8Runtime()
+                V8Host.getNodeInstance().createV8Runtime<V8Runtime>().also { created ->
+                    // Enable eval / new Function / AsyncFunction in Node.js V8 context.
+                    runCatching { created.allowEval(true) }
+                }
             }).get(15_000L, TimeUnit.MILLISECONDS)
             v8Rt = rt
             nodeStarted = true
@@ -1231,6 +1240,7 @@ class EngineRuntimes(private val ctx: Context, private val ws: WorkspaceManager)
         val out = try {
             val fut = nodePool.submit(Callable<String> {
                 val r = v8Rt ?: return@Callable "ERROR: isolate missing"
+                runCatching { r.allowEval(true) }
                 val initial = r.getExecutor(wrapped).executeString() ?: ""
                 if (initial != "__DRA_PENDING__") return@Callable initial
                 // Pump Node.js microtasks / timers / promises until async wrapper completes.
@@ -1692,6 +1702,7 @@ class EngineRuntimes(private val ctx: Context, private val ws: WorkspaceManager)
             "node" to nodeVer,
             "v8" to runJsEval("process.versions.v8"),
             "typeof_require" to runJsEval("typeof require"),
+            "code_gen" to runJsEval("new Function('return 40+2')()"),
             "1+1" to runJsEval("1+1")
         ) else mapOf("error" to "Javet Node unavailable")
 

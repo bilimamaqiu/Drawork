@@ -5,21 +5,97 @@
   <p>
     <a href="README.md">English</a> ·
     <a href="README_ZH.md">简体中文</a> ·
+    <a href="docs/ARCHITECTURE.md">Dra Kernel Architecture</a> ·
     <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">Download APK (v0.2.2)</a> ·
     <a href="BINARY_PROVENANCE.md">Binary Provenance</a> ·
-    <a href="ROADMAP.md">Roadmap</a> ·
-    <a href="THIRD_PARTY_NOTICES.md">Notices</a>
+    <a href="ROADMAP.md">Roadmap</a>
   </p>
   <p>
-    <code>Android 8.0+ (arm64-v8a &amp; x86_64)</code> · <code>Apache-2.0</code> · <code>100% On-Device Kernel + BYOK</code> · <code>52 Local Tools</code> · <code>/multi Compare</code>
+    <code>Android 8.0+ (arm64-v8a &amp; x86_64)</code> · <code>Apache-2.0</code> · <code>100% On-Device Kernel + BYOK</code> · <code>51 Local Tools + MCP</code> · <code>/multi Compare</code>
   </p>
 </div>
 
 ---
 
-**Drawork** is an open-source Android AI workstation where **the entire AI Agent and its full Execution Kernel run natively inside your phone**—not a thin chat wrapper glued to a remote server.
+**Drawork** is an open-source Android AI workstation where **the entire AI Agent and its full Execution Kernel (`Dra Kernel`) run natively inside your phone**—not a thin chat wrapper glued to a remote server.
 
-Without a backend relay, typical mobile AI apps cannot touch local files, run verified scripts, inspect repositories, or execute multi-step workflows. **Drawork ships the full ReAct execution loop, parallel tool orchestrator, named subagents, fail-closed safety gates, pre-turn rollback checkpoints, CPython 3.13, Node.js v26, and Eclipse JGit right on your Android device.** Bring your own API key (or point directly to local Ollama) and turn your phone into a self-reliant workstation.
+Without a backend relay, typical mobile AI apps cannot touch local files, run verified scripts, inspect repositories, or execute multi-step workflows. **Drawork ships a complete streaming ReAct loop, context compaction, named parallel subagents, fail-closed safety & taint gates, pre-turn rollback checkpoints, CPython 3.13.9, Node.js 26.10.0, and Eclipse JGit right on your Android device.** Bring your own API key (or point directly to local Ollama) and turn your phone into a self-reliant workstation.
+
+---
+
+## Live On-Device Demos (`Xiaomi M2012K11AC · Android 13`)
+
+Recorded directly on a physical `arm64-v8a` phone running signed Drawork (`BYOK`):
+
+<div align="center">
+<table>
+  <tr>
+    <th width="33%">1. Diff Audit &amp; 1-Tap Rollback</th>
+    <th width="33%">2. Parallel Node.js + Python Subagents</th>
+    <th width="33%">3. Irreversible Action Hard Gate</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/demo_python_rollback.gif" width="230" alt="Unified Diff and 1-Tap Rollback Demo" /></td>
+    <td align="center"><img src="docs/media/demo_subagents.gif" width="230" alt="Parallel Subagents Node.js and Python Demo" /></td>
+    <td align="center"><img src="docs/media/demo_safety_gate.gif" width="230" alt="Irreversible Hard Gate Demo" /></td>
+  </tr>
+  <tr>
+    <td>CPython 3.13 dynamically installs <code>openpyxl</code>, builds an Excel workbook, shows Unified Diff, and reverts cleanly via <code>TurnCheckpointStore</code>.</td>
+    <td>Dispatches 2 parallel subagents concurrently using embedded <b>Node.js 26.10.0</b> (<code>BigInt</code>) and <b>CPython 3.13.9</b> in ~2s tool execution.</td>
+    <td>Destructive actions (<code>delete_file</code> / pay / send / uninstall) strip batch auto-allow and lock down to single-shot approval or reject.</td>
+  </tr>
+</table>
+</div>
+
+---
+
+## UI Showcase
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/media/ui_welcome_byok.png" width="185" alt="BYOK First-Run Welcome" /><br /><sub><b>Zero-Key Welcome &amp; Quick Presets</b></sub></td>
+    <td align="center"><img src="docs/media/ui_dark.png" width="185" alt="OLED Dark Mode" /><br /><sub><b>OLED Dark Mode &amp; Subagents</b></sub></td>
+    <td align="center"><img src="docs/media/ui_usage.png" width="185" alt="Live Usage Telemetry" /><br /><sub><b>TTFT (532 ms) &amp; 320.2 tok/s Metrics</b></sub></td>
+    <td align="center"><img src="docs/media/ui_subagent_drawer.png" width="185" alt="Node.js Subagent Execution Drawer" /><br /><sub><b>Subagent Drawer (<code>run_js</code> + Tables)</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/ui_diag_bench.png" width="185" alt="On-Device Runtime Self-Check" /><br /><sub><b>CPython 3.13 + Node 26 Self-Check</b></sub></td>
+    <td align="center"><img src="docs/media/ui_taint_gate.png" width="185" alt="Untrusted Input Taint Guard" /><br /><sub><b>External Taint Prompt-Injection Gate</b></sub></td>
+    <td align="center"><img src="docs/media/ui_at_picker.png" width="185" alt="Quick Subagent Picker" /><br /><sub><b>Instant <code>@</code> Specialist Dispatch</b></sub></td>
+    <td align="center"><img src="docs/media/ui_melotts.png" width="185" alt="On-Demand Offline MeloTTS" /><br /><sub><b>On-Demand 71 MB Offline Voice</b></sub></td>
+  </tr>
+</table>
+</div>
+
+---
+
+## Dra Kernel Architecture & Measured Benchmarks
+
+> Read the full technical teardown: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** ([中文解析](docs/ARCHITECTURE_ZH.md))
+
+```mermaid
+flowchart TB
+    UI["Jetpack Compose UI\nThread · /multi · @Subagents · Unified Diff & Rollback · OEM Dynamic Island"]
+    KERNEL["Dra Kernel (AgentLoop + GlobalKernelConfig)\nContext Compaction · Mid-Turn Steering · Parallel Tool Pool · BM25 + [[wikilink]] Memory"]
+    GATE["Fail-Closed Safety & Cryptography\nAccessTier · Untrusted Source Taint · Irreversible Hard-Gate · TurnCheckpointStore · AndroidKeyStore AES-256-GCM"]
+    RT["Embedded 64-bit Runtimes\nCPython 3.13.9 (JNI) · Node.js 26.10.0 (Javet) · Eclipse JGit · aarch64 toybox · Accessibility & MiniBrowser"]
+    UI <--> KERNEL
+    KERNEL <--> GATE
+    KERNEL <--> RT
+    GATE -->|Direct User-Owned BYOK Requests| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / Custom"))
+```
+
+### Real Hardware Measurements (`Xiaomi M2012K11AC`, `aarch64`, Android 13)
+
+| Benchmark | Measured Result |
+| :--- | :--- |
+| **Cold Start (`am start -W`)** | **`293 – 406 ms`** (`LaunchState: COLD`) |
+| **Release Binary Footprint (`arm64-v8a`)** | **`64.8 MiB`** (`67,980,403 bytes`), **58% smaller** than universal (`153.3 MiB`) |
+| **Embedded CPython Runtime** | **`Python 3.13.9`** (`Clang 18.0.4`), **`15 / 15`** core stdlib modules ready, dynamic `pylibs/` wheels |
+| **Embedded Node.js Runtime** | **`Node.js 26.10.0`** (`Javet`), `run_js` + `BigInt` subagent task finished in **`~2s` (1 step)** |
+| **Adaptive Device Profiling** | Auto-tuned **`BALANCED`** (`concurrency=3`, `shellTimeout=20s`, `scriptTimeout=35s`) |
+| **Live BYOK Streaming** | **`TTFT: 532 ms`**, **`320.2 – 346 tok/s`**, **`88%`** prompt cache hit (`DeepSeek V4.1 Flash`) |
 
 ---
 
@@ -47,7 +123,7 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 
 | Capability | Drawork (`On-Device`) | Typical Mobile Cloud Chat Apps |
 | :--- | :--- | :--- |
-| **Execution Kernel** | Runs natively on Android (Kotlin + CPython 3.13 + Node.js v26 + JGit) | Server-hosted or chat-only |
+| **Execution Kernel** | Runs natively on Android (Kotlin + CPython 3.13 + Node.js 26 + JGit) | Server-hosted or chat-only |
 | **API Key Storage** | Hardware-backed `AndroidKeyStore (AES-256-GCM)` on device | Account-bound / server-side |
 | **Permissions on Launch** | Notifications only; sensitive permissions explain why before asking | Upfront or opaque prompts |
 | **Irreversible / Injection Guard** | Hard confirmation on payments/deletes & untrusted web/doc taint | Rare or missing |
@@ -59,17 +135,17 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 
 ## First-Run Onboarding (3 Steps, Zero Sign-Up)
 
-1. **Install `Drawork-0.2.2-arm64-stable.apk`**: Only system **Notifications** permission is requested on startup. Explore built-in **keyless demo previews** (`Excel + Python`, `/multi`, `Video Breakdown`) right on the home card.
+1. **Install `Drawork-0.2.2-arm64-stable.apk`**: Only system **Notifications** permission is requested on startup. Explore built-in **keyless demo previews** (`Excel`, `/multi`, `Video Breakdown`) right on the home card.
 2. **Import Your API Key (`BYOK`)**: Tap **Add Key ->** to use pre-configured templates for **DeepSeek**, **OpenAI**, **Anthropic**, **Google Gemini**, **Kimi**, **GLM**, **Qwen**, **MiniMax**, **Grok**, **OpenRouter**, or local **Ollama / LM Studio**, or paste JSON configs and auto-probe `/models`.
 3. **Run Real Workflows**:
    - Audit `.xlsx` / `.csv` / `.docx` / `.pdf` files with real local **Python 3.13** (`openpyxl` math instead of LLM guessing);
-   - Compare models side-by-side with `/multi`;
+   - Run **Node.js 26** scripts and parallel `@Subagents` (`run_python` + `run_js` working concurrently);
    - Break down video links or clips (`video_analyze` + native `MediaMetadataRetriever` frame grids);
    - Automate device workflows via Accessibility semantics (`computer_control`), floating DOM mini-browser (`browser_control`), local MCP servers, and `WorkManager` recurring briefings.
 
 ---
 
-## 52 Built-in Local Tools (8 Domains)
+## 51 Built-in Local Tools Across 8 Domains (+ Dynamic MCP)
 
 | Domain | Count | Tools |
 | :--- | :---: | :--- |
@@ -80,27 +156,7 @@ SHA-1:   09:73:D4:51:F1:9F:AF:3E:49:5E:A8:9C:03:CB:54:F3:29:1C:F6:68
 | **Memory & Clarification** | 5 | `memory_save`, `memory_get` (BM25), `memory_list` (`[[wikilink]]` graph), `memory_delete`, `ask_user` |
 | **Planning & Decision** | 3 | `todo_write`, `score_options`, `expert_panel` |
 | **Subagents & Schedules** | 9 | `subagent_start`, `subagent_send`, `subagent_list`, `job_start`, `job_list`, `job_output`, `job_kill`, `schedule_task`, `list_scheduled_tasks` |
-| **UI Control, Browser & MCP** | 9 | `computer_control`, `desktop_ground`, `desktop_recover`, `quick_app_action`, `browser_control`, `install_tool`, `remove_tool`, `mcp_call` |
-
----
-
-## Security & Trust Architecture
-
-```mermaid
-flowchart TB
-    UI["Jetpack Compose UI\nChat · /multi · Permission Rationale · Pre-Turn Rollback"]
-    KERNEL["On-Device Agent Kernel\nAgentLoop · Named Subagents · TurnCheckpointStore · CrashGuard"]
-    GATE["Fail-Closed Safety & Taint Gate\nAccessTier · Untrusted Source Taint Tracking · Irreversible Hard Gate · AndroidKeyStore AES-256-GCM"]
-    RT["Full 64-bit Embedded Runtimes\nCPython 3.13 · Javet Node.js v26 · Eclipse JGit · Sherpa-ONNX (On-Demand Voice)"]
-    UI --> KERNEL
-    KERNEL --> GATE
-    KERNEL --> RT
-    GATE -->|Direct User-Owned BYOK Calls| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / Custom"))
-```
-
-- **Prompt-Injection Defense**: External content ingested from `web_search`, `web_fetch`, `page_recipes`, `video_analyze`, MCP servers, or external documents is marked as untrusted source taint. In **Guarded Mode**, tainted shell commands, scripts, or device UI taps always require explicit interactive confirmation and cannot be silently bypassed by session-wide allowlists.
-- **Irreversible Action Hard Gate**: Deleting files, uninstalling tools, or UI clicks targeting payments, transfers, message sending, checkout, or deletion trigger hard confirmation in **Guarded Mode**—and in **Full Access Mode** automatically snapshot your workspace via `TurnCheckpointStore` plus display an optional 4-second countdown alert.
-- **No Unnecessary Permissions**: `REQUEST_INSTALL_PACKAGES` and `QUERY_ALL_PACKAGES` are not present. SenseVoice ASR (~226 MB) and MeloTTS (~71 MB) download only if requested and can be deleted anytime from **Settings** (showing exact disk MB).
+| **UI Control, Browser & MCP** | 8 | `quick_app_action`, `computer_control`, `browser_control`, `desktop_ground`, `desktop_recover`, `install_tool`, `remove_tool`, `mcp_call` |
 
 ---
 
@@ -142,6 +198,7 @@ cd app
 ./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 ```
 
+- Kernel architecture & benchmarks: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Contribution workflow & code standards: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Stable dependency policy: [DEPENDENCIES.md](DEPENDENCIES.md)
 - Upstream open-source attributions: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

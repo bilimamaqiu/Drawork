@@ -195,6 +195,8 @@ class RuntimesGitAndDocsTest {
         assertTrue(script.contains("AsyncFunction"))
         assertTrue(script.contains("a // trailing comment"))
         assertTrue(script.contains("__draLastJsDone"))
+        assertTrue(script.contains("delete globalThis.result"))
+        assertTrue(script.contains("typeof result !== \"undefined\""))
     }
 
     @Test
