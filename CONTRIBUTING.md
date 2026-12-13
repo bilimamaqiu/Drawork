@@ -48,4 +48,4 @@ When bumping `versionName` / `versionCode` in `app/app/build.gradle.kts`, keep e
 
 1. **Bilingual Hero Banners**: Maintain both English (`docs/media/hero_banner.png`) and Simplified Chinese (`docs/media/hero_banner_zh.png`) `1280×640` banners, and update the repository Social Preview if headline assets change.
 2. **Bilingual READMEs & Changelogs**: Update `versionName`, release download badge/URLs, APK sizes, `SHA256SUMS` digests, verified device list, and release notes identically across `README.md`, `README_ZH.md`, `CHANGELOG.md`, and `CHANGELOG_ZH.md`.
-3. **Release Artifacts & Retention**: Publish signed `arm64`, `x86_64`, and `universal` APKs alongside `SHA256SUMS` and `update.json`, retaining only the latest 3 releases on GitHub Releases.
+3. **Release Artifacts & 3-Version Retention**: Sync `Strings.kt` (`version`) and `localVersionName`, publish signed `arm64`, `x86_64`, and `universal` APKs alongside `SHA256SUMS` and `update.json`, and keep **both GitHub Releases / Git Tags and local `releases/` strictly aligned to the latest 3 versions**.

@@ -210,3 +210,10 @@ jobs:
 
           rm -f "$NOTES_FILE"
           gh release edit "v${VER}" --draft=false --repo "$REPO"
+
+          # Keep only the latest 3 releases and matching remote tags
+          OLD_TAGS="$(gh release list --repo "$REPO" --limit 50 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' | sort -V -r | tail -n +4)"
+          for old_tag in $OLD_TAGS; do
+            echo "Pruning old release & tag: $old_tag"
+            gh release delete "$old_tag" --repo "$REPO" --yes --cleanup-tag || true
+          done
