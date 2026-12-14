@@ -366,6 +366,7 @@ class AppState(context: Context) {
     var workspaces by mutableStateOf(app.workspaces.listWorkspaces())
     var activeWorkspace by mutableStateOf(app.workspaces.activeInfo())
     var fileChanges by mutableStateOf(app.workspaces.getChanges(activeWorkspace.id))
+    var workspaceArtifacts by mutableStateOf(app.artifacts.listArtifacts(activeWorkspace.id))
     var jobs by mutableStateOf(app.runtimes.listJobs())
     var subagents by mutableStateOf(app.harness.allSubagents())
     var skills by mutableStateOf(app.skills.list())

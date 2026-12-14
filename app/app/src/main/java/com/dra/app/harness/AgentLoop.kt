@@ -107,7 +107,8 @@ class AgentHarness(
     val globalKernel: GlobalKernelConfig? = null,
     val scheduler: AutomationScheduler? = null,
     val appCtx: android.content.Context? = null,
-    val tasks: KernelTaskStore? = null
+    val tasks: KernelTaskStore? = null,
+    val artifacts: WorkspaceArtifactEngine? = null
 ) {
     companion object {
         const val TURN_PAUSED_SENTINEL = "__DRA_TASK_PAUSED__"
@@ -952,7 +953,7 @@ class AgentHarness(
             val out = try {
                 executeBoundedTool(name, scopedWsId, sessionId) {
                     if (name == "quick_app_action" && appCtx != null) {
-                        LocalAppScripts.execute(appCtx, phoneControl, args)
+                        LocalAppScripts.execute(appCtx, phoneControl, args, lang)
                     } else if (cb.isDesktopPaired() && targetPref == "desktop") {
                         cb.forwardDesktopTool(name, args)
                     } else if (phoneControl != null && targetPref != "desktop") {
@@ -1221,6 +1222,24 @@ class AgentHarness(
             )
         } else {
             rawOut.copy(meta = rawOut.meta + mapOf("verification_status" to vStatus, "verification_code" to ver.code))
+        }
+        if (finalOut.ok && name in setOf("write_file", "edit_file", "export_file")) {
+            val relTarget = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "filename") }
+            if (relTarget.isNotBlank()) {
+                val activeTid = activeSessionTaskIds[sessionId].orEmpty()
+                val node = ws.nodeFor(relTarget)
+                artifacts?.recordArtifactAndLinkKb(
+                    workspaceId = ws.activeWorkspaceId(),
+                    relPath = relTarget,
+                    node = node,
+                    taskId = activeTid,
+                    turnId = turnId,
+                    memory = memory
+                )
+                if (node != null && node.exists()) {
+                    artifacts?.upsertSafEntry(ws.activeWorkspaceId(), relTarget, node.size())
+                }
+            }
         }
         TurnsLedger.recordCall(sessionId, name, finalOut.step)
         cb.onProcessStep(

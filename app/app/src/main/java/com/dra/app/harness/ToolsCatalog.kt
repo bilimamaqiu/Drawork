@@ -202,11 +202,13 @@ object ToolsCatalog {
             "列出本机所有定时简报与网页监控任务及其最近执行摘要。", "List all WorkManager scheduled tasks and their latest run summary.",
             objSchema(emptyMap())),
         ToolSpec("quick_app_action", "sys", AccessTier.ACT_SYSTEM, false, "本地常用App快捷脚本", "local deterministic app script",
-            "免逐帧走视觉大模型，直接用本地确定性协议/无障碍快捷脚本执行常见手机操作：map_navigate(高德/百度导航)、app_search(抖音/B站/小红书/淘宝/美团搜索)、wechat_prep(微信直达搜索联系人)、open_settings(wifi/bluetooth/display/battery)、set_alarm(设闹钟)。", "Run fast zero-LLM-roundtrip deterministic Android scripts for map navigation, app search (Douyin/Bilibili/XHS/Taobao/Meituan), WeChat contact prep, system settings, and alarms.",
+            "免逐帧走视觉大模型，直接用本地确定性协议/无障碍快捷脚本执行手机操作并支持前置后置断言：map_navigate(导航)、app_search(App搜索)、wechat_prep(微信直达)、open_settings(系统设置)、set_alarm(设闹钟)、app_flow(多步无障碍微流程)。", "Run fast deterministic Android workflows with optional UI assertions: map_navigate, app_search, wechat_prep, open_settings, set_alarm, or app_flow (ordered click/type/scroll steps + expect_text verification).",
             objSchema(mapOf(
-                "recipe" to sProp("map_navigate | app_search | wechat_prep | open_settings | set_alarm"),
-                "app" to sProp("Target app name, e.g. 抖音 / B站 / 小红书 / 淘宝 / 美团 / 高德"),
-                "query" to sProp("Destination, search keyword, contact name, or setting key (wifi/bluetooth/display/battery)"),
+                "recipe" to sProp("map_navigate | app_search | wechat_prep | open_settings | set_alarm | app_flow"),
+                "app" to sProp("Target app name, e.g. Douyin / Bilibili / Taobao / Settings"),
+                "query" to sProp("Destination, search keyword, contact name, or setting key"),
+                "steps" to mapOf("type" to "array", "description" to "For app_flow: e.g. ['click:Search', 'type:coffee', 'scroll:down']"),
+                "expect_text" to sProp("Optional post-action UI text assertion to verify success"),
                 "hour" to iProp("Alarm hour 0-23 (for set_alarm)"),
                 "minute" to iProp("Alarm minute 0-59 (for set_alarm)")
             ), listOf("recipe"))),

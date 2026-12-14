@@ -58,16 +58,22 @@ object LocalAppScripts {
         }
     }
 
-    fun execute(ctx: Context, phoneControl: PhoneControlEngine?, args: Map<String, Any?>): ToolOutput {
+    fun execute(ctx: Context, phoneControl: PhoneControlEngine?, args: Map<String, Any?>, lang: String = "zh"): ToolOutput {
+        val en = lang == "en"
         val recipe = HarnessCore.mapStr(args, "recipe").trim().lowercase()
         val app = HarnessCore.mapStr(args, "app").trim()
         val query = HarnessCore.mapStr(args, "query").ifBlank { HarnessCore.mapStr(args, "detail") }.trim()
+        val expectText = HarnessCore.mapStr(args, "expect_text").trim()
 
         if (EmergencyStopOverlay.emergencyFlag.get()) {
-            return ToolOutput(false, "已触发急停", "用户点击了悬浮急停胶囊，已中止本地自动化脚本。")
+            return ToolOutput(
+                false,
+                if (en) "Emergency stop triggered" else "已触发急停",
+                if (en) "User tapped emergency stop overlay; local automation halted." else "用户点击了悬浮急停胶囊，已中止本地自动化脚本。"
+            )
         }
 
-        return when (recipe) {
+        val out = when (recipe) {
             "map_navigate", "navigate" -> {
                 if (query.isBlank()) return ToolOutput(false, "map_navigate missing query", "Error: 'query' (destination) is required.")
                 val enc = URLEncoder.encode(query, "UTF-8")
@@ -181,11 +187,120 @@ object LocalAppScripts {
                 }
                 val ok = runCatching { ctx.startActivity(intent); true }.getOrDefault(false)
                 val hhmm = "%02d:%02d".format(java.util.Locale.US, hour, minute)
-                if (ok) ToolOutput(true, "已创建闹钟 $hhmm", "已调用系统闹钟设置 $hhmm（$msg）。")
-                else ToolOutput(false, "创建闹钟失败", "系统闹钟组件未响应 SET_ALARM。")
+                if (ok) {
+                    ToolOutput(
+                        true,
+                        if (en) "Alarm set $hhmm" else "已创建闹钟 $hhmm",
+                        if (en) "Scheduled Android alarm at $hhmm ($msg)." else "已调用系统闹钟设置 $hhmm（$msg）。"
+                    )
+                } else {
+                    ToolOutput(
+                        false,
+                        if (en) "Set alarm failed" else "创建闹钟失败",
+                        if (en) "System Clock app declined SET_ALARM intent." else "系统闹钟组件未响应 SET_ALARM。"
+                    )
+                }
             }
 
-            else -> ToolOutput(false, "unknown recipe $recipe", "支持的快捷脚本 recipe：map_navigate, app_search, wechat_prep, open_settings, set_alarm。")
+            "app_flow", "flow" -> {
+                executeAppFlowRecipe(ctx, phoneControl, app, args, en)
+            }
+
+            else -> ToolOutput(
+                false,
+                "unknown recipe $recipe",
+                if (en) "Supported recipes: map_navigate, app_search, wechat_prep, open_settings, set_alarm, app_flow."
+                else "支持的快捷脚本 recipe：map_navigate, app_search, wechat_prep, open_settings, set_alarm, app_flow。"
+            )
         }
+
+        if (out.ok && expectText.isNotBlank()) {
+            val svc = DraAccessibilityService.current()
+            if (svc != null) {
+                runCatching { Thread.sleep(450L) }
+                val screenDump = runCatching {
+                    svc.dumpNodes(maxNodes = 45).joinToString(" ") { "${it.text} ${it.desc} ${it.hint}" }
+                }.getOrDefault("")
+                if (!screenDump.contains(expectText, ignoreCase = true)) {
+                    return ToolOutput(
+                        ok = false,
+                        step = if (en) "UI assert failed" else "页面断言未通过",
+                        body = "${out.body}\n\n[Assertion FAILED]: expected UI text '$expectText' was not visible on screen."
+                    )
+                }
+                return out.copy(body = "${out.body}\n[Assertion PASSED]: confirmed '$expectText' visible on screen.")
+            }
+        }
+        return out
+    }
+
+    private fun executeAppFlowRecipe(
+        ctx: Context,
+        phoneControl: PhoneControlEngine?,
+        app: String,
+        args: Map<String, Any?>,
+        en: Boolean
+    ): ToolOutput {
+        @Suppress("UNCHECKED_CAST")
+        val rawSteps = (args["steps"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        if (rawSteps.isEmpty()) {
+            return ToolOutput(
+                false,
+                "app_flow missing steps",
+                if (en) "Provide `steps` (e.g. ['click:Search', 'type:query', 'scroll:down'])." else "请提供 steps 动作序列（如 ['click:搜索', 'type:关键词', 'scroll:down']）。"
+            )
+        }
+        if (phoneControl != null && app.isNotBlank()) {
+            phoneControl.executeComputerControl(mapOf("action" to "open_app", "detail" to app, "window" to "freeform"))
+            runCatching { Thread.sleep(850L) }
+        }
+        val svc = DraAccessibilityService.current()
+            ?: return ToolOutput(
+                false,
+                if (en) "Accessibility inactive" else "无障碍服务未开启",
+                if (en) "Enable Accessibility service to run multi-step app_flow actions." else "执行多步 app_flow 需先开启无障碍权限。"
+            )
+        val logs = ArrayList<String>()
+        EmergencyStopOverlay.show(ctx, if (en) "Running flow ($app) · Tap to stop" else "执行应用流 ($app) · 点此急停")
+        try {
+            for (step in rawSteps.take(12)) {
+                if (EmergencyStopOverlay.emergencyFlag.get()) {
+                    return ToolOutput(false, if (en) "Emergency stop" else "已急停", logs.joinToString("\n") + "\nStopped by user.")
+                }
+                val op = step.substringBefore(':').trim().lowercase()
+                val arg = step.substringAfter(':', "").trim()
+                when (op) {
+                    "click", "tap" -> {
+                        val res = svc.clickNodeByQuery(arg)
+                        logs.add("click($arg): ${if (res.ok) "ok" else res.reason}")
+                        if (!res.ok) return ToolOutput(false, "app_flow click failed", logs.joinToString("\n"))
+                    }
+                    "type", "input" -> {
+                        val ok = svc.setText(arg)
+                        logs.add("type($arg): ${if (ok) "ok" else "no editable node"}")
+                        if (!ok) return ToolOutput(false, "app_flow type failed", logs.joinToString("\n"))
+                    }
+                    "scroll" -> {
+                        val dir = if (arg.equals("up", true) || arg.equals("backward", true)) "up" else "down"
+                        val ok = svc.scrollNodeByDirection(dir)
+                        logs.add("scroll($dir): ${if (ok) "ok" else "failed"}")
+                    }
+                    "wait" -> {
+                        val ms = (arg.toLongOrNull() ?: 500L).coerceIn(100L, 4000L)
+                        runCatching { Thread.sleep(ms) }
+                        logs.add("wait(${ms}ms)")
+                    }
+                    else -> logs.add("skip($step)")
+                }
+                runCatching { Thread.sleep(320L) }
+            }
+        } finally {
+            EmergencyStopOverlay.hide()
+        }
+        return ToolOutput(
+            true,
+            if (en) "app_flow done (${logs.size} steps)" else "app_flow 完成 (${logs.size} 步)",
+            logs.joinToString("\n")
+        )
     }
 }

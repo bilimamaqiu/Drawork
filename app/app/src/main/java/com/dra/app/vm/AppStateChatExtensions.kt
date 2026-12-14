@@ -705,6 +705,7 @@ fun AppState.sendMessage(
             }
         }
         fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+        workspaceArtifacts = app.artifacts.listArtifacts(activeWorkspace.id)
         memories = app.memory.all()
         jobs = app.runtimes.listJobs()
         if (baseEffectiveEp.url.isNotBlank()) {

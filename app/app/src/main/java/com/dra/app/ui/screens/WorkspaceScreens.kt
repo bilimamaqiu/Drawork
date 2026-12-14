@@ -110,6 +110,15 @@ fun FilesScreen(st: AppState, onPickImport: () -> Unit) {
                 fg = if (tab == "tree") skin.on else skin.sub
             ) { tab = "tree" }
 
+            Pill(
+                text = (if (zh) "产物" else "Artifacts") + " (${st.workspaceArtifacts.size})",
+                bg = if (tab == "artifacts") skin.btn else skin.card2,
+                fg = if (tab == "artifacts") skin.on else skin.sub
+            ) {
+                st.workspaceArtifacts = st.app.artifacts.listArtifacts(st.activeWorkspace.id)
+                tab = "artifacts"
+            }
+
             Spacer(Modifier.weight(1f))
             Pill(text = st.activeWorkspace.name, bg = skin.accentSoft, fg = skin.accent) {
                 st.navigate(Route.Workspaces)
@@ -181,6 +190,53 @@ fun FilesScreen(st: AppState, onPickImport: () -> Unit) {
                             }
                             SolidBtn(if (ch.accepted) "Accepted ✓" else tr("accept"), Modifier.weight(1f), enabled = !ch.accepted) {
                                 st.acceptFileChange(ch.path)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (tab == "artifacts") {
+            LazyColumn(
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (st.workspaceArtifacts.isEmpty()) {
+                    item {
+                        WarmCard {
+                            Txt(
+                                value = if (zh) "当前工作区尚未沉淀任务产物。AI 生成代码、表格或 PDF 后将自动归档并关联知识库 [[双链]]。"
+                                else "No workspace artifacts recorded yet. Generated tables, PDFs, web pages, and scripts appear here with [[wikilink]] KB links.",
+                                style = T.body,
+                                color = skin.sub
+                            )
+                        }
+                    }
+                } else {
+                    items(st.workspaceArtifacts, key = { it.id }) { art ->
+                        WarmCard(onClick = { st.openMiniBrowser(art.path, art.fileName) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill(art.kind.uppercase(), skin.accentSoft, skin.accent)
+                                Column(Modifier.weight(1f)) {
+                                    Txt(value = art.fileName, style = T.bodyBold, color = skin.ink, maxLines = 1)
+                                    Txt(
+                                        value = "${art.path} · ${art.sizeBytes} B · sha=${art.sha256Short}",
+                                        style = T.micro,
+                                        color = skin.sub,
+                                        maxLines = 1
+                                    )
+                                }
+                                Pill(if (zh) "打开" else "Open", skin.card2, skin.ink) {
+                                    st.openMiniBrowser(art.path, art.fileName)
+                                }
+                            }
+                            if (art.kbNoteTitle.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Txt(
+                                    value = "KB [[${art.fileName}]]" + if (art.taskId.isNotBlank()) " · Task ${art.taskId.takeLast(6)}" else "",
+                                    style = T.nano,
+                                    color = skin.ok
+                                )
                             }
                         }
                     }
