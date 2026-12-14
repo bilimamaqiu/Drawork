@@ -228,7 +228,7 @@ private fun DraRoot(
     }
     val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) cameraLauncher.launch(null)
-        else st.showToast("未授权相机权限")
+        else st.showToast(if (com.dra.app.ui.S.lang(ctx) == "en") "Camera permission not granted" else "未授权相机权限")
     }
     val launchCameraSafe = {
         val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED

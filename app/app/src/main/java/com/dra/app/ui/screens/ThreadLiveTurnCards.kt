@@ -321,6 +321,7 @@ internal fun ThreadStreamingTurnCard(
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f)
                                                     )
+                                                    VerificationBadge(step.verificationStatus, zh)
                                                 }
                                             }
                                         }

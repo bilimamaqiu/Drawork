@@ -169,7 +169,7 @@ fun AppState.attachLocalVideoUri(uri: Uri) {
                             if (n <= 0) break
                             copied += n
                             if (copied > maxBytes) {
-                                throw IllegalStateException("视频超过 500MB 上限")
+                                throw IllegalStateException(if (isZh()) "视频超过 500MB 上限" else "Video exceeds 500MB limit")
                             }
                             out.write(buf, 0, n)
                         }
@@ -177,11 +177,11 @@ fun AppState.attachLocalVideoUri(uri: Uri) {
                 } != null
             }.getOrElse { e ->
                 runCatching { outFile.delete() }
-                return@withContext Triple("", "", e.message ?: "视频导入失败")
+                return@withContext Triple("", "", e.message ?: if (isZh()) "视频导入失败" else "Video import failed")
             }
             if (!ok) {
                 runCatching { outFile.delete() }
-                return@withContext Triple("", "", "无法读取选中的视频文件")
+                return@withContext Triple("", "", if (isZh()) "无法读取选中的视频文件" else "Cannot read selected video file")
             }
             Triple(name, name, "")
         }
@@ -338,7 +338,7 @@ fun AppState.importFileToWorkspaceAndKb(uri: Uri, attachToComposer: Boolean = tr
                             val n = input.read(buf)
                             if (n <= 0) break
                             copied += n
-                            if (copied > maxImportBytes) throw IllegalStateException("单文件导入上限 50MB（视频请走「视频」入口，支持 500MB）")
+                            if (copied > maxImportBytes) throw IllegalStateException(if (isZh()) "单文件导入上限 50MB（视频请走「视频」入口，支持 500MB）" else "File import limit is 50MB (use Video attachment for up to 500MB)")
                             out.write(buf, 0, n)
                         }
                     }
@@ -373,7 +373,7 @@ fun AppState.importFileToWorkspaceAndKb(uri: Uri, attachToComposer: Boolean = tr
         memories = app.memory.all()
         kbDocs = app.memory.allKbDocs()
         fileChanges = app.workspaces.getChanges(activeWorkspace.id)
-        showToast("已导入至 ${activeWorkspace.name}")
+        showToast(if (isZh()) "已导入至 ${activeWorkspace.name}" else "Imported into ${activeWorkspace.name}")
     }
 }
 

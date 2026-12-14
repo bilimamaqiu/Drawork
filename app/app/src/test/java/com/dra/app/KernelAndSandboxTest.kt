@@ -9,7 +9,10 @@ import com.dra.app.harness.KernelTaskStore
 import com.dra.app.harness.ResultVerifier
 import com.dra.app.harness.SandboxMode
 import com.dra.app.harness.SandboxPolicy
+import com.dra.app.harness.MarketEntry
+import com.dra.app.harness.SkillEntry
 import com.dra.app.harness.ToolOutput
+import com.dra.app.harness.ToolsCatalog
 import com.dra.app.vm.AppState
 import org.junit.Assert.*
 import org.junit.Test
@@ -268,5 +271,32 @@ class KernelAndSandboxTest {
         } finally {
             wsDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun allToolsAndMarketModels_haveEnglishLocalization() {
+        assertTrue(ToolsCatalog.ALL.isNotEmpty())
+        for (spec in ToolsCatalog.ALL) {
+            assertTrue("Tool ${spec.name} missing titleEn", spec.titleEn.isNotBlank())
+            assertTrue("Tool ${spec.name} missing descEn", spec.descEn.isNotBlank())
+            assertFalse("Tool ${spec.name} titleEn contains Chinese", spec.titleEn.any { it in '\u4e00'..'\u9fff' })
+            assertFalse("Tool ${spec.name} descEn contains Chinese", spec.descEn.any { it in '\u4e00'..'\u9fff' })
+        }
+        val m = MarketEntry(
+            id = "m1",
+            title = "测试",
+            kind = "skill",
+            category = "开发",
+            description = "中文描述",
+            version = "1.0.0",
+            titleEn = "Test Skill",
+            descriptionEn = "English description"
+        )
+        assertEquals("Test Skill", m.displayTitle(zh = false))
+        assertEquals("Dev", m.displayCategory(zh = false))
+        assertEquals("English description", m.displayDescription(zh = false))
+        val sk = SkillEntry("s1", "技能", "中文", "builtin", true, "", "Skill Name", "English desc")
+        assertEquals("Skill Name", sk.displayName(zh = false))
+        assertEquals("English desc", sk.displayDescription(zh = false))
     }
 }

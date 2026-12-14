@@ -150,7 +150,7 @@ fun AppState.applyMiniBrowserDomEdit(
 ) {
     val clean = targetPath.trim()
     if (clean.isBlank() || clean.startsWith("http://", true) || clean.startsWith("https://", true)) {
-        showToast("当前是远程网页，已实时预览；请通过“让 AI 修改”或下载到本地后再写入源码")
+        showToast(if (isZh()) "当前是远程网页，已实时预览；请通过“让 AI 修改”或下载到本地后再写入源码" else "Remote page previewed live; use AI Edit or download locally to save changes")
         return
     }
     scope.launch {
@@ -176,7 +176,7 @@ fun AppState.applyMiniBrowserDomEdit(
         }
         if (result == "ok") {
             fileChanges = app.workspaces.getChanges(activeWorkspace.id)
-            showToast("已将修改写入工作区源码")
+            showToast(if (isZh()) "已将修改写入工作区源码" else "Saved changes to workspace file")
         } else {
             showToast(result)
         }
@@ -239,9 +239,9 @@ fun AppState.undoMiniBrowserEdit(targetPath: String) {
         if (ok) {
             fileChanges = app.workspaces.getChanges(activeWorkspace.id)
             miniBrowserHotReloadNonce++
-            showToast("已回退上一版源码并刷新预览")
+            showToast(if (isZh()) "已回退上一版源码并刷新预览" else "Reverted to previous source & refreshed preview")
         } else {
-            showToast("撤销写入失败")
+            showToast(if (isZh()) "撤销写入失败" else "Undo failed")
         }
     }
 }
@@ -290,9 +290,9 @@ fun AppState.launchSystemSmallBrowser(target: String) {
     }
     val (launched, verifiedFreeform) = app.phoneControl.launchIntentInFreeform(intent, ctx.packageName, "Drawork 小窗浏览器")
     if (!launched) {
-        showToast("无法拉起系统小窗")
+        showToast(if (isZh()) "无法拉起系统小窗" else "Failed to launch freeform window")
     } else if (!verifiedFreeform) {
-        showToast("已在前景窗口打开；若需多窗口悬浮请在系统设置开启自由窗口")
+        showToast(if (isZh()) "已在前景窗口打开；若需多窗口悬浮请在系统设置开启自由窗口" else "Opened in foreground; enable freeform windows in OS settings for multi-window mode")
     }
 }
 

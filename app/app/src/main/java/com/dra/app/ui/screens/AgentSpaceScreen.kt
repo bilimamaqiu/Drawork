@@ -85,6 +85,7 @@ fun TaskPanelScreen(st: AppState) {
 
     var tick by remember { mutableIntStateOf(0) }
     var elapsedSec by remember { mutableIntStateOf(0) }
+    var activeSegment by remember { mutableStateOf("tasks") }
     var newTodoText by remember { mutableStateOf("") }
     var expandedDiffPath by remember { mutableStateOf<String?>(null) }
     var expandedBgId by remember { mutableStateOf<String?>(null) }
@@ -154,7 +155,7 @@ fun TaskPanelScreen(st: AppState) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Txt(
-                        value = if (zh) "任务看板" else "Task Board",
+                        value = if (zh) "实时控制中心" else "Execution Control Center",
                         style = T.h2,
                         color = skin.ink
                     )
@@ -203,6 +204,27 @@ fun TaskPanelScreen(st: AppState) {
             }
         }
 
+        val sessionTask = remember(st.kernelTasksList, sess.id) {
+            st.kernelTasksList.firstOrNull { it.sessionId == sess.id }
+        }
+        KernelControlBar(
+            st = st,
+            sessionId = sess.id,
+            activeTask = sessionTask,
+            isRunning = live.running,
+            elapsedSec = elapsedSec,
+            zh = zh
+        )
+        Spacer(Modifier.height(8.dp))
+        ControlCenterSegmentBar(
+            selectedTab = activeSegment,
+            onSelect = { activeSegment = it },
+            auditCount = st.sandboxAudits.size,
+            workerCount = scopedSubs.size + scopedJobs.size,
+            zh = zh
+        )
+        Spacer(Modifier.height(8.dp))
+
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -211,6 +233,21 @@ fun TaskPanelScreen(st: AppState) {
             contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (activeSegment == "runtimes") {
+                item("cc_runtimes") {
+                    ControlCenterRuntimesColumn(
+                        st = st,
+                        scopedSubs = scopedSubs,
+                        scopedJobs = scopedJobs,
+                        onSpawnSubagent = { showSpawnSub = true },
+                        zh = zh
+                    )
+                }
+            } else if (activeSegment == "sandbox") {
+                item("cc_sandbox") {
+                    ControlCenterSandboxColumn(st = st, zh = zh)
+                }
+            } else {
             // Compact 3-metric overview strip
             item("metrics_strip") {
                 Row(
@@ -339,6 +376,7 @@ fun TaskPanelScreen(st: AppState) {
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        VerificationBadge(step.verificationStatus, zh)
                                     }
                                 }
                             }
@@ -805,6 +843,7 @@ fun TaskPanelScreen(st: AppState) {
                     }
                 }
             }
+            } // end tasks segment
         }
     }
 

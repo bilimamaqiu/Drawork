@@ -14,10 +14,15 @@ data class SkillEntry(
     val id: String,
     val name: String,
     val description: String,
-    val source: String, // "builtin", "local", "market"
+    val source: String, // "builtin", "local", "market", "sdk"
     val enabled: Boolean,
-    val body: String
-)
+    val body: String,
+    val nameEn: String = "",
+    val descriptionEn: String = ""
+) {
+    fun displayName(zh: Boolean): String = if (zh) name else nameEn.ifBlank { name }
+    fun displayDescription(zh: Boolean): String = if (zh) description else descriptionEn.ifBlank { description }
+}
 
 class SkillStore(private val ctx: Context) {
     internal val appFilesDir: File get() = ctx.filesDir
@@ -31,7 +36,9 @@ class SkillStore(private val ctx: Context) {
             description = "将视频字幕与时间轴按 Hook / 结构 / 节奏 / 复刻要点输出为 Markdown 报告。",
             source = "builtin",
             enabled = true,
-            body = "Focus on 3-second hook, pacing per beat, retention peaks, and actionable replication bullets."
+            body = "Focus on 3-second hook, pacing per beat, retention peaks, and actionable replication bullets.",
+            nameEn = "Video Structure Deconstruction",
+            descriptionEn = "Break down video transcripts and timelines into Hook, Beat Structure, Pacing, and Replication reports."
         ),
         SkillEntry(
             id = "excel-data-audit",
@@ -39,7 +46,9 @@ class SkillStore(private val ctx: Context) {
             description = "读取 CSV/XLSX 表格，用本地 Python 3.13 或 Node 进行聚合、去重与异常核查。",
             source = "builtin",
             enabled = true,
-            body = "Use read_table first to inspect schema, then run_python / run_js for exact calculations rather than mental math."
+            body = "Use read_table first to inspect schema, then run_python / run_js for exact calculations rather than mental math.",
+            nameEn = "Spreadsheet & Data Audit",
+            descriptionEn = "Parse CSV/XLSX tables and compute exact aggregations, deduplication, and anomaly audits via local Python 3.13 / Node."
         ),
         SkillEntry(
             id = "code-review-strict",
@@ -47,7 +56,9 @@ class SkillStore(private val ctx: Context) {
             description = "基于 diff 检查边界条件、重复逻辑、空值处理与安全性，并给出清晰改法。",
             source = "builtin",
             enabled = false,
-            body = "Review diffs line-by-line, verify edge cases, never invent unverified APIs."
+            body = "Review diffs line-by-line, verify edge cases, never invent unverified APIs.",
+            nameEn = "Strict Diff Code Review",
+            descriptionEn = "Audit code diffs line-by-line for edge cases, duplicated logic, null safety, and security."
         ),
         SkillEntry(
             id = "kb-research-notes",
@@ -55,7 +66,9 @@ class SkillStore(private val ctx: Context) {
             description = "将读取到的文档提炼为带 [[wikilink]] 标签的长期记忆卡片。",
             source = "builtin",
             enabled = true,
-            body = "Extract key facts, entities, and cross-link concepts using [[Concept]] notation."
+            body = "Extract key facts, entities, and cross-link concepts using [[Concept]] notation.",
+            nameEn = "Knowledge Base [[Wikilinks]]",
+            descriptionEn = "Distill analyzed documents and artifacts into connected [[wikilink]] long-term memory cards."
         )
     )
 
@@ -154,8 +167,38 @@ data class MarketEntry(
     val provides: List<String> = emptyList(),
     val skillBody: String = "",
     val featured: Boolean = false,
-    val custom: Boolean = false
-)
+    val custom: Boolean = false,
+    val titleEn: String = "",
+    val categoryEn: String = "",
+    val descriptionEn: String = "",
+    val providesEn: List<String> = emptyList()
+) {
+    fun displayTitle(zh: Boolean): String = if (zh) title else titleEn.ifBlank { title }
+    fun displayDescription(zh: Boolean): String = if (zh) description else descriptionEn.ifBlank { description }
+    fun displayProvides(zh: Boolean): List<String> = if (zh || providesEn.isEmpty()) provides else providesEn
+    fun displayCategory(zh: Boolean): String {
+        if (zh) return category
+        if (categoryEn.isNotBlank()) return categoryEn
+        return when (category) {
+            "开发" -> "Dev"
+            "效率" -> "Productivity"
+            "设计" -> "Design"
+            "办公" -> "Office"
+            "联网" -> "Web"
+            "自动化" -> "Automation"
+            "文档" -> "Docs"
+            "知识" -> "Knowledge"
+            "协作" -> "Collab"
+            "数据" -> "Data"
+            "业务" -> "Business"
+            "模型" -> "Models"
+            "表格" -> "Tables"
+            "识别" -> "OCR"
+            "社区" -> "Community"
+            else -> category
+        }
+    }
+}
 
 class PluginMarket(
     private val runtimes: EngineRuntimes,
@@ -176,7 +219,10 @@ class PluginMarket(
             author = "Drawork",
             provides = listOf("Diff 逐行审校", "阻塞/建议分级", "防脆弱修改清单"),
             skillBody = "Conduct multi-axis code review before finishing edits: check correctness, edge cases, duplicated logic, type safety, and error handling. Verify claims against actual edited files.",
-            featured = true
+            featured = true,
+            titleEn = "Multi-Axis Code Review",
+            descriptionEn = "Audit code diffs across correctness, edge cases, duplication, performance, and security like a staff reviewer.",
+            providesEn = listOf("Line-by-Line Diff Audit", "Blocker / Advice Tiers", "Anti-Fragile Checklist")
         ),
         MarketEntry(
             id = "skill-tdd-loop",
@@ -188,7 +234,10 @@ class PluginMarket(
             author = "Drawork",
             provides = listOf("Red-Green-Refactor", "禁止无证据断言通过", "回归单测"),
             skillBody = "Follow red-green-refactor: write or run a failing test reproducing the requirement first, implement the minimal clean fix, and confirm the full suite passes after final edits.",
-            featured = true
+            featured = true,
+            titleEn = "TDD Red-Green-Refactor Workflow",
+            descriptionEn = "Write a failing reproduction test before fixing bugs or adding logic, then implement cleanly and refactor.",
+            providesEn = listOf("Red-Green-Refactor", "Evidence-Only Pass", "Regression Tests")
         ),
         MarketEntry(
             id = "skill-systematic-debug",
@@ -200,7 +249,10 @@ class PluginMarket(
             author = "Drawork",
             provides = listOf("复现定位", "假设验证", "最小影响修复"),
             skillBody = "Debug systematically: inspect exact logs/stacktraces, isolate variables, verify the root cause mechanism with real output before editing, never guess fixes blindly.",
-            featured = true
+            featured = true,
+            titleEn = "Systematic Root-Cause Debugging",
+            descriptionEn = "Isolate root causes using hypothesis testing and log sampling instead of guessing blind fixes.",
+            providesEn = listOf("Repro Isolation", "Hypothesis Testing", "Minimal Patch")
         ),
         MarketEntry(
             id = "skill-spec-architect",
@@ -212,7 +264,10 @@ class PluginMarket(
             author = "Drawork",
             provides = listOf("需求拆解", "契约优先", "验收 Checklist"),
             skillBody = "Before writing complex multi-file code, define explicit scope, interfaces, data models, and acceptance criteria.",
-            featured = false
+            featured = false,
+            titleEn = "Spec-Driven Architecture",
+            descriptionEn = "Define module boundaries, data contracts, and acceptance checklists before implementing complex tasks.",
+            providesEn = listOf("Scope Decomposition", "Contract First", "Acceptance Checklist")
         ),
         MarketEntry(
             id = "skill-frontend-polish",
@@ -224,7 +279,10 @@ class PluginMarket(
             author = "Drawork UI",
             provides = listOf("排版节奏", "语义色彩令牌", "交互状态反馈"),
             skillBody = "Design clean interfaces with clear typographic hierarchy, consistent spacing tokens, high-contrast WCAG AA text, and responsive touch targets.",
-            featured = true
+            featured = true,
+            titleEn = "Modern Mobile UI Polish",
+            descriptionEn = "Refine typography hierarchy, spacing rhythm, WCAG AA contrast, and tactile micro-interactions.",
+            providesEn = listOf("Type Hierarchy", "Semantic Color Tokens", "Interactive Feedback")
         ),
         MarketEntry(
             id = "skill-weekly-report",
@@ -235,7 +293,10 @@ class PluginMarket(
             version = "1.0.0",
             author = "drawork",
             provides = listOf("Git 日志提炼", "Todo 汇总", "下周计划"),
-            skillBody = "Summarize commits, completed tasks, and next week's milestones concisely with concrete deliverables."
+            skillBody = "Summarize commits, completed tasks, and next week's milestones concisely with concrete deliverables.",
+            titleEn = "Automated Weekly Report",
+            descriptionEn = "Synthesize daily todos and Git commits into structured weekly status reports and next-week milestones.",
+            providesEn = listOf("Git Commit Digest", "Todo Summary", "Next Week Plan")
         ),
 
         // MCP Plugins (One-click install & live tool discovery)
@@ -250,7 +311,9 @@ class PluginMarket(
             sourceUrl = "https://github.com/upstash/context7",
             provides = listOf("resolve-library-id", "get-library-docs"),
             defaultUrl = "https://mcp.context7.com/mcp",
-            featured = true
+            featured = true,
+            titleEn = "Context7 Live Docs MCP",
+            descriptionEn = "Fetch up-to-date official API docs and code examples for open-source frameworks in real time."
         ),
         MarketEntry(
             id = "mcp-deepwiki",
@@ -263,7 +326,9 @@ class PluginMarket(
             sourceUrl = "https://deepwiki.com",
             provides = listOf("read_wiki_structure", "read_wiki_contents", "ask_question"),
             defaultUrl = "https://mcp.deepwiki.com/mcp",
-            featured = true
+            featured = true,
+            titleEn = "DeepWiki Repo Explorer MCP",
+            descriptionEn = "Inspect architecture and ask targeted questions directly against public GitHub repositories."
         ),
         MarketEntry(
             id = "mcp-fetch",
@@ -274,7 +339,9 @@ class PluginMarket(
             version = "1.0.0",
             author = "MCP Official",
             provides = listOf("fetch"),
-            defaultUrl = "https://remote.mcpservers.org/fetch/mcp"
+            defaultUrl = "https://remote.mcpservers.org/fetch/mcp",
+            titleEn = "Web Fetch MCP",
+            descriptionEn = "Remote HTTP MCP server for clean webpage content extraction."
         ),
         MarketEntry(
             id = "mcp-exa",
@@ -287,7 +354,9 @@ class PluginMarket(
             sourceUrl = "https://exa.ai",
             provides = listOf("web_search_exa", "get_code_context_exa"),
             defaultUrl = "https://mcp.exa.ai/mcp",
-            featured = true
+            featured = true,
+            titleEn = "Exa AI Semantic Search MCP",
+            descriptionEn = "Neural semantic web search, code context lookup, and company research."
         ),
         MarketEntry(
             id = "mcp-github",
@@ -300,7 +369,9 @@ class PluginMarket(
             sourceUrl = "https://github.com/github/github-mcp-server",
             provides = listOf("get_issue", "list_pull_requests", "search_code"),
             defaultUrl = "https://api.githubcopilot.com/mcp/",
-            featured = true
+            featured = true,
+            titleEn = "GitHub Official MCP",
+            descriptionEn = "Query issues, pull requests, repository code, and commits via GitHub PAT."
         ),
         MarketEntry(
             id = "mcp-seq-thinking",
@@ -311,7 +382,9 @@ class PluginMarket(
             version = "1.0.0",
             author = "MCP Reference",
             provides = listOf("sequentialthinking"),
-            defaultUrl = "https://remote.mcpservers.org/sequentialthinking/mcp"
+            defaultUrl = "https://remote.mcpservers.org/sequentialthinking/mcp",
+            titleEn = "Sequential Thinking MCP",
+            descriptionEn = "Step-by-step reflection, branching hypotheses, and structured multi-hop reasoning."
         ),
         MarketEntry(
             id = "mcp-playwright",
@@ -322,7 +395,9 @@ class PluginMarket(
             version = "1.0.0",
             author = "Microsoft",
             provides = listOf("browser_navigate", "browser_snapshot", "browser_click"),
-            defaultUrl = "https://remote.mcpservers.org/playwright/mcp"
+            defaultUrl = "https://remote.mcpservers.org/playwright/mcp",
+            titleEn = "Playwright Browser MCP",
+            descriptionEn = "Drive headless browser snapshots, clicks, form inputs, and UI checks remotely."
         ),
         MarketEntry(
             id = "mcp-cloudflare-docs",
@@ -334,7 +409,9 @@ class PluginMarket(
             author = "Cloudflare",
             sourceUrl = "https://developers.cloudflare.com",
             provides = listOf("search_cloudflare_documentation"),
-            defaultUrl = "https://docs.mcp.cloudflare.com/mcp"
+            defaultUrl = "https://docs.mcp.cloudflare.com/mcp",
+            titleEn = "Cloudflare Docs MCP",
+            descriptionEn = "Unauthenticated search across Cloudflare Workers, R2, and Pages official docs."
         ),
         MarketEntry(
             id = "mcp-tavily",
@@ -346,7 +423,9 @@ class PluginMarket(
             author = "Tavily",
             sourceUrl = "https://tavily.com",
             provides = listOf("tavily-search", "tavily-extract"),
-            defaultUrl = "https://mcp.tavily.com/mcp/"
+            defaultUrl = "https://mcp.tavily.com/mcp/",
+            titleEn = "Tavily Search & Extract MCP",
+            descriptionEn = "Agent-optimized live news search and full-text extraction (requires Tavily API key)."
         ),
         MarketEntry(
             id = "mcp-notion",
@@ -358,7 +437,9 @@ class PluginMarket(
             author = "Notion",
             sourceUrl = "https://developers.notion.com",
             provides = listOf("notion-search", "notion-fetch", "notion-create-pages"),
-            defaultUrl = "https://mcp.notion.com/mcp"
+            defaultUrl = "https://mcp.notion.com/mcp",
+            titleEn = "Notion Workspace MCP",
+            descriptionEn = "Search, read, create, and update Notion pages and databases (OAuth / Bearer)."
         ),
         MarketEntry(
             id = "mcp-linear",
@@ -370,7 +451,9 @@ class PluginMarket(
             author = "Linear",
             sourceUrl = "https://linear.app",
             provides = listOf("list_issues", "create_issue", "update_issue"),
-            defaultUrl = "https://mcp.linear.app/mcp"
+            defaultUrl = "https://mcp.linear.app/mcp",
+            titleEn = "Linear Issue Tracking MCP",
+            descriptionEn = "Query and manage engineering issues, cycles, and team roadmaps."
         ),
         MarketEntry(
             id = "mcp-supabase",
@@ -382,7 +465,9 @@ class PluginMarket(
             author = "Supabase",
             sourceUrl = "https://supabase.com",
             provides = listOf("execute_sql", "list_tables", "get_logs"),
-            defaultUrl = "https://mcp.supabase.com/mcp"
+            defaultUrl = "https://mcp.supabase.com/mcp",
+            titleEn = "Supabase SQL & Edge MCP",
+            descriptionEn = "Inspect schemas, run read-only SQL diagnostics, and check Edge Function logs."
         ),
         MarketEntry(
             id = "mcp-neon",
@@ -393,7 +478,9 @@ class PluginMarket(
             version = "1.0.0",
             author = "Neon",
             provides = listOf("run_sql", "describe_table_schema"),
-            defaultUrl = "https://mcp.neon.tech/mcp"
+            defaultUrl = "https://mcp.neon.tech/mcp",
+            titleEn = "Neon Serverless Postgres MCP",
+            descriptionEn = "Manage serverless Postgres branches and inspect table schemas safely."
         ),
         MarketEntry(
             id = "mcp-stripe",
@@ -404,7 +491,9 @@ class PluginMarket(
             version = "1.0.0",
             author = "Stripe",
             provides = listOf("list_customers", "list_invoices", "retrieve_balance"),
-            defaultUrl = "https://mcp.stripe.com"
+            defaultUrl = "https://mcp.stripe.com",
+            titleEn = "Stripe Billing & Payments MCP",
+            descriptionEn = "Inspect subscriptions, customer invoices, and balances using a Bearer key."
         ),
         MarketEntry(
             id = "mcp-hf",
@@ -415,7 +504,9 @@ class PluginMarket(
             version = "1.0.0",
             author = "HuggingFace",
             provides = listOf("model_search", "dataset_search", "paper_search"),
-            defaultUrl = "https://huggingface.co/mcp"
+            defaultUrl = "https://huggingface.co/mcp",
+            titleEn = "HuggingFace Hub & Papers MCP",
+            descriptionEn = "Search open-source weights, datasets, and daily arXiv research papers."
         ),
         MarketEntry(
             id = "mcp-sentry",
@@ -426,7 +517,9 @@ class PluginMarket(
             version = "1.0.0",
             author = "Sentry",
             provides = listOf("find_issues", "get_issue_details"),
-            defaultUrl = "https://mcp.sentry.dev/mcp"
+            defaultUrl = "https://mcp.sentry.dev/mcp",
+            titleEn = "Sentry Crash & Trace MCP",
+            descriptionEn = "Pull production exception stacktraces and user-impact summaries."
         ),
         MarketEntry(
             id = "mcp-figma",
@@ -437,23 +530,25 @@ class PluginMarket(
             version = "1.0.0",
             author = "Figma",
             provides = listOf("get_design_context", "get_variable_defs"),
-            defaultUrl = "https://mcp.figma.com/mcp"
+            defaultUrl = "https://mcp.figma.com/mcp",
+            titleEn = "Figma Design Specs MCP",
+            descriptionEn = "Inspect Figma layer hierarchies, variable tokens, and layout specs."
         ),
 
         // Core Bundled Runtimes
-        MarketEntry("cpython", "Python 3.13", "runtime", "开发", "内嵌 CPython 3.13 解释器，本地运行数据统计与 JSON 处理。", "3.13.9", bundled = true, author = "Chaquo / CPython", provides = listOf("run_python", "std-lib", "数据分析")),
-        MarketEntry("javet-node", "Node.js (Javet)", "runtime", "开发", "内嵌 V8 + Node.js v26 引擎，支持纯 JS 库与脚本。", "26.10.0", bundled = true, author = "Javet V8", provides = listOf("run_js", "npm 纯 JS 包")),
-        MarketEntry("jgit", "Git (JGit)", "runtime", "开发", "纯 JVM Git 引擎，本地查看状态、差异、提交历史与快照。", "5.13.5", bundled = true, author = "Eclipse JGit", provides = listOf("git_ops", "status / diff / log")),
+        MarketEntry("cpython", "Python 3.13", "runtime", "开发", "内嵌 CPython 3.13 解释器，本地运行数据统计与 JSON 处理。", "3.13.9", bundled = true, author = "Chaquo / CPython", provides = listOf("run_python", "std-lib", "数据分析"), titleEn = "Python 3.13 (Embedded)", descriptionEn = "Bundled CPython 3.13 interpreter for offline stats, Excel/PDF audits, and JSON workflows.", providesEn = listOf("run_python", "std-lib", "Data Analytics")),
+        MarketEntry("javet-node", "Node.js (Javet)", "runtime", "开发", "内嵌 V8 + Node.js v26 引擎，支持纯 JS 库与脚本。", "26.10.0", bundled = true, author = "Javet V8", provides = listOf("run_js", "npm 纯 JS 包"), titleEn = "Node.js v26 (Javet V8)", descriptionEn = "Embedded V8 + Node.js v26 engine executing pure-JS scripts and npm utilities locally.", providesEn = listOf("run_js", "Pure-JS npm")),
+        MarketEntry("jgit", "Git (JGit)", "runtime", "开发", "纯 JVM Git 引擎，本地查看状态、差异、提交历史与快照。", "5.13.5", bundled = true, author = "Eclipse JGit", provides = listOf("git_ops", "status / diff / log"), titleEn = "Git (Eclipse JGit)", descriptionEn = "Pure JVM Git engine for on-device status, diffs, commits, branches, and workspace snapshots."),
 
         // Pure-JS npm Tool Plugins
-        MarketEntry("lodash-js", "Lodash 集合引擎", "tool", "数据", "纯 JS 数据与集合处理实用库，可用于 run_js。", "4.17.21", pkg = "lodash", author = "npm / lodash", sourceUrl = "https://www.npmjs.com/package/lodash", provides = listOf("require('lodash')")),
-        MarketEntry("marked-js", "Marked Markdown 解析", "tool", "文档", "轻量高速 Markdown 解析与转换纯 JS 库。", "15.0.0", pkg = "marked", author = "npm / marked", sourceUrl = "https://www.npmjs.com/package/marked", provides = listOf("require('marked')")),
-        MarketEntry("papaparse-js", "PapaParse CSV 解析", "tool", "表格", "高速 CSV 流式解析与反序列化纯 JS 库。", "5.4.1", pkg = "papaparse", author = "npm / papaparse", sourceUrl = "https://www.npmjs.com/package/papaparse", provides = listOf("require('papaparse')")),
-        MarketEntry("tesseract", "Tesseract.js OCR", "tool", "识别", "纯 WASM OCR 文字识别库（需在首次识别时拉取语言数据）。", "7.0.0", pkg = "tesseract.js", author = "naptha", provides = listOf("require('tesseract.js')")),
+        MarketEntry("lodash-js", "Lodash 集合引擎", "tool", "数据", "纯 JS 数据与集合处理实用库，可用于 run_js。", "4.17.21", pkg = "lodash", author = "npm / lodash", sourceUrl = "https://www.npmjs.com/package/lodash", provides = listOf("require('lodash')"), titleEn = "Lodash Collection Utils", descriptionEn = "Pure-JS array, object, and collection utility library for run_js."),
+        MarketEntry("marked-js", "Marked Markdown 解析", "tool", "文档", "轻量高速 Markdown 解析与转换纯 JS 库。", "15.0.0", pkg = "marked", author = "npm / marked", sourceUrl = "https://www.npmjs.com/package/marked", provides = listOf("require('marked')"), titleEn = "Marked Markdown Parser", descriptionEn = "Lightweight high-speed pure-JS Markdown parser and compiler."),
+        MarketEntry("papaparse-js", "PapaParse CSV 解析", "tool", "表格", "高速 CSV 流式解析与反序列化纯 JS 库。", "5.4.1", pkg = "papaparse", author = "npm / papaparse", sourceUrl = "https://www.npmjs.com/package/papaparse", provides = listOf("require('papaparse')"), titleEn = "PapaParse CSV Parser", descriptionEn = "Fast pure-JS streaming CSV parser and serializer."),
+        MarketEntry("tesseract", "Tesseract.js OCR", "tool", "识别", "纯 WASM OCR 文字识别库（需在首次识别时拉取语言数据）。", "7.0.0", pkg = "tesseract.js", author = "naptha", provides = listOf("require('tesseract.js')"), titleEn = "Tesseract.js WASM OCR", descriptionEn = "Pure-WASM optical character recognition package (downloads tessdata on first use)."),
 
         // Desktop W^X reference entries
-        MarketEntry("pandoc", "Pandoc", "tool", "文档", "多格式文档互转。Android W^X 禁止执行独立原生二进制。", "0.2.0", pkg = "pandoc-bin", mobileCompatible = false, compatNote = "Native CLI bin cannot execute under Android W^X; use built-in export_file for docx/xlsx/pdf."),
-        MarketEntry("ripgrep", "ripgrep", "tool", "开发", "高速全文搜索二进制；手机端已由内建 search_text 提供。", "13.0.0", pkg = "ripgrep-bin", mobileCompatible = false, compatNote = "Native CLI bin blocked by W^X; search_text is built-in.")
+        MarketEntry("pandoc", "Pandoc", "tool", "文档", "多格式文档互转。Android W^X 禁止执行独立原生二进制。", "0.2.0", pkg = "pandoc-bin", mobileCompatible = false, compatNote = "Native CLI bin cannot execute under Android W^X; use built-in export_file for docx/xlsx/pdf.", descriptionEn = "Document format converter. Blocked on Android W^X; use built-in export_file instead."),
+        MarketEntry("ripgrep", "ripgrep", "tool", "开发", "高速全文搜索二进制；手机端已由内建 search_text 提供。", "13.0.0", pkg = "ripgrep-bin", mobileCompatible = false, compatNote = "Native CLI bin blocked by W^X; search_text is built-in.", descriptionEn = "Fast CLI text search binary; replaced natively by built-in search_text on Android.")
     )
 
     private fun loadCustom(): MutableList<MarketEntry> {

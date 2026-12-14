@@ -1014,7 +1014,7 @@ class AgentHarness(
             "video_extract_frames" -> {
                 val vf = videoFrames
                 if (vf == null) {
-                    ToolOutput(false, "video_extract_frames unavailable", "Android 原生抽帧引擎未初始化。")
+                    ToolOutput(false, "video_extract_frames unavailable", if (lang == "en") "Native Android frame extractor is not initialized." else "Android 原生抽帧引擎未初始化。")
                 } else {
                     val (res, visionImgs) = vf.executeExtractFramesTool(args)
                     res.copy(meta = res.meta + mapOf("vision_images" to visionImgs))
@@ -1025,7 +1025,7 @@ class AgentHarness(
                 val plat = HarnessCore.detectVideoPlatform(u)
                 val tStart = System.currentTimeMillis()
                 val doneStages = ArrayList<String>()
-                cb.onVideoProgress(VideoProgressState(u, plat, "准备解析视频链接…", 10, emptyList(), "running", tStart))
+                cb.onVideoProgress(VideoProgressState(u, plat, if (lang == "en") "Preparing video link analysis…" else "准备解析视频链接…", 10, emptyList(), "running", tStart))
                 val outRes = net.videoAnalyzeTool(
                     args = args,
                     lang = lang,
@@ -1040,8 +1040,8 @@ class AgentHarness(
                     VideoProgressState(
                         url = u,
                         platform = plat,
-                        stageLabel = if (outRes.ok) "视频拆解完成" else "解析未完成",
-                        pct = if (outRes.ok) 100 else 100,
+                        stageLabel = if (outRes.ok) (if (lang == "en") "Video breakdown ready" else "视频拆解完成") else (if (lang == "en") "Analysis incomplete" else "解析未完成"),
+                        pct = 100,
                         stagesDone = doneStages.toList(),
                         state = if (outRes.ok) "done" else "error",
                         startedAt = tStart,
@@ -1142,27 +1142,36 @@ class AgentHarness(
             "schedule_task" -> {
                 val sc = scheduler
                 if (sc == null) {
-                    ToolOutput(false, "scheduler unavailable", "定时自动化引擎未初始化。")
+                    ToolOutput(false, "scheduler unavailable", if (lang == "en") "Scheduled automation engine is not initialized." else "定时自动化引擎未初始化。")
                 } else {
                     val created = sc.addOrUpdate(
-                        title = HarnessCore.mapStr(args, "title", "定时任务"),
+                        title = HarnessCore.mapStr(args, "title", if (lang == "en") "Scheduled Task" else "定时任务"),
                         kind = HarnessCore.mapStr(args, "kind", "daily_briefing"),
                         prompt = HarnessCore.mapStr(args, "prompt"),
                         watchUrl = HarnessCore.mapStr(args, "watch_url"),
                         intervalMinutes = HarnessCore.mapInt(args, "interval_minutes", 720),
                         notifyAlways = HarnessCore.mapBool(args, "notify_always", false)
                     )
-                    ToolOutput(true, "已设定时任务：${created.title}", "已注册 AlarmManager + WorkManager 双通道定时任务 ${created.id}（每 ${created.intervalMinutes} 分钟执行一次，类型=${created.kind}，结果自动写入对话「定时 · ${created.title}」并弹窗通知）。")
+                    if (lang == "en") {
+                        ToolOutput(true, "Scheduled: ${created.title}", "Registered AlarmManager + WorkManager recurring task ${created.id} (every ${created.intervalMinutes} min, kind=${created.kind}). Results write to session 'Scheduled · ${created.title}'.")
+                    } else {
+                        ToolOutput(true, "已设定时任务：${created.title}", "已注册 AlarmManager + WorkManager 双通道定时任务 ${created.id}（每 ${created.intervalMinutes} 分钟执行一次，类型=${created.kind}，结果自动写入对话「定时 · ${created.title}」并弹窗通知）。")
+                    }
                 }
             }
             "list_scheduled_tasks" -> {
                 val list = scheduler?.list().orEmpty()
-                if (list.isEmpty()) ToolOutput(true, "暂无定时任务", "当前没有配置后台定时任务。")
-                else ToolOutput(
+                if (list.isEmpty()) {
+                    ToolOutput(true, if (lang == "en") "No scheduled tasks" else "暂无定时任务", if (lang == "en") "No background scheduled tasks configured." else "当前没有配置后台定时任务。")
+                } else ToolOutput(
                     true,
-                    "共 ${list.size} 个定时任务",
+                    if (lang == "en") "${list.size} scheduled task(s)" else "共 ${list.size} 个定时任务",
                     list.joinToString("\n") { t ->
-                        "${t.id} [${if (t.enabled) "ON" else "OFF"}] ${t.title} (${t.kind}, 每${t.intervalMinutes}m) | 上次结果: ${t.lastSummary.ifBlank { "待执行" }.take(80)}"
+                        if (lang == "en") {
+                            "${t.id} [${if (t.enabled) "ON" else "OFF"}] ${t.title} (${t.kind}, every ${t.intervalMinutes}m) | last: ${t.lastSummary.ifBlank { "pending" }.take(80)}"
+                        } else {
+                            "${t.id} [${if (t.enabled) "ON" else "OFF"}] ${t.title} (${t.kind}, 每${t.intervalMinutes}m) | 上次结果: ${t.lastSummary.ifBlank { "待执行" }.take(80)}"
+                        }
                     }
                 )
             }

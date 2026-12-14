@@ -477,7 +477,7 @@ private fun WorkspaceFileViewerDialog(
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = if (wrapLines) "自动换行" else "横向滚动",
+                                text = if (wrapLines) (if (zh) "自动换行" else "Wrap") else (if (zh) "横向滚动" else "Scroll"),
                                 color = skin.ink,
                                 fontSize = 11.sp
                             )

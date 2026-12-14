@@ -50,7 +50,7 @@ import kotlinx.coroutines.withContext
 // ── Market / Skills / MCP / Memory / KB ───────────────────────────────────
 fun AppState.importMarketPlugin(source: String, onDone: (ToolOutput) -> Unit) {
     scope.launch {
-        showToast("正在检索插件清单…")
+        showToast(if (isZh()) "正在检索插件清单…" else "Fetching plugin manifest…")
         val out = withContext(Dispatchers.IO) { app.market.importFromUrlOrRepo(source) }
         skills = app.skills.list()
         mcpServers = app.mcp.allStates()
@@ -63,7 +63,7 @@ fun AppState.importMarketPlugin(source: String, onDone: (ToolOutput) -> Unit) {
 fun AppState.removeCustomMarketEntry(id: String) {
     app.market.removeCustomEntry(id)
     marketNonce++
-    showToast("已从市场移除自定义条目")
+    showToast(if (isZh()) "已从市场移除自定义条目" else "Removed custom market entry")
 }
 
 fun AppState.installMarketEntry(entry: MarketEntry) {

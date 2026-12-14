@@ -57,7 +57,7 @@ fun AppState.addScheduledTask(
 ) {
     app.scheduler.addOrUpdate(title, kind, prompt, watchUrl, intervalMinutes, notifyAlways = notifyAlways)
     scheduledTasks = app.scheduler.list()
-    showToast("已创建定时任务：$title（已启用 Alarm + 后台双通道保活）")
+    showToast(if (isZh()) "已创建定时任务：$title（已启用 Alarm + 后台双通道保活）" else "Scheduled task created: $title")
 }
 
 fun AppState.canScheduleExactAlarms(): Boolean {
@@ -93,18 +93,18 @@ fun AppState.deleteScheduledTask(id: String) {
 
 fun AppState.runScheduledTaskNow(id: String) {
     scope.launch {
-        showToast("正在立即执行定时任务…")
+        showToast(if (isZh()) "正在立即执行定时任务…" else "Running scheduled task…")
         val (ok, msg) = withContext(Dispatchers.IO) { app.scheduler.executeTaskSync(id, manual = true) }
         scheduledTasks = app.scheduler.list()
         refreshSessions()
-        showToast(if (ok) "执行完成：${msg.take(36)}" else msg.take(48))
+        showToast(if (ok) (if (isZh()) "执行完成：${msg.take(36)}" else "Done: ${msg.take(36)}") else msg.take(48))
     }
 }
 
 fun AppState.addSubagentTemplate(name: String, role: String, defaultPrompt: String) {
     app.subagentTemplates.addCustom(name, role, defaultPrompt)
     subagentTemplates = app.subagentTemplates.list()
-    showToast("已保存子智能体模板 @$name")
+        showToast(if (isZh()) "已保存子智能体模板 @$name" else "Saved subagent template @$name")
 }
 
 fun AppState.deleteSubagentTemplate(id: String) {
@@ -174,13 +174,13 @@ fun AppState.adoptSubagentToThread(subId: String, continueWithAi: Boolean = fals
         app.sessions.update(sid) { cur -> cur.copy(messages = cur.messages + msg) }
         refreshSessions()
         closeInspectorDrawers()
-        showToast("已将「${sub.displayName}」结论采纳到主对话")
+        showToast(if (isZh()) "已将「${sub.displayName}」结论采纳到主对话" else "Adopted '${sub.displayName}' output into thread")
     }
 }
 
 fun AppState.recallAndEditUserMessage(sessionId: String, msgIdx: Int): String? {
     if (isSessionRunning(sessionId)) {
-        showToast("请先停止当前回复后再撤回重编")
+        showToast(if (isZh()) "请先停止当前回复后再撤回重编" else "Stop active reply before editing message")
         return null
     }
     val s = app.sessions.get(sessionId) ?: return null
@@ -190,7 +190,7 @@ fun AppState.recallAndEditUserMessage(sessionId: String, msgIdx: Int): String? {
     app.sessions.update(sessionId) { cur -> cur.copy(messages = cur.messages.take(msgIdx)) }
     refreshSessions()
     composerDraftOverride = cleanText
-    showToast("已撤回到输入框，修改后可直接重发")
+    showToast(if (isZh()) "已撤回到输入框，修改后可直接重发" else "Restored to composer for editing")
     return cleanText
 }
 

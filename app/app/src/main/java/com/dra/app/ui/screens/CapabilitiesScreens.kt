@@ -309,11 +309,11 @@ fun MarketScreen(st: AppState) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) allItems
         else allItems.filter { e ->
-            e.title.lowercase().contains(q) ||
-                e.description.lowercase().contains(q) ||
+            e.displayTitle(zh).lowercase().contains(q) ||
+                e.displayDescription(zh).lowercase().contains(q) ||
                 e.author.lowercase().contains(q) ||
-                e.category.lowercase().contains(q) ||
-                e.provides.any { it.lowercase().contains(q) }
+                e.displayCategory(zh).lowercase().contains(q) ||
+                e.displayProvides(zh).any { it.lowercase().contains(q) }
         }
     }
     val installedCount = remember(marketVersion, st.skills, st.mcpServers) {
@@ -544,7 +544,7 @@ fun MarketScreen(st: AppState) {
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Txt(
-                                    value = e.title,
+                                    value = e.displayTitle(zh),
                                     style = T.bodyBold,
                                     color = skin.ink,
                                     maxLines = 1,
@@ -561,7 +561,7 @@ fun MarketScreen(st: AppState) {
                                 }
                             }
                             Txt(
-                                value = "${e.author} · v${e.version} · ${e.category}",
+                                value = "${e.author} · v${e.version} · ${e.displayCategory(zh)}",
                                 style = T.micro,
                                 color = skin.faint
                             )
@@ -649,20 +649,21 @@ fun MarketScreen(st: AppState) {
 
                     Spacer(Modifier.height(8.dp))
                     Txt(
-                        value = e.description,
+                        value = e.displayDescription(zh),
                         style = T.cap,
                         color = skin.sub,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (e.provides.isNotEmpty()) {
+                    val capsList = e.displayProvides(zh)
+                    if (capsList.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            e.provides.take(4).forEach { cap ->
+                            capsList.take(4).forEach { cap ->
                                 Surface(
                                     shape = RoundedCornerShape(7.dp),
                                     color = skin.card2,
@@ -700,14 +701,14 @@ fun MarketScreen(st: AppState) {
             containerColor = skin.card,
             title = {
                 Column {
-                    Txt(value = e.title, style = T.h2, color = skin.ink)
+                    Txt(value = e.displayTitle(zh), style = T.h2, color = skin.ink)
                     Spacer(Modifier.height(2.dp))
-                    Txt(value = "${e.author} · v${e.version} · ${e.kind.uppercase()} · ${e.category}", style = T.micro, color = skin.faint)
+                    Txt(value = "${e.author} · v${e.version} · ${e.kind.uppercase()} · ${e.displayCategory(zh)}", style = T.micro, color = skin.faint)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Txt(value = e.description, style = T.body, color = skin.ink2)
+                    Txt(value = e.displayDescription(zh), style = T.body, color = skin.ink2)
                     if (itemProg != null) {
                         val barColor = when (itemProg.phase) {
                             "done" -> skin.ok
@@ -723,13 +724,14 @@ fun MarketScreen(st: AppState) {
                             DraProgressBar(progress = itemProg.progress, height = 3.5.dp, accentColor = barColor)
                         }
                     }
-                    if (e.provides.isNotEmpty()) {
+                    val detailCaps = e.displayProvides(zh)
+                    if (detailCaps.isNotEmpty()) {
                         Txt(value = if (zh) "包含工具 / 能力" else "Included Capabilities", style = T.microBold, color = skin.sub)
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            e.provides.forEach { p ->
+                            detailCaps.forEach { p ->
                                 Pill(text = p, bg = skin.card2, fg = skin.ink, border = skin.hair)
                             }
                         }
@@ -850,6 +852,7 @@ fun MarketScreen(st: AppState) {
 @Composable
 fun SkillsScreen(st: AppState) {
     val skin = LocalSkin.current
+    val zh = LocalLang.current != "en"
     var showCreate by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
@@ -880,13 +883,13 @@ fun SkillsScreen(st: AppState) {
                 WarmCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Txt(value = sk.name, style = T.bodyBold, color = skin.ink)
+                            Txt(value = sk.displayName(zh), style = T.bodyBold, color = skin.ink)
                             Txt(value = sk.source, style = T.micro, color = skin.faint)
                         }
                         Switch(checked = sk.enabled, onCheckedChange = { st.toggleSkill(sk.id, it) })
                     }
                     Spacer(Modifier.height(4.dp))
-                    Txt(value = sk.description, style = T.cap, color = skin.sub)
+                    Txt(value = sk.displayDescription(zh), style = T.cap, color = skin.sub)
                     if (sk.source == "local") {
                         Spacer(Modifier.height(8.dp))
                         OutlineBtn(tr("delete"), fg = skin.bad, height = 32.dp) { st.deleteSkill(sk.id) }
