@@ -13,6 +13,13 @@ Our core priority is **trust** (safe to install & verify), **first-task retentio
 - **On-Disk Voice Cache Management & Feedback Loop**: Settings displays real disk MB usage for SenseVoice ASR & MeloTTS with one-tap deletion; built-in sanitized GitHub Issues feedback launcher and diagnostic redaction.
 - **Modular Refactor & Dependency Governance**: Split `AppState.kt`, `Thread.kt`, `SettingsAndParity.kt`, and `HarnessUnitTest.kt` into focused modules (`< 800` lines each); removed `androidx.security:security-crypto` alpha in favor of native `AndroidKeyStore (AES-256-GCM)`.
 
+## Completed in `v0.2.5`
+- **Persistent `KernelTaskStore` State Machine**: Round-boundary checkpoints (`PENDING` / `RUNNING` / `PAUSED` / `WAITING_APPROVAL` / `RETRYING` / `INTERRUPTED` / `COMPLETED`), pause/resume/retry/cancel, and cold-boot OS-kill recovery.
+- **3-Tier `SandboxPolicy` & `ResultVerifier`**: `READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS` isolation, subprocess secret env sanitization, live audit stream, and post-tool file/OOXML/PDF/traceback verification.
+- **GUI Execution Control Center (`ControlCenterWidgets.kt`) & Full English Parity**: Interactive runtime control bar, live sandbox/audit sheet, and 100% English coverage across all 51 tools & marketplace skills (`74 / 74` unit tests green).
+- **Workspace Artifact Registry & Declarative `.zip` Skill SDK**: SHA-256 tracked workspace artifacts auto-linked via `[[wikilink]]`, SAF file index, multi-step `app_flow` accessibility recipes, and permission-gated `SkillSdkEngine` plugins.
+- **Git-Tracked Agent Progress Ledger (`docs/PROGRESS.md`)**: Persistent handoff & build/release checklist stored directly in the repository.
+
 ## Completed in `v0.2.3` & `v0.2.4`
 - **In-App GitHub Release Updater & 3-Release History**: Added `AppUpdateEngine.kt` checking `api.github.com/repos/bilimamaqiu/Drawork/releases`, auto-matching device ABI APK + `SHA256SUMS`, rendering the latest 3 releases' changelogs in **Me -> Check for Updates** without requesting `REQUEST_INSTALL_PACKAGES`.
 - **Automatic Bilingual Localization & Live On-Device Demos**: Added `Auto` / `中文` / `English` system-locale sync, localized `@Subagent` templates and runtime diagnostics, and published real recorded GIFs + UI showcases in both Chinese (`docs/media/`) and English (`docs/media/en/`) alongside [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

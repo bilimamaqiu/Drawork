@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.2.4-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.2.4 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.2.5-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.2.5 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-0284c7?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -35,8 +35,8 @@
       自带真实 <b>CPython 3.13.9</b>（动态 <code>pylibs/</code> 扩展）、<b>Node.js 26.10.0</b>（Javet V8 + SHA-512 npm 安装）、<b>Eclipse JGit</b> 与 <code>aarch64</code> toybox，端侧原生跑通。
     </td>
     <td width="50%" valign="top">
-      <strong>不可逆防呆硬闸 + 一键快照回滚</strong><br />
-      遇 <code>delete_file</code> / 付款 / 发送 / 卸载及外源网页文档污点自动剥离批量放行；<code>TurnCheckpointStore</code> 每轮前置快照一键恢复。
+      <strong>三档执行沙箱 · 任务状态机恢复 · 一键回滚</strong><br />
+      新增 <b>SandboxPolicy</b>（只读 / 工作区写 / 全权）+ 子进程密钥脱敏 + 不可逆硬闸 + <b>ResultVerifier</b> 结果校验；支持 <b>KernelTaskStore</b> 暂停/恢复/冷启动恢复与 <code>TurnCheckpointStore</code> 一键回滚。
     </td>
   </tr>
   <tr>
@@ -45,8 +45,8 @@
       密钥仅经硬件级 <b>AndroidKeyStore</b>（<code>AES/GCM/NoPadding</code>）加密保存于本机。无登录墙、无统计埋点、无后端中转。
     </td>
     <td width="50%" valign="top">
-      <strong><code>@子智能体</code> 并行 + <code>/multi</code> 同屏比对</strong><br />
-      单轮可并发派发 Python + Node.js 专项子代理分工核验，也可同屏并行流式对比 DeepSeek / OpenAI / Claude / Gemini / Ollama。
+      <strong><code>@子智能体</code> 并行 · <code>/multi</code> · Skill SDK 生态</strong><br />
+      并发派发 Python + Node.js 子代理或同屏对比多模型，自动沉淀产物索引与 <code>[[wikilink]]</code> 双链记忆，支持导入经权限预审的 <code>.zip</code> Skill 包。
     </td>
   </tr>
 </table>
@@ -100,18 +100,18 @@
 
 ---
 
-## 下载安装与签名校验（`v0.2.4`）
+## 下载安装与签名校验（`v0.2.5`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读发行日志并跳转下载）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.5`、`v0.2.4`、`v0.2.3`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读发行日志并跳转下载）：
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.4-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-arm64-stable.apk) |
-| **`Drawork-0.2.4-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.6 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-x86_64-stable.apk) |
-| **`Drawork-0.2.4-universal-stable.apk`** | 双架构通用回退包 | 153.3 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-universal-stable.apk) |
+| **`Drawork-0.2.5-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | ~65 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-arm64-stable.apk) |
+| **`Drawork-0.2.5-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~68 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-x86_64-stable.apk) |
+| **`Drawork-0.2.5-universal-stable.apk`** | 双架构通用回退包 | ~154 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-universal-stable.apk) |
 
 > [!NOTE]
-> 所有分架构包均保留 **100% 完整内核与工具运行时**。安装前可下载 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/SHA256SUMS) 比对哈希，并用 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 所有分架构包均保留 **100% 完整内核与工具运行时**（CPython 3.13.9、Node.js 26.10.0、JGit、Sherpa-ONNX、51 项本地工具 + Skill SDK + MCP）。安装前可下载 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/SHA256SUMS) 比对哈希，并用 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 

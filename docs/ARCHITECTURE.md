@@ -120,6 +120,12 @@ All metrics below were directly measured on **`Xiaomi M2012K11AC` (Redmi, Snapdr
 | Path | Responsibility |
 | :--- | :--- |
 | `app/app/src/main/java/com/dra/app/harness/AgentLoop.kt` | Streaming loop, context compaction injection, tool parallelization & retries |
+| `app/app/src/main/java/com/dra/app/harness/KernelTaskStore.kt` | Persistent task state machine (`PAUSED`/`INTERRUPTED`/`RETRYING`) & cold-boot recovery |
+| `app/app/src/main/java/com/dra/app/harness/SandboxPolicy.kt` | 3-tier execution sandbox (`READ_ONLY`/`WORKSPACE_WRITE`/`FULL_ACCESS`), secret env sanitization & audit ring |
+| `app/app/src/main/java/com/dra/app/harness/ResultVerifier.kt` | Deterministic post-execution file, OOXML/PDF, and Python/JS traceback verification |
+| `app/app/src/main/java/com/dra/app/harness/WorkspaceArtifactEngine.kt` | Task-linked Artifact Registry, `[[wikilink]]` KB graph cross-linking & SAF index |
+| `app/app/src/main/java/com/dra/app/harness/SkillSdkEngine.kt` | Declarative `.zip` / `drawork-skill.json` plugin SDK with mandatory permission pre-review |
+| `app/app/src/main/java/com/dra/app/ui/screens/ControlCenterWidgets.kt` | GUI Execution Control Center bar, sandbox policy selector, audit log & task recovery cards |
 | `app/app/src/main/java/com/dra/app/harness/GlobalKernelConfig.kt` | Kernel prompt builder, `ContextCompactor`, tool output pruning |
 | `app/app/src/main/java/com/dra/app/harness/EngineRuntimes.kt` (+ `EngineGitAndShell.kt`, `EngineNodeNpm.kt`) | Embedded CPython 3.13, Javet Node.js v26, npm SHA-512 installer, JGit, Toybox, `DiagReport` |
 | `app/app/src/main/java/com/dra/app/harness/EngineNet.kt` (+ `PhoneHttp.kt`, `VideoExtractors.kt`, `VideoDeconEngine.kt`) | HTTP transport, multi-platform video breakdown & timeline deconstruction |

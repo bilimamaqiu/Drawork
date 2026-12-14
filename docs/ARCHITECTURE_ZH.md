@@ -119,6 +119,12 @@ flowchart TB
 | 模块路径 | 职责说明 |
 | :--- | :--- |
 | `app/app/src/main/java/com/dra/app/harness/AgentLoop.kt` | 流式编排主循环、上下文压缩注入、并发工具执行与自动重试 |
+| `app/app/src/main/java/com/dra/app/harness/KernelTaskStore.kt` | 持久化任务状态机（暂停/无损恢复/重试/冷启动中断恢复） |
+| `app/app/src/main/java/com/dra/app/harness/SandboxPolicy.kt` | 三档执行沙箱（只读/工作区写/完全访问）、环境变量脱敏与审计日志环 |
+| `app/app/src/main/java/com/dra/app/harness/ResultVerifier.kt` | 写入文件、OOXML/PDF 文件头与 Python/JS 异常堆栈确定性二次校验 |
+| `app/app/src/main/java/com/dra/app/harness/WorkspaceArtifactEngine.kt` | 工作区产物索引、`[[wikilink]]` 双链知识关联与 SAF 快速索引 |
+| `app/app/src/main/java/com/dra/app/harness/SkillSdkEngine.kt` | 声明式 `.zip` / `drawork-skill.json` 技能包引擎与权限预审网关 |
+| `app/app/src/main/java/com/dra/app/ui/screens/ControlCenterWidgets.kt` | GUI 执行控制中心状态条、沙箱档位切换、审计流水与断点恢复卡 |
 | `app/app/src/main/java/com/dra/app/harness/GlobalKernelConfig.kt` | 内核提示词构建、`ContextCompactor` 与旧工具输出裁剪 |
 | `app/app/src/main/java/com/dra/app/harness/EngineRuntimes.kt`（及 `EngineGitAndShell.kt`、`EngineNodeNpm.kt`） | CPython 3.13、Javet Node.js v26、npm SHA-512 安装、JGit、Toybox 与 `DiagReport` |
 | `app/app/src/main/java/com/dra/app/harness/EngineNet.kt`（及 `PhoneHttp.kt`、`VideoExtractors.kt`、`VideoDeconEngine.kt`） | HTTP 请求传输、多平台视频抓取与口播/时间轴拆解引擎 |

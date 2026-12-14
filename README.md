@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.2.4-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.2.4 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.2.5-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.2.5 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0284c7?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -35,8 +35,8 @@
       Ships real <b>CPython 3.13.9</b> (dynamic <code>pylibs/</code> wheels), <b>Node.js 26.10.0</b> (Javet V8 + SHA-512 npm installer), <b>Eclipse JGit</b>, and <code>aarch64</code> toybox — executing directly on device.
     </td>
     <td width="50%" valign="top">
-      <strong>Fail-Closed Safety &amp; 1-Tap Rollback</strong><br />
-      Irreversible actions (<code>delete_file</code> / pay / send / uninstall) &amp; external untrusted taint strip batch auto-allow; <code>TurnCheckpointStore</code> snapshots workspaces before every turn.
+      <strong>Fail-Closed Safety, 3-Tier Sandbox &amp; Recovery</strong><br />
+      <b>SandboxPolicy</b> (`READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS`), secret env stripping, irreversible &amp; taint hard-gates, deterministic <b>ResultVerifier</b>, persistent pause/resume/cold-boot <b>KernelTaskStore</b>, and 1-tap <code>TurnCheckpointStore</code> rollback.
     </td>
   </tr>
   <tr>
@@ -45,8 +45,8 @@
       Keys live exclusively inside hardware-backed <b>AndroidKeyStore</b> (<code>AES/GCM/NoPadding</code>). Zero login walls, zero analytics SDKs, zero backend relays.
     </td>
     <td width="50%" valign="top">
-      <strong>Parallel <code>@Subagents</code> &amp; <code>/multi</code></strong><br />
-      Dispatch Python + Node.js subagents side-by-side or race DeepSeek, OpenAI, Claude, Gemini &amp; Ollama in parallel inside one turn.
+      <strong>Parallel <code>@Subagents</code>, <code>/multi</code> &amp; Skill SDK</strong><br />
+      Dispatch Python + Node.js subagents or race BYOK models concurrently, track artifacts with <code>[[wikilink]]</code> KB links, and import permission-reviewed <code>.zip</code> Skill SDK plugins.
     </td>
   </tr>
 </table>
@@ -100,18 +100,18 @@
 
 ---
 
-## Download & Signature Verification (`v0.2.4`)
+## Download & Signature Verification (`v0.2.5`)
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (keeping the latest 3 signed historical releases, also browsable directly inside **Me -> Check for Updates**):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (keeping the latest 3 signed historical releases: `v0.2.5`, `v0.2.4`, `v0.2.3`, also browsable directly inside **Me -> Check for Updates**):
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.4-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-arm64-stable.apk) |
-| **`Drawork-0.2.4-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.6 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-x86_64-stable.apk) |
-| **`Drawork-0.2.4-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153.3 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/Drawork-0.2.4-universal-stable.apk) |
+| **`Drawork-0.2.5-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | ~65 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-arm64-stable.apk) |
+| **`Drawork-0.2.5-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~68 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-x86_64-stable.apk) |
+| **`Drawork-0.2.5-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | ~154 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-universal-stable.apk) |
 
 > [!NOTE]
-> All ABI splits include the **100% full kernel** (CPython 3.13.9, Node.js 26.10.0, JGit, Sherpa-ONNX, 51 tools). Verify checksums via [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.4/SHA256SUMS) and confirm signing certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled prebuilt binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> All ABI splits include the **100% full kernel** (CPython 3.13.9, Node.js 26.10.0, JGit, Sherpa-ONNX, 51 tools + Skill SDK + MCP). Verify checksums via [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/SHA256SUMS) and confirm signing certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled prebuilt binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
