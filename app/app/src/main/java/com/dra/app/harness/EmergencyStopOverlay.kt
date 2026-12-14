@@ -42,7 +42,7 @@ object EmergencyStopOverlay {
 
     fun isShowing(): Boolean = rootView != null
 
-    fun show(ctx: Context, statusText: String = "AI 控机中 · 点此急停") {
+    fun show(ctx: Context, statusText: String = if (com.dra.app.ui.S.isZh(ctx)) "AI 控机中 · 点此急停" else "AI Controlling · Tap to Stop") {
         val appCtx = ctx.applicationContext
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appCtx)) {
             return

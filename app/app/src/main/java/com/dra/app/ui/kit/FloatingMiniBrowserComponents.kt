@@ -208,7 +208,10 @@ internal fun MiniBrowserSelectionDrawer(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                MiniModeChip(label = if (editHidden) "已隐藏" else "隐藏", active = editHidden) {
+                MiniModeChip(
+                    label = if (editHidden) (if (zh) "已隐藏" else "Hidden") else (if (zh) "隐藏" else "Hide"),
+                    active = editHidden
+                ) {
                     onHiddenToggle()
                     onPreviewDom()
                 }

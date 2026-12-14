@@ -175,8 +175,9 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
      * Newly created files are deleted; modified or deleted files are restored to exact `beforeContent`.
      */
     fun rollback(id: String, workspaces: WorkspaceManager): Result<Int> = synchronized(lock) {
-        val cp = get(id) ?: return Result.failure(IllegalStateException("未找到该轮次的文件检查点快照"))
-        if (cp.rolledBack) return Result.failure(IllegalStateException("该轮文件改动已回滚过"))
+        val zh = com.dra.app.ui.S.isZh()
+        val cp = get(id) ?: return Result.failure(IllegalStateException(if (zh) "未找到该轮次的文件检查点快照" else "Turn checkpoint snapshot not found"))
+        if (cp.rolledBack) return Result.failure(IllegalStateException(if (zh) "该轮文件改动已回滚过" else "This turn checkpoint was already rolled back"))
         var restored = 0
         val errs = ArrayList<String>()
         workspaces.withScope(cp.workspaceId, cp.sessionId) {
@@ -199,7 +200,9 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
             }
         }
         if (errs.isNotEmpty()) {
-            return Result.failure(IllegalStateException("部分或全部文件回滚失败（已恢复 $restored 个，失败：${errs.joinToString(", ")}）"))
+            val msg = if (zh) "部分或全部文件回滚失败（已恢复 $restored 个，失败：${errs.joinToString(", ")}）"
+            else "Rollback incomplete ($restored restored, failed: ${errs.joinToString(", ")})"
+            return Result.failure(IllegalStateException(msg))
         }
         writeCheckpoint(cp.copy(rolledBack = true))
         Result.success(restored)

@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 class VoiceStateController(
     private val app: DraApp,
     private val scope: CoroutineScope,
+    private val isZh: () -> Boolean,
     private val onToast: (String) -> Unit,
     private val onModelReadyAutoTranscribe: () -> Unit
 ) {
@@ -60,7 +61,7 @@ class VoiceStateController(
         if (app.offlineAsr.isModelReady()) {
             asrModelReady = true
             asrDownloadError = ""
-            onToast("SenseVoice 离线语音引擎已就绪")
+            onToast(if (isZh()) "SenseVoice 离线语音引擎已就绪" else "SenseVoice offline ASR is ready")
             onModelReadyAutoTranscribe()
             return
         }
@@ -69,7 +70,7 @@ class VoiceStateController(
         asrDownloadFraction = 0f
         asrDownloadDoneMb = 0f
         asrDownloadTotalMb = 226.4f
-        asrDownloadPhase = "正在连接国内高速镜像…"
+        asrDownloadPhase = if (isZh()) "正在连接下载源…" else "Connecting to download mirror…"
         asrDownloadMirror = ""
         scope.launch {
             val res = withContext(Dispatchers.IO) {
@@ -92,10 +93,10 @@ class VoiceStateController(
                 asrDownloadFraction = 1f
                 asrDownloadError = ""
                 showAsrDownloadDialog = false
-                onToast("SenseVoice 离线语音引擎下载完成！")
+                onToast(if (isZh()) "SenseVoice 离线语音引擎下载完成！" else "SenseVoice offline ASR ready!")
                 onModelReadyAutoTranscribe()
             } else {
-                val msg = res.exceptionOrNull()?.message ?: "离线语音模型下载失败"
+                val msg = res.exceptionOrNull()?.message ?: if (isZh()) "离线语音模型下载失败" else "Failed to download offline ASR model"
                 asrDownloadError = msg
                 onToast(msg)
             }
@@ -106,7 +107,7 @@ class VoiceStateController(
         app.offlineAsr.cancelDownload()
         asrDownloading = false
         asrDownloadPhase = ""
-        onToast("已取消下载，下次可断点续传")
+        onToast(if (isZh()) "已取消下载，下次可断点续传" else "Download cancelled (resumable next time)")
     }
 
     fun clearAsrModel() {
@@ -115,7 +116,7 @@ class VoiceStateController(
             withContext(Dispatchers.IO) { app.offlineAsr.clearModel() }
             asrModelReady = false
             asrInstalledMb = 0.0
-            onToast("已清理离线语音识别模型缓存")
+            onToast(if (isZh()) "已清理离线语音识别模型缓存" else "Cleared offline ASR model cache")
         }
     }
 
@@ -133,7 +134,7 @@ class VoiceStateController(
         ttsDownloadFraction = 0f
         ttsDownloadDoneMb = 0f
         ttsDownloadTotalMb = 71.0f
-        ttsDownloadPhase = "正在连接国内高速镜像…"
+        ttsDownloadPhase = if (isZh()) "正在连接下载源…" else "Connecting to download mirror…"
         ttsDownloadMirror = ""
         scope.launch {
             val res = withContext(Dispatchers.IO) {
@@ -156,10 +157,10 @@ class VoiceStateController(
                 ttsDownloadFraction = 1f
                 ttsDownloadError = ""
                 showTtsDownloadDialog = false
-                onToast("MeloTTS 离线朗读引擎已就绪！")
+                onToast(if (isZh()) "MeloTTS 离线朗读引擎已就绪！" else "MeloTTS offline voice ready!")
                 resumePendingAutoSpeak()
             } else {
-                val msg = res.exceptionOrNull()?.message ?: "离线朗读引擎下载失败"
+                val msg = res.exceptionOrNull()?.message ?: if (isZh()) "离线朗读引擎下载失败" else "Failed to download offline TTS engine"
                 ttsDownloadError = msg
                 onToast(msg)
             }
@@ -170,7 +171,7 @@ class VoiceStateController(
         app.voiceTts.cancelDownload()
         ttsDownloading = false
         ttsDownloadPhase = ""
-        onToast("已取消下载，下次可断点续传")
+        onToast(if (isZh()) "已取消下载，下次可断点续传" else "Download cancelled (resumable next time)")
     }
 
     fun clearTtsModel() {
@@ -179,7 +180,7 @@ class VoiceStateController(
             withContext(Dispatchers.IO) { app.voiceTts.clearOfflineModel() }
             ttsModelReady = false
             ttsInstalledMb = 0.0
-            onToast("已清理离线朗读引擎缓存")
+            onToast(if (isZh()) "已清理离线朗读引擎缓存" else "Cleared offline TTS cache")
         }
     }
 
@@ -196,7 +197,7 @@ class VoiceStateController(
         }
         val file = app.voiceStorage.resolve(audioPath)
         if (file == null) {
-            onToast("该语音文件不存在或已被清理")
+            onToast(if (isZh()) "该语音文件不存在或已被清理" else "Audio clip not found or already deleted")
             return
         }
         app.voicePlayer.toggle(

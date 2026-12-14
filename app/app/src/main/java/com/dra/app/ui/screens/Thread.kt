@@ -141,13 +141,14 @@ fun ThreadScreen(
     val clip = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
-    val userTurns = remember(sess.messages) {
+    val userTurns = remember(sess.messages, zh) {
         sess.messages.mapIndexedNotNull { idx, msg ->
             if (msg.role == "user") {
                 val label = if (msg.isVoiceMessage) {
                     val tr = msg.audioTranscript.replace('\n', ' ').trim()
-                    if (tr.isNotBlank()) "[语音 ${msg.audioDurationSec.coerceAtLeast(1)}″] $tr".take(44)
-                    else "[语音消息 ${msg.audioDurationSec.coerceAtLeast(1)}″]"
+                    val sec = msg.audioDurationSec.coerceAtLeast(1)
+                    if (tr.isNotBlank()) (if (zh) "[语音 ${sec}″] $tr" else "[Voice ${sec}s] $tr").take(44)
+                    else (if (zh) "[语音消息 ${sec}″]" else "[Voice message ${sec}s]")
                 } else {
                     msg.content.replace('\n', ' ').take(44)
                 }

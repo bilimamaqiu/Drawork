@@ -239,13 +239,13 @@ internal fun AppState.resolveEndpointConfigFor(providerId: String, modelId: Stri
     val pid = providerId.trim()
     if (pid.isBlank()) {
         val firstReady = byokProviders.firstOrNull { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
-            ?: return Result.failure(IllegalStateException("请先在「设置 -> 模型与 API 导入」中添加你的 API Key 与模型。"))
+            ?: return Result.failure(IllegalStateException(if (isZh()) "请先在「设置 -> 模型与 API 导入」中添加你的 API Key 与模型。" else "Please add a BYOK API Key & model in Settings -> Models first."))
         return resolveEndpointConfigFor(firstReady.id, modelId.ifBlank { firstReady.models.first() })
     }
     val p = byokProviders.firstOrNull { it.id == pid }
-        ?: return Result.failure(IllegalStateException("未找到已配置的模型提供商 '$pid'，请重新选择或导入 API。"))
+        ?: return Result.failure(IllegalStateException(if (isZh()) "未找到已配置的模型提供商 '$pid'，请重新选择或导入 API。" else "Provider '$pid' not configured; select or add one in Models."))
     val model = modelId.ifBlank { p.models.firstOrNull().orEmpty() }
-    if (model.isBlank()) return Result.failure(IllegalStateException("请为 ${p.displayName} 选择或添加至少一个模型 ID。"))
+    if (model.isBlank()) return Result.failure(IllegalStateException(if (isZh()) "请为 ${p.displayName} 选择或添加至少一个模型 ID。" else "Select or add at least one model ID for ${p.displayName}."))
     val url = ByokStore.normBase(p.baseUrl) + when (p.apiProtocol) {
         "anthropic-messages" -> ""
         "openai-responses" -> ""
@@ -407,18 +407,19 @@ internal fun AppState.consumeComposerTurnSpec(sessionId: String?, rawPrompt: Str
     val modelsChip = chips.firstOrNull { it.kind == "models" }
     val multiModels = AppState.parseMultiModelPairs(modelsChip?.value.orEmpty())
 
+    val zh = isZh()
     val prefixes = ArrayList<String>()
     chips.forEach { chip ->
         when (chip.kind) {
             "file" -> if (chip.value.isNotBlank()) {
                 if (!pendingAttachments.contains(chip.value)) pendingAttachments.add(chip.value)
-                prefixes.add("【引用工作区文件：${chip.value}】")
+                prefixes.add(if (zh) "【引用工作区文件：${chip.value}】" else "[Workspace File: ${chip.value}]")
             }
-            "session" -> if (chip.value.isNotBlank()) prefixes.add("【引用了会话：${chip.value}】")
-            "turn" -> if (chip.value.isNotBlank()) prefixes.add("【引用了某一轮：${chip.value}】")
-            "plan" -> prefixes.add("先列一份计划，等我确认再动手。")
+            "session" -> if (chip.value.isNotBlank()) prefixes.add(if (zh) "【引用了会话：${chip.value}】" else "[Referenced Session: ${chip.value}]")
+            "turn" -> if (chip.value.isNotBlank()) prefixes.add(if (zh) "【引用了某一轮：${chip.value}】" else "[Referenced Turn: ${chip.value}]")
+            "plan" -> prefixes.add(if (zh) "先列一份计划，等我确认再动手。" else "Draft a concise execution plan and wait for confirmation before mutating files.")
             "compact" -> prefixes.add(
-                chip.value.ifBlank { "压缩一下当前上下文，把较早的内容收拢成摘要，保留结论与关键事实。" }
+                chip.value.ifBlank { if (zh) "压缩一下当前上下文，把较早的内容收拢成摘要，保留结论与关键事实。" else "Compact the conversation context into a concise summary preserving key decisions & facts." }
             )
         }
     }
@@ -440,16 +441,16 @@ fun AppState.createWorktreeBranchForComposer(sessionId: String?) {
         if (!snap.isRepo) {
             val initOut = gitInitForSession(sid)
             if (!initOut.ok) {
-                showToast("没能建隔离副本：${initOut.body.take(80)}")
+                showToast(if (isZh()) "没能建隔离副本：${initOut.body.take(80)}" else "Failed to initialize branch: ${initOut.body.take(80)}")
                 return@launch
             }
         }
         val branchName = "wt-${(System.currentTimeMillis() / 1000).toString(36)}"
         val out = gitCheckoutForSession(sid, branchName, create = true)
         if (out.ok) {
-            showToast("已建好隔离副本分支：$branchName")
+            showToast(if (isZh()) "已建好隔离副本分支：$branchName" else "Created isolated branch: $branchName")
         } else {
-            showToast("没能建隔离副本：${out.body.take(80)}")
+            showToast(if (isZh()) "没能建隔离副本：${out.body.take(80)}" else "Branch creation failed: ${out.body.take(80)}")
         }
     }
 }
@@ -457,8 +458,9 @@ fun AppState.createWorktreeBranchForComposer(sessionId: String?) {
 fun AppState.exportTurnMarkdownForComposer(sessionId: String?) {
     val sid = sessionId ?: currentSessionId
     val sess = app.sessions.get(sid)
+    val zh = isZh()
     if (sess == null || sess.messages.isEmpty()) {
-        showToast("当前会话还没有可导出的对话")
+        showToast(if (zh) "当前会话还没有可导出的对话" else "Nothing to export in this session")
         return
     }
     val lastAssistantIdx = sess.messages.indexOfLast { it.role == "assistant" }
@@ -467,13 +469,13 @@ fun AppState.exportTurnMarkdownForComposer(sessionId: String?) {
     } else null
     val lastAssistant = if (lastAssistantIdx >= 0) sess.messages[lastAssistantIdx] else null
     val md = buildString {
-        append("# ").append(sess.title.ifBlank { "Drawork 对话导出" }).append("\n\n")
+        append("# ").append(sess.title.ifBlank { if (zh) "Drawork 对话导出" else "Drawork Session Export" }).append("\n\n")
         if (userBefore != null && lastAssistant != null) {
-            append("## 提问\n\n").append(userBefore.content).append("\n\n")
-            append("## 回答\n\n").append(lastAssistant.content).append("\n")
+            append(if (zh) "## 提问\n\n" else "## Prompt\n\n").append(userBefore.content).append("\n\n")
+            append(if (zh) "## 回答\n\n" else "## Reply\n\n").append(lastAssistant.content).append("\n")
         } else {
             sess.messages.forEach { m ->
-                val roleLabel = if (m.role == "user") "用户" else "助手"
+                val roleLabel = if (m.role == "user") (if (zh) "用户" else "User") else (if (zh) "助手" else "Assistant")
                 append("## ").append(roleLabel).append("\n\n").append(m.content).append("\n\n")
             }
         }
@@ -495,7 +497,7 @@ fun AppState.exportTurnMarkdownForComposer(sessionId: String?) {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         cm?.setPrimaryClip(android.content.ClipData.newPlainText("Drawork Markdown", md))
         fileChanges = app.workspaces.getChanges(activeWorkspace.id)
-        showToast("已导出到工作区 $relPath 并复制到剪贴板")
+        showToast(if (zh) "已导出到工作区 $relPath 并复制到剪贴板" else "Exported $relPath & copied to clipboard")
     }
 }
 

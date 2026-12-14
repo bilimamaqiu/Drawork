@@ -148,7 +148,7 @@ fun AppState.attachLocalVideoUri(uri: Uri) {
             }
             val sizeBytes = app.videoFrames.queryLocalVideoSizeBytes(uriStr)
             if (sizeBytes > maxBytes) {
-                return@withContext Triple("", "", "视频超过 500MB 上限（当前 ${sizeBytes / (1024 * 1024)}MB），请选择较小视频")
+                return@withContext Triple("", "", if (isZh()) "视频超过 500MB 上限（当前 ${sizeBytes / (1024 * 1024)}MB），请选择较小视频" else "Video exceeds 500MB limit (${sizeBytes / (1024 * 1024)}MB); choose a smaller clip")
             }
             // 先测试 MediaMetadataRetriever 能否零拷贝直读 content://
             val directMeta = app.videoFrames.probeLocalVideoMeta(uriStr)
@@ -193,7 +193,7 @@ fun AppState.attachLocalVideoUri(uri: Uri) {
         if (attachRef.isNotBlank() && attachRef !in pendingAttachments) {
             pendingAttachments.add(attachRef)
         }
-        showToast("已添加视频：$label")
+        showToast(if (isZh()) "已添加视频：$label" else "Added video: $label")
     }
 }
 
@@ -222,7 +222,11 @@ internal fun AppState.buildMultimodalHistory(messages: List<ChatMessage>, target
                     if (res.ok && res.storyboardRelPath.isNotBlank()) {
                         val dur = app.videoFrames.formatTimeLabel(res.meta.durationMs / 1000.0)
                         val disp = attachmentDisplayName(att)
-                        val metaNote = "[本地视频已自动抽取 ${res.frames.size} 帧分镜图：$disp · 时长 $dur · ${res.meta.width}x${res.meta.height} · 如需精抽指定秒数帧可调 video_extract_frames(path=\"$att\")]"
+                        val metaNote = if (isZh()) {
+                            "[本地视频已自动抽取 ${res.frames.size} 帧分镜图：$disp · 时长 $dur · ${res.meta.width}x${res.meta.height} · 如需精抽指定秒数帧可调 video_extract_frames(path=\"$att\")]"
+                        } else {
+                            "[Auto-extracted ${res.frames.size} frames from $disp · duration $dur · ${res.meta.width}x${res.meta.height} · call video_extract_frames(path=\"$att\") for exact timestamps]"
+                        }
                         (res.storyboardRelPath to metaNote).also { videoStoryboardCache[att] = it }
                     } else null
                 }
@@ -284,7 +288,7 @@ fun AppState.attachCapturedBitmap(bmp: android.graphics.Bitmap) {
         }
         if (fileName !in pendingAttachments) pendingAttachments.add(fileName)
         fileChanges = app.workspaces.getChanges(activeWorkspace.id)
-        showToast("已拍摄并添加到发送栏")
+        showToast(if (isZh()) "已拍摄并添加到发送栏" else "Captured & attached")
     }
 }
 
@@ -345,7 +349,7 @@ fun AppState.importFileToWorkspaceAndKb(uri: Uri, attachToComposer: Boolean = tr
                 } != null
             }.getOrElse { e ->
                 runCatching { outFile.delete() }
-                errMsg = e.message ?: "导入失败"
+                errMsg = e.message ?: if (isZh()) "导入失败" else "Import failed"
                 false
             }
             if (!streamOk) return@withContext

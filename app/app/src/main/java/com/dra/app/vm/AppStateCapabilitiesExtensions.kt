@@ -73,7 +73,7 @@ fun AppState.installMarketEntry(entry: MarketEntry) {
         title = entry.title,
         phase = "resolve",
         progress = 0.08f,
-        note = "正在准备安装「${entry.title}」…"
+        note = if (isZh()) "正在准备安装「${entry.title}」…" else "Preparing ${entry.displayTitle(false)}…"
     )
     val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     scope.launch {
@@ -115,7 +115,7 @@ fun AppState.uninstallMarketEntry(entry: MarketEntry) {
         title = entry.title,
         phase = "uninstall",
         progress = 0.45f,
-        note = "正在卸载「${entry.title}」…"
+        note = if (isZh()) "正在卸载「${entry.title}」…" else "Removing ${entry.displayTitle(false)}…"
     )
     scope.launch {
         val out = withContext(Dispatchers.IO) { app.market.uninstall(entry) }
@@ -444,7 +444,7 @@ fun AppState.setAutoAdaptEnvEnabled(enabled: Boolean) {
     if (enabled) {
         diagReport?.recommendedEnv?.let {
             applyAdaptiveRecommendation(it)
-            showToast("已自动匹配并应用硬件推荐环境")
+            showToast(if (isZh()) "已自动匹配并应用硬件推荐环境" else "Applied adaptive hardware profile")
         } ?: runSelfCheck()
     }
 }
@@ -496,8 +496,15 @@ fun AppState.testProxyAndOverseas(onDone: (String) -> Unit) {
             val label = PhoneHttp.detectedProxyLabel()
             val yt = app.net.fastLookVideo("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
             val tk = app.net.fastLookVideo("https://www.tiktok.com/@tiktok/video/7106594312292453675")
+            val zh = isZh()
             buildString {
-                append("代理路径: ").append(if (label.isNotBlank()) label else if (cfg == null) "直连 (未探测到 127.0.0.1/LAN 代理)" else cfg.second)
+                append(if (zh) "代理路径: " else "Proxy route: ").append(
+                    when {
+                        label.isNotBlank() -> label
+                        cfg != null -> cfg.second
+                        else -> if (zh) "直连 (未探测到系统或本地代理)" else "Direct (no system/local proxy detected)"
+                    }
+                )
                 append("\nYouTube: ").append(if (yt.ok) "✅ ${yt.title.take(36)} (${yt.source}, ${yt.ms}ms)" else "❌ ${yt.error.take(64)}")
                 append("\nTikTok: ").append(if (tk.ok) "✅ ${tk.title.take(36)} (${tk.source}, ${tk.ms}ms)" else "❌ ${tk.error.take(64)}")
             }

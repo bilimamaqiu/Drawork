@@ -578,10 +578,11 @@ class ByokStore(ctx: Context) {
          * - `{ "id": ..., "baseUrl": ..., ... }` (single provider object)
          */
         fun parseProvidersJson(rawJson: String): Result<List<ByokProvider>> {
+            val zh = com.dra.app.ui.S.isZh()
             val trimmed = rawJson.trim()
-            if (trimmed.isBlank()) return Result.failure(IllegalArgumentException("JSON 内容不能为空"))
+            if (trimmed.isBlank()) return Result.failure(IllegalArgumentException(if (zh) "JSON 内容不能为空" else "JSON input cannot be empty"))
             val parsed = JsonCodec.parseOrNull(trimmed)
-                ?: return Result.failure(IllegalArgumentException("JSON 格式无效，请检查括号与引号"))
+                ?: return Result.failure(IllegalArgumentException(if (zh) "JSON 格式无效，请检查括号与引号" else "Invalid JSON syntax; check brackets and quotes"))
             val rawItems: List<Map<*, *>> = when (parsed) {
                 is List<*> -> parsed.mapNotNull { it as? Map<*, *> }
                 is Map<*, *> -> {
@@ -599,7 +600,7 @@ class ByokStore(ctx: Context) {
                 parseProviderMap(m, fallbackId = "imported_${idx + 1}")
             }
             return if (out.isEmpty()) {
-                Result.failure(IllegalArgumentException("未解析到有效的提供商配置（需包含 http/https 的 baseUrl 或 baseURL）"))
+                Result.failure(IllegalArgumentException(if (zh) "未解析到有效的提供商配置（需包含 http/https 的 baseUrl 或 baseURL）" else "No valid provider entries found (http/https baseUrl required)"))
             } else {
                 Result.success(out)
             }

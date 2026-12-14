@@ -490,14 +490,17 @@ private fun EngineNet.extractRichVideoImpl(
 
         val finalPlat = platform.ifBlank { HarnessCore.detectVideoPlatform(u) }.ifBlank { "Video" }
         val ms = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+        val zh = com.dra.app.ui.S.isZh()
         if (title.isBlank() && playUrl.isBlank()) {
             val proxyLabel = PhoneHttp.detectedProxyLabel()
             val errMsg = if (PhoneHttp.isOverseasUrl(u) && proxyLabel.isBlank()) {
-                "海外平台 ($finalPlat) 当前手机直连不可达。请在【设置 → 网络与海外社媒代理】开启电脑 USB 隧道 (adb reverse tcp:7890 tcp:7890) 或填入电脑局域网代理 IP:端口。"
+                if (zh) "海外平台 ($finalPlat) 当前手机直连不可达。请在【设置 → 网络与海外代理】开启手机/系统代理或填入代理地址。"
+                else "Overseas host ($finalPlat) unreachable directly. Enable a phone/VPN proxy or configure Settings -> Proxy."
             } else if (PhoneHttp.isOverseasUrl(u)) {
-                "已走代理 ($proxyLabel) 仍未取到公开预览，可能该作品受风控/私密或需登录查看。"
+                if (zh) "已走代理 ($proxyLabel) 仍未取到公开预览，可能该作品受风控/私密或需登录查看。"
+                else "Public preview unavailable via proxy ($proxyLabel); post may be private or gated."
             } else {
-                "Public preview unavailable (may require login)."
+                if (zh) "暂未获取到公开预览（可能需要登录或受风控）。" else "Public preview unavailable (may require login)."
             }
             return RichVideoContext(
                 VideoAnalysisResult(
@@ -509,23 +512,25 @@ private fun EngineNet.extractRichVideoImpl(
                 )
             )
         }
-        if (title.isBlank()) title = "$finalPlat 视频"
+        if (title.isBlank()) title = if (zh) "$finalPlat 视频" else "$finalPlat Video"
 
         tags.addAll(VideoDeconEngine.extractHashtags("$title\n$desc"))
         val durTxt = if (durSec > 0) "${durSec / 60}:${(durSec % 60).toString().padStart(2, '0')}" else ""
         val missing = ArrayList<String>().apply {
-            if (author.isBlank()) add("作者")
-            if (durSec <= 0) add("时长")
-            if (views <= 0) add("播放量")
+            if (author.isBlank()) add(if (zh) "作者" else "Author")
+            if (durSec <= 0) add(if (zh) "时长" else "Duration")
+            if (views <= 0) add(if (zh) "播放量" else "Views")
         }
         val (pros, cons) = VideoNetHelpers.deriveProsCons(title, durSec, views, likes, comments, finalPlat)
         val md = buildString {
             append("### ").append(title).append('\n')
-            append("- 平台: ").append(finalPlat)
-            if (author.isNotBlank()) append(" · 作者: ").append(author)
-            if (durTxt.isNotBlank()) append(" · 时长: ").append(durTxt)
+            append(if (zh) "- 平台: " else "- Platform: ").append(finalPlat)
+            if (author.isNotBlank()) append(if (zh) " · 作者: " else " · Author: ").append(author)
+            if (durTxt.isNotBlank()) append(if (zh) " · 时长: " else " · Duration: ").append(durTxt)
             append('\n')
-            if (views > 0) append("- 互动: ").append(views).append(" 播放 / ").append(likes).append(" 赞 / ").append(comments).append(" 评论\n")
+            if (views > 0) {
+                append(if (zh) "- 互动: $views 播放 / $likes 赞 / $comments 评论\n" else "- Engagement: $views views / $likes likes / $comments comments\n")
+            }
             if (musicInfo.isNotBlank()) append("- BGM: ").append(musicInfo).append('\n')
             if (desc.isNotBlank()) append("\n> ").append(desc.take(260)).append('\n')
         }

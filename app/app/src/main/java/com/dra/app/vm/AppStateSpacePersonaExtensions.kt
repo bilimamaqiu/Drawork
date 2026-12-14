@@ -153,18 +153,19 @@ fun AppState.previewNotifSound(silentIfOk: Boolean = false) {
     if (!hint.isNullOrBlank()) {
         showToast(hint)
     } else if (!silentIfOk) {
+        val zh = isZh()
         val label = when (notifSoundStyle) {
-            MessageSoundEngine.STYLE_SOFT -> "柔和叮咚"
-            MessageSoundEngine.STYLE_SYSTEM -> "系统默认"
-            else -> "清脆双音"
+            MessageSoundEngine.STYLE_SOFT -> if (zh) "柔和叮咚" else "Soft Chime"
+            MessageSoundEngine.STYLE_SYSTEM -> if (zh) "系统默认" else "System Default"
+            else -> if (zh) "清脆双音" else "Crisp Chime"
         }
-        showToast("已试听消息提示音：$label")
+        showToast(if (zh) "已试听消息提示音：$label" else "Previewed notification sound: $label")
     }
 }
 
 fun AppState.openNotifChannelSettings() {
     val ok = MessageSoundEngine.openChannelSoundSettings(ctx, notifSoundStyle)
-    if (!ok) showToast("无法直接跳转，请到系统设置 → 应用通知中检查响铃权限")
+    if (!ok) showToast(if (isZh()) "无法直接跳转，请到系统设置 → 应用通知中检查响铃权限" else "Check notification sound settings in System Settings")
 }
 
 fun AppState.isNotifChannelSoundReady(): Boolean = MessageSoundEngine.isChannelSoundReady(ctx, notifSoundStyle)
@@ -292,7 +293,8 @@ fun AppState.ensureMuseSession(space: AgentSpace? = null, createNew: Boolean = f
             return resolved
         }
     }
-    val title = if (space != null) "智体 · ${space.title.take(18)}" else "智体对话"
+    val zh = isZh()
+    val title = if (space != null) (if (zh) "智体 · ${space.title.take(18)}" else "Space · ${space.title.take(18)}") else (if (zh) "智体对话" else "Agent Space")
     val created = app.sessions.create(title, "muse")
     app.sessions.update(created.id) { it.copy(workspaceId = activeWorkspace.id) }
     if (space != null) {
@@ -315,10 +317,11 @@ fun AppState.selectMuseSession(museSid: String) {
 
 fun AppState.createSpace(title: String, subtitle: String, kind: String = "tracker", itemLines: String = ""): AgentSpace {
     val items = itemLines.lines().map { it.trim().removePrefix("- ").removePrefix("* ") }.filter { it.isNotBlank() }
+    val zh = isZh()
     val badge = when (kind) {
-        "research" -> "调研空间"
-        "workflow" -> "自动化"
-        else -> "看板"
+        "research" -> if (zh) "调研空间" else "Research"
+        "workflow" -> if (zh) "自动化" else "Workflow"
+        else -> if (zh) "看板" else "Board"
     }
     val sp = app.spaces.create(title, subtitle, kind, badge, items)
     spaces = app.spaces.list()

@@ -187,7 +187,8 @@ object DynamicIslandBridge {
         fallbackBody: String
     ): List<String> {
         if (steps.isEmpty()) {
-            return listOf("● ${fallbackBody.ifBlank { "正在执行本机任务…" }}")
+            val defTxt = if (com.dra.app.ui.S.isZh()) "正在执行本机任务…" else "Running local task…"
+            return listOf("● ${fallbackBody.ifBlank { defTxt }}")
         }
         val activeIdx = steps.indexOfLast { !it.done }.let { if (it >= 0) it else steps.lastIndex }
         val start = (activeIdx - 1).coerceAtLeast(0)

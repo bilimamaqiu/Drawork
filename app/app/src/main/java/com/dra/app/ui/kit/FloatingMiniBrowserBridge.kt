@@ -690,7 +690,9 @@ internal val DRA_INSPECTOR_JS = """
         bgColor: '',
         fontSizePx: 14,
         hidden: false,
-        summary: pickedEls.length ? ('框选 ' + pickedEls.length + ' 个元素') : '视口选区',
+        summary: pickedEls.length
+          ? (window.__draLang === 'en' ? ('Selected ' + pickedEls.length + ' elements') : ('框选 ' + pickedEls.length + ' 个元素'))
+          : (window.__draLang === 'en' ? 'Viewport selection' : '视口选区'),
         leftRatio: Math.min(x1Ratio, x2Ratio),
         topRatio: Math.min(y1Ratio, y2Ratio),
         rightRatio: Math.max(x1Ratio, x2Ratio),
@@ -699,8 +701,9 @@ internal val DRA_INSPECTOR_JS = """
       });
     };
 
-    window.__draSetMode = function(mode) {
+    window.__draSetMode = function(mode, lang) {
       window.__draMode = mode || 'browse';
+      if (lang) window.__draLang = lang;
       if (mode === 'browse') clearHighlight();
     };
 
@@ -745,7 +748,7 @@ internal val DRA_INSPECTOR_JS = """
             bgColor: '',
             fontSizePx: 14,
             hidden: false,
-            summary: '选中文字: ' + txt.slice(0, 42)
+            summary: (window.__draLang === 'en' ? 'Selected text: ' : '选中文字: ') + txt.slice(0, 42)
           }));
         }
       }, 320);

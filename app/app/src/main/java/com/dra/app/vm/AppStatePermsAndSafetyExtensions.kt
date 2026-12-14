@@ -86,11 +86,11 @@ fun AppState.requestBasicPhonePermissions() {
         missing.isNotEmpty() && !runtimePermSilentBlocked && onRequestRuntimePerms != null ->
             onRequestRuntimePerms?.invoke(missing, "basic")
         !devicePerms.notificationsReady -> {
-            showToast("正在打开通知设置页，请允许 Drawork 发送实时通知")
+            showToast(if (isZh()) "正在打开通知设置页，请允许 Drawork 发送实时通知" else "Opening Notification settings; allow Drawork alerts")
             app.phoneControl.openNotificationSettings()
         }
         missing.isNotEmpty() -> {
-            showToast("系统限制重复弹窗，已打开应用权限页请手动授权")
+            showToast(if (isZh()) "系统限制重复弹窗，已打开应用权限页请手动授权" else "Prompt suppressed by OS; opening App Permissions")
             app.phoneControl.openAppDetailsSettings()
         }
         else -> app.phoneControl.openAppDetailsSettings()
@@ -106,7 +106,7 @@ fun AppState.requestLocationPermission(skipRationale: Boolean = false) {
     if (locPerms.isNotEmpty() && !runtimePermSilentBlocked && onRequestRuntimePerms != null) {
         onRequestRuntimePerms?.invoke(locPerms, "location")
     } else {
-        showToast("请前往「权限管理 -> 位置信息」开启定位权限")
+        showToast(if (isZh()) "请前往「权限管理 -> 位置信息」开启定位权限" else "Enable Location permission in App Settings")
         app.phoneControl.openAppDetailsSettings()
     }
 }
@@ -128,7 +128,7 @@ fun AppState.requestStorageOrAllFilesPermission(skipRationale: Boolean = false) 
     }
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
         if (!app.phoneControl.openAllFilesAccessSettings()) {
-            showToast("未能拉起文件授权页，请在应用详情中开启")
+            showToast(if (isZh()) "未能拉起文件授权页，请在应用详情中开启" else "Failed to open All Files Access; enable in App Info")
         }
     } else {
         val missing = app.phoneControl.missingMediaStoragePermissions()
@@ -136,7 +136,7 @@ fun AppState.requestStorageOrAllFilesPermission(skipRationale: Boolean = false) 
         if (missing.isNotEmpty() && !runtimePermSilentBlocked && onRequestRuntimePerms != null) {
             onRequestRuntimePerms?.invoke(missing, "storage")
         } else {
-            showToast("请前往应用权限页手动开启存储权限")
+            showToast(if (isZh()) "请前往应用权限页手动开启存储权限" else "Enable Storage permission in App Settings")
             app.phoneControl.openAppDetailsSettings()
         }
     }
@@ -244,7 +244,7 @@ fun AppState.executePermissionStep(key: String) {
     permPipelineActive = true
     permPipelineLastKey = key
     if (!app.phoneControl.openPermissionStep(key)) {
-        showToast("未能拉起对应系统页面，已跳转应用详情手动开启")
+        showToast(if (isZh()) "未能拉起对应系统页面，已跳转应用详情手动开启" else "Opening App Info to grant permission manually")
         app.phoneControl.openAppDetailsSettings()
     }
 }
@@ -256,7 +256,7 @@ fun AppState.advancePermissionPipeline() {
     if (next == null) {
         permPipelineActive = false
         permPipelineLastKey = ""
-        showToast("核心手机权限已全部就绪 (${devicePerms.grantedCount}/${devicePerms.totalCount})")
+        showToast(if (isZh()) "核心手机权限已全部就绪 (${devicePerms.grantedCount}/${devicePerms.totalCount})" else "All core permissions ready (${devicePerms.grantedCount}/${devicePerms.totalCount})")
         return
     }
     executePermissionStep(next.key)
@@ -272,7 +272,7 @@ fun AppState.onActivityResumed() {
             if (next == null) {
                 permPipelineActive = false
                 permPipelineLastKey = ""
-                showToast("权限流水线已完成：全部核心权限就绪")
+                showToast(if (isZh()) "权限流水线已完成：全部核心权限就绪" else "Permission setup complete")
             } else if (next.key != "accessibility") {
                 // Auto-advance for single-tap system APIs (battery/overlay/files) once previous was granted
                 executePermissionStep(next.key)
@@ -310,44 +310,46 @@ fun AppState.onRuntimePermsSilentOrDenied(mode: String, denied: List<String>) {
     runtimePermSilentBlocked = true
     when (mode) {
         "smart" -> {
+            val zh = isZh()
             when {
                 !devicePerms.notificationsReady -> {
-                    showToast("系统已拦截通知弹窗，正在前往通知设置页")
+                    showToast(if (zh) "系统已拦截通知弹窗，正在前往通知设置页" else "Opening Notification settings")
                     app.phoneControl.openNotificationSettings()
                 }
                 !devicePerms.allFilesReady -> {
-                    showToast("正在前往「所有文件访问权限」")
+                    showToast(if (zh) "正在前往「所有文件访问权限」" else "Opening All-Files access settings")
                     requestStorageOrAllFilesPermission()
                 }
                 !devicePerms.accessibilityReady -> {
-                    showToast("正在前往无障碍设置")
+                    showToast(if (zh) "正在前往无障碍设置" else "Opening Accessibility settings")
                     app.phoneControl.openAccessibilitySettings()
                 }
                 !devicePerms.batteryUnrestrictedReady -> {
-                    showToast("正在前往电池无限制设置")
+                    showToast(if (zh) "正在前往电池无限制设置" else "Opening Battery settings")
                     app.phoneControl.openBatteryOptimizationSettings()
                 }
                 !devicePerms.overlayReady -> {
-                    showToast("正在前往悬浮窗权限设置")
+                    showToast(if (zh) "正在前往悬浮窗权限设置" else "Opening Overlay permission settings")
                     app.phoneControl.openOverlaySettings()
                 }
                 else -> {
-                    showToast("部分权限曾被拒绝，已打开应用权限页手动开启")
+                    showToast(if (zh) "部分权限曾被拒绝，已打开应用权限页手动开启" else "Opening App Settings to grant denied permissions")
                     app.phoneControl.openAppDetailsSettings()
                 }
             }
         }
         "basic" -> {
+            val zh = isZh()
             if (android.Manifest.permission.POST_NOTIFICATIONS in denied) {
-                showToast("系统未弹出授权框，已打开系统通知设置")
+                showToast(if (zh) "系统未弹出授权框，已打开系统通知设置" else "Opening Notification settings")
                 app.phoneControl.openNotificationSettings()
             } else {
-                showToast("系统未弹出授权框，已跳转应用权限页")
+                showToast(if (zh) "系统未弹出授权框，已跳转应用权限页" else "Opening App Permissions page")
                 app.phoneControl.openAppDetailsSettings()
             }
         }
         else -> {
-            showToast("系统未弹出授权框，已跳转应用权限页手动开启")
+            showToast(if (isZh()) "系统未弹出授权框，已跳转应用权限页手动开启" else "Opening App Permissions page")
             app.phoneControl.openAppDetailsSettings()
         }
     }
@@ -376,9 +378,10 @@ fun AppState.openAccessibilitySettings(skipRationale: Boolean = false) {
         promptSensitivePermissionWithRationale("accessibility")
         return
     }
-    showToast("请在无障碍列表中开启 Drawork；若开关灰显，点「应用详情」右上角⋮允许受限制的设置")
+    val zh = isZh()
+    showToast(if (zh) "请在无障碍列表中开启 Drawork；若开关灰显，点「应用详情」右上角⋮允许受限制的设置" else "Enable Drawork in Accessibility; if greyed out, allow Restricted Settings in App Info")
     if (!app.phoneControl.openAccessibilitySettings()) {
-        showToast("未能直接拉起无障碍页，请前往系统设置 -> 辅助功能")
+        showToast(if (zh) "未能直接拉起无障碍页，请前往系统设置 -> 辅助功能" else "Open System Settings -> Accessibility manually")
     }
 }
 
@@ -388,31 +391,31 @@ fun AppState.openOverlaySettings(skipRationale: Boolean = false) {
         return
     }
     if (!app.phoneControl.openOverlaySettings()) {
-        showToast("未能打开悬浮窗设置，请在应用详情中授权")
+        showToast(if (isZh()) "未能打开悬浮窗设置，请在应用详情中授权" else "Open App Info to enable Display Over Other Apps")
     }
 }
 
 fun AppState.openBatteryOptimizationSettings() {
     if (!app.phoneControl.openBatteryOptimizationSettings()) {
-        showToast("未能打开电池策略页面，请在系统设置中设为无限制")
+        showToast(if (isZh()) "未能打开电池策略页面，请在系统设置中设为无限制" else "Set Battery usage to Unrestricted in System Settings")
     }
 }
 
 fun AppState.openAutoStartSettings() {
     if (!app.phoneControl.openAutoStartSettings()) {
-        showToast("未能定位自启动页，请在系统管家允许自启动")
+        showToast(if (isZh()) "未能定位自启动页，请在系统管家允许自启动" else "Enable Auto-Start in System Manager if applicable")
     }
 }
 
 fun AppState.openAppDetailsSettings() {
     if (!app.phoneControl.openAppDetailsSettings()) {
-        showToast("无法打开应用详情页")
+        showToast(if (isZh()) "无法打开应用详情页" else "Cannot open App Info")
     }
 }
 
 fun AppState.openAllFilesAccessSettings() {
     if (!app.phoneControl.openAllFilesAccessSettings()) {
-        showToast("无法打开所有文件权限页")
+        showToast(if (isZh()) "无法打开所有文件权限页" else "Cannot open All Files Access settings")
     }
 }
 
@@ -478,7 +481,7 @@ internal fun AppState.requestApprovalSync(sid: String, req: PendingApproval): Ap
         if (notHere) {
             DynamicIslandBridge.notifyEventWithSound(
                 ctx = ctx,
-                title = "Drawork 需要确认操作",
+                title = if (isZh()) "Drawork 需要确认操作" else "Drawork Action Approval",
                 body = "${req.tool}: ${req.detail.ifBlank { req.title }.take(60)}",
                 sessionId = sid,
                 badgeCount = unreadBadgeCount,
@@ -517,7 +520,7 @@ internal fun AppState.askUserQuestionSync(sid: String, question: String): String
             }
             DynamicIslandBridge.notifyEventWithSound(
                 ctx = ctx,
-                title = "Drawork 等待你的回复",
+                title = if (isZh()) "Drawork 等待你的回复" else "Drawork Awaits Reply",
                 body = question.replace('\n', ' ').take(96),
                 sessionId = sid,
                 badgeCount = unreadBadgeCount,

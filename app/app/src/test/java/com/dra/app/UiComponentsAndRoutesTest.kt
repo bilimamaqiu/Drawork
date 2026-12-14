@@ -335,4 +335,32 @@ class UiComponentsAndRoutesTest {
         assertTrue(spec.descZh.contains("命名"))
     }
 
+    @Test
+    fun uiAndVmFiles_haveNoUngatedChineseToastOrTitleLeaks() {
+        val cwd = java.io.File(System.getProperty("user.dir") ?: ".")
+        val srcRoot = listOf(
+            java.io.File(cwd, "src/main/java/com/dra/app"),
+            java.io.File(cwd, "app/src/main/java/com/dra/app")
+        ).firstOrNull { it.isDirectory }
+        assertNotNull("Could not locate Kotlin source root from $cwd", srcRoot)
+
+        val cjk = Regex("[\\u4e00-\\u9fff]")
+        val uiCall = Regex("""(?:showToast\s*\(\s*"|IslandStepSummary\s*\(\s*"|\btitle\s*=\s*"Drawork · )""")
+        val gatedCtx = Regex("""(\bzh\b|\ben\b|isZh|isEn|lang|S\.isZh)""")
+        val leaks = ArrayList<String>()
+        for (dirName in listOf("ui", "vm")) {
+            java.io.File(srcRoot, dirName).walkTopDown().filter { it.extension == "kt" && it.name != "Strings.kt" }.forEach { f ->
+                val lines = f.readLines()
+                lines.forEachIndexed { idx, raw ->
+                    val line = raw.trim()
+                    if (line.startsWith("//") || !cjk.containsMatchIn(line) || !uiCall.containsMatchIn(line)) return@forEachIndexed
+                    val window = lines.subList(maxOf(0, idx - 6), minOf(lines.size, idx + 2)).joinToString("\n")
+                    if (!gatedCtx.containsMatchIn(window)) {
+                        leaks.add("${f.name}:${idx + 1}: $line")
+                    }
+                }
+            }
+        }
+        assertTrue("Found ungated Chinese toast/notification strings in EN-capable files: $leaks", leaks.isEmpty())
+    }
 }

@@ -170,6 +170,8 @@ object S {
         else -> systemLang(ctx)
     }
 
+    fun isZh(ctx: Context? = appCtx): Boolean = lang(ctx) != "en"
+
     fun setLang(ctx: Context, lang: String) {
         setLangMode(ctx, lang)
     }

@@ -160,17 +160,18 @@ fun AppState.applyMiniBrowserDomEdit(
                 if (p.startsWith(wsDir)) p.removePrefix(wsDir).trimStart('/') else p
             }
             val node = app.workspaces.nodeFor(rel) ?: app.workspaces.nodeFor(clean)
-            if (node == null || !node.exists() || node.isDir()) return@withContext "未找到本地源码文件: $rel"
+            val zh = isZh()
+            if (node == null || !node.exists() || node.isDir()) return@withContext if (zh) "未找到本地源码文件: $rel" else "Source file not found: $rel"
             val ext = node.nameOf().substringAfterLast('.', "").lowercase()
             if (ext !in setOf("html", "htm", "svg", "xml")) {
-                return@withContext "仅支持直接写入 HTML/SVG 源码文件 (${node.nameOf()})"
+                return@withContext if (zh) "仅支持直接写入 HTML/SVG 源码文件 (${node.nameOf()})" else "Direct edit supports HTML/SVG only (${node.nameOf()})"
             }
-            val src = node.text() ?: return@withContext "无法读取 ${node.nameOf()}"
+            val src = node.text() ?: return@withContext if (zh) "无法读取 ${node.nameOf()}" else "Cannot read ${node.nameOf()}"
             val patched = EngineFs.patchHtmlElementSource(src, tag, oldText, newText, stylePatch)
-                ?: return@withContext "未能精确定位对应标签，建议使用下方“让 AI 修改”"
+                ?: return@withContext if (zh) "未能精确定位对应标签，建议使用下方“让 AI 修改”" else "Element tag ambiguous; try AI Edit below"
             pushMiniBrowserUndoSnapshot(clean)
             val ok = node.put(patched, append = false)
-            if (!ok) return@withContext "写入文件失败: ${node.nameOf()}"
+            if (!ok) return@withContext if (zh) "写入文件失败: ${node.nameOf()}" else "Failed writing ${node.nameOf()}"
             app.workspaces.recordChange(node.label, src, patched)
             "ok"
         }
@@ -224,7 +225,7 @@ fun AppState.undoMiniBrowserEdit(targetPath: String) {
         if (rel.isBlank() || stack.isNullOrEmpty()) null else stack.removeLast()
     }
     if (prevContent == null) {
-        showToast("暂无可撤销的上一版源码")
+        showToast(if (isZh()) "暂无可撤销的上一版源码" else "No previous edit snapshot to undo")
         return
     }
     miniBrowserUndoVersion++
@@ -256,7 +257,7 @@ fun AppState.sendMiniBrowserAiInstruction(
     val cleanInst = instruction.trim()
     val resolvedSid = currentSessionId.ifBlank { sessions.firstOrNull()?.id.orEmpty() }
     if (cleanInst.isBlank() || resolvedSid.isBlank()) {
-        showToast("请先打开或新建一个会话后再发送修改指令")
+        showToast(if (isZh()) "请先打开或新建一个会话后再发送修改指令" else "Open or create a session first")
         return resolvedSid
     }
     currentSessionId = resolvedSid
@@ -267,17 +268,18 @@ fun AppState.sendMiniBrowserAiInstruction(
     miniBrowserLiveEditActive = true
     miniBrowserHighlightSelector = selector.substringBefore(" · ").trim()
 
+    val zh = isZh()
     val ctxSnippet = buildString {
-        append("[小窗选区原地实时修改]\n")
-        append("- 目标文件/页面: ").append(effectiveTarget).append('\n')
-        if (selector.isNotBlank()) append("- 精准选区/CSS选择器: `").append(selector).append("`\n")
-        if (selectedText.isNotBlank()) append("- 选中内容:\n```\n").append(selectedText.take(600)).append("\n```\n")
-        if (htmlSnippet.isNotBlank()) append("- 对应 HTML 片段:\n```html\n").append(htmlSnippet.take(700)).append("\n```\n")
-        append("- 修改要求: ").append(cleanInst).append('\n')
-        append("- 执行提示: 若目标是工作区本地文件，请直接使用 `edit_file` 或 `write_file` 修改原文件，保存后小窗会自动实时热刷新。")
+        append(if (zh) "[小窗选区原地实时修改]\n" else "[Mini-Browser Selection In-Place Edit]\n")
+        append(if (zh) "- 目标文件/页面: " else "- Target: ").append(effectiveTarget).append('\n')
+        if (selector.isNotBlank()) append(if (zh) "- 精准选区/CSS选择器: `" else "- Selector: `").append(selector).append("`\n")
+        if (selectedText.isNotBlank()) append(if (zh) "- 选中内容:\n```\n" else "- Selected text:\n```\n").append(selectedText.take(600)).append("\n```\n")
+        if (htmlSnippet.isNotBlank()) append(if (zh) "- 对应 HTML 片段:\n```html\n" else "- HTML snippet:\n```html\n").append(htmlSnippet.take(700)).append("\n```\n")
+        append(if (zh) "- 修改要求: " else "- Instruction: ").append(cleanInst).append('\n')
+        append(if (zh) "- 执行提示: 若目标是工作区本地文件，请直接使用 `edit_file` 或 `write_file` 修改原文件，保存后小窗会自动实时热刷新。" else "- Hint: If target is a local workspace file, edit it directly via `edit_file`/`write_file` to trigger live preview hot-reload.")
     }
     queueOrSendMessage(resolvedSid, ctxSnippet)
-    showToast("AI 正在原地修改，页面将实时热更新")
+    showToast(if (zh) "AI 正在原地修改，页面将实时热更新" else "AI editing in place; preview will hot-reload")
     return resolvedSid
 }
 
@@ -306,8 +308,9 @@ fun AppState.openExternalSmallWindowOrBrowser(url: String) {
     if (resolved != null && resolved.packageName != "android") {
         intent.setClassName(resolved.packageName, resolved.name)
     }
-    val (launched, _) = app.phoneControl.launchIntentInFreeform(intent, resolved?.packageName.orEmpty(), "外部浏览器")
-    if (!launched) showToast("没有可打开该链接的应用")
+    val zh = isZh()
+    val (launched, _) = app.phoneControl.launchIntentInFreeform(intent, resolved?.packageName.orEmpty(), if (zh) "外部浏览器" else "External Browser")
+    if (!launched) showToast(if (zh) "没有可打开该链接的应用" else "No app installed to open this link")
 }
 
 fun AppState.launchAppOrDeepLink(appKey: String, query: String = "", windowMode: String = "freeform"): ToolOutput {
@@ -324,7 +327,8 @@ fun AppState.launchAppOrDeepLink(appKey: String, query: String = "", windowMode:
 
 fun AppState.distillSessionToSkill(sessionId: String = currentSessionId): SkillEntry {
     val sess = sessions.firstOrNull { it.id == sessionId } ?: currentSession()
-    val cleanTitle = sess.title.trim().ifBlank { "会话技能" }.take(24)
+    val zh = isZh()
+    val cleanTitle = sess.title.trim().ifBlank { if (zh) "会话技能" else "Session Skill" }.take(24)
     val userGoals = sess.messages.filter { it.role == "user" }.take(3).map { it.content.replace("\n", " ").take(120) }
     val usedTools = sess.steps.filter { it.ok && it.toolName.isNotBlank() }.map { it.toolName }.distinct()
     val lastAnswer = sess.messages.lastOrNull { it.role == "assistant" }?.content?.take(320).orEmpty()
@@ -343,9 +347,9 @@ fun AppState.distillSessionToSkill(sessionId: String = currentSessionId): SkillE
         }
     }
     val desc = if (usedTools.isNotEmpty()) {
-        "由「$cleanTitle」沉淀（${usedTools.take(3).joinToString(" · ")}）"
+        if (zh) "由「$cleanTitle」沉淀（${usedTools.take(3).joinToString(" · ")}）" else "Distilled from '$cleanTitle' (${usedTools.take(3).joinToString(", ")})"
     } else {
-        "由会话「$cleanTitle」沉淀的可复用 Agent 工作流"
+        if (zh) "由会话「$cleanTitle」沉淀的可复用 Agent 工作流" else "Reusable Agent workflow distilled from '$cleanTitle'"
     }
     val created = app.skills.saveSkill(
         idRaw = "session_${cleanTitle}_${System.currentTimeMillis().toString(36).takeLast(4)}",

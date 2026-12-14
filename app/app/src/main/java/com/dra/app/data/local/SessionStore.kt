@@ -78,7 +78,12 @@ data class SessionEntry(
             if (last.isVoiceMessage) {
                 val sec = last.audioDurationSec.coerceAtLeast(1)
                 val tr = last.audioTranscript.replace('\n', ' ').trim()
-                return (if (tr.isNotBlank()) "[语音 ${sec}″] $tr" else "[语音消息 ${sec}″]").take(90)
+                val zh = com.dra.app.ui.S.isZh()
+                return (if (tr.isNotBlank()) {
+                    if (zh) "[语音 ${sec}″] $tr" else "[Voice ${sec}s] $tr"
+                } else {
+                    if (zh) "[语音消息 ${sec}″]" else "[Voice message ${sec}s]"
+                }).take(90)
             }
             return last.content.replace('\n', ' ').trim().take(90)
         }

@@ -149,13 +149,13 @@ class LocalRunService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val zh = com.dra.app.ui.S.isZh(this)
         if (intent?.action == DynamicIslandBridge.ACTION_STOP_FROM_ISLAND) {
-            // Android 8+ 要求由 startForegroundService 拉起的服务必须先调用 startForeground 才可 stopSelf，
-            // 否则会抛出 ForegroundServiceDidNotStartInTimeException 崩溃。
+            // Android 8+ requires startForeground before stopSelf to avoid ForegroundServiceDidNotStartInTimeException.
             val stopNotif = DynamicIslandBridge.buildLiveIslandNotification(
                 ctx = this,
                 title = "Drawork",
-                body = "正在停止当前任务…",
+                body = if (zh) "正在停止当前任务…" else "Stopping current task…",
                 done = 0,
                 total = 0,
                 sessionId = latestSessionId
@@ -169,7 +169,7 @@ class LocalRunService : Service() {
         }
         acquireRunLocks()
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Drawork"
-        val body = intent?.getStringExtra(EXTRA_BODY) ?: "正在处理本机任务…"
+        val body = intent?.getStringExtra(EXTRA_BODY) ?: if (zh) "正在处理本机任务…" else "Running local task…"
         val done = intent?.getIntExtra(EXTRA_DONE, 0) ?: 0
         val total = intent?.getIntExtra(EXTRA_TOTAL, 0) ?: 0
         val ctrl = intent?.getStringExtra(EXTRA_CONTROL_APP)?.takeIf { it.isNotBlank() }

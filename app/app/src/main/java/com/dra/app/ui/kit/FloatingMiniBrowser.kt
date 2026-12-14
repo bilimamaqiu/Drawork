@@ -172,7 +172,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
     LaunchedEffect(interactMode, webViewRef, reloadNonce) {
         val wv = webViewRef ?: return@LaunchedEffect
         wv.evaluateJavascript(DRA_INSPECTOR_JS, null)
-        wv.evaluateJavascript("window.__draSetMode && window.__draSetMode(${JsonCodec.write(interactMode)});", null)
+        wv.evaluateJavascript("window.__draSetMode && window.__draSetMode(${JsonCodec.write(interactMode)}, ${JsonCodec.write(if (zh) "zh" else "en")});", null)
     }
 
     Box(
@@ -377,7 +377,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                 }
                                                 view?.evaluateJavascript(DRA_INSPECTOR_JS, null)
                                                 view?.evaluateJavascript(
-                                                    "window.__draSetMode && window.__draSetMode(${JsonCodec.write(latestInteractMode)});",
+                                                    "window.__draSetMode && window.__draSetMode(${JsonCodec.write(latestInteractMode)}, ${JsonCodec.write(if (zh) "zh" else "en")});",
                                                     null
                                                 )
                                                 if (pendingRestoreScrollY > 0) {

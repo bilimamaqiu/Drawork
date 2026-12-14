@@ -189,6 +189,7 @@ class AppState(context: Context) {
     val voiceState = VoiceStateController(
         app = app,
         scope = scope,
+        isZh = { isZh() },
         onToast = { showToast(it) },
         onModelReadyAutoTranscribe = { autoTranscribePendingVoiceIfAny() }
     )

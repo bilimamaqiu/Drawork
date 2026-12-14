@@ -67,8 +67,13 @@ fun AppState.sendMessage(
     val targetWsId = sessCur?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
     if (existingUserMsgId == null) pendingAttachments.clear()
 
+    val zh = isZh()
     val displayBody = text.ifBlank {
-        if (attaches.all { isImageAttachment(it) }) "请查看并分析我发送的图片" else "请处理我发送的附件"
+        if (attaches.all { isImageAttachment(it) }) {
+            if (zh) "请查看并分析我发送的图片" else "Please analyze the attached image(s)"
+        } else {
+            if (zh) "请处理我发送的附件" else "Please process the attached file(s)"
+        }
     }
     val existingMsg = existingUserMsgId?.let { id -> sessCur?.messages?.firstOrNull { it.id == id } }
     val finalPrompt = existingMsg?.content ?: buildString {
@@ -95,7 +100,7 @@ fun AppState.sendMessage(
 
     val epRes = if (isMultiTurn) null else resolveEndpointConfig()
     if (epRes != null && epRes.isFailure) {
-        val errTxt = epRes.exceptionOrNull()?.message ?: "请先导入个人 API Key 后再发起对话。"
+        val errTxt = epRes.exceptionOrNull()?.message ?: if (zh) "请先导入个人 API Key 后再发起对话。" else "Please add a BYOK API Key first."
         val botMsg = ChatMessage("e_${System.currentTimeMillis()}", "assistant", errTxt)
         app.sessions.update(sid) { it.copy(messages = it.messages + botMsg) }
         refreshSessions()
@@ -136,7 +141,7 @@ fun AppState.sendMessage(
     val initialVideoProgress = if (detectedVideos.isNotEmpty()) {
         val vUrl = detectedVideos.first()
         val plat = HarnessCore.detectVideoPlatform(vUrl)
-        VideoProgressState(vUrl, plat, "正在识别链接并直连抓取…", 14, emptyList(), "running", System.currentTimeMillis())
+        VideoProgressState(vUrl, plat, if (zh) "正在识别链接并直连抓取…" else "Resolving link & fetching metadata…", 14, emptyList(), "running", System.currentTimeMillis())
     } else null
     updateLive(sid) {
         SessionLiveState(
@@ -160,9 +165,9 @@ fun AppState.sendMessage(
                 updateLive(sid) { cur ->
                     val nextVp = if (cur.videoProgress?.state == "running" && cur.videoProgress.pct < 35) {
                         cur.videoProgress.copy(
-                            stageLabel = "已获得快速看，正在提取字幕并本地拆解…",
+                            stageLabel = if (zh) "已获得快速看，正在提取字幕并本地拆解…" else "Fast-look ready; extracting captions & local frames…",
                             pct = 32,
-                            stagesDone = listOf("识别链接与提取快速看")
+                            stagesDone = listOf(if (zh) "识别链接与提取快速看" else "Resolved link & fast preview")
                         )
                     } else cur.videoProgress
                     cur.copy(videoFastLook = fl, videoProgress = nextVp)
@@ -179,7 +184,7 @@ fun AppState.sendMessage(
     }
     LocalRunService.start(
         ctx = ctx,
-        title = "Drawork · 任务进行中",
+        title = if (zh) "Drawork · 任务进行中" else "Drawork · Running",
         body = displayBody.take(40),
         sessionId = sid
     )
@@ -206,7 +211,7 @@ fun AppState.sendMessage(
             }
             fun formatMultiPreview(): String = synchronized(partialLock) {
                 partials.entries.joinToString("\n\n---\n\n") { (lbl, txt) ->
-                    val body = txt.ifBlank { "⏳ 生成中…" }
+                    val body = txt.ifBlank { if (zh) "⏳ 生成中…" else "⏳ Generating…" }
                     "### $lbl\n\n$body"
                 }
             }
@@ -319,7 +324,7 @@ fun AppState.sendMessage(
                     val snapSteps = app.sessions.get(sid)?.steps.orEmpty().map { IslandStepSummary(it.title, it.done, it.ok) }
                     LocalRunService.updateProgress(
                         ctx = ctx,
-                        title = "Drawork · 待办 $done/${todos.size}",
+                        title = if (isZh()) "Drawork · 待办 $done/${todos.size}" else "Drawork · Todos $done/${todos.size}",
                         body = activeText,
                         done = done,
                         total = todos.size,
@@ -362,10 +367,11 @@ fun AppState.sendMessage(
                         .filter { it.turnId == turnId }
                         .map { IslandStepSummary(it.title, it.done, it.ok) }
                     val stepCount = turnOnlySteps.size.coerceAtLeast(1)
+                    val zhRun = isZh()
                     val statusTitle = if (todos.isNotEmpty()) {
-                        "Drawork · 待办 $doneTodos/${todos.size}"
+                        if (zhRun) "Drawork · 待办 $doneTodos/${todos.size}" else "Drawork · Todos $doneTodos/${todos.size}"
                     } else {
-                        "Drawork · 本轮 ${turnOnlySteps.count { it.done }}/$stepCount"
+                        if (zhRun) "Drawork · 本轮 ${turnOnlySteps.count { it.done }}/$stepCount" else "Drawork · Step ${turnOnlySteps.count { it.done }}/$stepCount"
                     }
                     LocalRunService.updateProgress(
                         ctx = ctx,
@@ -706,7 +712,7 @@ fun AppState.sendMessage(
                     DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
                 }
                 val isErr = res.error.isNotBlank() && res.content.isBlank()
-                val title = if (isErr) "Drawork 任务遇到问题" else "Drawork 任务已完成"
+                val title = if (isErr) (if (zh) "Drawork 任务遇到问题" else "Drawork Task Error") else (if (zh) "Drawork 任务已完成" else "Drawork Task Done")
                 DynamicIslandBridge.notifyEventWithSound(
                     ctx = ctx,
                     title = title,
@@ -778,7 +784,7 @@ fun AppState.sendMessage(
             val errMsg = ChatMessage(
                 id = "e_${System.currentTimeMillis()}",
                 role = "assistant",
-                content = "⚠️ 任务中断（$errDetail），已自动释放会话状态，可点击下方「继续执行」或重试。"
+                content = if (zh) "⚠️ 任务中断（$errDetail），已自动释放会话状态，可点击下方「继续执行」或重试。" else "⚠️ Turn interrupted ($errDetail). Session released cleanly; tap Continue or retry."
             )
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -794,7 +800,7 @@ fun AppState.sendMessage(
                 }
                 DynamicIslandBridge.notifyEventWithSound(
                     ctx = ctx,
-                    title = "Drawork 任务异常中断",
+                    title = if (zh) "Drawork 任务异常中断" else "Drawork Task Interrupted",
                     body = errDetail.take(90),
                     sessionId = sid,
                     badgeCount = unreadBadgeCount,

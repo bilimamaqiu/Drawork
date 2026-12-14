@@ -137,24 +137,25 @@ object CrashGuard {
         val target = snap ?: loadPendingCrash(ctx) ?: recentCrashes(ctx).firstOrNull()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
         val gates = runCatching { TurnsLedger.recentGates(10) }.getOrDefault(emptyList())
+        val zh = com.dra.app.ui.S.isZh(ctx)
         val rawText = buildString {
-            append("=== Drawork Android 诊断报告 ===\n")
-            append("导出时间: ").append(fmt.format(Date())).append('\n')
-            append("设备型号: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+            append(if (zh) "=== Drawork Android 诊断报告 ===\n" else "=== Drawork Android Diagnostics ===\n")
+            append(if (zh) "导出时间: " else "Exported at: ").append(fmt.format(Date())).append('\n')
+            append(if (zh) "设备型号: " else "Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(" (Android ").append(Build.VERSION.RELEASE).append(" / SDK ").append(Build.VERSION.SDK_INT).append(")\n")
             append("ABI: ").append(Build.SUPPORTED_ABIS.joinToString(",")).append('\n')
             if (target != null) {
-                append("\n--- 最近一次异常堆栈 ---\n")
-                append("时间: ").append(fmt.format(Date(target.ts))).append('\n')
-                append("版本: ").append(target.versionName).append(" (").append(target.versionCode).append(")\n")
-                append("线程: ").append(target.threadName).append('\n')
-                append("摘要: ").append(target.exceptionSummary).append('\n')
+                append(if (zh) "\n--- 最近一次异常堆栈 ---\n" else "\n--- Latest Exception Trace ---\n")
+                append(if (zh) "时间: " else "Time: ").append(fmt.format(Date(target.ts))).append('\n')
+                append(if (zh) "版本: " else "Version: ").append(target.versionName).append(" (").append(target.versionCode).append(")\n")
+                append(if (zh) "线程: " else "Thread: ").append(target.threadName).append('\n')
+                append(if (zh) "摘要: " else "Summary: ").append(target.exceptionSummary).append('\n')
                 append(target.stackTrace).append('\n')
             } else {
-                append("\n--- 异常记录 ---\n无未处理崩溃记录。\n")
+                append(if (zh) "\n--- 异常记录 ---\n无未处理崩溃记录。\n" else "\n--- Crash History ---\nNo unhandled crash records.\n")
             }
             if (gates.isNotEmpty()) {
-                append("\n--- 最近工具与审批审计 ---\n")
+                append(if (zh) "\n--- 最近工具与审批审计 ---\n" else "\n--- Recent Tool & Gate Audits ---\n")
                 gates.forEach { g ->
                     val status = if (g.ok) "ALLOW" else "DENY"
                     append("- ").append(g.tool).append(" [").append(status).append(" / ").append(g.tier)

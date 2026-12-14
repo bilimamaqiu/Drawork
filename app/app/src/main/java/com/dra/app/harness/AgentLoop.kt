@@ -171,7 +171,7 @@ class AgentHarness(
             if (cur.status == "running") {
                 subagents[subId] = cur.copy(
                     status = "error",
-                    output = cur.output.ifBlank { "已手动停止该子智能体" },
+                    output = cur.output.ifBlank { if (com.dra.app.ui.S.isZh()) "已手动停止该子智能体" else "Subagent stopped by user" },
                     finishedAt = System.currentTimeMillis()
                 )
             }
@@ -987,7 +987,7 @@ class AgentHarness(
             val targetPref = HarnessCore.mapStr(args, "target").lowercase()
             val showEmergency = appCtx != null && targetPref != "desktop" && name != "browser_control"
             if (showEmergency && appCtx != null) {
-                EmergencyStopOverlay.show(appCtx, "AI 控机中 ($name) · 点此急停")
+                EmergencyStopOverlay.show(appCtx, if (lang == "en") "AI Controlling ($name) · Tap Stop" else "AI 控机中 ($name) · 点此急停")
             }
             val out = try {
                 executeBoundedTool(name, scopedWsId, sessionId) {
@@ -1535,12 +1535,12 @@ class AgentHarness(
         if (endpoint == null) {
             val done = rec.copy(
                 status = "error",
-                output = "未配置可用的云端或自备模型端点，无法启动子智能体。",
+                output = if (lang == "en") "No configured LLM provider/API key to start subagent." else "未配置可用的云端或自备模型端点，无法启动子智能体。",
                 finishedAt = System.currentTimeMillis()
             )
             subagents[id] = done
             cb.onSubagentUpdated(allSubagents())
-            return ToolOutput(false, "subagent $name 失败", done.output)
+            return ToolOutput(false, if (lang == "en") "Subagent $name failed" else "subagent $name 失败", done.output)
         }
 
         val subConvo = listOf(
@@ -1556,7 +1556,7 @@ class AgentHarness(
         )
         subagents[id] = finished
         cb.onSubagentUpdated(allSubagents())
-        return ToolOutput(ok, "子智能体「$name」(${finished.status})", finished.output)
+        return ToolOutput(ok, if (lang == "en") "Subagent '$name' (${finished.status})" else "子智能体「$name」(${finished.status})", finished.output)
     }
 
     private fun sendSubagent(args: Map<String, Any?>, endpoint: LlmEndpointConfig?, lang: String, cb: HarnessCallbacks): ToolOutput {
@@ -1585,6 +1585,6 @@ class AgentHarness(
         )
         subagents[id] = updated
         cb.onSubagentUpdated(allSubagents())
-        return ToolOutput(ok, "子智能体「${prev.displayName}」回复", body.ifBlank { updated.output })
+        return ToolOutput(ok, if (lang == "en") "Subagent '${prev.displayName}' replied" else "子智能体「${prev.displayName}」回复", body.ifBlank { updated.output })
     }
 }

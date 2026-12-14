@@ -134,12 +134,16 @@ fun AppState.persistSubagentsToSessions(records: List<SubagentRecord>) {
     val runningSubs = records.filter { it.status == "running" }
     if (runningSubs.isNotEmpty()) {
         val lead = runningSubs.first()
+        val zh = isZh()
         val stepSummary = runningSubs.take(3).map { s ->
-            IslandStepSummary("${s.displayName} (${s.steps.size}步)", done = false, ok = true)
+            IslandStepSummary(
+                if (zh) "${s.displayName} (${s.steps.size}步)" else "${s.displayName} (${s.steps.size} steps)",
+                done = false, ok = true
+            )
         }
         LocalRunService.updateProgress(
             ctx = ctx,
-            title = "Drawork · ${runningSubs.size} 个子智能体执行中",
+            title = if (zh) "Drawork · ${runningSubs.size} 个子智能体执行中" else "Drawork · ${runningSubs.size} Subagent(s) Running",
             body = "${lead.displayName}: ${lead.steps.lastOrNull()?.title ?: lead.prompt.take(36)}",
             done = records.count { it.status == "done" },
             total = records.size.coerceAtLeast(1),
@@ -152,18 +156,23 @@ fun AppState.persistSubagentsToSessions(records: List<SubagentRecord>) {
 
 fun AppState.adoptSubagentToThread(subId: String, continueWithAi: Boolean = false) {
     val sub = app.harness.getSubagent(subId) ?: subagents.firstOrNull { it.id == subId } ?: return
+    val zh = isZh()
     if (sub.output.isBlank()) {
-        showToast("该子智能体暂无可采纳的输出")
+        showToast(if (zh) "该子智能体暂无可采纳的输出" else "No output to adopt from this subagent")
         return
     }
     val sid = sub.sessionId.takeIf { it.isNotBlank() && app.sessions.get(it) != null } ?: currentSessionId
     val adoptedContent = buildString {
-        append("### 已采纳子智能体「").append(sub.displayName).append("」结论\n\n")
+        append(if (zh) "### 已采纳子智能体「" else "### Adopted Subagent '")
+            .append(sub.displayName)
+            .append(if (zh) "」结论\n\n" else "' Result\n\n")
         append(sub.output.trim())
     }
     if (continueWithAi) {
         closeInspectorDrawers()
-        queueOrSendMessage(sid, "请基于子智能体「${sub.displayName}」的以下调研/执行结果继续推进下一步：\n\n${sub.output.take(3500)}")
+        val followUp = if (zh) "请基于子智能体「${sub.displayName}」的以下调研/执行结果继续推进下一步：\n\n${sub.output.take(3500)}"
+            else "Continue from subagent '${sub.displayName}' findings below:\n\n${sub.output.take(3500)}"
+        queueOrSendMessage(sid, followUp)
     } else {
         val msg = ChatMessage(
             id = "sub_adopt_${System.currentTimeMillis()}",
@@ -203,9 +212,9 @@ fun AppState.saveDoodledBitmap(relPath: String, bmp: Bitmap) {
         }
         doodleImagePath = null
         if (ok) {
-            showToast("已保存圈选标注，发送即可让 AI 精准识别")
+            showToast(if (isZh()) "已保存圈选标注，发送即可让 AI 精准识别" else "Saved annotation; send to let AI inspect region")
         } else {
-            showToast("保存标注失败")
+            showToast(if (isZh()) "保存标注失败" else "Failed to save annotation")
         }
     }
 }
@@ -316,7 +325,7 @@ fun AppState.steerActiveTurn(sessionId: String, rawInstruction: String): Boolean
  */
 fun AppState.sendVoiceMessage(sessionId: String, clip: com.dra.app.ui.kit.RecordedVoiceClip) {
     if (clip.wavBytes.size <= 44) {
-        showToast("说话时间太短，请按住说话后再松开")
+        showToast(if (isZh()) "说话时间太短，请按住说话后再松开" else "Hold the mic button longer to record")
         return
     }
     val sid = sessionId
@@ -332,7 +341,8 @@ fun AppState.sendVoiceMessage(sessionId: String, clip: com.dra.app.ui.kit.Record
     asrModelReady = ready
 
     val msgId = "m_${System.currentTimeMillis()}"
-    val placeholderBody = "[语音消息 ${clip.durationSec}″]"
+    val zh = isZh()
+    val placeholderBody = if (zh) "[语音消息 ${clip.durationSec}″]" else "[Voice message ${clip.durationSec}s]"
     val initialContent = buildString {
         append(placeholderBody)
         if (attaches.isNotEmpty()) {
@@ -353,7 +363,7 @@ fun AppState.sendVoiceMessage(sessionId: String, clip: com.dra.app.ui.kit.Record
         audioStatus = if (ready) "transcribing" else "need_model"
     )
     app.sessions.update(sid) { cur ->
-        val newTitle = if (cur.messages.isEmpty()) "语音对话" else cur.title
+        val newTitle = if (cur.messages.isEmpty()) (if (zh) "语音对话" else "Voice Chat") else cur.title
         val wsId = if (cur.messages.isEmpty()) activeWorkspace.id else cur.workspaceId
         val nextMode = if (cur.mode == "muse") "muse" else "local"
         cur.copy(title = newTitle, mode = nextMode, workspaceId = wsId, messages = cur.messages + userMsg)
@@ -365,7 +375,7 @@ fun AppState.sendVoiceMessage(sessionId: String, clip: com.dra.app.ui.kit.Record
         if (!asrDownloading) {
             showAsrDownloadDialog = true
         } else {
-            showToast("语音已发出并可播放，模型下载完成后将自动转文字回复")
+            showToast(if (zh) "语音已发出并可播放，模型下载完成后将自动转文字回复" else "Voice clip saved; will transcribe once ASR finishes downloading")
         }
         return
     }
@@ -386,7 +396,7 @@ fun AppState.retranscribeVoiceMessage(sessionId: String, msgId: String) {
     }
     val wavBytes = app.voiceStorage.readBytes(msg.audioPath)
     if (wavBytes == null || wavBytes.size <= 44) {
-        showToast("语音文件不存在，无法重新识别")
+        showToast(if (isZh()) "语音文件不存在，无法重新识别" else "Audio clip not found")
         return
     }
     val parsed = com.dra.app.ui.kit.parseUserPromptParts(msg.content)
@@ -425,7 +435,7 @@ internal fun AppState.transcribeVoiceMessageAndDispatch(
                     })
                 }
                 refreshSessions()
-                showToast("未检测到清晰人声，可点语音重放或重新识别")
+                showToast(if (isZh()) "未检测到清晰人声，可点语音重放或重新识别" else "No clear speech detected; tap clip to replay or retry")
                 return@onSuccess
             }
             val finalPrompt = buildString {
@@ -445,7 +455,7 @@ internal fun AppState.transcribeVoiceMessageAndDispatch(
                     } else m
                 }
                 isLatestUserTurn = nextMsgs.lastOrNull()?.id == msgId
-                val nextTitle = if (cur.title == "语音对话" || cur.title == "New Session" || cur.title == "New Local Session") {
+                val nextTitle = if (cur.title == "语音对话" || cur.title == "Voice Chat" || cur.title == "New Session" || cur.title == "New Local Session") {
                     cleanImmediateTitle(clean)
                 } else cur.title
                 cur.copy(title = nextTitle, messages = nextMsgs)
@@ -459,7 +469,7 @@ internal fun AppState.transcribeVoiceMessageAndDispatch(
                     if (runningSessionIds.size >= maxConcurrentTurns && !slotWaitQueue.contains(sid)) {
                         slotWaitQueue.addLast(sid)
                     }
-                    showToast("语音已转写，已排入下一轮回复")
+                    showToast(if (isZh()) "语音已转写，已排入下一轮回复" else "Voice transcribed & queued for next turn")
                 } else {
                     sendMessage(sid, rawText = finalPrompt, existingUserMsgId = msgId)
                 }
@@ -471,7 +481,7 @@ internal fun AppState.transcribeVoiceMessageAndDispatch(
                 })
             }
             refreshSessions()
-            showToast("离线语音识别失败：${err.message ?: "请重试"}")
+            showToast(if (isZh()) "离线语音识别失败：${err.message ?: "请重试"}" else "ASR failed: ${err.message ?: "please retry"}")
         }
     }
 }
