@@ -299,4 +299,31 @@ class KernelAndSandboxTest {
         assertEquals("Skill Name", sk.displayName(zh = false))
         assertEquals("English desc", sk.displayDescription(zh = false))
     }
+
+    @Test
+    fun telemetryUsageChunkMergeAndGenTpsAccuracy() {
+        // Chunk 1 reports Anthropic-style input tokens; Chunk 2 reports only output tokens (must NOT clobber promptTokens to 0)
+        val c1 = com.dra.app.harness.LlmGateway.mergeStreamUsageChunk(
+            com.dra.app.harness.LlmUsage(),
+            mapOf("usage" to mapOf("input_tokens" to 1200, "cache_read_input_tokens" to 800))
+        )
+        assertEquals(1200, c1.promptTokens)
+        assertEquals(800, c1.cachedTokens)
+        assertTrue(c1.usageReported)
+
+        val c2 = com.dra.app.harness.LlmGateway.mergeStreamUsageChunk(
+            c1,
+            mapOf("usage" to mapOf("output_tokens" to 350))
+        )
+        assertEquals(1200, c2.promptTokens)
+        assertEquals(350, c2.completionTokens)
+        assertEquals(800, c2.cachedTokens)
+        assertEquals(1550, c2.totalTokens)
+        assertEquals(1200, c2.contextPromptTokens)
+
+        // Single micro-burst (< 120ms) with short elapsed must not emit absurd 5000+ tok/s artifacts
+        assertEquals(0.0, com.dra.app.harness.ModelCap.computeGenTps(200, 5L, 40L), 0.01)
+        // Normal streaming generation duration computes accurate tok/s
+        assertEquals(50.0, com.dra.app.harness.ModelCap.computeGenTps(100, 2000L, 2500L), 0.01)
+    }
 }

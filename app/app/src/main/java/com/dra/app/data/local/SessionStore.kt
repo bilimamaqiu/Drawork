@@ -50,7 +50,9 @@ data class SessionStats(
     val lastCompletionTokens: Int = 0,  // 最近一轮输出 Token（用于精准计算本轮 tok/s）
     val lastGenMs: Long = 0L,           // 最近一轮纯生成耗时（已扣除 TTFT 与工具/审批等待）
     val totalPromptTokens: Int = 0,     // 全会话累计输入 Token
-    val totalCachedTokens: Int = 0      // 全会话累计缓存命中 Token
+    val totalCachedTokens: Int = 0,     // 全会话累计缓存命中 Token
+    val lastUsageReported: Boolean = false,
+    val subagentTokens: Int = 0
 )
 
 data class SessionEntry(
@@ -315,7 +317,9 @@ class SessionStore internal constructor(
                 lastCompletionTokens = HarnessCore.mapInt(sm, "lastCompletionTokens", 0),
                 lastGenMs = (sm["lastGenMs"] as? Number)?.toLong() ?: 0L,
                 totalPromptTokens = HarnessCore.mapInt(sm, "totalPromptTokens", pt),
-                totalCachedTokens = HarnessCore.mapInt(sm, "totalCachedTokens", cache)
+                totalCachedTokens = HarnessCore.mapInt(sm, "totalCachedTokens", cache),
+                lastUsageReported = HarnessCore.mapBool(sm, "lastUsageReported", false),
+                subagentTokens = HarnessCore.mapInt(sm, "subagentTokens", 0)
             )
         } else SessionStats()
         return SessionEntry(
@@ -420,7 +424,9 @@ class SessionStore internal constructor(
             "lastCompletionTokens" to s.stats.lastCompletionTokens,
             "lastGenMs" to s.stats.lastGenMs,
             "totalPromptTokens" to s.stats.totalPromptTokens,
-            "totalCachedTokens" to s.stats.totalCachedTokens
+            "totalCachedTokens" to s.stats.totalCachedTokens,
+            "lastUsageReported" to s.stats.lastUsageReported,
+            "subagentTokens" to s.stats.subagentTokens
         )
     )
 

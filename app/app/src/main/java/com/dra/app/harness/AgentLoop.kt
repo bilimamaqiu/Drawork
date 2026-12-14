@@ -119,6 +119,7 @@ class AgentHarness(
     private val abortedSubagents = ConcurrentHashMap<String, Boolean>()
     private val pauseRequestedSessions = ConcurrentHashMap<String, Boolean>()
     private val activeSessionTaskIds = ConcurrentHashMap<String, String>()
+    private val activeSessionSubagentTokens = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
     private val steeringQueues = ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<String>>()
     private val subagents = ConcurrentHashMap<String, SubagentRecord>()
     private val subSeq = AtomicInteger(1)
@@ -354,12 +355,15 @@ class AgentHarness(
         var executedAnyTool = false
         val toolFailCounts = HashMap<String, Int>()
         var sumPromptTok = 0
+        var latestContextPromptTok = 0
         var sumCompTok = 0
         var sumCacheTok = 0
         var sumTotalTok = 0
+        var anyUsageReported = false
         var firstTtft = 0L
         var sumGenMs = 0L
         val turnT0 = System.currentTimeMillis()
+        activeSessionSubagentTokens[sessionId] = java.util.concurrent.atomic.AtomicInteger(0)
         val maxRounds = if (goalMode) 48 else 24
 
         fun sleepInterruptibly(totalMs: Long): Boolean {
@@ -373,15 +377,21 @@ class AgentHarness(
             return !isAborted(sessionId)
         }
 
-        fun totalUsage(): LlmUsage = LlmUsage(
-            promptTokens = sumPromptTok,
-            completionTokens = sumCompTok,
-            cachedTokens = sumCacheTok,
-            totalTokens = sumTotalTok.coerceAtLeast(sumPromptTok + sumCompTok),
-            ttftMs = firstTtft,
-            elapsedMs = (System.currentTimeMillis() - turnT0).coerceAtLeast(1L),
-            genMs = sumGenMs.coerceAtLeast(if (sumCompTok > 0) 1L else 0L)
-        )
+        fun totalUsage(): LlmUsage {
+            val subTok = activeSessionSubagentTokens[sessionId]?.get() ?: 0
+            return LlmUsage(
+                promptTokens = sumPromptTok,
+                completionTokens = sumCompTok,
+                cachedTokens = sumCacheTok,
+                totalTokens = maxOf(sumTotalTok, sumPromptTok + sumCompTok) + subTok,
+                ttftMs = firstTtft,
+                elapsedMs = (System.currentTimeMillis() - turnT0).coerceAtLeast(1L),
+                genMs = sumGenMs.coerceAtLeast(if (sumCompTok > 0) 1L else 0L),
+                contextPromptTokens = latestContextPromptTok.takeIf { it > 0 } ?: sumPromptTok,
+                usageReported = anyUsageReported,
+                subagentTokens = subTok
+            )
+        }
 
         fun checkpointTask(
             stateOverride: KernelTaskState? = null,
@@ -456,10 +466,13 @@ class AgentHarness(
                 reasoningEffortMap = endpoint.reasoningEffortMap,
                 cancelKey = sessionId
             )
-            if (resp.usage.promptTokens > 0) sumPromptTok = resp.usage.promptTokens
+            if (resp.usage.promptTokens > 0) sumPromptTok += resp.usage.promptTokens
+            if (resp.usage.contextPromptTokens > 0) latestContextPromptTok = resp.usage.contextPromptTokens
             sumCompTok += resp.usage.completionTokens
-            if (resp.usage.cachedTokens > 0) sumCacheTok = resp.usage.cachedTokens
-            if (resp.usage.totalTokens > 0) sumTotalTok = resp.usage.totalTokens
+            if (resp.usage.cachedTokens > 0) sumCacheTok += resp.usage.cachedTokens
+            val roundTotal = maxOf(resp.usage.totalTokens, resp.usage.promptTokens + resp.usage.completionTokens)
+            if (roundTotal > 0) sumTotalTok += roundTotal
+            if (resp.usage.usageReported) anyUsageReported = true
             if (firstTtft == 0L && resp.usage.ttftMs > 0L) firstTtft = resp.usage.ttftMs
             if (resp.usage.genMs > 0L) {
                 sumGenMs += resp.usage.genMs
@@ -764,8 +777,14 @@ class AgentHarness(
             reasoningEffortMap = endpoint.reasoningEffortMap,
             cancelKey = sessionId
         )
-        if (wrapUp.usage.promptTokens > 0) sumPromptTok = wrapUp.usage.promptTokens
+        if (wrapUp.usage.promptTokens > 0) sumPromptTok += wrapUp.usage.promptTokens
+        if (wrapUp.usage.contextPromptTokens > 0) latestContextPromptTok = wrapUp.usage.contextPromptTokens
         sumCompTok += wrapUp.usage.completionTokens
+        if (wrapUp.usage.cachedTokens > 0) sumCacheTok += wrapUp.usage.cachedTokens
+        val wrapTotal = maxOf(wrapUp.usage.totalTokens, wrapUp.usage.promptTokens + wrapUp.usage.completionTokens)
+        if (wrapTotal > 0) sumTotalTok += wrapTotal
+        if (wrapUp.usage.usageReported) anyUsageReported = true
+        if (wrapUp.usage.genMs > 0L) sumGenMs += wrapUp.usage.genMs
         return returnTaskTurn(
             finalContent.toString(),
             finalReasoning.toString(),
@@ -1451,6 +1470,10 @@ class AgentHarness(
                 reasoningEffortMap = endpoint.reasoningEffortMap,
                 cancelKey = subCancelKey
             )
+            val subTok = maxOf(res.usage.totalTokens, res.usage.promptTokens + res.usage.completionTokens)
+                .takeIf { it > 0 }
+                ?: (LlmGateway.estimateTokens(res.content) + LlmGateway.estimateTokens(res.reasoning))
+            if (subTok > 0) activeSessionSubagentTokens[sessionId]?.addAndGet(subTok)
             pushLive(true)
             if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
             if (res.toolCalls.isEmpty()) {

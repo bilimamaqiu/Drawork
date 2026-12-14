@@ -77,6 +77,16 @@ object ModelCap {
         return n.toString()
     }
 
+    fun computeGenTps(completionTokens: Int, genMs: Long, elapsedMs: Long = 0L): Double {
+        if (completionTokens <= 0) return 0.0
+        val denomMs = when {
+            genMs >= 120L -> genMs
+            elapsedMs >= 120L -> elapsedMs
+            else -> return 0.0
+        }
+        return (completionTokens * 1000.0 / denomMs).coerceAtMost(999.9)
+    }
+
     fun formatTok(n: Int): String = when {
         n <= 0 -> "0"
         n >= 1_000_000 -> "%.1f".format(java.util.Locale.US, n / 1_000_000.0).removeSuffix(".0") + "M"
@@ -323,7 +333,10 @@ data class LlmUsage(
     val totalTokens: Int = 0,
     val ttftMs: Long = 0,
     val elapsedMs: Long = 0,
-    val genMs: Long = 0
+    val genMs: Long = 0,
+    val contextPromptTokens: Int = promptTokens,
+    val usageReported: Boolean = false,
+    val subagentTokens: Int = 0
 )
 
 data class LlmTurnResponse(

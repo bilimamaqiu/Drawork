@@ -411,6 +411,10 @@ fun AppState.sendMessage(
                 private val pendingReasonBuf = StringBuilder()
                 @Volatile
                 private var flushScheduled = false
+                @Volatile
+                private var lastChunkClockMs = 0L
+                @Volatile
+                private var activeStreamGenMs = 0L
 
                 private fun scheduleStreamFlush() {
                     synchronized(streamFlushLock) {
@@ -421,12 +425,18 @@ fun AppState.sendMessage(
                         kotlinx.coroutines.delay(50)
                         val txtDelta: String
                         val rsnDelta: String
+                        val nowMs = System.currentTimeMillis()
                         synchronized(streamFlushLock) {
                             txtDelta = pendingTextBuf.toString()
                             pendingTextBuf.clear()
                             rsnDelta = pendingReasonBuf.toString()
                             pendingReasonBuf.clear()
                             flushScheduled = false
+                            if (txtDelta.isNotEmpty() || rsnDelta.isNotEmpty()) {
+                                val added = if (lastChunkClockMs > 0L) (nowMs - lastChunkClockMs).coerceIn(1L, 2_500L) else 0L
+                                lastChunkClockMs = nowMs
+                                activeStreamGenMs += added
+                            }
                         }
                         if (txtDelta.isNotEmpty() || rsnDelta.isNotEmpty()) {
                             var applied = false
@@ -437,13 +447,14 @@ fun AppState.sendMessage(
                                     applied = true
                                     val nextTxt = if (txtDelta.isNotEmpty()) it.streamingText + txtDelta else it.streamingText
                                     val nextRsn = if (rsnDelta.isNotEmpty()) it.streamingReasoning + rsnDelta else it.streamingReasoning
-                                    val firstAt = if (it.streamFirstTokAt > 0L) it.streamFirstTokAt else System.currentTimeMillis()
+                                    val firstAt = if (it.streamFirstTokAt > 0L) it.streamFirstTokAt else nowMs
                                     val estTok = LlmGateway.estimateTokens(nextTxt) + LlmGateway.estimateTokens(nextRsn)
                                     it.copy(
                                         streamingText = nextTxt,
                                         streamingReasoning = nextRsn,
                                         streamFirstTokAt = firstAt,
-                                        streamEstTokens = estTok
+                                        streamEstTokens = estTok,
+                                        streamGenMs = activeStreamGenMs
                                     )
                                 }
                             }
@@ -590,24 +601,29 @@ fun AppState.sendMessage(
         val ptsDelta = 0.0
         // Persist the finalized message BEFORE clearing streamingText so ThreadScreen swaps atomically without blank flash.
         withContext(Dispatchers.IO) {
+            var ledgerTurnTokens = 0
             app.sessions.update(sid) { cur ->
                 val estPrompt = res.usage.promptTokens.takeIf { it > 0 }
                     ?: LlmGateway.estimateTokens(cur.messages.joinToString("\n") { it.content })
+                val ctxPrompt = res.usage.contextPromptTokens.takeIf { it > 0 } ?: estPrompt
                 val estComp = res.usage.completionTokens.takeIf { it > 0 }
                     ?: (LlmGateway.estimateTokens(replyText) + LlmGateway.estimateTokens(res.reasoning)).coerceAtLeast(1)
                 val turnCached = res.usage.cachedTokens.coerceIn(0, estPrompt)
                 val turnGenMs = res.usage.genMs.takeIf { it > 0L }
                     ?: (res.usage.elapsedMs - res.usage.ttftMs).coerceAtLeast(1L)
+                val subTok = res.usage.subagentTokens.coerceAtLeast(0)
                 val nextTotalPrompt = cur.stats.totalPromptTokens + estPrompt
                 val nextTotalComp = cur.stats.completionTokens + estComp
                 val nextTotalCached = cur.stats.totalCachedTokens + turnCached
+                val nextSubTok = cur.stats.subagentTokens + subTok
+                ledgerTurnTokens = maxOf(res.usage.totalTokens, estPrompt + estComp + subTok)
                 cur.copy(
                     messages = cur.messages + assistantMsg,
                     stats = cur.stats.copy(
-                        promptTokens = estPrompt,
+                        promptTokens = ctxPrompt,
                         completionTokens = nextTotalComp,
                         cachedTokens = turnCached,
-                        totalTokens = nextTotalPrompt + nextTotalComp,
+                        totalTokens = nextTotalPrompt + nextTotalComp + nextSubTok,
                         ttftMs = res.usage.ttftMs,
                         elapsedMs = res.usage.elapsedMs,
                         lastPointsDelta = ptsDelta,
@@ -615,12 +631,14 @@ fun AppState.sendMessage(
                         lastCompletionTokens = estComp,
                         lastGenMs = turnGenMs,
                         totalPromptTokens = nextTotalPrompt,
-                        totalCachedTokens = nextTotalCached
+                        totalCachedTokens = nextTotalCached,
+                        lastUsageReported = res.usage.usageReported,
+                        subagentTokens = nextSubTok
                     )
                 )
             }
             val activityWeight = (1 + turnStepsSnapshot.size + (replyText.length / 600)).coerceIn(1, 20)
-            TurnsLedger.recordDailyUsage(turnsDelta = 1, weightUnits = activityWeight)
+            TurnsLedger.recordDailyUsage(turnsDelta = 1, weightUnits = activityWeight, tokensDelta = ledgerTurnTokens)
             app.sessions.flushNow()
         }
         updateQuotaState.refreshLocalTrendSnapshot()
@@ -645,7 +663,8 @@ fun AppState.sendMessage(
                 currentTurnSteps = emptyList(),
                 pendingSteers = emptyList(),
                 streamFirstTokAt = 0L,
-                streamEstTokens = 0
+                streamEstTokens = 0,
+                streamGenMs = 0L
             )
         }
         EmergencyStopOverlay.resetFlag()

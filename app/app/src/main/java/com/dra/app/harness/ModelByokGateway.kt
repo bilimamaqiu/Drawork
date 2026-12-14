@@ -34,6 +34,29 @@ class LlmGateway {
             }
         }
 
+        fun mergeStreamUsageChunk(prev: LlmUsage, doc: Map<*, *>): LlmUsage {
+            val u = doc["usage"] as? Map<*, *> ?: return prev
+            val pt = HarnessCore.mapInt(u, "prompt_tokens", HarnessCore.mapInt(u, "input_tokens", 0))
+            val ct = HarnessCore.mapInt(u, "completion_tokens", HarnessCore.mapInt(u, "output_tokens", 0))
+            val pd = (u["prompt_tokens_details"] as? Map<*, *>) ?: (u["input_tokens_details"] as? Map<*, *>)
+            val cached = HarnessCore.mapInt(pd, "cached_tokens", HarnessCore.mapInt(u, "cache_read_input_tokens", 0))
+            val totRaw = HarnessCore.mapInt(u, "total_tokens", 0)
+            if (pt <= 0 && ct <= 0 && totRaw <= 0 && cached <= 0) return prev
+            val nextPt = if (pt > 0) pt else prev.promptTokens
+            val nextCt = if (ct > 0) ct else prev.completionTokens
+            val nextCached = if (cached > 0) cached else prev.cachedTokens
+            val nextTot = maxOf(totRaw, nextPt + nextCt)
+            val nextCtxPt = if (pt > 0) pt else prev.contextPromptTokens
+            return prev.copy(
+                promptTokens = nextPt,
+                completionTokens = nextCt,
+                cachedTokens = nextCached,
+                totalTokens = nextTot,
+                contextPromptTokens = nextCtxPt,
+                usageReported = true
+            )
+        }
+
         fun estimateTokens(text: String): Int {
             if (text.isBlank()) return 0
             var cjk = 0
@@ -165,8 +188,10 @@ class LlmGateway {
         val mergedContent = StringBuilder()
         val mergedReasoning = StringBuilder()
         var mergedPromptTok = 0
+        var lastContextPromptTok = 0
         var mergedCompTok = 0
         var mergedCachedTok = 0
+        var anyUsageReported = false
         var firstTtft = 0L
         var totalElapsed = 0L
         var totalGenMs = 0L
@@ -219,9 +244,11 @@ class LlmGateway {
             val addedText = if (resp.content.isNotEmpty()) resp.content else turnBuf.toString()
             if (addedText.isNotEmpty()) mergedContent.append(addedText)
             if (resp.reasoning.isNotEmpty() && mergedReasoning.isEmpty()) mergedReasoning.append(resp.reasoning)
-            mergedPromptTok = maxOf(mergedPromptTok, resp.usage.promptTokens)
+            mergedPromptTok += resp.usage.promptTokens
+            if (resp.usage.contextPromptTokens > 0) lastContextPromptTok = resp.usage.contextPromptTokens
             mergedCompTok += resp.usage.completionTokens
-            mergedCachedTok = maxOf(mergedCachedTok, resp.usage.cachedTokens)
+            mergedCachedTok += resp.usage.cachedTokens
+            if (resp.usage.usageReported) anyUsageReported = true
             if (firstTtft == 0L && resp.usage.ttftMs > 0L) firstTtft = resp.usage.ttftMs
             totalElapsed += resp.usage.elapsedMs
             totalGenMs += if (resp.usage.genMs > 0L) resp.usage.genMs else (resp.usage.elapsedMs - resp.usage.ttftMs).coerceAtLeast(0L)
@@ -259,7 +286,9 @@ class LlmGateway {
                 totalTokens = mergedPromptTok + mergedCompTok,
                 ttftMs = firstTtft,
                 elapsedMs = totalElapsed,
-                genMs = totalGenMs.coerceAtLeast(if (mergedCompTok > 0) 1L else 0L)
+                genMs = totalGenMs.coerceAtLeast(if (mergedCompTok > 0) 1L else 0L),
+                contextPromptTokens = lastContextPromptTok.takeIf { it > 0 } ?: mergedPromptTok,
+                usageReported = anyUsageReported
             )
         )
     }
@@ -376,17 +405,13 @@ class LlmGateway {
             val tcAccum = LinkedHashMap<Int, Triple<StringBuilder, StringBuilder, StringBuilder>>() // idx -> (id, name, args)
             var streamErr = ""
             var usageOut = LlmUsage()
+            var streamChunkCount = 0
 
             fun extractUsage(doc: Map<*, *>) {
-                val u = doc["usage"] as? Map<*, *> ?: return
-                val pt = HarnessCore.mapInt(u, "prompt_tokens", HarnessCore.mapInt(u, "input_tokens", 0))
-                val ct = HarnessCore.mapInt(u, "completion_tokens", HarnessCore.mapInt(u, "output_tokens", 0))
-                val pd = u["prompt_tokens_details"] as? Map<*, *>
-                val cached = HarnessCore.mapInt(pd, "cached_tokens", HarnessCore.mapInt(u, "cache_read_input_tokens", 0))
-                val tot = HarnessCore.mapInt(u, "total_tokens", pt + ct)
-                if (pt > 0 || ct > 0 || tot > 0) {
+                val merged = mergeStreamUsageChunk(usageOut, doc)
+                if (merged !== usageOut) {
                     lastDataAt.set(System.currentTimeMillis())
-                    usageOut = usageOut.copy(promptTokens = pt, completionTokens = ct, cachedTokens = cached, totalTokens = tot)
+                    usageOut = merged
                 }
             }
 
@@ -426,6 +451,7 @@ class LlmGateway {
                     if (rChunk.isNotEmpty()) {
                         val nowTok = System.currentTimeMillis()
                         if (firstTokAt == 0L) firstTokAt = nowTok
+                        streamChunkCount++
                         lastDataAt.set(nowTok)
                         sawAnyToken.set(true)
                         reasonSb.append(rChunk)
@@ -435,6 +461,7 @@ class LlmGateway {
                     if (cChunk.isNotEmpty()) {
                         val nowTok = System.currentTimeMillis()
                         if (firstTokAt == 0L) firstTokAt = nowTok
+                        streamChunkCount++
                         lastDataAt.set(nowTok)
                         sawAnyToken.set(true)
                         contentSb.append(cChunk)
@@ -442,7 +469,10 @@ class LlmGateway {
                     }
                     val tcs = delta["tool_calls"] as? List<*>
                     if (tcs != null && tcs.isNotEmpty()) {
-                        lastDataAt.set(System.currentTimeMillis())
+                        val nowTok = System.currentTimeMillis()
+                        if (firstTokAt == 0L) firstTokAt = nowTok
+                        streamChunkCount++
+                        lastDataAt.set(nowTok)
                         sawAnyToken.set(true)
                         for (rawTc in tcs) {
                             val tm = rawTc as? Map<*, *> ?: continue
@@ -500,7 +530,9 @@ class LlmGateway {
             val now = System.currentTimeMillis()
             val ttftCalc = if (firstTokAt > 0L) (firstTokAt - t0).coerceAtLeast(1L) else (now - t0).coerceAtLeast(1L)
             val elapsedCalc = (now - t0).coerceAtLeast(1L)
-            val genCalc = if (firstTokAt > 0L) (now - firstTokAt).coerceAtLeast(1L) else elapsedCalc
+            val genCalc = if (sawSse && streamChunkCount > 1 && firstTokAt > 0L) {
+                (now - firstTokAt).coerceAtLeast(1L)
+            } else elapsedCalc
             val finalUsage = usageOut.copy(
                 ttftMs = ttftCalc,
                 elapsedMs = elapsedCalc,
@@ -656,7 +688,7 @@ class LlmGateway {
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
         return LlmTurnResponse(
             outSb.toString(), reasonSb.toString(), tcs,
-            usage = LlmUsage(pt, ct, 0, pt + ct, elapsed, elapsed, elapsed)
+            usage = LlmUsage(pt, ct, 0, pt + ct, elapsed, elapsed, elapsed, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
         )
     }
 
@@ -782,7 +814,7 @@ class LlmGateway {
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
         return LlmTurnResponse(
             contentSb.toString(), reasonSb.toString(), tcs,
-            usage = LlmUsage(pt, ct, cached, pt + ct, elapsed, elapsed, elapsed)
+            usage = LlmUsage(pt, ct, cached, pt + ct, elapsed, elapsed, elapsed, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
         )
     }
 }

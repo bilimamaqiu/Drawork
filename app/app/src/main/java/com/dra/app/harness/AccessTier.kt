@@ -236,7 +236,8 @@ data class DailyUsageBar(
     val dayKey: String,     // "2026-11-26"
     val label: String,      // "11/26"
     val turns: Int,
-    val activityPct: Int    // normalized 0..100 relative bar height (never exposes raw token counts)
+    val activityPct: Int,   // normalized 0..100 relative bar height
+    val tokens: Int = 0
 )
 
 /**
@@ -326,7 +327,12 @@ object TurnsLedger {
         return out
     }
 
-    fun recordDailyUsage(turnsDelta: Int = 1, weightUnits: Int = 1, nowMs: Long = System.currentTimeMillis()): Unit = synchronized(lock) {
+    fun recordDailyUsage(
+        turnsDelta: Int = 1,
+        weightUnits: Int = 1,
+        tokensDelta: Int = 0,
+        nowMs: Long = System.currentTimeMillis()
+    ): Unit = synchronized(lock) {
         val d = dir ?: return
         val f = File(d, "daily_usage.json")
         val dayKey = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(nowMs))
@@ -334,7 +340,8 @@ object TurnsLedger {
         val existing = (cur[dayKey] as? Map<*, *>).orEmpty()
         val nextTurns = HarnessCore.mapInt(existing, "turns", 0) + turnsDelta.coerceAtLeast(0)
         val nextWeight = HarnessCore.mapInt(existing, "weight", 0) + weightUnits.coerceAtLeast(1)
-        cur[dayKey] = linkedMapOf("turns" to nextTurns, "weight" to nextWeight)
+        val nextTokens = HarnessCore.mapInt(existing, "tokens", 0) + tokensDelta.coerceAtLeast(0)
+        cur[dayKey] = linkedMapOf("turns" to nextTurns, "weight" to nextWeight, "tokens" to nextTokens)
         // Retain latest 21 days only
         val sortedKeys = cur.keys.sorted()
         if (sortedKeys.size > 21) {
@@ -352,8 +359,10 @@ object TurnsLedger {
         val keyFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         val lblFmt = java.text.SimpleDateFormat("MM/dd", java.util.Locale.US)
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMs }
-        val entries = ArrayList<Triple<String, String, Pair<Int, Int>>>(7)
-        var maxWeight = 0
+        data class DayRaw(val dk: String, val lbl: String, val turns: Int, val weight: Int, val tokens: Int)
+        val entries = ArrayList<DayRaw>(7)
+        var maxMetric = 0L
+        var useTokenScale = false
         for (offset in 6 downTo 0) {
             val c = (cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -offset) }
             val dt = c.time
@@ -362,13 +371,19 @@ object TurnsLedger {
             val rec = (rawMap[dk] as? Map<*, *>).orEmpty()
             val turns = HarnessCore.mapInt(rec, "turns", 0)
             val weight = HarnessCore.mapInt(rec, "weight", turns)
-            if (weight > maxWeight) maxWeight = weight
-            entries.add(Triple(dk, lbl, turns to weight))
+            val tokens = HarnessCore.mapInt(rec, "tokens", 0)
+            if (tokens > 0) useTokenScale = true
+            entries.add(DayRaw(dk, lbl, turns, weight, tokens))
         }
-        val denom = maxWeight.coerceAtLeast(1)
-        entries.map { (dk, lbl, tw) ->
-            val pct = if (tw.second <= 0) 0 else ((tw.second * 100.0) / denom).toInt().coerceIn(8, 100)
-            DailyUsageBar(dayKey = dk, label = lbl, turns = tw.first, activityPct = pct)
+        for (e in entries) {
+            val m = if (useTokenScale) e.tokens.toLong().coerceAtLeast(if (e.turns > 0) e.weight.toLong() * 120L else 0L) else e.weight.toLong()
+            if (m > maxMetric) maxMetric = m
+        }
+        val denom = maxMetric.coerceAtLeast(1L)
+        entries.map { e ->
+            val metric = if (useTokenScale) e.tokens.toLong().coerceAtLeast(if (e.turns > 0) e.weight.toLong() * 120L else 0L) else e.weight.toLong()
+            val pct = if (metric <= 0L) 0 else ((metric * 100.0) / denom).toInt().coerceIn(8, 100)
+            DailyUsageBar(dayKey = e.dk, label = e.lbl, turns = e.turns, activityPct = pct, tokens = e.tokens)
         }
     }
 

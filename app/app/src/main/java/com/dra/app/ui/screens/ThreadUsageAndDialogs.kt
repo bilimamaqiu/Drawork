@@ -75,6 +75,7 @@ internal fun SevenDayUsageTrendCard(
 ) {
     val skin = LocalSkin.current
     val totalTurns = bars.sumOf { it.turns }
+    val totalTok7d = bars.sumOf { it.tokens }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -96,6 +97,7 @@ internal fun SevenDayUsageTrendCard(
             )
             Txt(
                 value = if (loading) (if (zh) "同步中…" else "Syncing…")
+                else if (totalTok7d > 0) (if (zh) "共 $totalTurns 轮 · ${ModelCap.formatTok(totalTok7d)}" else "$totalTurns turns · ${ModelCap.formatTok(totalTok7d)}")
                 else if (zh) "共 $totalTurns 轮" else "$totalTurns turns",
                 style = T.micro,
                 color = skin.sub
@@ -180,16 +182,11 @@ internal fun UsageBarStrip(
             }
         }
     }
-    val liveTps = if (live.running && live.streamFirstTokAt > 0L && live.streamEstTokens > 0) {
-        val elapsed = (liveNowMs - live.streamFirstTokAt).coerceAtLeast(180L)
-        (live.streamEstTokens * 1000.0 / elapsed).toInt().coerceIn(1, 999)
+    val liveTps = if (live.running && live.streamEstTokens > 0 && live.streamGenMs >= 120L) {
+        ModelCap.computeGenTps(live.streamEstTokens, live.streamGenMs).toInt()
     } else 0
     val lastOut = if (stats.lastCompletionTokens > 0) stats.lastCompletionTokens else stats.completionTokens
-    val lastTps = when {
-        stats.lastGenMs > 0L && lastOut > 0 -> (lastOut * 1000.0 / stats.lastGenMs).toInt()
-        stats.elapsedMs > 0L && lastOut > 0 -> (lastOut * 1000.0 / stats.elapsedMs).toInt()
-        else -> 0
-    }
+    val lastTps = ModelCap.computeGenTps(lastOut, stats.lastGenMs, stats.elapsedMs).toInt()
     val summary = buildString {
         if (sessSteps > 0) append(if (zh) "$sessSteps 步 · " else "$sessSteps steps · ")
         if (liveTps > 0) {
@@ -398,12 +395,13 @@ internal fun ThreadDialogsHost(
             ((cacheHits * 100.0) / cacheBasePrompt).toInt().coerceIn(0, 100)
         } else 0
         val lastOut = if (sess.stats.lastCompletionTokens > 0) sess.stats.lastCompletionTokens else sess.stats.completionTokens
-        val speedDenomMs = when {
-            sess.stats.lastGenMs > 0L && lastOut > 0 -> sess.stats.lastGenMs
-            sess.stats.elapsedMs > 0L && lastOut > 0 -> sess.stats.elapsedMs
-            else -> 0L
+        val pureTps = ModelCap.computeGenTps(lastOut, sess.stats.lastGenMs, sess.stats.elapsedMs)
+        val speedDenomMs = if (sess.stats.lastGenMs >= 120L) sess.stats.lastGenMs else sess.stats.elapsedMs
+        val usageSourceTag = if (sess.stats.lastUsageReported) {
+            if (zh) "官方 API 精确统计" else "API Usage Reported"
+        } else {
+            if (zh) "本地分词估算" else "Local Token Estimate"
         }
-        val pureTps = if (speedDenomMs > 0L) (lastOut * 1000.0 / speedDenomMs) else 0.0
         AlertDialog(
             onDismissRequest = { onDismissUsageSheet() },
             containerColor = skin.card,
@@ -414,23 +412,26 @@ internal fun ThreadDialogsHost(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Txt(
-                        value = "${tr("model_label")}: ${st.activeModelDisplayLabel()}",
+                        value = "${tr("model_label")}: ${st.activeModelDisplayLabel()} ($usageSourceTag)",
                         style = T.capBold,
                         color = skin.ink
                     )
                     Txt(
                         value = if (zh)
-                            "上轮输入: ${ModelCap.formatTok(sess.stats.promptTokens)} · 上轮输出: ${ModelCap.formatTok(lastOut)} tok"
+                            "当前上下文输入: ${ModelCap.formatTok(sess.stats.promptTokens)} · 上轮输出: ${ModelCap.formatTok(lastOut)} tok"
                         else
-                            "Last Prompt: ${ModelCap.formatTok(sess.stats.promptTokens)} · Output: ${ModelCap.formatTok(lastOut)} tok",
+                            "Context Prompt: ${ModelCap.formatTok(sess.stats.promptTokens)} · Last Output: ${ModelCap.formatTok(lastOut)} tok",
                         style = T.cap,
                         color = skin.sub
                     )
+                    val subNote = if (sess.stats.subagentTokens > 0) {
+                        if (zh) " · 含子代理 ${ModelCap.formatTok(sess.stats.subagentTokens)}" else " · incl. subagents ${ModelCap.formatTok(sess.stats.subagentTokens)}"
+                    } else ""
                     Txt(
                         value = if (zh)
-                            "本会话累计: ${ModelCap.formatTok(sess.stats.totalTokens)} tok · 缓存命中: $cachePct% (${ModelCap.formatTok(cacheHits)})"
+                            "全会话累计: ${ModelCap.formatTok(sess.stats.totalTokens)} tok (输入 ${ModelCap.formatTok(sess.stats.totalPromptTokens)} + 输出 ${ModelCap.formatTok(sess.stats.completionTokens)}$subNote) · 缓存命中: $cachePct% (${ModelCap.formatTok(cacheHits)})"
                         else
-                            "Session Total: ${ModelCap.formatTok(sess.stats.totalTokens)} tok · Cache hit: $cachePct% (${ModelCap.formatTok(cacheHits)})",
+                            "Session Total: ${ModelCap.formatTok(sess.stats.totalTokens)} tok (in ${ModelCap.formatTok(sess.stats.totalPromptTokens)} + out ${ModelCap.formatTok(sess.stats.completionTokens)}$subNote) · Cache hit: $cachePct% (${ModelCap.formatTok(cacheHits)})",
                         style = T.cap,
                         color = skin.sub
                     )

@@ -85,6 +85,7 @@ class UpdateAndQuotaController(
         val dayFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
         val turnsByDay = HashMap<String, Int>()
         val weightByDay = HashMap<String, Int>()
+        val tokensByDay = HashMap<String, Int>()
         for (s in sessions) {
             for (m in s.messages) {
                 if (m.role != "assistant" || m.ts <= 0L) continue
@@ -92,21 +93,30 @@ class UpdateAndQuotaController(
                 turnsByDay[dk] = (turnsByDay[dk] ?: 0) + 1
                 val w = (1 + m.steps.size + (m.content.length / 600)).coerceIn(1, 16)
                 weightByDay[dk] = (weightByDay[dk] ?: 0) + w
+                val estMsgTok = com.dra.app.harness.LlmGateway.estimateTokens(m.content) + com.dra.app.harness.LlmGateway.estimateTokens(m.reasoning)
+                tokensByDay[dk] = (tokensByDay[dk] ?: 0) + estMsgTok
             }
         }
         val combined = baseBars.map { b ->
             val t = maxOf(b.turns, turnsByDay[b.dayKey] ?: 0)
+            val tok = maxOf(b.tokens, tokensByDay[b.dayKey] ?: 0)
             val w = maxOf(if (b.activityPct > 0) b.turns.coerceAtLeast(1) * 2 else 0, weightByDay[b.dayKey] ?: 0)
-            Triple(b, t, w)
+            listOf(b, t, w, tok)
         }
-        val maxW = combined.maxOfOrNull { it.third }?.coerceAtLeast(1) ?: 1
-        return combined.map { (b, t, w) ->
+        val useTok = combined.any { (it[3] as Int) > 0 }
+        val maxMetric = combined.maxOfOrNull { row ->
+            val t = row[1] as Int; val w = row[2] as Int; val tok = row[3] as Int
+            if (useTok) tok.toLong().coerceAtLeast(if (t > 0) w.toLong() * 120L else 0L) else w.toLong()
+        }?.coerceAtLeast(1L) ?: 1L
+        return combined.map { row ->
+            val b = row[0] as DailyUsageBar; val t = row[1] as Int; val w = row[2] as Int; val tok = row[3] as Int
+            val metric = if (useTok) tok.toLong().coerceAtLeast(if (t > 0) w.toLong() * 120L else 0L) else w.toLong()
             val pct = when {
-                w > 0 -> ((w * 100.0) / maxW).toInt().coerceIn(12, 100)
+                metric > 0L -> ((metric * 100.0) / maxMetric).toInt().coerceIn(12, 100)
                 t > 0 -> 15
                 else -> 0
             }
-            b.copy(turns = t, activityPct = maxOf(b.activityPct, pct))
+            b.copy(turns = t, activityPct = maxOf(b.activityPct, pct), tokens = tok)
         }
     }
 

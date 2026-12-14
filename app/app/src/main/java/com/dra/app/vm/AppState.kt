@@ -89,7 +89,8 @@ data class SessionLiveState(
     val missingPermission: String? = null,
     val pendingSteers: List<String> = emptyList(),
     val streamFirstTokAt: Long = 0L,
-    val streamEstTokens: Int = 0
+    val streamEstTokens: Int = 0,
+    val streamGenMs: Long = 0L
 )
 
 data class MarketInstallState(
