@@ -633,4 +633,79 @@ class RuntimesGitAndDocsTest {
         assertEquals("Drawork-0.2.3-x86_64-stable.apk", resSame.preferredAsset?.name)
     }
 
+    @Test
+    fun appUpdateEngine_extractsLocalizedNotesAndParsesUpdateJsonManifestFallback() {
+        val bilingualBody = """
+            ## Drawork v0.2.5
+
+            ### English Changelog
+            - Added **KernelTask** recovery and `SandboxPolicy`.
+
+            ### 中文更新日志
+            - 新增 **KernelTask** 恢复与 `SandboxPolicy` 沙箱。
+
+            ### Downloads & Integrity
+            - `Drawork-0.2.5-arm64-stable.apk`
+        """.trimIndent()
+
+        val enNotes = AppUpdateEngine.extractLocalizedNotes(bilingualBody, zh = false)
+        assertTrue(enNotes.contains("KernelTask recovery"))
+        assertFalse(enNotes.contains("新增"))
+        assertFalse(enNotes.contains("Drawork-0.2.5-arm64-stable.apk"))
+
+        val zhNotes = AppUpdateEngine.extractLocalizedNotes(bilingualBody, zh = true)
+        assertTrue(zhNotes.contains("新增 KernelTask 恢复"))
+        assertFalse(zhNotes.contains("recovery and"))
+
+        val manifestJson = """
+            {
+              "schema": 2,
+              "version": "0.2.5",
+              "tag": "v0.2.5",
+              "title": "Drawork v0.2.5",
+              "publishedAt": "2026-12-14T10:00:00Z",
+              "page": "https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.5",
+              "notesEn": "- Persistent KernelTask state machine",
+              "notesZh": "- 持久化 KernelTask 状态机",
+              "recent": [
+                {
+                  "version": "0.2.5",
+                  "tag": "v0.2.5",
+                  "date": "2026-12-14",
+                  "notesEn": "- Persistent KernelTask state machine",
+                  "notesZh": "- 持久化 KernelTask 状态机"
+                }
+              ],
+              "assets": {
+                "arm64-v8a": {
+                  "name": "Drawork-0.2.5-arm64-stable.apk",
+                  "size": 100000000,
+                  "sha256": "deadbeef00000000111111112222222233333333444444445555555566666666"
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsedManifest = AppUpdateEngine.parseUpdateJsonManifest(
+            jsonStr = manifestJson,
+            currentVersion = "0.2.4",
+            abi = "arm64-v8a"
+        )
+        assertTrue(parsedManifest.hasUpdate)
+        assertEquals("Drawork-0.2.5-arm64-stable.apk", parsedManifest.preferredAsset?.name)
+        assertEquals(
+            "deadbeef00000000111111112222222233333333444444445555555566666666",
+            parsedManifest.preferredSha256
+        )
+        assertTrue(
+            AppUpdateEngine.extractLocalizedNotes(parsedManifest.recentReleases.first().body, zh = false)
+                .contains("Persistent KernelTask state machine")
+        )
+        assertTrue(
+            AppUpdateEngine.extractLocalizedNotes(parsedManifest.recentReleases.first().body, zh = true)
+                .contains("持久化 KernelTask 状态机")
+        )
+        assertTrue(AppUpdateEngine.bundledFallbackReleases().size >= 3)
+    }
+
 }

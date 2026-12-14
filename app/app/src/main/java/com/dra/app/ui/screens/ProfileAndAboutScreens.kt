@@ -446,6 +446,9 @@ internal fun AppUpdateDialog(st: AppState) {
                     }
                 }
 
+                val releasesToShow = (res?.recentReleases ?: emptyList())
+                    .ifEmpty { AppUpdateEngine.bundledFallbackReleases() }
+                    .take(3)
                 if (st.updateChecking) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -459,17 +462,18 @@ internal fun AppUpdateDialog(st: AppState) {
                             color = skin.sub
                         )
                     }
-                } else if (res != null && res.error.isNotBlank()) {
-                    QuoteCard {
-                        Txt(
-                            value = if (zh) "检测失败：${res.error}\n若国内网络直连 GitHub 超时，可在设置中开启代理或点击下方打开网页。"
-                            else "Check failed: ${res.error}\nVerify network or open GitHub Releases directly.",
-                            style = T.cap,
-                            color = skin.bad
-                        )
+                } else {
+                    if (res != null && res.error.isNotBlank()) {
+                        QuoteCard {
+                            Txt(
+                                value = if (zh) "检测失败：${res.error}\n已展示本地内置最近发行日志；可在设置中开启代理或点击下方打开网页。"
+                                else "Check failed: ${res.error}\nShowing bundled changelog history; verify proxy or open GitHub Releases.",
+                                style = T.cap,
+                                color = skin.bad
+                            )
+                        }
                     }
-                } else if (res != null && latest != null) {
-                    if (prefAsset != null) {
+                    if (res != null && latest != null && res.error.isBlank() && prefAsset != null) {
                         val sizeMb = String.format("%.1f MB", prefAsset.sizeBytes / (1024.0 * 1024.0))
                         Box(
                             modifier = Modifier
@@ -506,11 +510,11 @@ internal fun AppUpdateDialog(st: AppState) {
                     }
 
                     Txt(
-                        value = if (zh) "发行日志（最近 ${res.recentReleases.take(3).size} 个版本）" else "Release Notes (Latest ${res.recentReleases.take(3).size})",
+                        value = if (zh) "发行日志（最近 ${releasesToShow.size} 个版本）" else "Release Notes (Latest ${releasesToShow.size})",
                         style = T.capBold,
                         color = skin.ink
                     )
-                    res.recentReleases.take(3).forEach { rel ->
+                    releasesToShow.forEach { rel ->
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -525,11 +529,7 @@ internal fun AppUpdateDialog(st: AppState) {
                                         Txt(value = rel.publishedAt, style = T.micro, color = skin.sub)
                                     }
                                 }
-                                val cleanBody = rel.body
-                                    .replace(Regex("(?m)^#{1,4}\\s+"), "")
-                                    .replace("**", "")
-                                    .replace("`", "")
-                                    .trim()
+                                val cleanBody = AppUpdateEngine.extractLocalizedNotes(rel.body, zh)
                                 Txt(
                                     value = cleanBody.ifBlank { if (zh) "无详细变更说明" else "No changelog provided." },
                                     style = T.micro,

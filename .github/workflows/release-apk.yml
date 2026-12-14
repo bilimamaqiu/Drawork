@@ -122,14 +122,64 @@ jobs:
 
           (cd dist && sha256sum "$ARM_APK" "$X86_APK" "$UNI_APK" > SHA256SUMS)
 
-          python3 - <<PY
-          import hashlib, json, os, datetime
-          ver = "${VER}"
-          repo = "${REPO}"
+          export VER ARM_APK X86_APK UNI_APK CERT_SHA256 REPO
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, re
+
+          def parse_changelog_sections(path):
+              if not os.path.exists(path):
+                  return []
+              text = open(path, "r", encoding="utf-8").read()
+              pat = re.compile(r"^##\s+\[([^\]]+)\](?:\s*-\s*(\S+))?\s*$", re.MULTILINE)
+              matches = list(pat.finditer(text))
+              out = []
+              for i, m in enumerate(matches):
+                  start = m.end()
+                  end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+                  body = text[start:end].strip()
+                  body = re.sub(r"\n---\s*$", "", body).strip()
+                  out.append({
+                      "version": m.group(1).strip(),
+                      "date": (m.group(2) or "").strip(),
+                      "body": body,
+                  })
+              return out
+
+          def find_note(sections, target_ver):
+              core = target_ver.split("-", 1)[0].strip()
+              for s in sections:
+                  if s["version"] == target_ver or s["version"] == core:
+                      return s["body"]
+              return ""
+
+          ver = os.environ["VER"]
+          repo = os.environ["REPO"]
+          en_sections = parse_changelog_sections("CHANGELOG.md")
+          zh_sections = parse_changelog_sections("CHANGELOG_ZH.md")
+          notes_en = find_note(en_sections, ver) or (
+              f"- Signed release APK (`arm64-v8a`, `x86_64`, `universal`) with `SHA256SUMS` verification."
+          )
+          notes_zh = find_note(zh_sections, ver) or (
+              f"- 正式证书签名发布版（`arm64-v8a` / `x86_64` / `universal`），附带 `SHA256SUMS` 校验。"
+          )
+          zh_by_ver = {s["version"]: s for s in zh_sections}
+          recent = []
+          for idx, s in enumerate(en_sections[:3]):
+              z = zh_by_ver.get(s["version"], {})
+              v = s["version"]
+              d = s["date"]
+              recent.append({
+                  "version": v,
+                  "tag": f"v{v}",
+                  "date": d,
+                  "notesEn": s["body"],
+                  "notesZh": z.get("body", ""),
+              })
+
           entries = [
-              ("arm64-v8a", "${ARM_APK}", ["arm64-v8a"]),
-              ("x86_64", "${X86_APK}", ["x86_64"]),
-              ("universal", "${UNI_APK}", ["arm64-v8a", "x86_64"]),
+              ("arm64-v8a", os.environ["ARM_APK"], ["arm64-v8a"]),
+              ("x86_64", os.environ["X86_APK"], ["x86_64"]),
+              ("universal", os.environ["UNI_APK"], ["arm64-v8a", "x86_64"]),
           ]
           assets = {}
           for key, name, abis in entries:
@@ -147,7 +197,10 @@ jobs:
               "title": f"Drawork v{ver}",
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "page": f"https://github.com/{repo}/releases/tag/v{ver}",
-              "certSha256": "${CERT_SHA256}",
+              "certSha256": os.environ.get("CERT_SHA256", ""),
+              "notesEn": notes_en,
+              "notesZh": notes_zh,
+              "recent": recent,
               "assets": assets,
           }
           with open("dist/update.json", "w", encoding="utf-8") as f:
@@ -180,20 +233,27 @@ jobs:
         run: |
           set -euo pipefail
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          cat > "$NOTES_FILE" <<EOF
-          ## Drawork v${VER}
-
-          ### English Release Notes
-          - **Recommended Phone Download**: \`${ARM_APK}\` (\`arm64-v8a\`, full CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX included).
-          - **Emulator / WSA Download**: \`${X86_APK}\` (\`x86_64\`) or \`${UNI_APK}\` (universal fallback).
-          - **Security & Trust**: Formally signed release APK (\`cert SHA-256: ${CERT}\`), \`AndroidKeyStore (AES-256-GCM)\` BYOK vault, notifications-only startup permissions with pre-request rationales, irreversible action + untrusted source taint guard, and verified binary provenance (\`BINARY_PROVENANCE.md\`).
-          - **Verify Integrity**: Check \`SHA256SUMS\` before installing.
-
-          ### 中文说明
-          - **真机推荐下载**：\`${ARM_APK}\`（\`arm64-v8a\`，保留完整 CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX 本地内核与工具环境）。
-          - **模拟器 / 通用包**：\`${X86_APK}\`（\`x86_64\`）或 \`${UNI_APK}\`（双架构通用包）。
-          - **安全与体验**：正式证书签名发版（证书 SHA-256：\`${CERT}\`）、原生 \`AndroidKeyStore\` 加密存储、首次启动仅通知权限+敏感权限前先弹说明、不可逆动作与外源输入防注入硬闸、内置演示预览与脱敏 GitHub 反馈闭环。
-          EOF
+          python3 - <<'PY' > "$NOTES_FILE"
+          import json, os
+          m = json.load(open("dist/update.json", "r", encoding="utf-8"))
+          ver = os.environ["VER"]
+          arm = os.environ["ARM_APK"]
+          x86 = os.environ["X86_APK"]
+          uni = os.environ["UNI_APK"]
+          cert = os.environ.get("CERT", "")
+          notes_en = m.get("notesEn", "").strip()
+          notes_zh = m.get("notesZh", "").strip()
+          print(f"## Drawork v{ver}\n")
+          print("### English Changelog")
+          print(notes_en)
+          print("\n### 中文更新日志")
+          print(notes_zh)
+          print("\n### Downloads & Integrity")
+          print(f"- **Recommended Phone (`arm64-v8a`)**: `{arm}` (CPython 3.13 + Node.js 26 + Eclipse JGit + Sherpa-ONNX)")
+          print(f"- **Emulator / WSA (`x86_64`)**: `{x86}` or `{uni}` (universal)")
+          print(f"- **Signing Cert SHA-256**: `{cert}`")
+          print("- **Verification**: Verify against `SHA256SUMS` or `BINARY_PROVENANCE.md` before installing.")
+          PY
 
           IS_PRE=""
           if [[ "$VER" == *-* ]]; then
