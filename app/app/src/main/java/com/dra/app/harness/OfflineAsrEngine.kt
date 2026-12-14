@@ -340,7 +340,7 @@ class OfflineAsrEngine(private val ctx: Context) {
             var redirects = 0
             while (redirects < 6) {
                 conn?.disconnect()
-                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                val c = PhoneHttp.openConnection(currentUrl).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 18_000
                     readTimeout = 30_000

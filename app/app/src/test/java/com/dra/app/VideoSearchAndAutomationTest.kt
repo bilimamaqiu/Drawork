@@ -409,4 +409,65 @@ class VideoSearchAndAutomationTest {
         assertTrue(MessageSoundEngine.shouldPlayInAppAudio(soundEnabled = true, notifPosted = true, channelSoundReady = false))
     }
 
+    @Test
+    fun phoneHttp_detectsSystemProxyVpnAndOverseasDomains() {
+        val prevCfg = PhoneHttp.proxyConfigProvider
+        val prevSys = PhoneHttp.systemProxyResolver
+        val prevVpn = PhoneHttp.vpnStateResolver
+        val prevProbe = PhoneHttp.localPortProbe
+        try {
+            PhoneHttp.localPortProbe = { _, _, _ -> false }
+            // Overseas domain coverage vs mainland & LAN direct bypass
+            assertTrue(PhoneHttp.isOverseasUrl("https://api.github.com/repos/bilimamaqiu/Drawork/releases"))
+            assertTrue(PhoneHttp.isOverseasUrl("https://huggingface.co/csukuangfj/sherpa-onnx"))
+            assertTrue(PhoneHttp.isOverseasUrl("https://api.openai.com/v1/chat/completions"))
+            assertTrue(PhoneHttp.isOverseasUrl("https://generativelanguage.googleapis.com/v1beta/openai"))
+            assertTrue(PhoneHttp.isOverseasUrl("https://arxiv.org/abs/2501.00001"))
+            assertTrue(PhoneHttp.isOverseasUrl("https://html.duckduckgo.com/html/?q=drawork"))
+
+            assertFalse(PhoneHttp.isOverseasUrl("https://hf-mirror.com/model"))
+            assertFalse(PhoneHttp.isOverseasUrl("https://cn.bing.com/search?q=drawork"))
+            assertFalse(PhoneHttp.isOverseasUrl("https://api.deepseek.com/v1/chat/completions"))
+            assertFalse(PhoneHttp.isOverseasUrl("http://127.0.0.1:11434/v1/chat/completions"))
+            assertFalse(PhoneHttp.isOverseasUrl("http://192.168.1.50:1234/v1/models"))
+
+            // System proxy resolver takes priority in auto mode
+            PhoneHttp.proxyConfigProvider = { PhoneProxyConfig(mode = "auto") }
+            PhoneHttp.systemProxyResolver = { _ ->
+                java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("10.0.2.2", 7890)) to "10.0.2.2:7890 (System)"
+            }
+            PhoneHttp.vpnStateResolver = { false }
+            PhoneHttp.invalidateProxyCache()
+
+            val resolved = PhoneHttp.resolveProxyConfig("https://github.com")
+            assertNotNull(resolved)
+            assertEquals("10.0.2.2:7890 (System)", resolved!!.second)
+            assertTrue(PhoneHttp.hasOverseasRouting())
+
+            // Direct mode ignores system proxy
+            PhoneHttp.proxyConfigProvider = { PhoneProxyConfig(mode = "direct") }
+            assertNull(PhoneHttp.resolveProxyConfig("https://github.com"))
+
+            // Android VPN TUN mode sets label & enables overseas search routing without localhost proxy
+            PhoneHttp.proxyConfigProvider = { PhoneProxyConfig(mode = "auto") }
+            PhoneHttp.systemProxyResolver = { null }
+            PhoneHttp.vpnStateResolver = { true }
+            PhoneHttp.invalidateProxyCache()
+            assertTrue(PhoneHttp.hasOverseasRouting())
+            assertEquals("Android VPN", PhoneHttp.detectedProxyLabel())
+
+            // Localhost port probe discovers HTTP or SOCKS5 proxy when system proxy absent
+            PhoneHttp.vpnStateResolver = { false }
+            PhoneHttp.localPortProbe = { host, port, _ -> host == "127.0.0.1" && port == 7897 }
+            PhoneHttp.invalidateProxyCache()
+            assertEquals("127.0.0.1:7897", PhoneHttp.detectedProxyLabel())
+        } finally {
+            PhoneHttp.proxyConfigProvider = prevCfg
+            PhoneHttp.systemProxyResolver = prevSys
+            PhoneHttp.vpnStateResolver = prevVpn
+            PhoneHttp.localPortProbe = prevProbe
+            PhoneHttp.invalidateProxyCache()
+        }
+    }
+
 }

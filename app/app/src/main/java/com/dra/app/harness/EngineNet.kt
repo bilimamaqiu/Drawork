@@ -42,7 +42,7 @@ class EngineNet(
             val parser: (String, Int) -> List<SearchHit>
         )
 
-        val hasProxy = PhoneHttp.resolveProxyConfig() != null
+        val hasProxy = PhoneHttp.hasOverseasRouting()
         val specs = buildList {
             // Domestic + global-via-cn.bing.com work directly in mainland China without VPN
             add(

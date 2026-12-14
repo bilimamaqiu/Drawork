@@ -309,7 +309,7 @@ class LlmGateway {
         val stalledByWatchdog = java.util.concurrent.atomic.AtomicBoolean(false)
         val cKey = cancelKey.ifBlank { "default" }
         return try {
-            conn = URL(url).openConnection() as HttpURLConnection
+            conn = PhoneHttp.openConnection(url)
             val activeConn = conn
             activeConns[cKey] = activeConn
             activeConn.requestMethod = "POST"

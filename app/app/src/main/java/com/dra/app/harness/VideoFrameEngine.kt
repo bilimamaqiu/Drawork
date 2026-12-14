@@ -380,7 +380,7 @@ class VideoFrameEngine(
             var redirects = 0
             while (redirects < 5) {
                 val u = URL(current)
-                conn = (u.openConnection() as HttpURLConnection).apply {
+                conn = PhoneHttp.openConnection(current).apply {
                     connectTimeout = 12_000
                     readTimeout = 25_000
                     instanceFollowRedirects = false

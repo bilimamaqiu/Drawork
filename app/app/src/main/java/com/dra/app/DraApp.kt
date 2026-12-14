@@ -92,6 +92,7 @@ class DraApp : Application() {
         kernelTasks = KernelTaskStore(this)
         kernelTasks.markInterruptedOnColdBoot()
         artifacts = WorkspaceArtifactEngine(this)
+        PhoneHttp.bindContext(this)
         PhoneHttp.proxyConfigProvider = {
             val sp = getSharedPreferences("dra_net_proxy", Context.MODE_PRIVATE)
             PhoneProxyConfig(

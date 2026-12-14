@@ -146,7 +146,7 @@ internal fun EngineNet.resolveShortUrlIfNeeded(rawUrl: String): String {
             var current = safeInitial
             repeat(4) {
                 val u = java.net.URL(current)
-                val conn = (u.openConnection() as java.net.HttpURLConnection).apply {
+                val conn = PhoneHttp.openConnection(current).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 6000
                     readTimeout = 6000
