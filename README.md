@@ -103,15 +103,15 @@
 
 ---
 
-## Download & Signature Verification (`v0.2.5`)
+## Download & Signature Verification (`v0.2.6`)
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (keeping the latest 3 signed historical releases: `v0.2.5`, `v0.2.4`, `v0.2.3`, also browsable directly inside **Me -> Check for Updates**):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (keeping the latest 3 signed historical releases: `v0.2.6`, `v0.2.5`, `v0.2.4`, also browsable directly inside **Me -> Check for Updates**):
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.6-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | ~65 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
-| **`Drawork-0.2.6-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~68 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
-| **`Drawork-0.2.6-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | ~154 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
+| **`Drawork-0.2.6-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
+| **`Drawork-0.2.6-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.7 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
+| **`Drawork-0.2.6-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
 
 > [!NOTE]
 > All ABI splits include the **100% full kernel** (CPython 3.13.9, Node.js 26.10.0, JGit, Sherpa-ONNX, 51 tools + Skill SDK + MCP). Verify checksums via [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) and confirm signing certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled prebuilt binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).

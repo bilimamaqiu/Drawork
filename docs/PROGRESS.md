@@ -38,7 +38,7 @@
 ## 3. Release Verification Checklist (Mandatory Before Tagging)
 
 - [x] `scripts/verify-binaries.ps1` confirms `134 / 134` binaries.
-- [x] `:app:testDebugUnitTest`, `:app:assembleDebugAndroidTest`, and live `DraworkSmokeAndroidTest` (`3 / 3`) passed.
-- [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, and `ROADMAP.md`.
-- [ ] Signed APKs (`arm64-v8a`, `x86_64`, `universal`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`v0.2.6`).
-- [ ] Latest **3** releases retained both on GitHub Releases and in `releases/` (`v0.2.6`, `v0.2.5`, `v0.2.4`).
+- [x] `:app:testDebugUnitTest` (`78 / 78` green across all 8 suites on both `zh-CN` & `en-US` locales), CI `:app:lintDebug`, `:app:assembleDebugAndroidTest`, and live `DraworkSmokeAndroidTest` (`3 / 3`) passed.
+- [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, and ALL `.md` files (`README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `ROADMAP.md`, `PROGRESS.md`) audited via `Select-String`.
+- [x] Signed APKs (`arm64-v8a` `64.9 MB` `sha256:cd12e1bb...`, `x86_64` `67.7 MB`, `universal` `153 MB`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`#7`, `v0.2.6`).
+- [x] Latest **3** releases retained both on GitHub Releases and in `releases/` (`v0.2.6`, `v0.2.5`, `v0.2.4`; `v0.2.3` pruned).

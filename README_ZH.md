@@ -103,15 +103,15 @@
 
 ---
 
-## 下载安装与签名校验（`v0.2.5`）
+## 下载安装与签名校验（`v0.2.6`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.5`、`v0.2.4`、`v0.2.3`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读发行日志并跳转下载）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.6`、`v0.2.5`、`v0.2.4`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读发行日志并跳转下载）：
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.6-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | ~65 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
-| **`Drawork-0.2.6-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~68 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
-| **`Drawork-0.2.6-universal-stable.apk`** | 双架构通用回退包 | ~154 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
+| **`Drawork-0.2.6-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
+| **`Drawork-0.2.6-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.7 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
+| **`Drawork-0.2.6-universal-stable.apk`** | 双架构通用回退包 | 153 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
 
 > [!NOTE]
 > 所有分架构包均保留 **100% 完整内核与工具运行时**（CPython 3.13.9、Node.js 26.10.0、JGit、Sherpa-ONNX、51 项本地工具 + Skill SDK + MCP）。安装前可下载 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) 比对哈希，并用 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
