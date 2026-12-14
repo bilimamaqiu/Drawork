@@ -423,17 +423,38 @@ fun AppState.resolveApproval(outcome: ApprovalOutcome, sessionId: String? = null
     gateAudits = TurnsLedger.recentGates(12)
     if (currentRoute is Route.Approval && pendingApproval == null) popBack()
 }
+val AppState.sandboxMode: SandboxMode get() = SandboxMode.fromRaw(tier)
+
+fun AppState.setSandboxMode(mode: SandboxMode) {
+    val mapped = when (mode) {
+        SandboxMode.READ_ONLY -> AccessTier.READ_ONLY
+        SandboxMode.WORKSPACE_WRITE -> AccessTier.GUARDED
+        SandboxMode.FULL_ACCESS -> AccessTier.FREE
+    }
+    setAccessTier(mapped)
+}
+
+fun AppState.refreshSandboxAudits() {
+    sandboxAudits = SandboxPolicy.recentAudits(40)
+}
+
 fun AppState.setAccessTier(newTier: String) {
     val n = AccessTier.normalize(newTier)
     tier = n
     uiPrefs.edit().putString("tier", n).apply()
-    if (n == AccessTier.FREE) {
-        showToast(
-            if (com.dra.app.ui.S.lang(ctx) == "en") {
-                "Full Access enabled (automatic workspace backups & high-risk countdown active)"
-            } else {
-                "已切到自由模式（已启用高危倒计时提示与自动快照备份）"
-            }
+    val en = com.dra.app.ui.S.lang(ctx) == "en"
+    when (n) {
+        AccessTier.READ_ONLY -> showToast(
+            if (en) "Sandbox set to Read-Only (writes, shell & UI actions blocked)"
+            else "沙箱已切换为「只读」（仅允许读取，禁止修改文件与执行脚本）"
+        )
+        AccessTier.FREE -> showToast(
+            if (en) "Sandbox set to Full Access (cross-folder & UI control unlocked with risk backups)"
+            else "沙箱已切换为「完全访问」（已启用自动快照备份与高危硬闸倒计时）"
+        )
+        else -> showToast(
+            if (en) "Sandbox set to Workspace Write (mutations confined to workspace)"
+            else "沙箱已切换为「工作区内可修改」（所有修改与脚本严格限定于当前工作区）"
         )
     }
 }

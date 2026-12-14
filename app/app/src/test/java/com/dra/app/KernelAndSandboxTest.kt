@@ -1,13 +1,23 @@
 package com.dra.app
 
+import com.dra.app.harness.AccessTier
 import com.dra.app.harness.AgentHarness
+import com.dra.app.harness.FileNode
 import com.dra.app.harness.KernelStepSnapshot
 import com.dra.app.harness.KernelTaskState
 import com.dra.app.harness.KernelTaskStore
+import com.dra.app.harness.ResultVerifier
+import com.dra.app.harness.SandboxMode
+import com.dra.app.harness.SandboxPolicy
+import com.dra.app.harness.ToolOutput
 import com.dra.app.vm.AppState
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class KernelAndSandboxTest {
 
@@ -100,5 +110,163 @@ class KernelAndSandboxTest {
         val en = AppState.buildFinalReplyText("", "", AgentHarness.TURN_PAUSED_SENTINEL, wasPaused = false, steps = emptyList(), zh = false)
         assertTrue(zh.contains("暂停"))
         assertTrue(en.contains("paused"))
+    }
+
+    @Test
+    fun sandboxPolicy_threeTierIsolationAndEnvSanitization() {
+        val wsDir = Files.createTempDirectory("dra_sb_ws").toFile()
+        try {
+            // 1. READ_ONLY allows fs.read and blocks write_file / shell / python / UI clicks
+            assertTrue(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.READ_ONLY, "read_file", AccessTier.ACT_FS_READ,
+                    mapOf("path" to "notes.txt"), wsDir
+                ).allowed
+            )
+            assertFalse(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.READ_ONLY, "write_file", AccessTier.ACT_FS_WRITE,
+                    mapOf("path" to "notes.txt", "content" to "x"), wsDir
+                ).allowed
+            )
+            assertFalse(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.READ_ONLY, "shell", AccessTier.ACT_SHELL,
+                    mapOf("command" to "ls"), wsDir
+                ).allowed
+            )
+
+            // 2. WORKSPACE_WRITE allows inside workspace, blocks escapes & private keystores
+            assertTrue(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.WORKSPACE_WRITE, "write_file", AccessTier.ACT_FS_WRITE,
+                    mapOf("path" to "out/report.md", "content" to "ok"), wsDir
+                ).allowed
+            )
+            assertFalse(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.WORKSPACE_WRITE, "read_file", AccessTier.ACT_FS_READ,
+                    mapOf("path" to "../../../../etc/passwd"), wsDir
+                ).allowed
+            )
+            assertFalse(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.WORKSPACE_WRITE, "shell", AccessTier.ACT_SHELL,
+                    mapOf("command" to "cat /sdcard/secret.txt"), wsDir
+                ).allowed
+            )
+
+            // 3. FULL_ACCESS permits /sdcard while STILL blocking private app keystore prefs
+            assertTrue(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.FULL_ACCESS, "shell", AccessTier.ACT_SHELL,
+                    mapOf("command" to "ls /sdcard/Download"), wsDir
+                ).allowed
+            )
+            assertFalse(
+                SandboxPolicy.evaluateToolCall(
+                    SandboxMode.FULL_ACCESS, "read_file", AccessTier.ACT_FS_READ,
+                    mapOf("path" to "/data/data/com.dra.app/shared_prefs/dra_byok.xml"), wsDir
+                ).allowed
+            )
+
+            // 4. Environment sanitization removes sensitive keys/tokens
+            val env = linkedMapOf(
+                "PATH" to "/system/bin",
+                "HOME" to "/data/local/tmp",
+                "OPENAI_API_KEY" to "sk-secret",
+                "DRA_AUTH_TOKEN" to "tok-123",
+                "DB_PASSWORD" to "pwd"
+            )
+            SandboxPolicy.sanitizeEnv(env)
+            assertTrue("PATH" in env && "HOME" in env)
+            assertFalse("OPENAI_API_KEY" in env)
+            assertFalse("DRA_AUTH_TOKEN" in env)
+            assertFalse("DB_PASSWORD" in env)
+
+            // 5. Audit ring buffer stores entries
+            SandboxPolicy.clearAudits()
+            SandboxPolicy.audit("s1", "write_file", SandboxMode.READ_ONLY, false, "a.txt", "blocked")
+            assertEquals(1, SandboxPolicy.recentAudits(10).size)
+        } finally {
+            wsDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun resultVerifier_validatesFilesOoxmlPdfAndRuntimeErrors() {
+        val wsDir = Files.createTempDirectory("dra_rv_ws").toFile()
+        try {
+            val resolver: (String) -> FileNode = { rel -> FileNode(wsDir, rel, "") }
+
+            // Missing file -> FAIL retriable
+            val missing = ResultVerifier.verifyToolExecution(
+                "write_file",
+                mapOf("path" to "missing.txt", "content" to "hi"),
+                ToolOutput(true, "wrote", "ok"),
+                resolver
+            )
+            assertFalse(missing.passed)
+            assertTrue(missing.retriable)
+
+            // Real file -> PASS
+            File(wsDir, "ok.txt").writeText("hello")
+            val validWrite = ResultVerifier.verifyToolExecution(
+                "write_file",
+                mapOf("path" to "ok.txt", "content" to "hello"),
+                ToolOutput(true, "wrote", "ok"),
+                resolver
+            )
+            assertTrue(validWrite.passed)
+
+            // Corrupt PDF -> FAIL; Real PDF header + >=64B -> PASS
+            File(wsDir, "bad.pdf").writeText("not a pdf")
+            assertFalse(
+                ResultVerifier.verifyToolExecution(
+                    "export_file",
+                    mapOf("path" to "bad.pdf"),
+                    ToolOutput(true, "exported", "ok"),
+                    resolver
+                ).passed
+            )
+            File(wsDir, "good.pdf").writeText("%PDF-1.4\n" + "x".repeat(80))
+            assertTrue(
+                ResultVerifier.verifyToolExecution(
+                    "export_file",
+                    mapOf("path" to "good.pdf"),
+                    ToolOutput(true, "exported", "ok"),
+                    resolver
+                ).passed
+            )
+
+            // Valid XLSX zip -> PASS
+            val baos = ByteArrayOutputStream()
+            ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(ZipEntry("[Content_Types].xml"))
+                zos.write("<Types/>".toByteArray())
+                zos.closeEntry()
+            }
+            File(wsDir, "report.xlsx").writeBytes(baos.toByteArray())
+            assertTrue(
+                ResultVerifier.verifyToolExecution(
+                    "export_file",
+                    mapOf("path" to "report.xlsx"),
+                    ToolOutput(true, "exported", "ok"),
+                    resolver
+                ).passed
+            )
+
+            // Uncaught Python traceback in stdout -> FAIL
+            assertFalse(
+                ResultVerifier.verifyToolExecution(
+                    "run_python",
+                    mapOf("code" to "1/0"),
+                    ToolOutput(true, "ran", "Traceback (most recent call last):\nZeroDivisionError: division by zero"),
+                    resolver
+                ).passed
+            )
+        } finally {
+            wsDir.deleteRecursively()
+        }
     }
 }

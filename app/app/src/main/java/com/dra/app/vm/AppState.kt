@@ -374,6 +374,7 @@ class AppState(context: Context) {
     var kbDocs by mutableStateOf(app.memory.allKbDocs())
     var spaces by mutableStateOf(app.spaces.list())
     var gateAudits by mutableStateOf(TurnsLedger.recentGates(12))
+    var sandboxAudits by mutableStateOf(SandboxPolicy.recentAudits(40))
     var avatarMode by mutableStateOf(app.avatarStore.avatarMode())
     var effectiveAvatarMode by mutableStateOf(app.avatarStore.effectiveMode())
     var avatarBitmap by mutableStateOf<Bitmap?>(app.avatarStore.loadCustomBitmap())

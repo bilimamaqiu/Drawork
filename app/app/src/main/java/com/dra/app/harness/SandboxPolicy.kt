@@ -1,0 +1,207 @@
+package com.dra.app.harness
+
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedDeque
+
+enum class SandboxMode(
+    val wireId: String,
+    val labelZh: String,
+    val labelEn: String
+) {
+    READ_ONLY("read_only", "只读", "Read-Only"),
+    WORKSPACE_WRITE("workspace_write", "工作区内可修改", "Workspace Write"),
+    FULL_ACCESS("full_access", "完全访问", "Full Access");
+
+    companion object {
+        fun fromRaw(raw: String?): SandboxMode = when (raw?.trim()?.lowercase()) {
+            "read_only", "readonly", "ro", "strict" -> READ_ONLY
+            "full_access", "full", "free", "auto", "privileged" -> FULL_ACCESS
+            else -> WORKSPACE_WRITE
+        }
+    }
+}
+
+data class SandboxDecision(
+    val allowed: Boolean,
+    val mode: SandboxMode,
+    val reasonZh: String = "",
+    val reasonEn: String = ""
+)
+
+data class SandboxAuditEntry(
+    val id: String,
+    val ts: Long,
+    val sessionId: String,
+    val toolName: String,
+    val mode: SandboxMode,
+    val allowed: Boolean,
+    val target: String,
+    val reason: String
+)
+
+/**
+ * Enforces the 3-tier execution sandbox (`READ_ONLY`, `WORKSPACE_WRITE`, `FULL_ACCESS`):
+ * - Prevents workspace escape and blocks private keystore/prefs paths
+ * - Strips API keys / secret tokens from subprocess environments
+ * - Records live audit entries for the GUI Execution Control Center
+ */
+object SandboxPolicy {
+
+    private val auditRing = ConcurrentLinkedDeque<SandboxAuditEntry>()
+
+    private val PRIVATE_APP_PATTERNS = listOf(
+        "/shared_prefs", "/databases/", "mcp_servers.json", "dra_auth_sec",
+        "dra_e2ee_pair", "dra_byok", "/data/data/com.dra.app", "/data/user/0/com.dra.app"
+    )
+
+    private val EXTERNAL_SYSTEM_PREFIXES = listOf(
+        "/sdcard", "/storage/emulated", "/storage/self", "/system/", "/vendor/", "/proc/sys", "/etc/"
+    )
+
+    private val SENSITIVE_ENV_FRAGMENTS = listOf(
+        "API_KEY", "SECRET", "TOKEN", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL", "COOKIE", "KEYSTORE"
+    )
+
+    private val WRITE_OR_MUTATE_TOOLS = setOf(
+        "write_file", "edit_file", "delete_file", "move_file", "export_file",
+        "git_commit", "run_python", "run_js", "shell",
+        "job_start", "job_kill", "install_tool", "remove_tool",
+        "memory_save", "memory_delete", "schedule_task",
+        "computer_control", "browser_control", "quick_app_action", "desktop_recover"
+    )
+
+    private val EXTERNAL_PATH_ESCAPE_SHELL_RX = Regex(
+        """(?:/sdcard|/storage/emulated|/storage/self|/data/local/tmp|(?:\.\./){2,})""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun audit(
+        sessionId: String,
+        toolName: String,
+        mode: SandboxMode,
+        allowed: Boolean,
+        target: String,
+        reason: String
+    ) {
+        val entry = SandboxAuditEntry(
+            id = "sb_${System.currentTimeMillis()}_${(Math.random() * 900 + 100).toInt()}",
+            ts = System.currentTimeMillis(),
+            sessionId = sessionId,
+            toolName = toolName,
+            mode = mode,
+            allowed = allowed,
+            target = target.take(100),
+            reason = reason.take(180)
+        )
+        auditRing.addFirst(entry)
+        while (auditRing.size > 120) {
+            auditRing.pollLast()
+        }
+    }
+
+    fun recentAudits(limit: Int = 40): List<SandboxAuditEntry> =
+        auditRing.take(limit.coerceIn(1, 120))
+
+    fun clearAudits() {
+        auditRing.clear()
+    }
+
+    /** Strips sensitive credentials from child process environments. */
+    fun sanitizeEnv(env: MutableMap<String, String>) {
+        val keys = env.keys.toList()
+        for (k in keys) {
+            val upper = k.uppercase()
+            if (SENSITIVE_ENV_FRAGMENTS.any { upper.contains(it) }) {
+                env.remove(k)
+            }
+        }
+    }
+
+    fun evaluateToolCall(
+        mode: SandboxMode,
+        toolName: String,
+        act: String,
+        args: Map<String, Any?>,
+        workspaceRoot: File?,
+        isSafWorkspace: Boolean = false
+    ): SandboxDecision {
+        // 1. Always protect internal app private storage & keystores regardless of mode
+        val pathArg = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "target") }
+        val cmdOrCode = listOf(
+            HarnessCore.mapStr(args, "command"),
+            HarnessCore.mapStr(args, "cmd"),
+            HarnessCore.mapStr(args, "code"),
+            pathArg
+        ).joinToString(" ").lowercase()
+
+        for (priv in PRIVATE_APP_PATTERNS) {
+            if (cmdOrCode.contains(priv)) {
+                return SandboxDecision(
+                    allowed = false,
+                    mode = mode,
+                    reasonZh = "沙箱拦截：禁止访问应用私有密钥或内部存储 ($priv)",
+                    reasonEn = "Sandbox blocked: access to private app storage/keystores ($priv) is prohibited."
+                )
+            }
+        }
+
+        // 2. READ_ONLY blocks all mutating, runtime, shell, and UI control tools
+        if (mode == SandboxMode.READ_ONLY) {
+            val isRoControl = AccessTier.isReadOnlyControlCall(toolName, args)
+            val isAllowedRo = toolName in AccessTier.ASK_EXEMPT ||
+                (!isRoControl && act == AccessTier.ACT_FS_READ) ||
+                isRoControl ||
+                toolName in setOf("read_file", "read_table", "list_dir", "search_text", "diff", "git_status", "git_diff", "git_log", "memory_get", "memory_list", "list_scheduled_tasks", "now", "calc", "web_search", "web_fetch", "page_recipes", "tech_hot", "video_fastlook", "video_analyze")
+            if (!isAllowedRo && (toolName in WRITE_OR_MUTATE_TOOLS || act != AccessTier.ACT_FS_READ)) {
+                return SandboxDecision(
+                    allowed = false,
+                    mode = mode,
+                    reasonZh = "当前处于「只读」沙箱模式，已拦截写入或系统执行工具 `$toolName`。",
+                    reasonEn = "Sandbox is in Read-Only mode; mutating/execution tool '$toolName' is blocked."
+                )
+            }
+        }
+
+        // 3. WORKSPACE_WRITE prevents path escapes outside workspace and external raw /sdcard mutation
+        if (mode == SandboxMode.WORKSPACE_WRITE) {
+            if (toolName in setOf("read_file", "write_file", "edit_file", "delete_file", "move_file", "read_table", "export_file", "list_dir") && pathArg.isNotBlank()) {
+                val pLow = pathArg.trim().lowercase()
+                if (!isSafWorkspace && EXTERNAL_SYSTEM_PREFIXES.any { pLow.startsWith(it) }) {
+                    return SandboxDecision(
+                        allowed = false,
+                        mode = mode,
+                        reasonZh = "「工作区内可修改」沙箱限制访问工作区外系统路径 ($pathArg)，如需跨目录操作请切换「完全访问」。",
+                        reasonEn = "Workspace-Write sandbox blocks paths outside active workspace ($pathArg). Switch to Full Access if needed."
+                    )
+                }
+                if (pathArg.contains("..") && workspaceRoot != null && !isSafWorkspace) {
+                    val resolved = runCatching { File(workspaceRoot, pathArg).canonicalPath }.getOrNull().orEmpty()
+                    val rootCanon = runCatching { workspaceRoot.canonicalPath }.getOrNull().orEmpty()
+                    if (resolved.isNotBlank() && rootCanon.isNotBlank() &&
+                        resolved != rootCanon && !resolved.startsWith(rootCanon + File.separator)
+                    ) {
+                        return SandboxDecision(
+                            allowed = false,
+                            mode = mode,
+                            reasonZh = "沙箱拦截越界路径跳转：$pathArg",
+                            reasonEn = "Sandbox blocked directory escape traversal: $pathArg"
+                        )
+                    }
+                }
+            }
+            if (toolName == "shell" || toolName == "job_start") {
+                val rawCmd = HarnessCore.mapStr(args, "command").ifBlank { HarnessCore.mapStr(args, "cmd") }
+                if (EXTERNAL_PATH_ESCAPE_SHELL_RX.containsMatchIn(rawCmd)) {
+                    return SandboxDecision(
+                        allowed = false,
+                        mode = mode,
+                        reasonZh = "「工作区内可修改」沙箱拦截越界 Shell 路径访问，请限定在当前工作区相对路径或切换「完全访问」。",
+                        reasonEn = "Workspace-Write sandbox blocked out-of-workspace shell path access. Use relative paths or Full Access."
+                    )
+                }
+            }
+        }
+
+        return SandboxDecision(allowed = true, mode = mode)
+    }
+}

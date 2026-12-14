@@ -381,6 +381,7 @@ fun AppState.sendMessage(
                         refreshSessions()
                         refreshKernelTasks()
                         gateAudits = TurnsLedger.recentGates(12)
+                        refreshSandboxAudits()
                         fileChanges = app.workspaces.getChanges(activeWorkspace.id)
                         jobs = app.runtimes.listJobs()
                     }

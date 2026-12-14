@@ -7,6 +7,7 @@ import java.io.File
  * internal exempt state tools, pending approval coordination, and audit ledger (`files/turns/`).
  */
 object AccessTier {
+    const val READ_ONLY = "read_only"
     const val GUARDED = "guarded"
     const val FREE = "free"
 
@@ -37,7 +38,8 @@ object AccessTier {
     }
 
     fun normalize(raw: String?): String = when (raw?.trim()?.lowercase()) {
-        FREE, "full", "auto" -> FREE
+        READ_ONLY, "readonly", "ro", "strict" -> READ_ONLY
+        FREE, "full", "full_access", "auto", "privileged" -> FREE
         else -> GUARDED
     }
 
@@ -46,6 +48,7 @@ object AccessTier {
         if (act !in ALL_ACTS) return true
         return when (normalize(tier)) {
             FREE -> false
+            READ_ONLY -> act != ACT_FS_READ
             else -> act == ACT_FS_WRITE || act == ACT_SHELL || act == ACT_SYSTEM
         }
     }

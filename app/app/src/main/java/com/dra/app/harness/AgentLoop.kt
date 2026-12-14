@@ -20,7 +20,8 @@ data class ProcessStep(
     val done: Boolean = true,
     val ok: Boolean = true,
     val ts: Long = System.currentTimeMillis(),
-    val turnId: String = ""
+    val turnId: String = "",
+    val verificationStatus: String = "" // "", "verified", "failed"
 )
 
 data class SessionTodo(
@@ -836,6 +837,32 @@ class AgentHarness(
         val act = if (isMcpDynamic) AccessTier.ACT_SYSTEM else (spec?.act ?: AccessTier.ACT_SYSTEM)
         val tier = cb.currentTier()
         val normTier = AccessTier.normalize(tier)
+        val sandboxMode = SandboxMode.fromRaw(normTier)
+        val wsInfo = ws.activeInfo()
+        val sbDecision = SandboxPolicy.evaluateToolCall(
+            mode = sandboxMode,
+            toolName = name,
+            act = act,
+            args = args,
+            workspaceRoot = runCatching { ws.activeDir() }.getOrNull(),
+            isSafWorkspace = wsInfo.isSaf
+        )
+        val targetArg = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "command").ifBlank { HarnessCore.mapStr(args, "url") } }
+        SandboxPolicy.audit(
+            sessionId = sessionId,
+            toolName = name,
+            mode = sandboxMode,
+            allowed = sbDecision.allowed,
+            target = targetArg,
+            reason = if (sbDecision.allowed) "Allowed (${sandboxMode.wireId})" else if (lang == "en") sbDecision.reasonEn else sbDecision.reasonZh
+        )
+        if (!sbDecision.allowed) {
+            val blockMsg = if (lang == "en") sbDecision.reasonEn else sbDecision.reasonZh
+            val blocked = ToolOutput(false, if (lang == "en") "sandbox blocked ($name)" else "沙箱拦截 ($name)", blockMsg)
+            TurnsLedger.recordGate(name, act, tier, asked = false, ok = false, risk = "sandbox", note = sbDecision.reasonEn)
+            cb.onProcessStep(ProcessStep(stepId, blocked.step, blockMsg.take(180), name, done = true, ok = false, turnId = turnId, verificationStatus = "failed"))
+            return blocked
+        }
         val allowedSet = sessionAllowedTools.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }
         val activeTaint = sessionUntrustedSources[sessionId]
         val riskEval = AccessTier.evaluateRisk(name, act, args, activeTaint)
@@ -908,9 +935,7 @@ class AgentHarness(
             if (res.ok) {
                 AccessTier.untrustedSourceTag(name, args)?.let { tag -> sessionUntrustedSources[sessionId] = tag }
             }
-            TurnsLedger.recordCall(sessionId, name, res.step)
-            cb.onProcessStep(ProcessStep(stepId, res.step, res.body.take(180), name, done = true, ok = res.ok, turnId = turnId))
-            return res
+            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
         }
 
         if (name in setOf("computer_control", "browser_control", "desktop_ground", "desktop_recover", "quick_app_action")) {
@@ -957,9 +982,7 @@ class AgentHarness(
                     cb.onMissingPermission("accessibility")
                 }
             }
-            TurnsLedger.recordCall(sessionId, name, out.step)
-            cb.onProcessStep(ProcessStep(stepId, out.step, out.body.take(180), name, done = true, ok = out.ok, turnId = turnId))
-            return out
+            return finalizeAndVerifyToolOutput(stepId, name, args, out, sessionId, turnId, lang, cb)
         }
 
         val out: ToolOutput = executeBoundedTool(name, scopedWsId, sessionId) {
@@ -1157,15 +1180,52 @@ class AgentHarness(
             }
         }
 
-        val finalOut = if (!out.ok) trySelfHealToolError(name, args, out) else out
+        val selfHealed = if (!out.ok) trySelfHealToolError(name, args, out) else out
 
-        if (finalOut.ok) {
+        if (selfHealed.ok) {
             AccessTier.untrustedSourceTag(name, args)?.let { tag ->
                 sessionUntrustedSources[sessionId] = tag
             }
         }
+        return finalizeAndVerifyToolOutput(stepId, name, args, selfHealed, sessionId, turnId, lang, cb)
+    }
+
+    private fun finalizeAndVerifyToolOutput(
+        stepId: String,
+        name: String,
+        args: Map<String, Any?>,
+        rawOut: ToolOutput,
+        sessionId: String,
+        turnId: String,
+        lang: String,
+        cb: HarnessCallbacks
+    ): ToolOutput {
+        val ver = ResultVerifier.verifyToolExecution(name, args, rawOut, ws)
+        val vStatus = if (ver.passed) "verified" else "failed"
+        val finalOut = if (!ver.passed && rawOut.ok) {
+            val vMsg = ver.message(lang)
+            ToolOutput(
+                ok = false,
+                step = if (lang == "en") "verify failed ($name)" else "校验未通过 ($name)",
+                body = "${rawOut.body}\n\n[ResultVerifier FAILED (${ver.code})]: $vMsg",
+                meta = rawOut.meta + mapOf("verification_status" to vStatus, "verification_code" to ver.code, "verification_retriable" to ver.retriable)
+            )
+        } else {
+            rawOut.copy(meta = rawOut.meta + mapOf("verification_status" to vStatus, "verification_code" to ver.code))
+        }
         TurnsLedger.recordCall(sessionId, name, finalOut.step)
-        cb.onProcessStep(ProcessStep(stepId, finalOut.step, finalOut.body.take(180), name, done = true, ok = finalOut.ok, turnId = turnId))
+        cb.onProcessStep(
+            ProcessStep(
+                id = stepId,
+                title = finalOut.step,
+                detail = finalOut.body.take(180),
+                toolName = name,
+                done = true,
+                ok = finalOut.ok,
+                turnId = turnId,
+                verificationStatus = vStatus
+            )
+        )
         return finalOut
     }
 

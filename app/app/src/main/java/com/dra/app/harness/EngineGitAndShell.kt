@@ -472,6 +472,7 @@ internal object EngineGitShell {
                 val pb = ProcessBuilder("/system/bin/sh", "-c", cmd).apply {
                     directory(dir)
                     redirectErrorStream(true)
+                    SandboxPolicy.sanitizeEnv(environment())
                 }
                 val p = pb.start()
                 runCatching { p.outputStream.close() }
