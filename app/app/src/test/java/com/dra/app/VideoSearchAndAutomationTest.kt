@@ -343,7 +343,7 @@ class VideoSearchAndAutomationTest {
         assertTrue(VoiceAudioCodec.voiceBubbleWidthDp(15) > VoiceAudioCodec.voiceBubbleWidthDp(3))
         assertEquals(264f, VoiceAudioCodec.voiceBubbleWidthDp(60), 0.1f)
 
-        // 5. SessionEntry.lastLine formats voice messages cleanly
+        // 5. SessionEntry.lastLine formats voice messages cleanly in both ZH and EN locales
         val voiceMsg = com.dra.app.data.local.ChatMessage(
             id = "mv_1",
             role = "user",
@@ -354,10 +354,20 @@ class VideoSearchAndAutomationTest {
             audioStatus = "ready"
         )
         val s1 = com.dra.app.data.local.SessionEntry("s1", "测试", messages = listOf(voiceMsg))
-        assertTrue(voiceMsg.isVoiceMessage)
-        assertEquals("[语音 5″] 你好世界", s1.lastLine)
         val s2 = com.dra.app.data.local.SessionEntry("s2", "测试", messages = listOf(voiceMsg.copy(audioTranscript = "")))
-        assertEquals("[语音消息 5″]", s2.lastLine)
+        assertTrue(voiceMsg.isVoiceMessage)
+        val prevLocale = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.SIMPLIFIED_CHINESE)
+            assertEquals("[语音 5″] 你好世界", s1.lastLine)
+            assertEquals("[语音消息 5″]", s2.lastLine)
+
+            java.util.Locale.setDefault(java.util.Locale.US)
+            assertEquals("[Voice 5s] 你好世界", s1.lastLine)
+            assertEquals("[Voice message 5s]", s2.lastLine)
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+        }
     }
 
     @Test
