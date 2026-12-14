@@ -105,16 +105,33 @@ class AgentHarness(
     val videoFrames: VideoFrameEngine? = null,
     val globalKernel: GlobalKernelConfig? = null,
     val scheduler: AutomationScheduler? = null,
-    val appCtx: android.content.Context? = null
+    val appCtx: android.content.Context? = null,
+    val tasks: KernelTaskStore? = null
 ) {
+    companion object {
+        const val TURN_PAUSED_SENTINEL = "__DRA_TASK_PAUSED__"
+    }
+
     private val abortedSessions = ConcurrentHashMap<String, Boolean>()
     private val abortedSubagents = ConcurrentHashMap<String, Boolean>()
+    private val pauseRequestedSessions = ConcurrentHashMap<String, Boolean>()
+    private val activeSessionTaskIds = ConcurrentHashMap<String, String>()
     private val steeringQueues = ConcurrentHashMap<String, java.util.concurrent.ConcurrentLinkedQueue<String>>()
     private val subagents = ConcurrentHashMap<String, SubagentRecord>()
     private val subSeq = AtomicInteger(1)
     private val sessionAllowedTools = ConcurrentHashMap<String, MutableSet<String>>()
     private val sessionUntrustedSources = ConcurrentHashMap<String, String>()
     private val approvalLock = Any()
+
+    fun requestPause(sessionId: String) {
+        if (sessionId.isNotBlank()) pauseRequestedSessions[sessionId] = true
+    }
+
+    fun isPauseRequested(sessionId: String): Boolean = pauseRequestedSessions[sessionId] == true
+
+    fun clearPause(sessionId: String) {
+        pauseRequestedSessions.remove(sessionId)
+    }
 
     fun steerSession(sessionId: String, instruction: String): Boolean {
         val clean = instruction.trim()
@@ -202,12 +219,17 @@ class AgentHarness(
         goalMode: Boolean = false,
         turnId: String = "",
         sessionFactLedger: String = "",
-        contextCharBudget: Int = 36_000
+        contextCharBudget: Int = 36_000,
+        taskId: String = "",
+        resumeFromTask: KernelTask? = null
     ): LlmTurnResponse {
         val targetWs = workspaceId.ifBlank { ws.activeWorkspaceId() }
-        val resolvedTurnId = turnId.ifBlank { "turn_${System.currentTimeMillis()}" }
+        val resolvedTurnId = turnId.ifBlank { resumeFromTask?.turnId?.ifBlank { null } ?: "turn_${System.currentTimeMillis()}" }
         return ws.withScope(targetWs, sessionId) {
-            runTurnScoped(endpoint, history, lang, cb, sessionId, targetWs, goalMode, resolvedTurnId, sessionFactLedger, contextCharBudget)
+            runTurnScoped(
+                endpoint, history, lang, cb, sessionId, targetWs, goalMode,
+                resolvedTurnId, sessionFactLedger, contextCharBudget, taskId, resumeFromTask
+            )
         }
     }
 
@@ -221,9 +243,17 @@ class AgentHarness(
         goalMode: Boolean = false,
         turnId: String = "",
         sessionFactLedger: String = "",
-        contextCharBudget: Int = 36_000
+        contextCharBudget: Int = 36_000,
+        taskId: String = "",
+        resumeFromTask: KernelTask? = null
     ): LlmTurnResponse {
         resetAbort(sessionId)
+        clearPause(sessionId)
+        val effectiveTaskId = taskId.ifBlank { resumeFromTask?.id.orEmpty() }
+        if (effectiveTaskId.isNotBlank()) {
+            activeSessionTaskIds[sessionId] = effectiveTaskId
+            tasks?.transition(effectiveTaskId, KernelTaskState.RUNNING)
+        }
         val mcpTools = mcp.activeTools()
         val schemas = ToolsCatalog.toOpenAiSchemas(cb.isDesktopPaired(), mcpTools)
         val compactedHistory = ContextCompactor.compactHistoryMessages(history, maxCharsBudget = contextCharBudget)
@@ -294,11 +324,25 @@ class AgentHarness(
 
         val convo = ArrayList<Map<String, Any?>>()
         convo.add(mapOf("role" to "system", "content" to sysPrompt))
-        convo.addAll(compactedHistory)
+        val resumedMsgs = resumeFromTask?.let { KernelTaskStore.decodeConvoSnapshot(it) }.orEmpty()
+        if (resumedMsgs.isNotEmpty()) {
+            convo.addAll(resumedMsgs)
+            val resumeHint = if (lang == "en") {
+                "[Kernel Task Resume] Resuming paused/interrupted task from step ${resumeFromTask?.currentRound ?: 0}. Continue directly from the previous state without repeating already completed steps."
+            } else {
+                "[内核恢复续跑] 从第 ${resumeFromTask?.currentRound ?: 0} 步检查点恢复任务，请直接衔接已有进度继续执行，无需重复已完成的步骤。"
+            }
+            if (resumedMsgs.lastOrNull()?.get("role") == "assistant") {
+                convo.add(mapOf("role" to "user", "content" to resumeHint))
+            }
+        } else {
+            convo.addAll(compactedHistory)
+        }
 
-        var round = 0
-        val finalContent = StringBuilder()
-        val finalReasoning = StringBuilder()
+        var round = resumeFromTask?.currentRound ?: 0
+        val finalContent = StringBuilder(resumeFromTask?.partialContent.orEmpty())
+        val finalReasoning = StringBuilder(resumeFromTask?.partialReasoning.orEmpty())
+        var stepSeq = resumeFromTask?.steps?.size ?: 0
         var consecutiveErrors = 0
         var roundTransientRetries = 0
         var emptyRecoveryCount = 0
@@ -334,8 +378,52 @@ class AgentHarness(
             genMs = sumGenMs.coerceAtLeast(if (sumCompTok > 0) 1L else 0L)
         )
 
+        fun checkpointTask(
+            stateOverride: KernelTaskState? = null,
+            addedSteps: List<KernelStepSnapshot> = emptyList(),
+            err: String? = null
+        ) {
+            if (effectiveTaskId.isBlank()) return
+            tasks?.checkpointTurnState(
+                taskId = effectiveTaskId,
+                round = round,
+                convoMessages = convo,
+                partialContent = finalContent.toString(),
+                partialReasoning = finalReasoning.toString(),
+                addedSteps = addedSteps,
+                stateOverride = stateOverride,
+                error = err
+            )
+        }
+
+        fun returnTaskTurn(
+            contentStr: String,
+            reasonStr: String,
+            errorStr: String,
+            finalState: KernelTaskState
+        ): LlmTurnResponse {
+            checkpointTask(stateOverride = finalState, err = errorStr.takeIf { it.isNotBlank() && finalState != KernelTaskState.COMPLETED })
+            activeSessionTaskIds.remove(sessionId)
+            return LlmTurnResponse(contentStr, reasonStr, emptyList(), errorStr, totalUsage())
+        }
+
         while (!isAborted(sessionId) && round < maxRounds) {
+            if (isPauseRequested(sessionId)) {
+                cb.onProcessStep(
+                    ProcessStep(
+                        id = "pause_${System.currentTimeMillis()}",
+                        title = if (lang == "en") "Task paused at step $round" else "任务已在第 $round 步挂起暂停",
+                        detail = if (lang == "en") "Checkpoint saved; ready to resume." else "上下文与工具状态已落盘，可随时无损恢复。",
+                        toolName = "kernel_pause",
+                        done = true,
+                        ok = true,
+                        turnId = turnId
+                    )
+                )
+                return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), TURN_PAUSED_SENTINEL, KernelTaskState.PAUSED)
+            }
             round++
+            checkpointTask(stateOverride = KernelTaskState.RUNNING)
             if (round > 2) {
                 ContextCompactor.pruneStaleToolMessagesInPlace(convo, keepLastToolMessages = 4, staleMaxChars = 750)
             }
@@ -375,13 +463,14 @@ class AgentHarness(
             }
 
             if (isAborted(sessionId)) {
-                return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), "Stopped by user", totalUsage())
+                return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), "Stopped by user", KernelTaskState.CANCELLED)
             }
 
             if (resp.error.isNotBlank() && resp.toolCalls.isEmpty() && resp.content.isBlank()) {
                 val canRetryRound = LlmGateway.isTransientStreamError(resp.error) && roundTransientRetries < 2 && !isAborted(sessionId)
                 if (canRetryRound) {
                     roundTransientRetries++
+                    checkpointTask(stateOverride = KernelTaskState.RETRYING, err = resp.error)
                     val retryStepId = "retry_${System.currentTimeMillis()}_$roundTransientRetries"
                     cb.onProcessStep(
                         ProcessStep(
@@ -407,12 +496,12 @@ class AgentHarness(
                         )
                     )
                     if (!okWait) {
-                        return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), "Stopped by user", totalUsage())
+                        return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), "Stopped by user", KernelTaskState.CANCELLED)
                     }
                     round = (round - 1).coerceAtLeast(0)
                     continue
                 }
-                return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), resp.error, totalUsage())
+                return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), resp.error, KernelTaskState.FAILED)
             }
             roundTransientRetries = 0
 
@@ -478,7 +567,7 @@ class AgentHarness(
                     convo.add(mapOf("role" to "user", "content" to nudge))
                     continue
                 }
-                return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), resp.error, totalUsage())
+                return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), resp.error, if (resp.error.isBlank()) KernelTaskState.COMPLETED else KernelTaskState.FAILED)
             }
             executedAnyTool = true
 
@@ -528,8 +617,20 @@ class AgentHarness(
             }
 
             val pendingVisionImages = ArrayList<String>()
+            val roundSnapshots = ArrayList<KernelStepSnapshot>()
             for ((tc, out) in outputs) {
                 consecutiveErrors = if (out.ok) 0 else consecutiveErrors + 1
+                stepSeq++
+                roundSnapshots.add(
+                    KernelStepSnapshot(
+                        stepIndex = stepSeq,
+                        round = round,
+                        toolName = tc.name,
+                        ok = out.ok,
+                        summary = out.step.take(120),
+                        verificationStatus = out.meta["verification_status"]?.toString().orEmpty()
+                    )
+                )
                 val toolBody = if (out.ok) {
                     toolFailCounts[tc.name] = 0
                     val imgs = (out.meta["vision_images"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf { p -> p.isNotBlank() } }.orEmpty()
@@ -599,17 +700,31 @@ class AgentHarness(
             }
 
             if (consecutiveErrors >= 5) {
-                return LlmTurnResponse(
+                return returnTaskTurn(
                     finalContent.toString(),
                     finalReasoning.toString(),
-                    emptyList(),
                     "Circuit breaker triggered after 5 consecutive tool failures.",
-                    totalUsage()
+                    KernelTaskState.FAILED
                 )
+            }
+            checkpointTask(stateOverride = KernelTaskState.RUNNING, addedSteps = roundSnapshots)
+            if (isPauseRequested(sessionId)) {
+                cb.onProcessStep(
+                    ProcessStep(
+                        id = "pause_${System.currentTimeMillis()}",
+                        title = if (lang == "en") "Task paused at step $round" else "任务已在第 $round 步挂起暂停",
+                        detail = if (lang == "en") "Tool outputs checkpointed cleanly." else "当前工具结果已安全落盘，可随时无损续跑。",
+                        toolName = "kernel_pause",
+                        done = true,
+                        ok = true,
+                        turnId = turnId
+                    )
+                )
+                return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), TURN_PAUSED_SENTINEL, KernelTaskState.PAUSED)
             }
         }
         if (isAborted(sessionId)) {
-            return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), "Stopped by user", totalUsage())
+            return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), "Stopped by user", KernelTaskState.CANCELLED)
         }
         // Reached maxRounds without user cancellation: ask for one final tool-less summary instead of returning "Cancelled"
         convo.add(
@@ -646,7 +761,12 @@ class AgentHarness(
         )
         if (wrapUp.usage.promptTokens > 0) sumPromptTok = wrapUp.usage.promptTokens
         sumCompTok += wrapUp.usage.completionTokens
-        return LlmTurnResponse(finalContent.toString(), finalReasoning.toString(), emptyList(), wrapUp.error, totalUsage())
+        return returnTaskTurn(
+            finalContent.toString(),
+            finalReasoning.toString(),
+            wrapUp.error,
+            if (wrapUp.error.isBlank()) KernelTaskState.COMPLETED else KernelTaskState.FAILED
+        )
     }
 
     private val toolExecPool = Executors.newCachedThreadPool { r ->
@@ -737,7 +857,9 @@ class AgentHarness(
         val riskNote = riskEval.reasons.joinToString("; ")
 
         if (needsAsk) {
-            val outcome = run {
+            val activeTid = activeSessionTaskIds[sessionId].orEmpty()
+            if (activeTid.isNotBlank()) tasks?.transition(activeTid, KernelTaskState.WAITING_APPROVAL)
+            val outcome = try {
                 val baseTitle = if (lang == "en") (spec?.titleEn ?: name) else (spec?.titleZh ?: name)
                 val req = PendingApproval(
                     id = "appr_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(4)}",
@@ -754,6 +876,8 @@ class AgentHarness(
                     countdownAutoAllowSec = if (freeCountdownPrompt) 4 else 0
                 )
                 cb.requestApproval(req)
+            } finally {
+                if (activeTid.isNotBlank()) tasks?.transition(activeTid, KernelTaskState.RUNNING)
             }
             val granted = outcome == ApprovalOutcome.ALLOW_ONCE || outcome == ApprovalOutcome.ALLOW_TOOL_SESSION
             TurnsLedger.recordGate(name, act, tier, asked = true, ok = granted, risk = riskLabel, note = riskNote)

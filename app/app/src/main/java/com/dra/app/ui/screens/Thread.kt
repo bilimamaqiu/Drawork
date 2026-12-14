@@ -610,6 +610,50 @@ fun ThreadScreen(
             }
         }
 
+        val recTask = st.recoverableKernelTaskFor(sess.id)
+        if (!live.running && recTask != null) {
+            val isPaused = recTask.state == com.dra.app.harness.KernelTaskState.PAUSED
+            val isFailed = recTask.state == com.dra.app.harness.KernelTaskState.FAILED
+            val badgeTint = if (isPaused) skin.warn else skin.bad
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(badgeTint.copy(alpha = 0.09f))
+                    .border(0.75.dp, badgeTint.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    val stateTxt = when {
+                        isPaused -> if (zh) "任务已暂停 · 第 ${recTask.currentRound} 步" else "Task paused · Step ${recTask.currentRound}"
+                        isFailed -> if (zh) "任务失败 · 第 ${recTask.currentRound} 步" else "Task failed · Step ${recTask.currentRound}"
+                        else -> if (zh) "上次任务意外中断 · 第 ${recTask.currentRound} 步" else "Task interrupted · Step ${recTask.currentRound}"
+                    }
+                    Txt(value = stateTxt, style = T.microBold, color = badgeTint, maxLines = 1)
+                    if (recTask.prompt.isNotBlank()) {
+                        Txt(
+                            value = recTask.prompt.replace('\n', ' '),
+                            style = T.micro,
+                            color = skin.sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Pill(if (zh) "继续" else "Resume", skin.accent, skin.on) { st.resumeKernelTask(recTask.id) }
+                Pill(if (zh) "重试" else "Retry", skin.card2, skin.ink) { st.retryKernelTask(recTask.id) }
+                Icon(
+                    Lu.X,
+                    contentDescription = if (zh) "取消任务" else "Cancel task",
+                    tint = skin.sub,
+                    modifier = Modifier.size(16.dp).clickable { st.cancelKernelTask(recTask.id) }
+                )
+            }
+        }
+
         VoiceRecordingOverlay(
             visible = voiceCtrl.recording,
             cancelZone = voiceCtrl.cancelZone,

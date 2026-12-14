@@ -252,6 +252,7 @@ class AppState(context: Context) {
     }
 
     var updateChecking by mutableStateOf(false)
+    var kernelTasksList by mutableStateOf(app.kernelTasks.listAll())
     var updateResult by mutableStateOf<UpdateCheckResult?>(null)
     var showUpdateDialog by mutableStateOf(false)
     var autoCheckUpdates by mutableStateOf(uiPrefs.getBoolean("auto_check_updates", true))
@@ -505,6 +506,11 @@ class AppState(context: Context) {
             steps: List<ProcessStep>,
             zh: Boolean = true
         ): String {
+            if (error == AgentHarness.TURN_PAUSED_SENTINEL) {
+                return content.ifBlank {
+                    if (zh) "任务已暂停，进度已保存。" else "Task paused with checkpoint saved."
+                }
+            }
             val isUserStop = wasPaused || error.equals("Stopped by user", ignoreCase = true)
             return when {
                 content.isNotBlank() && error.isNotBlank() && !isUserStop -> if (zh) {

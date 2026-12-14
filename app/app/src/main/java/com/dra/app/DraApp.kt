@@ -15,6 +15,7 @@ import com.dra.app.harness.EngineNet
 import com.dra.app.harness.EngineRuntimes
 import com.dra.app.harness.GlobalKernelConfig
 import com.dra.app.harness.HeadlessWebBridge
+import com.dra.app.harness.KernelTaskStore
 import com.dra.app.harness.LlmGateway
 import com.dra.app.harness.McpManager
 import com.dra.app.harness.MemoryStore
@@ -53,6 +54,7 @@ class DraApp : Application() {
     lateinit var kernelConfig: GlobalKernelConfig private set
     lateinit var scheduler: AutomationScheduler private set
     lateinit var subagentTemplates: SubagentTemplateStore private set
+    lateinit var kernelTasks: KernelTaskStore private set
     lateinit var harness: AgentHarness private set
     lateinit var sessions: SessionStore private set
     lateinit var spaces: AgentSpaceStore private set
@@ -83,6 +85,8 @@ class DraApp : Application() {
         kernelConfig = GlobalKernelConfig(this)
         scheduler = AutomationScheduler(this)
         subagentTemplates = SubagentTemplateStore(this)
+        kernelTasks = KernelTaskStore(this)
+        kernelTasks.markInterruptedOnColdBoot()
         PhoneHttp.proxyConfigProvider = {
             val sp = getSharedPreferences("dra_net_proxy", Context.MODE_PRIVATE)
             PhoneProxyConfig(
@@ -105,7 +109,7 @@ class DraApp : Application() {
         market = PluginMarket(runtimes, skills, mcp)
         byok = ByokStore(this)
         gateway = LlmGateway()
-        harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this)
+        harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks)
         sessions = SessionStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })
         scheduler.syncAllWorkManager()

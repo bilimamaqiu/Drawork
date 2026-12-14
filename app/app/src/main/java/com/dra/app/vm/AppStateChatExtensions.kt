@@ -52,7 +52,8 @@ fun AppState.sendMessage(
     rawText: String,
     goalMode: Boolean = false,
     multiModels: List<Pair<String, String>> = emptyList(),
-    existingUserMsgId: String? = null
+    existingUserMsgId: String? = null,
+    resumeTask: KernelTask? = null
 ) {
     val text = rawText.trim()
     val attaches = if (existingUserMsgId == null) pendingAttachments.toList() else emptyList()
@@ -115,7 +116,20 @@ fun AppState.sendMessage(
             deviceId = ""
         )
     }
-    val turnId = "turn_${System.currentTimeMillis()}_${(Math.random() * 9000 + 1000).toInt()}"
+    val turnId = resumeTask?.turnId?.ifBlank { null } ?: "turn_${System.currentTimeMillis()}_${(Math.random() * 9000 + 1000).toInt()}"
+    val activeKernelTask = if (resumeTask != null) {
+        app.kernelTasks.transition(resumeTask.id, KernelTaskState.RUNNING, sandboxMode = tier) ?: resumeTask
+    } else {
+        app.kernelTasks.createTask(
+            sessionId = sid,
+            workspaceId = targetWsId,
+            turnId = turnId,
+            prompt = displayBody,
+            goalMode = goalMode,
+            sandboxMode = tier
+        )
+    }
+    refreshKernelTasks()
     val detectedVideos = HarnessCore.extractVideoUrls(text)
     val hasLocalVideoAttachment = Regex("""\.(?:mp4|mov|mkv|webm|m4v|3gp|avi|flv)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
         com.dra.app.ui.kit.parseUserPromptParts(text).attachedFiles.any { isVideoAttachment(it) }
@@ -365,6 +379,7 @@ fun AppState.sendMessage(
                     )
                     scope.launch {
                         refreshSessions()
+                        refreshKernelTasks()
                         gateAudits = TurnsLedger.recentGates(12)
                         fileChanges = app.workspaces.getChanges(activeWorkspace.id)
                         jobs = app.runtimes.listJobs()
@@ -492,7 +507,9 @@ fun AppState.sendMessage(
                 goalMode = goalMode,
                 turnId = turnId,
                 sessionFactLedger = factLedger,
-                contextCharBudget = ctxCharBudget
+                contextCharBudget = ctxCharBudget,
+                taskId = activeKernelTask.id,
+                resumeFromTask = resumeTask
             )
             turnOut
         }
@@ -501,6 +518,31 @@ fun AppState.sendMessage(
         val stillCurrentTurn = liveOf(sid).currentTurnId == turnId
         if (!stillCurrentTurn) {
             completedNormally = true
+            refreshKernelTasks()
+            return@launch
+        }
+
+        if (res.error == AgentHarness.TURN_PAUSED_SENTINEL) {
+            completedNormally = true
+            updateLive(sid) { cur ->
+                if (cur.currentTurnId != turnId) cur
+                else cur.copy(
+                    running = false,
+                    pausedByStop = false,
+                    streamingText = "",
+                    streamingReasoning = "",
+                    currentTurnId = "",
+                    currentTurnSteps = emptyList(),
+                    pendingSteers = emptyList(),
+                    streamFirstTokAt = 0L,
+                    streamEstTokens = 0
+                )
+            }
+            if (!anyRunning) {
+                LocalRunService.stop(ctx)
+                IslandOverlayService.hide(ctx)
+            }
+            refreshKernelTasks()
             return@launch
         }
 
@@ -582,8 +624,16 @@ fun AppState.sendMessage(
         }
         updateQuotaState.refreshLocalTrendSnapshot()
         // Atomic UI commit on Main thread: append message to snapshot + end streaming in the same frame.
+        if (multiModels.size >= 2) {
+            app.kernelTasks.transition(
+                activeKernelTask.id,
+                if (res.error.isBlank()) KernelTaskState.COMPLETED else KernelTaskState.FAILED,
+                error = res.error
+            )
+        }
         completedNormally = true
         refreshSessions()
+        refreshKernelTasks()
         updateLive(sid) { cur ->
             if (cur.currentTurnId != turnId) cur
             else cur.copy(

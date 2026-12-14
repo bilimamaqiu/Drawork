@@ -298,6 +298,7 @@ internal fun ThreadStreamingTurnCard(
                                                 )
                                             }
                                         }
+                                        Pill(if (zh) "暂停" else "Pause", skin.warn.copy(0.14f), skin.warn) { st.pauseKernelTask(sess.id) }
                                         Pill(tr("stop"), skin.bad.copy(0.12f), skin.bad) { st.stopTurn(sess.id) }
                                     }
                                     if (turnSteps.isNotEmpty() && (processExpanded || st.showProcessInline)) {
