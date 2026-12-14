@@ -143,7 +143,7 @@ fun AppState.localVersionName(): String =
     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
         .getOrNull()
         .orEmpty()
-        .ifBlank { "0.2.5" }
+        .ifBlank { "0.2.6" }
 
 // ── Sessions ──────────────────────────────────────────────────────────────
 fun AppState.currentSession(): SessionEntry =

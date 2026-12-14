@@ -13,6 +13,11 @@ Our core priority is **trust** (safe to install & verify), **first-task retentio
 - **On-Disk Voice Cache Management & Feedback Loop**: Settings displays real disk MB usage for SenseVoice ASR & MeloTTS with one-tap deletion; built-in sanitized GitHub Issues feedback launcher and diagnostic redaction.
 - **Modular Refactor & Dependency Governance**: Split `AppState.kt`, `Thread.kt`, `SettingsAndParity.kt`, and `HarnessUnitTest.kt` into focused modules (`< 800` lines each); removed `androidx.security:security-crypto` alpha in favor of native `AndroidKeyStore (AES-256-GCM)`.
 
+## Completed in `v0.2.6`
+- **Multi-Layer System-First Android Auto-Proxy**: Automatic HTTP/SOCKS/VPN detection across all overseas APIs, GitHub, HuggingFace, web search, and video extractors with live `NetworkCallback` invalidation.
+- **Accurate Multi-Round & Subagent Telemetry**: Full token aggregation across main + `/multi` turns, isolated `TTFT` vs real decode `tok/s`, and token-weighted `TurnsLedger` 7-day trends.
+- **Full English Parity + Real GitHub Release Changelog Loop**: AST regression guard + `173`-node live device English verification (`0` CJK leaks), CI automated `CHANGELOG*.md` extraction into `update.json`, proxy-aware `update.json` rate-limit fallback, and 1080p showcase media.
+
 ## Completed in `v0.2.5`
 - **Persistent `KernelTaskStore` State Machine**: Round-boundary checkpoints (`PENDING` / `RUNNING` / `PAUSED` / `WAITING_APPROVAL` / `RETRYING` / `INTERRUPTED` / `COMPLETED`), pause/resume/retry/cancel, and cold-boot OS-kill recovery.
 - **3-Tier `SandboxPolicy` & `ResultVerifier`**: `READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS` isolation, subprocess secret env sanitization, live audit stream, and post-tool file/OOXML/PDF/traceback verification.

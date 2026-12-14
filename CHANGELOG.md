@@ -2,6 +2,20 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
 
+## [0.2.6] - 2026-12-14
+
+### Added & Improved
+- **System-First Multi-Layer Android Auto-Proxy (`PhoneHttp.kt`, `DraApp.kt`)**: Automatically resolves Android `ConnectivityManager` / Wi-Fi `ProxyInfo`, `JVM ProxySelector`, active VPN `TUN` routes, and local HTTP/SOCKS ports with direct auto-fallback and live `NetworkCallback` cache invalidation across GitHub, HuggingFace, BYOK model gateways, web search, and overseas video extractors.
+- **Accurate Multi-Round & Subagent Telemetry (`ModelCapabilities.kt`, `ModelByokGateway.kt`, `AgentLoop.kt`, `AccessTier.kt`)**: Properly merges streaming usage chunks across retries and concurrent `/multi` subagent calls, separates real `TTFT` latency from single-burst decode rates (`computeGenTps`), and drives `TurnsLedger` 7-day activity trends with genuine token weights.
+- **GitHub Release + In-App Changelog Loop (`.github/workflows/release-apk.yml`, `AppUpdateEngine.kt`, `ProfileAndAboutScreens.kt`)**: Release CI automatically extracts matching EN/ZH sections from `CHANGELOG.md` and `CHANGELOG_ZH.md` into `dist/update.json` and Release notes; in-app updater adds proxy-aware `update.json` fallback against GitHub API rate limits and renders localized changelog history even when offline.
+- **1080p Showcase Media**: Added [docs/media/drawork_showcase_landscape.mp4](docs/media/drawork_showcase_landscape.mp4) (`1920×1080`, `5.88 MB`) to `README.md` / `README_ZH.md` alongside a synchronized vertical `1080×1920` promo cut.
+
+### Fixed & Verified on Device
+- **Complete English Mode Parity & AST Regression Guard**: Eliminated remaining untranslated Chinese strings across floating browser, local service, crash reporter, voice controls, and extensions (`S.isZh()`), enforced by `UiComponentsAndRoutesTest.uiAndVmFiles_haveNoUngatedChineseToastOrTitleLeaks`.
+- **Live Physical Hardware Verification (`Xiaomi M2012K11AC · Android 13`)**: Ran `DraworkSmokeAndroidTest` (`3 / 3` passed), verified live cold startup (`414 ms`), verified live GitHub Release changelog extraction in both Chinese and English, and audited all 6 top-level screens/dialogs (`173` nodes, `0` CJK leaks in English mode).
+
+---
+
 ## [0.2.5] - 2026-12-14
 
 ### Added
@@ -27,16 +41,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
 - **Modularized Remaining `>1,500`-Line Files (`<= 800` lines each)**: Split `FloatingMiniBrowser.kt`, `EngineRuntimes.kt`, `ModelByokGateway.kt`, `EngineNet.kt`, and `PhoneControlEngine.kt` cleanly into focused modules (`<= 788` lines each).
 - **Eliminated All 9 Empty Kotlin `catch` Blocks**: Replaced silent catches with `DraLog.w(...)` diagnostic logging across `AccessTier`, `DocParserEngine`, `EngineFs`, `NodesWorkspaces`, `PhoneControlEngine`, `VoiceAndDoodleKit`, and `EnginePy`.
 - **Full English Parity & Preset Reliability**: Localized built-in `@Subagent` templates (`@CodeReviewer`, `@MarketAnalyst`, `@PaperReader`, `@WebDesigner`, `@DataChecker`), runtime self-check device profile labels, and `close` dialog string; added missing `reasoningEfforts` options to the `deepseek-v4-pro` preset; tightened in-app changelog list to the latest **3** releases; verified `run_js` async result bridge regression test.
-
----
-
-## [0.2.3] - 2026-12-12
-
-### Added
-- **In-App GitHub Release Updater & Changelog Viewer**: Queries `api.github.com/repos/bilimamaqiu/Drawork/releases` directly on device (`AppUpdateEngine.kt`), detects newer semantic versions with debounced background checks, selects the matching `arm64-v8a` / `x86_64` APK asset, reads `SHA256SUMS` for one-tap verification, renders multi-release changelogs inside **Me -> Check for Updates**, **About**, and **Settings**, and hands off downloads via system browser (`zero` `REQUEST_INSTALL_PACKAGES` permission).
-- **Automatic Bilingual Localization (`Auto` / `中文` / `English`)**: Added system-locale auto-detection (`S.langMode = "auto"`) with manual override in **Settings**, live `ON_RESUME` locale sync, and full English/Chinese parity across BYOK onboarding, license & data-boundary dialogs, runtime diagnostics, file inspector, mini-browser controls, share cards, and error/toast prompts.
-- **Dra Kernel Documentation & Live Demos**: Added [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) / [docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md), measured hardware benchmarks (`Xiaomi M2012K11AC`), real recorded demo GIFs, and UI gallery.
-
-### Fixed
-- **Embedded Node.js `run_js` Code Evaluation**: Enabled `V8Runtime.allowEval(true)` (`allowCodeGenerationFromStrings`) when initializing `NodeRuntime` isolates (`EngineRuntimes.kt`), cleared `globalThis.result` cleanly between runs, and added `result` fallback extraction alongside expression and `console.log` returns. Verified live on device running `Node.js 26.10.0` (`BigInt`) concurrently with `CPython 3.13.9`.
-- **Unified Branding**: Standardized remaining in-app references cleanly to `Drawork`.

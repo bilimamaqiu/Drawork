@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.2.5-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.2.5 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.2.6-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.2.6 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0284c7?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -109,12 +109,12 @@ Official signed builds are published solely on [GitHub Releases](https://github.
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.5-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | ~65 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-arm64-stable.apk) |
-| **`Drawork-0.2.5-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~68 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-x86_64-stable.apk) |
-| **`Drawork-0.2.5-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | ~154 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-universal-stable.apk) |
+| **`Drawork-0.2.6-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | ~65 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
+| **`Drawork-0.2.6-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | ~68 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
+| **`Drawork-0.2.6-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | ~154 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
 
 > [!NOTE]
-> All ABI splits include the **100% full kernel** (CPython 3.13.9, Node.js 26.10.0, JGit, Sherpa-ONNX, 51 tools + Skill SDK + MCP). Verify checksums via [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/SHA256SUMS) and confirm signing certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled prebuilt binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> All ABI splits include the **100% full kernel** (CPython 3.13.9, Node.js 26.10.0, JGit, Sherpa-ONNX, 51 tools + Skill SDK + MCP). Verify checksums via [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) and confirm signing certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled prebuilt binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
@@ -162,7 +162,7 @@ flowchart TB
 
 ## First-Run Onboarding (3 Steps, Zero Sign-Up)
 
-1. **Install `Drawork-0.2.4-arm64-stable.apk`**: Only system **Notifications** permission is asked on launch. Preview built-in **keyless demos** (`Excel`, `/multi`, `Video Breakdown`) immediately.
+1. **Install `Drawork-0.2.6-arm64-stable.apk`**: Only system **Notifications** permission is asked on launch. Preview built-in **keyless demos** (`Excel`, `/multi`, `Video Breakdown`) immediately.
 2. **Import Your Key (`BYOK`)**: Tap **Add Key ->** with presets for **DeepSeek**, **OpenAI**, **Anthropic**, **Google Gemini**, **Kimi**, **GLM**, **Qwen**, **MiniMax**, **Grok**, **OpenRouter**, or local **Ollama / LM Studio**.
 3. **Run Real On-Device Workflows**: Audit `.xlsx`/`.pdf`/`.docx` locally with Python 3.13, dispatch parallel `@CodeReviewer`/`@DataChecker` subagents, dissect videos with native frame grids, or automate apps via Accessibility &amp; floating DOM mini-browser.
 
@@ -201,7 +201,7 @@ Only **Notifications** permission is asked at startup. Sensitive capabilities ex
 <details>
 <summary><strong>How do I verify an APK before installing?</strong></summary>
 
-Compare `sha256sum` against `SHA256SUMS` and run `apksigner verify --print-certs Drawork-0.2.4-arm64-stable.apk` to verify certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`.
+Compare `sha256sum` against `SHA256SUMS` and run `apksigner verify --print-certs Drawork-0.2.6-arm64-stable.apk` to verify certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`.
 </details>
 
 ---

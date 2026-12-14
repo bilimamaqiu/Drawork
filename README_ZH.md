@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.2.5-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.2.5 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.2.6-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.2.6 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-0284c7?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -109,12 +109,12 @@
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.5-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | ~65 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-arm64-stable.apk) |
-| **`Drawork-0.2.5-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~68 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-x86_64-stable.apk) |
-| **`Drawork-0.2.5-universal-stable.apk`** | 双架构通用回退包 | ~154 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/Drawork-0.2.5-universal-stable.apk) |
+| **`Drawork-0.2.6-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | ~65 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
+| **`Drawork-0.2.6-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | ~68 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
+| **`Drawork-0.2.6-universal-stable.apk`** | 双架构通用回退包 | ~154 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
 
 > [!NOTE]
-> 所有分架构包均保留 **100% 完整内核与工具运行时**（CPython 3.13.9、Node.js 26.10.0、JGit、Sherpa-ONNX、51 项本地工具 + Skill SDK + MCP）。安装前可下载 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.5/SHA256SUMS) 比对哈希，并用 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 所有分架构包均保留 **100% 完整内核与工具运行时**（CPython 3.13.9、Node.js 26.10.0、JGit、Sherpa-ONNX、51 项本地工具 + Skill SDK + MCP）。安装前可下载 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) 比对哈希，并用 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 
@@ -162,7 +162,7 @@ flowchart TB
 
 ## 三步快速上手（无需注册）
 
-1. **安装 `Drawork-0.2.4-arm64-stable.apk`**：首次打开只申请系统通知权限；暂无 API Key 时也可直接在欢迎卡片点击 **「Excel / `/multi` / 视频拆解」** 查看示例演示效果。
+1. **安装 `Drawork-0.2.6-arm64-stable.apk`**：首次打开只申请系统通知权限；暂无 API Key 时也可直接在欢迎卡片点击 **「Excel / `/multi` / 视频拆解」** 查看示例演示效果。
 2. **填入个人 API Key（BYOK）**：支持 **DeepSeek / OpenAI / Anthropic / Gemini / Kimi / GLM / Qwen / MiniMax / Grok / OpenRouter / 本地 Ollama** 模板，填入 Key 即用并支持 `/models` 自动拉取模型列表。
 3. **直接跑真实任务**：用本机 Python 3.13 处理 `.xlsx`/`.pdf`/`.docx`、通过 `@` 并行调度 Node.js 26 + Python、解析视频与本地抽帧，或按需开启无障碍控制、小窗浏览器、MCP 与 `WorkManager` 定时巡检。
 

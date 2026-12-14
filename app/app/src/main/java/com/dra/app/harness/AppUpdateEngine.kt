@@ -47,6 +47,30 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v0.2.6",
+            version = "0.2.6",
+            name = "Drawork v0.2.6",
+            publishedAt = "2026-12-14",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.2.6",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - System-First Multi-Layer Android Auto-Proxy (`PhoneHttp.kt`): automatically cascades Android ConnectivityManager / Wi-Fi ProxyInfo, JVM ProxySelector, local HTTP/SOCKS tunnels, and direct fallback across GitHub, HuggingFace, BYOK model APIs, web search, and video extractors.
+                - Accurate Multi-Round & Subagent Telemetry (`ModelCapabilities.kt`, `ModelByokGateway.kt`, `AgentLoop.kt`): accumulates prompt/output/cache tokens across multi-step tool loops and concurrent `/multi` subagents, isolates TTFT from real decoding `tok/s`, and powers `TurnsLedger` 7-day token activity trends.
+                - Complete English Mode Parity + AST Guard (`S.isZh()`, `UiComponentsAndRoutesTest`): localized remaining UI/VM/harness strings so English mode has zero leaked Chinese across all navigation tabs.
+                - Real GitHub Release + In-App Changelog Loop (`release-apk.yml`, `AppUpdateEngine.kt`): CI extracts exact `CHANGELOG.md` / `CHANGELOG_ZH.md` sections into `update.json` and release notes, with proxy-aware `update.json` fallback against API rate limits.
+                - Live Device Verification & 1080p Showcase Video: passed `DraworkSmokeAndroidTest` and full English UI traversal on physical `Xiaomi M2012K11AC` (`173` nodes, `0` CJK leaks); added [1080p showcase video](docs/media/drawork_showcase_landscape.mp4).
+
+                ### 中文更新日志
+                - 多层安卓系统代理自动探测（`PhoneHttp.kt`）：系统/Wi-Fi `ProxyInfo` → `ProxySelector` → 本机 HTTP/SOCKS 端口 → 直连兜底，全面覆盖 GitHub、HuggingFace、各大模型 API、联网搜索及海外视频解析，支持后台 `NetworkCallback` 热感知切换。
+                - 多轮与并发子代理精准 Token / 耗时监控（`ModelCapabilities.kt`、`ModelByokGateway.kt`、`AgentLoop.kt`）：精确累加主链与 `@子智能体` 多轮用量，剔除首包握手突发失真以真实还原 `TTFT` 与生成速度 `tok/s`，7 日趋势条改为真实 Token 权重统计。
+                - 全局英文模式零残留修复 + 单测门禁：补齐残留悬浮窗/会话/引导/语音控制与状态文案英文翻译并新增 AST 回归断言，真机实测英文模式全 Tab `173` 节点 0 中文泄漏。
+                - GitHub Release 与应用内更新日志闭环：CI 发版自动抽取 `CHANGELOG.md` / `CHANGELOG_ZH.md` 更新条目注入 `update.json` 与 Release 描述；端侧走代理 + `update.json` 兜底抗限流并内置最近 3 版双语日志。
+                - 真机实测闭环与横竖双版宣传视频：`Xiaomi M2012K11AC` 真机跑通 `DraworkSmokeAndroidTest` 与全流程 UI 校验，并上线 GitHub 1080p 横屏与短视频平台竖屏演示片。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.2.5",
             version = "0.2.5",
             name = "Drawork v0.2.5",
@@ -88,26 +112,6 @@ object AppUpdateEngine {
                 - 新增真机 Compose UI `androidTest` 冒烟测试套与 CI 编译校验，覆盖零前置敏感权限、语言切换与 `AndroidKeyStore` 真机加密闭环。
                 - 拆解全部剩余 5 个超 1,500 行核心文件至 800 行以内，并消除全部 9 处空 `catch` 吞异常块。
                 - 补齐英文版真机实拍动图与图库，修复 `deepseek-v4-pro` 预设推理档位并统一 `@Subagent` 模板双语。
-            """.trimIndent()
-        ),
-        ReleaseLogEntry(
-            tagName = "v0.2.3",
-            version = "0.2.3",
-            name = "Drawork v0.2.3",
-            publishedAt = "2026-12-12",
-            prerelease = false,
-            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.2.3",
-            assets = emptyList(),
-            body = """
-                ### English Changelog
-                - Added In-App GitHub Release Updater & Changelog Viewer with ABI-matched APK selection and `SHA256SUMS` verification.
-                - Added Auto / 中文 / English system-following bilingual switcher and full UI parity.
-                - Fixed embedded Node.js 26 `run_js` (`V8Runtime.allowEval(true)`) concurrent execution alongside CPython 3.13.9.
-
-                ### 中文更新日志
-                - 新增应用内 GitHub Release 检测更新与发行日志查看器，自动匹配设备 ABI 并支持 `SHA256SUMS` 一键校验。
-                - 新增跟随系统 (`Auto`) / 中文 / English 语言切换档位并补齐全局弹窗与面板翻译。
-                - 修复内嵌 Node.js 26 (`run_js`) 评估异常，实现与 CPython 3.13.9 真机并行执行。
             """.trimIndent()
         )
     )
