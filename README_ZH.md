@@ -55,6 +55,9 @@
 
 ## 真机实录演示（`Xiaomi M2012K11AC · Android 13` & `一加 15 · Android 17`）
 
+> [!TIP]
+> **完整 1080p 宣传视频（`5.88 MB`）**：**[▶ 点击播放 Drawork 开源版 1080p 横屏宣传片（`docs/media/drawork_showcase_landscape.mp4`）](docs/media/drawork_showcase_landscape.mp4)** —— 一分钟概览 `CPython 3.13` 端侧执行、`JGit` 一键回滚、`/multi` 并发子代理、手机代理自动探测与硬件级密钥库（另已同步生成 `1080×1920` 竖屏版用于小红书/抖音分发）。
+
 > **机型兼容**：已在 **Xiaomi M2012K11AC（Android 13）** 与 **一加 15（Android 17）** 实机验证运行，**理论支持所有 Android 8.0+ 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。下方动图直接录制于安装正式签名包 **Drawork `v0.2.4`** 的 `arm64-v8a` 真机（`DeepSeek V4.1 Flash`，**零后期剪辑**）：
 
 <div align="center">

@@ -55,6 +55,9 @@
 
 ## Live On-Device Demos (`Xiaomi M2012K11AC · Android 13` & `OnePlus 15 · Android 17`)
 
+> [!TIP]
+> **Full 1080p Hardware Showcase Video (`5.88 MB`)**: **[▶ Watch Drawork 1080p Landscape Showcase (`docs/media/drawork_showcase_landscape.mp4`)](docs/media/drawork_showcase_landscape.mp4)** — Covers `CPython 3.13` Excel synthesis, `JGit` diff/rollback, `/multi` parallel subagents, system auto-proxy, hardware `AndroidKeyStore`, and signed `SHA256SUMS` updates.
+
 > **Device Compatibility**: Verified on physical **`Xiaomi M2012K11AC` (Android 13)** and **`OnePlus 15` (Android 17)** — **theoretically supports all Android 8.0+ devices** (`API 26+` · `arm64-v8a` & `x86_64`). Recordings below were captured directly on signed **Drawork `v0.2.4`** (`DeepSeek V4.1 Flash`, zero post-editing):
 
 <div align="center">
