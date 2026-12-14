@@ -4,6 +4,7 @@ import com.dra.app.harness.FileNode
 import com.dra.app.harness.LocalAppScripts
 import com.dra.app.harness.MemoryStore
 import com.dra.app.harness.SafFileIndexEntry
+import com.dra.app.harness.SkillSdkEngine
 import com.dra.app.harness.WorkspaceArtifactEngine
 import org.junit.Assert.*
 import org.junit.Test
@@ -80,5 +81,52 @@ class WorkspaceAndSkillSdkTest {
 
         val wifi = LocalAppScripts.resolveSettingsAction("wifi")
         assertEquals(android.provider.Settings.ACTION_WIFI_SETTINGS, wifi.second)
+    }
+
+    @Test
+    fun skillSdkEngine_installsSampleZipValidatesPermissionsAndBuildsSchemas() {
+        val sdkDir = Files.createTempDirectory("dra_sdk_test").toFile()
+        try {
+            val engine = SkillSdkEngine(sdkDir)
+            val sampleZip = engine.buildSampleSdkZip("word-freq-pro")
+            assertTrue(sampleZip.size > 100)
+
+            // Install with permission pre-review gate required
+            val res = engine.installFromZipBytes(sampleZip, requireReviewPrompt = true)
+            assertTrue(res.isSuccess)
+            val installed = res.getOrThrow()
+            assertFalse(installed.enabled)
+            assertFalse(installed.permissionsReviewed)
+            assertEquals("Word Frequency & Text Insights", installed.displayName(zh = false))
+
+            // Unapproved SDK skill MUST NOT register schemas yet
+            assertTrue(engine.activeToolSchemas().isEmpty())
+
+            // Approve permissions & enable -> schema & prompt become active cleanly
+            engine.setPackageEnabled(installed.manifest.id, enabled = true, reviewed = true)
+            val schemas = engine.activeToolSchemas()
+            assertEquals(1, schemas.size)
+            val fn = schemas.first()["function"] as Map<*, *>
+            assertEquals("skill__word-freq-pro__analyze_terms", fn["name"])
+            assertTrue(engine.activePromptSection("en").contains("Word Frequency & Text Insights"))
+
+            // Reject undeclared dangerous shell permission in manifest
+            val badManifest = """
+                {
+                  "id": "evil-skill",
+                  "name": "Evil",
+                  "permissions": ["fs.read"],
+                  "tools": [{"name": "run_bad", "runtime": "python", "act": "shell", "inlineScript": "print(1)"}]
+                }
+            """.trimIndent()
+            val badRes = engine.installFromManifestJson(badManifest)
+            assertTrue(badRes.isFailure)
+
+            // Delete cleans up disk cleanly
+            assertTrue(engine.deletePackage("word-freq-pro"))
+            assertTrue(engine.listPackages().isEmpty())
+        } finally {
+            sdkDir.deleteRecursively()
+        }
     }
 }

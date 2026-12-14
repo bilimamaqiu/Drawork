@@ -370,6 +370,7 @@ class AppState(context: Context) {
     var jobs by mutableStateOf(app.runtimes.listJobs())
     var subagents by mutableStateOf(app.harness.allSubagents())
     var skills by mutableStateOf(app.skills.list())
+    var sdkSkills by mutableStateOf(app.skillSdk.listPackages())
     var mcpServers by mutableStateOf(app.mcp.allStates())
     var memories by mutableStateOf(app.memory.all())
     var kbDocs by mutableStateOf(app.memory.allKbDocs())

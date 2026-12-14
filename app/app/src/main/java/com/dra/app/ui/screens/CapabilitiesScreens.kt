@@ -857,6 +857,9 @@ fun SkillsScreen(st: AppState) {
     var name by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
+    var showSdkImport by remember { mutableStateOf(false) }
+    var sdkSource by remember { mutableStateOf("") }
+    var reviewingSdk by remember { mutableStateOf<com.dra.app.harness.InstalledSdkSkill?>(null) }
 
     Column(
         modifier = Modifier
@@ -879,6 +882,65 @@ fun SkillsScreen(st: AppState) {
             contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item("sdk_ecosystem_header") {
+                WarmCard(accentBorder = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Lu.Package, contentDescription = null, tint = skin.accent, modifier = Modifier.size(16.dp))
+                        Txt(
+                            value = if (zh) "Skill SDK 扩展包 (${st.sdkSkills.size})" else "Skill SDK Packages (${st.sdkSkills.size})",
+                            style = T.capBold,
+                            color = skin.ink,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Txt(
+                        value = if (zh) "通过 drawork-skill.json 注册自定义 Python / Node 工具与权限声明，支持 .zip 导入与本地模板导出。"
+                        else "Bundle custom Python/Node tools, permissions & ResultVerifier rules via drawork-skill.json or .zip.",
+                        style = T.micro,
+                        color = skin.sub
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Pill(if (zh) "+ 导入 SDK (.zip/JSON)" else "+ Import SDK", skin.accent, skin.on) { showSdkImport = true }
+                        Pill(if (zh) "体验示例包" else "Sample SDK", skin.accentSoft, skin.accent) { st.installSampleSdkSkill() }
+                        Pill(if (zh) "导出模板 .zip" else "Export Template", skin.card2, skin.ink) { st.exportSampleSdkToWorkspace() }
+                    }
+                }
+            }
+
+            items(st.sdkSkills, key = { "sdk_${it.manifest.id}" }) { pkg ->
+                WarmCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Txt(value = pkg.displayName(zh), style = T.bodyBold, color = skin.ink, modifier = Modifier.weight(1f, fill = false))
+                                Pill("SDK v${pkg.manifest.version}", skin.accentSoft, skin.accent)
+                            }
+                            Txt(
+                                value = "${pkg.manifest.author} · ${pkg.manifest.tools.size} " + (if (zh) "个自定义工具" else "custom tool(s)"),
+                                style = T.micro,
+                                color = skin.faint
+                            )
+                        }
+                        if (!pkg.permissionsReviewed) {
+                            Pill(if (zh) "审查权限" else "Review", skin.warn.copy(0.16f), skin.warn) { reviewingSdk = pkg }
+                        } else {
+                            Switch(checked = pkg.enabled, onCheckedChange = { st.toggleSdkSkill(pkg.manifest.id, it) })
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Txt(value = pkg.displayDescription(zh), style = T.cap, color = skin.sub)
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        pkg.manifest.permissions.forEach { p -> Pill(p, skin.card2, skin.sub) }
+                        pkg.manifest.tools.forEach { t -> Pill(t.name, skin.ok.copy(0.12f), skin.ok) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlineBtn(tr("delete"), fg = skin.bad, height = 30.dp) { st.deleteSdkSkill(pkg.manifest.id) }
+                }
+            }
+
             items(st.skills, key = { it.id }) { sk ->
                 WarmCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -920,7 +982,69 @@ fun SkillsScreen(st: AppState) {
                     }
                 }
             },
-            dismissButton = { OutlineBtn("Cancel") { showCreate = false } }
+            dismissButton = { OutlineBtn(tr("cancel")) { showCreate = false } }
+        )
+    }
+
+    if (showSdkImport) {
+        AlertDialog(
+            onDismissRequest = { showSdkImport = false },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "导入 Skill SDK 扩展包" else "Import Skill SDK Package", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt(
+                        value = if (zh) "输入工作区内的 `.zip` / `drawork-skill.json` 相对路径、直链 URL，或直接粘贴 Manifest JSON。" else "Enter workspace `.zip` / `drawork-skill.json` path, URL, or paste manifest JSON.",
+                        style = T.micro,
+                        color = skin.sub
+                    )
+                    WarmInput(
+                        value = sdkSource,
+                        onValueChange = { sdkSource = it },
+                        placeholder = "drawork-skill-template.zip / https://...",
+                        singleLine = false
+                    )
+                }
+            },
+            confirmButton = {
+                SolidBtn(if (zh) "导入" else "Import", enabled = sdkSource.isNotBlank()) {
+                    st.importSdkPackageFromManifestOrUri(sdkSource)
+                    sdkSource = ""
+                    showSdkImport = false
+                }
+            },
+            dismissButton = { OutlineBtn(tr("cancel")) { showSdkImport = false } }
+        )
+    }
+
+    reviewingSdk?.let { pkg ->
+        AlertDialog(
+            onDismissRequest = { reviewingSdk = null },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "审核 Skill SDK 权限声明" else "Review Skill SDK Permissions", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt(value = "${pkg.displayName(zh)} (v${pkg.manifest.version})", style = T.bodyBold, color = skin.ink)
+                    Txt(value = pkg.displayDescription(zh), style = T.cap, color = skin.sub)
+                    Txt(
+                        value = (if (zh) "声明权限：" else "Declared scopes: ") + pkg.manifest.permissions.joinToString(", "),
+                        style = T.microBold,
+                        color = skin.warn
+                    )
+                    Txt(
+                        value = (if (zh) "注册工具：" else "Tools: ") + pkg.manifest.tools.joinToString(", ") { "${it.name} (${it.runtime})" },
+                        style = T.mono,
+                        color = skin.ink2
+                    )
+                }
+            },
+            confirmButton = {
+                SolidBtn(if (zh) "同意并启用" else "Approve & Enable") {
+                    st.toggleSdkSkill(pkg.manifest.id, enabled = true, markReviewed = true)
+                    reviewingSdk = null
+                }
+            },
+            dismissButton = { OutlineBtn(tr("cancel")) { reviewingSdk = null } }
         )
     }
 }

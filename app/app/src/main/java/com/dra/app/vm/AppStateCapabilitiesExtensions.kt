@@ -519,3 +519,85 @@ fun AppState.clearAllLocalData() {
     showToast("Cleared local sessions, files & memory")
 }
 
+// ── Skill SDK Ecosystem ───────────────────────────────────────────────────
+fun AppState.refreshSdkSkills() {
+    sdkSkills = app.skillSdk.listPackages()
+}
+
+fun AppState.installSampleSdkSkill() {
+    scope.launch {
+        val res = withContext(Dispatchers.IO) {
+            val zip = app.skillSdk.buildSampleSdkZip()
+            app.skillSdk.installFromZipBytes(zip, requireReviewPrompt = true)
+        }
+        refreshSdkSkills()
+        res.onSuccess {
+            showToast(if (isZh()) "已导入 Skill SDK 包：${it.displayName(true)}，请确认权限后启用" else "Imported Skill SDK: ${it.displayName(false)}. Review permissions to enable.")
+        }.onFailure { e ->
+            showToast(e.message ?: if (isZh()) "导入失败" else "Import failed")
+        }
+    }
+}
+
+fun AppState.exportSampleSdkToWorkspace() {
+    scope.launch {
+        val outPath = withContext(Dispatchers.IO) {
+            val zip = app.skillSdk.buildSampleSdkZip()
+            val rel = "drawork-skill-template.zip"
+            val ok = app.workspaces.nodeFor(rel)?.putBytes(zip, append = false) == true
+            if (ok) rel else ""
+        }
+        if (outPath.isNotBlank()) {
+            fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+            showToast(if (isZh()) "已导出 SDK 模板包至工作区：$outPath" else "Exported SDK template to workspace: $outPath")
+        } else {
+            showToast(if (isZh()) "导出 SDK 模板失败" else "Failed exporting SDK template")
+        }
+    }
+}
+
+fun AppState.importSdkPackageFromManifestOrUri(inputRaw: String) {
+    val clean = inputRaw.trim()
+    if (clean.isBlank()) return
+    scope.launch {
+        val res = withContext(Dispatchers.IO) {
+            when {
+                clean.startsWith("{") -> app.skillSdk.installFromManifestJson(clean, requireReviewPrompt = true)
+                clean.startsWith("http://", true) || clean.startsWith("https://", true) -> {
+                    val dl = PhoneHttp.call(clean, readTimeoutMs = 15_000)
+                    if (!dl.ok || dl.bytes.isEmpty()) Result.failure(IllegalStateException(dl.err.ifBlank { "HTTP ${dl.code}" }))
+                    else if (clean.lowercase().endsWith(".zip")) app.skillSdk.installFromZipBytes(dl.bytes, requireReviewPrompt = true)
+                    else app.skillSdk.installFromManifestJson(String(dl.bytes, Charsets.UTF_8), requireReviewPrompt = true)
+                }
+                else -> {
+                    val node = app.workspaces.nodeFor(clean)
+                    val b = node?.bytes()
+                    if (b == null || b.isEmpty()) Result.failure(IllegalStateException("File not found: $clean"))
+                    else if (clean.lowercase().endsWith(".zip")) app.skillSdk.installFromZipBytes(b, requireReviewPrompt = true)
+                    else app.skillSdk.installFromManifestJson(String(b, Charsets.UTF_8), requireReviewPrompt = true)
+                }
+            }
+        }
+        refreshSdkSkills()
+        res.onSuccess {
+            showToast(if (isZh()) "已导入 Skill SDK：${it.displayName(true)}" else "Imported Skill SDK: ${it.displayName(false)}")
+        }.onFailure { e ->
+            showToast(e.message ?: "Skill SDK import failed")
+        }
+    }
+}
+
+fun AppState.toggleSdkSkill(skillId: String, enabled: Boolean, markReviewed: Boolean = false) {
+    app.skillSdk.setPackageEnabled(skillId, enabled, reviewed = true)
+    refreshSdkSkills()
+    if (markReviewed) {
+        showToast(if (isZh()) "权限已确认并启用该 Skill SDK 包" else "Permissions approved & Skill SDK enabled")
+    }
+}
+
+fun AppState.deleteSdkSkill(skillId: String) {
+    app.skillSdk.deletePackage(skillId)
+    refreshSdkSkills()
+    showToast(if (isZh()) "已移除 Skill SDK 包" else "Removed Skill SDK package")
+}
+

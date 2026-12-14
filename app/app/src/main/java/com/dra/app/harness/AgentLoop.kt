@@ -108,7 +108,8 @@ class AgentHarness(
     val scheduler: AutomationScheduler? = null,
     val appCtx: android.content.Context? = null,
     val tasks: KernelTaskStore? = null,
-    val artifacts: WorkspaceArtifactEngine? = null
+    val artifacts: WorkspaceArtifactEngine? = null,
+    val skillSdk: SkillSdkEngine? = null
 ) {
     companion object {
         const val TURN_PAUSED_SENTINEL = "__DRA_TASK_PAUSED__"
@@ -257,7 +258,8 @@ class AgentHarness(
             tasks?.transition(effectiveTaskId, KernelTaskState.RUNNING)
         }
         val mcpTools = mcp.activeTools()
-        val schemas = ToolsCatalog.toOpenAiSchemas(cb.isDesktopPaired(), mcpTools)
+        val sdkSchemas = skillSdk?.activeToolSchemas().orEmpty()
+        val schemas = ToolsCatalog.toOpenAiSchemas(cb.isDesktopPaired(), mcpTools) + sdkSchemas
         val compactedHistory = ContextCompactor.compactHistoryMessages(history, maxCharsBudget = contextCharBudget)
 
         val lastUserText = ModelCap.extractPlainTextContent(compactedHistory.lastOrNull { it["role"] == "user" }?.get("content"))
@@ -322,6 +324,7 @@ class AgentHarness(
             if (memHints.isNotBlank()) append("\nPinned Memories:\n").append(memHints).append('\n')
             if (autoRecalled.isNotBlank()) append("\nAuto-Recalled Session Context Memories:\n").append(autoRecalled).append('\n')
             append(skills.activePromptSection())
+            append(skillSdk?.activePromptSection(lang).orEmpty())
         }
 
         val convo = ArrayList<Map<String, Any?>>()
@@ -834,8 +837,13 @@ class AgentHarness(
         val scopedWsId = ws.activeWorkspaceId()
 
         val isMcpDynamic = name.startsWith("mcp__")
-        val spec = if (isMcpDynamic) null else ToolsCatalog.find(name)
-        val act = if (isMcpDynamic) AccessTier.ACT_SYSTEM else (spec?.act ?: AccessTier.ACT_SYSTEM)
+        val sdkHit = if (!isMcpDynamic && name.startsWith("skill__")) skillSdk?.findTool(name) else null
+        val spec = if (isMcpDynamic || sdkHit != null) null else ToolsCatalog.find(name)
+        val act = when {
+            isMcpDynamic -> AccessTier.ACT_SYSTEM
+            sdkHit != null -> sdkHit.second.act
+            else -> spec?.act ?: AccessTier.ACT_SYSTEM
+        }
         val tier = cb.currentTier()
         val normTier = AccessTier.normalize(tier)
         val sandboxMode = SandboxMode.fromRaw(normTier)
@@ -875,7 +883,7 @@ class AgentHarness(
 
         val mustAskGuarded = normTier == AccessTier.GUARDED && (
             riskEval.forceHardConfirmInGuarded ||
-                (AccessTier.mustAsk(name, act, tier, toolKnown = (spec != null || isMcpDynamic), args = args) && name !in allowedSet)
+                (AccessTier.mustAsk(name, act, tier, toolKnown = (spec != null || isMcpDynamic || sdkHit != null), args = args) && name !in allowedSet)
             )
         val freeCountdownPrompt = normTier == AccessTier.FREE &&
             riskEval.forceHardConfirmInGuarded &&
@@ -888,7 +896,11 @@ class AgentHarness(
             val activeTid = activeSessionTaskIds[sessionId].orEmpty()
             if (activeTid.isNotBlank()) tasks?.transition(activeTid, KernelTaskState.WAITING_APPROVAL)
             val outcome = try {
-                val baseTitle = if (lang == "en") (spec?.titleEn ?: name) else (spec?.titleZh ?: name)
+                val baseTitle = when {
+                    sdkHit != null -> if (lang == "en") sdkHit.second.titleEn else sdkHit.second.titleZh
+                    lang == "en" -> spec?.titleEn ?: name
+                    else -> spec?.titleZh ?: name
+                }
                 val req = PendingApproval(
                     id = "appr_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(4)}",
                     tool = name,
@@ -935,6 +947,14 @@ class AgentHarness(
             }
             if (res.ok) {
                 AccessTier.untrustedSourceTag(name, args)?.let { tag -> sessionUntrustedSources[sessionId] = tag }
+            }
+            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
+        }
+
+        // Handle Skill SDK packaged custom tools (`skill__<skillId>__<toolName>`)
+        if (sdkHit != null && skillSdk != null) {
+            val res = executeBoundedTool(name, scopedWsId, sessionId) {
+                skillSdk.executeSkillTool(name, args, runtimes, lang)
             }
             return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
         }

@@ -24,6 +24,7 @@ import com.dra.app.harness.PhoneControlEngine
 import com.dra.app.harness.PhoneHttp
 import com.dra.app.harness.PhoneProxyConfig
 import com.dra.app.harness.PluginMarket
+import com.dra.app.harness.SkillSdkEngine
 import com.dra.app.harness.SkillStore
 import com.dra.app.harness.SubagentTemplateStore
 import com.dra.app.harness.TurnCheckpointStore
@@ -46,6 +47,7 @@ class DraApp : Application() {
     lateinit var runtimes: EngineRuntimes private set
     lateinit var memory: MemoryStore private set
     lateinit var skills: SkillStore private set
+    lateinit var skillSdk: SkillSdkEngine private set
     lateinit var mcp: McpManager private set
     lateinit var market: PluginMarket private set
     lateinit var byok: ByokStore private set
@@ -107,12 +109,13 @@ class DraApp : Application() {
         runtimes = EngineRuntimes(this, workspaces)
         memory = MemoryStore(this)
         skills = SkillStore(this)
+        skillSdk = SkillSdkEngine(this)
         phoneControl = PhoneControlEngine(this)
         mcp = McpManager(this, workspaces, phoneControl)
         market = PluginMarket(runtimes, skills, mcp)
         byok = ByokStore(this)
         gateway = LlmGateway()
-        harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts)
+        harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts, skillSdk)
         sessions = SessionStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })
         scheduler.syncAllWorkManager()
