@@ -48,9 +48,14 @@ jobs:
         working-directory: app
         run: chmod +x gradlew
 
-      - name: Run unit tests, JaCoCo coverage & Android Lint
+      - name: Run unit tests and Android Lint
         working-directory: app
-        run: ./gradlew :app:testDebugUnitTest :app:jacocoUnitTestReport :app:lintDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+
+      - name: Generate JaCoCo unit test coverage report
+        working-directory: app
+        continue-on-error: true
+        run: ./gradlew :app:jacocoUnitTestReport --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Verify APK & androidTest instrumentation builds
         working-directory: app

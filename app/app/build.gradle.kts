@@ -59,7 +59,8 @@ android {
         }
         getByName("debug") {
             applicationIdSuffix = ".debug"
-            enableUnitTestCoverage = true
+            enableUnitTestCoverage = project.hasProperty("enableCoverage") ||
+                gradle.startParameter.taskNames.any { it.contains("jacoco", ignoreCase = true) }
         }
     }
 
