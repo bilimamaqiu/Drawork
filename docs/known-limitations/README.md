@@ -1,4 +1,4 @@
-# Known Limitations & OEM Caveats (`v0.2.6`)
+# Known Limitations & OEM Caveats (`v0.2.7`)
 
 Transparency matters more than hype. Below are the known technical constraints of running an autonomous AI kernel locally inside Android:
 
@@ -21,4 +21,4 @@ Transparency matters more than hype. Below are the known technical constraints o
 ## 4. Network & Test Coverage Caveats
 
 - **Shared Proxy / VPN Exit IPs**: `api.github.com` unauthenticated endpoints rate-limit shared VPN IPs (`HTTP 403`). As of `v0.2.6`, **Check for Updates** automatically falls back to `releases/latest/download/update.json` and bundled changelog notes when rate-limited.
-- **UI & Emulator CI Matrix**: Unit suites cover core kernel logic cleanly (`78 / 78`), while Compose UI runtime coverage currently relies on on-device `DraworkSmokeAndroidTest` (`3 / 3`) rather than a multi-API GitHub Actions emulator fleet (planned on [ROADMAP.md](../../ROADMAP.md)).
+- **UI & Emulator CI Matrix**: Unit suites cover core kernel logic cleanly (`81 / 81`), while Compose UI runtime coverage currently relies on on-device `DraworkSmokeAndroidTest` rather than a multi-API GitHub Actions emulator fleet (planned on [ROADMAP.md](../../ROADMAP.md)).

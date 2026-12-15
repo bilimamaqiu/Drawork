@@ -2,13 +2,19 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `0.2.6` (`versionCode = 206`, `applicationId = com.dra.app.open`)
-- **Last Updated**: `2026-12-14`
-- **Maintained Release Window**: Latest **3** signed releases (`v0.2.6`, `v0.2.5`, `v0.2.4`)
+- **Current Version**: `0.2.7` (`versionCode = 207`, `applicationId = com.dra.app.open`)
+- **Last Updated**: `2026-12-15`
+- **Maintained Release Window**: Latest **3** signed releases (`v0.2.7`, `v0.2.6`, `v0.2.5`)
 
 ---
 
 ## 1. Completed Milestones
+
+### `v0.2.7` (2026-12-15) — Simple Plan P0 Trust, Cost Control & 20-Task Benchmarks
+- **Hard Cost Budget Guard (`BudgetEngine.kt`, `AgentLoop.kt`, `KernelTaskStore.kt`, `SettingsScreen.kt`)**: Pre-round per-task / monthly USD cap check (`TASK_CAP` / `MONTHLY_CAP` auto-`PAUSED`), per-workspace spend isolation, `$0.00` local Ollama recognition, and one-tap `+$0.50` / `No Cap Once` recovery.
+- **Stateless Connection Health Checkup (`ConnectionHealthEngine.kt`, `SettingsScreen.kt`)**: Zero-token 4-probe health checkup across device transport, proxy tunnel detection, GitHub Releases `update.json`, and BYOK `/models`.
+- **Project Space Overview & Goal (`NodesWorkspaces.kt`, `WorkspaceScreens.kt`)**: Persistent per-workspace Project Goal + live Files / Memory / Tasks / Artifacts / Spend counters.
+- **4-Step First-Run Onboarding & 20 Standard Kernel Benchmarks (`StandardBenchmarks.kt`, `DiagAndGitScreens.kt`, `STANDARD_20_BENCHMARKS.md`)**: Guided quickstart bar + deterministic `20 / 20` kernel suite (`1,078 ms` JVM), expanding tests to **`81 / 81`** (`16.08%` JaCoCo line / `31.5%` `harness/`).
 
 ### `v0.2.6` (2026-12-14)
 - **Auto-Proxy Across Overseas Domains (`PhoneHttp.kt`, `DraApp.kt`, `ModelByokGateway.kt`, `EngineNet.kt`)**: System/Wi-Fi `ProxyInfo` -> `JVM ProxySelector` -> local proxy probe -> direct auto-fallback + VPN TUN routing with live `NetworkCallback` reset.
@@ -21,9 +27,8 @@
   - Unit tests (`:app:testDebugUnitTest`): All 8 suites passed (including `phoneHttp_detectsSystemProxyVpnAndOverseasDomains`, `telemetryUsageChunkMergeAndGenTpsAccuracy`, `uiAndVmFiles_haveNoUngatedChineseToastOrTitleLeaks`, `appUpdateEngine_extractsLocalizedNotesAndParsesUpdateJsonManifestFallback`)
   - Live Instrumentation (`am instrument` on `83d7db0d`): `DraworkSmokeAndroidTest` `3 / 3` passed (`7.247s`)
 
-### Earlier Retained Releases (`v0.2.4` – `v0.2.5`)
+### Earlier Retained Releases (`v0.2.5`)
 - `v0.2.5`: Persistent `KernelTaskStore` recovery state machine, 3-tier `SandboxPolicy` + secret env stripping + deterministic `ResultVerifier`, GUI `KernelControlBar`, `WorkspaceArtifactEngine` + `[[wikilink]]` KB + `app_flow`, declarative `.zip` `SkillSdkEngine`, and full 51-tool English alignment (`74 / 74` unit tests).
-- `v0.2.4`: Split remaining 5 `>1,500`-line files into `<= 788`-line modules, replaced all 9 empty catches with `DraLog.w`, added `DraworkSmokeAndroidTest.kt`, added English recorded GIFs/screenshots, redesigned bilingual hero banners, fixed `Apache-2.0` `LICENSE`, verified `Xiaomi M2012K11AC (Android 13)` & `OnePlus 15 (Android 17)`.
 
 ---
 

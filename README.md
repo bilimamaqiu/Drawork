@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.2.6-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.2.6 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.2.7-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.2.7 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0284c7?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -25,7 +25,7 @@
 <p><sub>Open-source Android workspace by <b>Darwork</b> (<code>Apache-2.0</code> · Official signed releases hosted solely on <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v026"><b>Download APK</b></a> &nbsp;·&nbsp;
+  <a href="#download--signature-verification-v027"><b>Download APK</b></a> &nbsp;·&nbsp;
   <a href="docs/media/drawork_showcase_landscape.mp4"><b>Watch 60s Showcase (MP4)</b></a> &nbsp;·&nbsp;
   <a href="docs/evidence/README.md"><b>Verified Evidence &amp; Tests</b></a> &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE.md"><b>Dra Kernel Architecture</b></a>
@@ -94,18 +94,18 @@
 
 ---
 
-## Download & Signature Verification (`v0.2.6`)
+## Download & Signature Verification (`v0.2.7`)
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.2.6`, `v0.2.5`, `v0.2.4`; also browsable inside **Me -> Check for Updates**):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.2.7`, `v0.2.6`, `v0.2.5`; also browsable inside **Me -> Check for Updates**):
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.6-arm64-stable.apk`** | Modern 64-bit Android 8.0+ phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
-| **`Drawork-0.2.6-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.7 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
-| **`Drawork-0.2.6-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
+| **`Drawork-0.2.7-arm64-stable.apk`** | Modern 64-bit Android 8.0+ phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | Pending CI | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
+| **`Drawork-0.2.7-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | Pending CI | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
+| **`Drawork-0.2.7-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | Pending CI | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
 
 > [!NOTE]
-> Verify `SHA256SUMS` ([`v0.2.6 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify `SHA256SUMS` ([`v0.2.7 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
@@ -125,12 +125,13 @@ flowchart TB
     GATE -->|Direct User-Owned BYOK Requests| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / Custom"))
 ```
 
-| Verification Item (`Xiaomi M2012K11AC · Android 13 · v0.2.6`) | Directly Observed Result |
+| Verification Item (`Xiaomi M2012K11AC · Android 13 · v0.2.6 / v0.2.7`) | Directly Observed Result |
 | :--- | :--- |
-| **Cold Start (`am start -W`)** | **`265 ms`** (`LaunchState: COLD` awake; `303 ms` post-install) |
-| **Rendered Memory (`dumpsys meminfo`)** | **`88,915 KB` (~`86.8 MB`) TOTAL PSS** (`82,940 KB` RSS) |
-| **Unit Tests (`:app:testDebugUnitTest`)** | **`78 / 78` passing** across 8 suites (`zh-CN` & `en-US` locales) |
-| **On-Device Smoke (`androidTest`)** | **`3 / 3` passing** in `7.247s` (`DraworkSmokeAndroidTest`) |
+| **Cold Start (`am start -W`, `v0.2.6` release)** | **`265 ms`** (`LaunchState: COLD` awake; `303 ms` post-install) |
+| **Rendered Memory (`dumpsys meminfo`, `v0.2.6`)** | **`88,915 KB` (~`86.8 MB`) TOTAL PSS** (`82,940 KB` RSS) |
+| **Unit Tests (`:app:testDebugUnitTest`, `v0.2.7`)** | **`81 / 81` passing** across 9 suites (`zh-CN` & `en-US` locales) |
+| **20 Standard Kernel Benchmarks (`StandardBenchmarks`)** | **`20 / 20` PASS** (`1,078 ms` JVM — [full table](docs/evidence/STANDARD_20_BENCHMARKS.md)) |
+| **On-Device Smoke (`androidTest`, `v0.2.6`)** | **`3 / 3` passing** in `7.247s` (`DraworkSmokeAndroidTest`) |
 | **Binary Audit (`verify-binaries`)** | **`134 / 134` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
 
 <details>

@@ -7,10 +7,10 @@
 
 | Version | Security & Bugfix Support | Release Channel |
 | :--- | :--- | :--- |
-| **`v0.2.6`** | Active (Latest) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.6) |
+| **`v0.2.7`** | Active (Latest) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.7) |
+| **`v0.2.6`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.6) |
 | **`v0.2.5`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.5) |
-| **`v0.2.4`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.4) |
-| `< v0.2.4` | End-of-Life (Upgrade recommended) | Pruned per 3-release policy |
+| `< v0.2.5` | End-of-Life (Upgrade recommended) | Pruned per 3-release policy |
 
 ## 2. Data Boundary & Threat Model
 

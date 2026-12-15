@@ -2,6 +2,19 @@
 
 本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版）。
 
+## [0.2.7] - 2026-12-15
+
+### 新增与优化
+- **硬性成本预算与轮前自动暂停（`BudgetEngine.kt`、`AgentLoop.kt`、`KernelTaskStore.kt`、`SettingsScreen.kt`）**：本地离线估算并原子持久化（`<filesDir>/budget_ledger.json`）单任务、月度及按工作区隔离的美元参考花费（本地 Ollama / LM Studio 自动记为 `$0.00`），同步写入 `KernelTask.spentUsd`；即将超出上限前自动转入 `PAUSED`（`TASK_CAP` / `MONTHLY_CAP`）暂停，并在任务控制卡与用量弹窗内支持一键追加 `+$0.50`、单次不限或取消任务。
+- **无状态 4 项连接体检（`ConnectionHealthEngine.kt`、`SettingsScreen.kt`）**：消耗 `0` Token 一键检测手机联网通道、系统/本地代理探测（`PhoneHttp`）、GitHub `update.json` 可达性与个人 BYOK `/models` 端点连通性。
+- **项目空间总览与长期目标（`NodesWorkspaces.kt`、`WorkspaceScreens.kt`）**：为每个工作区增加可编辑的持久**项目目标**，联动显示当前空间下的文件数、记忆数、任务数、产物数与累计开销。
+- **四步首用引导与 20 项标准内核基准（`StandardBenchmarks.kt`、`DiagAndGitScreens.kt`、`ThreadUsageAndDialogs.kt`）**：无 Key 欢迎卡片升级为 `1.本机内核 -> 2.连接体检 -> 3.填 Key -> 4.首任务` 四步直达引导；内置确定性 20 项标准测试集（文件/回滚、OOXML 校验、沙箱、安全闸门与预算/记忆恢复），支持在「自检 -> 运行 20 项基准」真机一键验证。
+
+### 修复与验证
+- **单测与覆盖率扩容**：新增 `BudgetAndBenchmarksTest` 与 `DraworkSmokeAndroidTest.standardBenchmarks_runAllPassOnRealDevice`；实测 **`81 / 81`** 项单元测试（9 组套件）在 `zh-CN` / `en-US` 双语环境全部通过（JaCoCo `0.8.12` 全包行覆盖率 `16.08%`，`harness` 内核包 `31.5%`），`134 / 134` 项二进制校验一致。
+
+---
+
 ## [0.2.6] - 2026-12-14
 
 ### 新增与优化
@@ -28,16 +41,3 @@
 
 ### 修复与验证
 - **全量英文一致化（`ToolsCatalog.kt`、`SkillMarketMcp.kt`）**：核验全部 **51 项内置工具**、能力市场、Skill 模板与提示词全量英文化并新增自动化断言，8 组测试套件 **74 / 74 用例全绿通过**。
-
----
-
-## [0.2.4] - 2026-12-12
-
-### 新增与门面治理
-- **真机 `androidTest` Compose UI 冒烟测试与 CI 门禁**：新增 `DraworkSmokeAndroidTest.kt`，覆盖冷启动零敏感权限阻塞、设置页中英文切换、`AndroidKeyStore` 真机硬件加密闭环与 `AccessTier` 防呆/污点门禁；`.github/workflows/ci.yml` 新增 `:app:assembleDebugAndroidTest` 每次推送自动编译校验。
-- **全套英文版真机实拍 GIF 与实景图**：新增 `docs/media/en/` 下 3 条英文版实拍动图与 9 张英文 UI 实景图；修复标准 `Apache-2.0` `LICENSE` 识别、配置仓库 Homepage / 精简 About / 1280×640 社交预览横幅与 Topics 标签。
-
-### 修复与工程重构
-- **拆解剩余 5 个超 1,500 行巨型文件**：将 `FloatingMiniBrowser.kt`、`EngineRuntimes.kt`、`ModelByokGateway.kt`、`EngineNet.kt`、`PhoneControlEngine.kt` 拆分为职责清晰、均在 **800 行以内**（最高 788 行）的独立模块。
-- **消除全部 9 处 Kotlin 空 `catch` 块**：引入 `DraLog.w` 统一告警日志，不再静默吞异常。
-- **英文模式全量细节补齐与预设修复**：完成 `@` 内置子智能体模板（`@CodeReviewer` / `@MarketAnalyst` / `@PaperReader` / `@WebDesigner` / `@DataChecker`）与真机环境自检摘要双语适配；修复 DeepSeek 预设中 `deepseek-v4-pro` 缺少推理档位导致无法直接保存的问题；应用内更新日志列表收敛为显示最近 **3** 个版本，并补充 `run_js` 异步桥接单测。

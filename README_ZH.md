@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.2.6-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.2.6 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.2.7-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.2.7 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-0284c7?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -25,7 +25,7 @@
 <p><sub><b>Darwork</b> 开源推出的手机原生 AI 工作台（<code>Apache-2.0</code> · 唯一官方发布入口为 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
-  <a href="#下载安装与签名校验v026"><b>下载 APK</b></a> &nbsp;·&nbsp;
+  <a href="#下载安装与签名校验v027"><b>下载 APK</b></a> &nbsp;·&nbsp;
   <a href="docs/media/drawork_showcase_landscape.mp4"><b>观看 60 秒演示 (MP4)</b></a> &nbsp;·&nbsp;
   <a href="docs/evidence/README.md"><b>实测证据与测试矩阵</b></a> &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE_ZH.md"><b>Dra Kernel 内核架构</b></a>
@@ -94,18 +94,18 @@
 
 ---
 
-## 下载安装与签名校验（`v0.2.6`）
+## 下载安装与签名校验（`v0.2.7`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.6`、`v0.2.5`、`v0.2.4`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读双语日志并跳转下载）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.7`、`v0.2.6`、`v0.2.5`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读双语日志并跳转下载）：
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.6-arm64-stable.apk`** | 所有主流 64 位 Android 8.0+ 手机 / 平板（`arm64-v8a`） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
-| **`Drawork-0.2.6-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.7 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
-| **`Drawork-0.2.6-universal-stable.apk`** | 双架构通用回退包 | 153 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
+| **`Drawork-0.2.7-arm64-stable.apk`** | 所有主流 64 位 Android 8.0+ 手机 / 平板（`arm64-v8a`） | CI 构建中 | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
+| **`Drawork-0.2.7-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | CI 构建中 | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
+| **`Drawork-0.2.7-universal-stable.apk`** | 双架构通用回退包 | CI 构建中 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
 
 > [!NOTE]
-> 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 
@@ -125,12 +125,13 @@ flowchart TB
     GATE -->|手机端直接发起个人 API 调用| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / 自定义中转"))
 ```
 
-| 校验项 (`Xiaomi M2012K11AC · Android 13 · v0.2.6`) | 实机直接观测结果 |
+| 校验项 (`Xiaomi M2012K11AC · Android 13 · v0.2.6 / v0.2.7`) | 实机直接观测结果 |
 | :--- | :--- |
-| **冷启动速度 (`am start -W`)** | **`265 ms`**（亮屏冷启动；装后首次冷启动 `303 ms`） |
-| **渲染后内存占用 (`dumpsys meminfo`)** | **`88,915 KB`（约 `86.8 MB`）TOTAL PSS**（`82,940 KB` RSS） |
-| **单元测试（`:app:testDebugUnitTest`）** | **8 组套件共 `78 / 78` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
-| **真机 UI 冒烟（`androidTest`）** | **`DraworkSmokeAndroidTest` `3 / 3` 通过**（`7.247s`） |
+| **冷启动速度 (`am start -W`，`v0.2.6` 签名包)** | **`265 ms`**（亮屏冷启动；装后首次冷启动 `303 ms`） |
+| **渲染后内存占用 (`dumpsys meminfo`，`v0.2.6`)** | **`88,915 KB`（约 `86.8 MB`）TOTAL PSS**（`82,940 KB` RSS） |
+| **单元测试（`:app:testDebugUnitTest`，`v0.2.7`）** | **9 组套件共 `81 / 81` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
+| **20 项标准内核基准测试 (`StandardBenchmarks`)** | **`20 / 20` 全部 PASS**（`1,078 ms` JVM — [详表](docs/evidence/STANDARD_20_BENCHMARKS.md)） |
+| **真机 UI 冒烟（`androidTest`，`v0.2.6`）** | **`DraworkSmokeAndroidTest` `3 / 3` 通过**（`7.247s`） |
 | **二进制校验（`verify-binaries`）** | **`134 / 134` 项全部核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
 
 <details>

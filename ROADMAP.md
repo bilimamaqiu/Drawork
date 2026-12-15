@@ -11,7 +11,7 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 | Signing, ABI Splits & Binary Provenance (`v0.2.2+`) | **Done** | Signed `arm64`/`x86_64`/`universal` APKs, `SHA256SUMS`, `134` verified binaries |
 | Persistent `KernelTaskStore`, `SandboxPolicy` & Skill SDK (`v0.2.5`) | **Done** | Pause/Resume/Cold-Boot Recovery, 3-Tier Sandbox, `.zip` Skill SDK |
 | Auto-Proxy, Token Telemetry, Bilingual Loops & Showcase (`v0.2.6`) | **Done** | System/Wi-Fi/VPN proxy cascade, EN 0-leak verification, `update.json` changelog fallback |
-| Verifiable Evidence, JaCoCo CI Coverage & Community Infra | **In Progress** | `docs/quickstart/`, `docs/evidence/`, `docs/device-matrix/`, `SECURITY.md`, Discussions |
+| Verifiable Evidence, JaCoCo Coverage & Cost/Health Controls (`v0.2.7`) | **Done** | Budget caps & auto-pause, 4-probe health checkup, Project Space goals, `20 / 20` benchmarks, `docs/evidence/` |
 | Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–15 CI emulator UI runs |
 
 > **Per-Version Known Limitations**: See [docs/known-limitations/README.md](docs/known-limitations/README.md) (e.g., 64-bit `arm64-v8a` / `x86_64` requirement, OEM background kills requiring battery whitelist for multi-minute turns, shared VPN `api.github.com` rate-limits handled via `update.json`).
@@ -24,6 +24,11 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 - **First-Run Onboarding & Offline Demos**: Pre-filled December 2026 model presets (DeepSeek, OpenAI, Anthropic, Gemini, Kimi, GLM, Qwen, MiniMax, Grok, Ollama), 3 curated starter tasks, and lightweight keyless demo previews.
 - **On-Disk Voice Cache Management & Feedback Loop**: Settings displays real disk MB usage for SenseVoice ASR & MeloTTS with one-tap deletion; built-in sanitized GitHub Issues feedback launcher and diagnostic redaction.
 - **Modular Refactor & Dependency Governance**: Split `AppState.kt`, `Thread.kt`, `SettingsAndParity.kt`, and `HarnessUnitTest.kt` into focused modules (`< 800` lines each); removed `androidx.security:security-crypto` alpha in favor of native `AndroidKeyStore (AES-256-GCM)`.
+
+## Completed in `v0.2.7`
+- **Hard Cost Budget Guard & Pre-Round Pause**: Track per-task, monthly, and per-workspace USD estimates in `budget_ledger.json` (`$0.00` local Ollama), auto-pause before exceeding limits, and resume with `+$0.50` / `No Cap` / `Cancel` in-card.
+- **Stateless 4-Probe Connection Checkup**: Zero-token checkup across phone transport, proxy tunnel detection, GitHub `update.json`, and active BYOK `/models`.
+- **Scoped Project Space Overview, 4-Step Onboarding & 20 Standard Kernel Benchmarks**: Editable workspace goals + live counts (`Files / Memory / Tasks / Artifacts / Spend`), guided quickstart bar, and one-tap deterministic `20 / 20` kernel benchmarks (`81 / 81` unit tests, `16.08%` JaCoCo line / `31.5%` `harness/`).
 
 ## Completed in `v0.2.6`
 - **Multi-Layer System-First Android Auto-Proxy**: Automatic HTTP/SOCKS/VPN detection across all overseas APIs, GitHub, HuggingFace, web search, and video extractors with live `NetworkCallback` invalidation.

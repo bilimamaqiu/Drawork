@@ -2,6 +2,19 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
 
+## [0.2.7] - 2026-12-15
+
+### Added & Improved
+- **Hard Cost Budget Guard & Pre-Round Pause (`BudgetEngine.kt`, `AgentLoop.kt`, `KernelTaskStore.kt`, `SettingsScreen.kt`)**: Tracks per-task, monthly, and per-workspace estimated USD spend (automatically `$0.00` for local Ollama / LM Studio endpoints) in atomic `<filesDir>/budget_ledger.json`, persists per-task `spentUsd` inside `KernelTaskStore`, automatically transitions tasks to `PAUSED` (`TASK_CAP` / `MONTHLY_CAP`) before calling a model when caps are reached, and offers one-tap `+$0.50 & Resume`, `No Cap Once`, and `Cancel` actions inside task cards and Usage diagnostics.
+- **Stateless 4-Probe Connection Health Checkup (`ConnectionHealthEngine.kt`, `SettingsScreen.kt`)**: Zero-token checkup across device network transport (`Wi-Fi` / `Cellular` / `VPN`), multi-layer proxy detection (`PhoneHttp`), GitHub `update.json` reachability, and active BYOK `/models` health.
+- **Scoped Project Space Overview & Goal (`NodesWorkspaces.kt`, `WorkspaceScreens.kt`)**: Adds an editable persistent **Project Goal** and scoped **Files / Memory / Tasks / Artifacts / Spend ($)** counters inside each workspace.
+- **4-Step First-Run Onboarding & 20 Standard Kernel Benchmarks (`StandardBenchmarks.kt`, `DiagAndGitScreens.kt`, `ThreadUsageAndDialogs.kt`)**: Adds a 4-step quickstart strip (`Kernel ✓ -> Net Check -> BYOK Key -> First Task`) to the keyless welcome card and a built-in deterministic **20-task benchmark suite** (`Files/Rollback`, `Docs/Verify`, `Sandbox`, `Security`, `Lifecycle/Cost`) runnable locally or directly from **Diagnostics -> Run 20 Benchmarks**.
+
+### Fixed & Verified
+- **Automated Test & Coverage Expansion**: Added `BudgetAndBenchmarksTest` and `DraworkSmokeAndroidTest.standardBenchmarks_runAllPassOnRealDevice`; verified **`81 / 81`** unit tests across `9` suites in both `zh-CN` and `en-US` locales (`16.08%` overall bytecode line coverage / `31.5%` `harness/` line coverage via JaCoCo `0.8.12`) and **`134 / 134`** verified prebuilt binaries.
+
+---
+
 ## [0.2.6] - 2026-12-14
 
 ### Added & Improved
@@ -28,16 +41,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
 
 ### Fixed & Verified
 - **Full English Parity (`ToolsCatalog.kt`, `SkillMarketMcp.kt`)**: Verified clean English titles and descriptions across all **51** built-in tools, marketplace items, skill entries, and kernel prompts (`74 / 74` unit tests passing across 8 suites).
-
----
-
-## [0.2.4] - 2026-12-12
-
-### Added
-- **On-Device Instrumentation & Compose UI Smoke Suite (`androidTest`)**: Added `DraworkSmokeAndroidTest.kt` verifying cold startup without upfront sensitive blockers, live English/Chinese runtime switching, real `AndroidKeyStore` AES-256-GCM BYOK encryption roundtrips, and `AccessTier` irreversible + untrusted-taint gating; updated `.github/workflows/ci.yml` to build `:app:assembleDebugAndroidTest` on every push and PR.
-- **English Live On-Device Demos & Storefront Polish**: Added 12 real English screenshots and 3 recorded demo GIFs under `docs/media/en/`, fixed standard `Apache-2.0` `LICENSE` detection, added repository About Homepage + concise tagline + Social Preview banner.
-
-### Fixed & Refactored
-- **Modularized Remaining `>1,500`-Line Files (`<= 800` lines each)**: Split `FloatingMiniBrowser.kt`, `EngineRuntimes.kt`, `ModelByokGateway.kt`, `EngineNet.kt`, and `PhoneControlEngine.kt` cleanly into focused modules (`<= 788` lines each).
-- **Eliminated All 9 Empty Kotlin `catch` Blocks**: Replaced silent catches with `DraLog.w(...)` diagnostic logging across `AccessTier`, `DocParserEngine`, `EngineFs`, `NodesWorkspaces`, `PhoneControlEngine`, `VoiceAndDoodleKit`, and `EnginePy`.
-- **Full English Parity & Preset Reliability**: Localized built-in `@Subagent` templates (`@CodeReviewer`, `@MarketAnalyst`, `@PaperReader`, `@WebDesigner`, `@DataChecker`), runtime self-check device profile labels, and `close` dialog string; added missing `reasoningEfforts` options to the `deepseek-v4-pro` preset; tightened in-app changelog list to the latest **3** releases; verified `run_js` async result bridge regression test.

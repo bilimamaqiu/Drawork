@@ -1,4 +1,4 @@
-# Verified Runtime & Test Evidence (`v0.2.6`)
+# Verified Runtime & Test Evidence (`v0.2.7`)
 
 Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
 
@@ -11,6 +11,7 @@ Every number in this document comes from actual command runs on physical hardwar
 | **AccessTier, Untrusted Taint & Irreversible Hard-Gate** | Unit (`AccessTierAndSafetyTest`) + `androidTest` | `11` unit + instrumentation checks | **Verified** (`0` failures) |
 | **BYOK KeyStore Vault & Model Presets** | Unit (`ByokGatewayAndPresetsTest`) + `androidTest` | `13` unit + hardware `AndroidKeyStore AES-GCM` roundtrip | **Verified** (`0` failures) |
 | **`KernelTaskStore`, `SandboxPolicy`, `ResultVerifier`, Telemetry** | Unit (`KernelAndSandboxTest`) | `6` unit tests | **Verified** (`0` failures) |
+| **Cost Budget Caps, Connection Check & 20 Standard Benchmarks** | Unit (`BudgetAndBenchmarksTest`) + [Benchmark Table](STANDARD_20_BENCHMARKS.md) | `3` suites (`20 / 20` benchmarks pass in `1,078 ms`) | **Verified** (`0` failures) |
 | **Runtimes (`Node.js` / `CPython`), `Git`, `AppUpdateEngine`** | Unit (`RuntimesGitAndDocsTest`, `JsAndByokRegressionTest`) | `17` unit tests | **Verified** (`0` failures) |
 | **UI Routes, English Leak AST Guard & Compose Smoke** | Unit (`UiComponentsAndRoutesTest`) + `androidTest` + live `uiautomator` | `15` unit + `3` instrumentation + `173`-node traversal | **Verified** (`0` CJK leaks) |
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
@@ -21,15 +22,15 @@ Every number in this document comes from actual command runs on physical hardwar
 
 ## 2. Automated Unit Test Coverage (`JaCoCo 0.8.12`)
 
-Measured by `./gradlew :app:jacocoUnitTestReport` across `78 / 78` passing unit tests (`0` fail, `0` err, `0` skip):
+Measured by `./gradlew :app:jacocoUnitTestReport` on `v0.2.7` across `81 / 81` passing unit tests (`0` fail, `0` err, `0` skip):
 
 | Package | Line Coverage | Instruction Coverage | Notes |
 | :--- | :---: | :---: | :--- |
 | `com.dra.app.ui` (`Theme`, `Strings`, `Routes`) | **80.7%** (`518 / 642`) | 63.3% (`3,142 / 4,961`) | Bilingual localization & theme tokens |
 | `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **44.1%** (`490 / 1,110`) | 42.0% (`3,937 / 9,374`) | Persistence, rollback snapshots, activity ledger |
-| `com.dra.app.harness` (Kernel, BYOK, Sandbox, Updater, Skill SDK) | **30.3%** (`4,413 / 14,566`) | 27.4% (`35,950 / 131,273`) | Core agent logic; Android-Service methods tested on device |
+| `com.dra.app.harness` (Kernel, BYOK, Sandbox, Budget, Updater, Skill SDK) | **31.5%** (`4,773 / 15,136`) | 28.6% (`38,943 / 136,318`) | Core agent logic; Android-Service methods tested on device |
 | `com.dra.app.ui.kit` / `ui.screens` / `vm` | **0.2% – 3.8%** | 0.1% – 3.7% | Compose UI surfaces verified via `androidTest` & live UI dumps |
-| **Overall Debug Bytecode (JVM Unit Tests Only)** | **15.56%** (`5,780 / 37,144`) | **12.08%** (`46,637 / 386,122`) | Excludes `androidTest` Compose UI runtime coverage |
+| **Overall Debug Bytecode (JVM Unit Tests Only)** | **16.08%** (`6,140 / 38,182`) | **12.49%** (`49,630 / 397,227`) | Excludes `androidTest` Compose UI runtime coverage |
 
 > JaCoCo XML/HTML artifacts are generated on every push/PR in [Android CI](../../.github/workflows/ci.yml) (`ci-reports` artifact). Increasing `harness/` and `vm/` unit test coverage toward `50%+` is an open Good-First-Issue track.
 
