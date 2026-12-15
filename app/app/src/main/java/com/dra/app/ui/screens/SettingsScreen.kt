@@ -45,6 +45,13 @@ fun SettingsScreen(
     var showConfirmClear by remember { mutableStateOf(false) }
     var showTermsDialog by remember { mutableStateOf(false) }
     var showProxyDialog by remember { mutableStateOf(false) }
+    var showBudgetDialog by remember { mutableStateOf(false) }
+    var showConnDialog by remember { mutableStateOf(false) }
+    var budgetTaskInput by remember { mutableStateOf("") }
+    var budgetMonthInput by remember { mutableStateOf("") }
+    var rateInInput by remember { mutableStateOf("") }
+    var rateOutInput by remember { mutableStateOf("") }
+    var rateCachedInput by remember { mutableStateOf("") }
     var proxyInputMode by remember(st.proxyMode) { mutableStateOf(st.proxyMode) }
     var proxyInputHost by remember(st.proxyHost) { mutableStateOf(st.proxyHost) }
     var proxyInputPort by remember(st.proxyPort) { mutableStateOf(st.proxyPort.toString()) }
@@ -224,6 +231,43 @@ fun SettingsScreen(
                             )
                         }
                     ) { st.navigate(Route.Models) }
+                    GroupDivider()
+                    val bTick = st.budgetRevision
+                    val tCap = remember(bTick) { st.app.budget.perTaskLimitUsd() }
+                    val mCap = remember(bTick) { st.app.budget.monthlyLimitUsd() }
+                    val mSpent = remember(bTick) { st.app.budget.monthlySpentUsd() }
+                    val capSummary = if (tCap <= 0.0 && mCap <= 0.0) {
+                        if (zh) "未设上限 · 本月估算 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
+                        else "Uncapped · Month est. ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
+                    } else {
+                        if (zh) "单任务 ${if (tCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(tCap) else "不限"} · 月限 ${if (mCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(mCap) else "不限"} · 已用 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
+                        else "Task ${if (tCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(tCap) else "Off"} · Month ${if (mCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(mCap) else "Off"} · Used ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
+                    }
+                    GroupedRow(
+                        icon = Lu.ShieldCheck,
+                        title = if (zh) "成本预算与模型参考单价" else "Cost Budget & Model Pricing",
+                        subtitle = capSummary,
+                        iconTint = if (tCap > 0.0 || mCap > 0.0) skin.ok else skin.sub,
+                        iconBg = if (tCap > 0.0 || mCap > 0.0) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                        trailing = {
+                            Pill(
+                                text = if (tCap > 0.0 || mCap > 0.0) (if (zh) "已启用" else "Guarded") else (if (zh) "设置" else "Set"),
+                                bg = if (tCap > 0.0 || mCap > 0.0) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                                fg = if (tCap > 0.0 || mCap > 0.0) skin.ok else skin.sub
+                            )
+                        }
+                    ) {
+                        budgetTaskInput = if (tCap > 0.0) String.format(java.util.Locale.US, "%.2f", tCap) else "0"
+                        budgetMonthInput = if (mCap > 0.0) String.format(java.util.Locale.US, "%.2f", mCap) else "0"
+                        val rate = com.dra.app.harness.ModelPricingCatalog.referenceRateFor(
+                            st.activeModelId,
+                            st.app.budget.customRatesSnapshot()
+                        )
+                        rateInInput = String.format(java.util.Locale.US, "%.3f", rate.inputUsdPer1M)
+                        rateOutInput = String.format(java.util.Locale.US, "%.3f", rate.outputUsdPer1M)
+                        rateCachedInput = String.format(java.util.Locale.US, "%.3f", rate.cachedInputUsdPer1M)
+                        showBudgetDialog = true
+                    }
                 }
             }
 
@@ -389,6 +433,37 @@ fun SettingsScreen(
                         proxyInputPort = st.proxyPort.toString()
                         proxyTestResult = ""
                         showProxyDialog = true
+                    }
+                    GroupDivider()
+                    val connRep = st.connHealthReport
+                    GroupedRow(
+                        icon = Lu.Activity,
+                        title = if (zh) "连接体检（网络 / 代理 / GitHub / BYOK）" else "Connection Health Checkup",
+                        subtitle = when {
+                            st.connHealthBusy -> if (zh) "正在探测 4 项链路（0 Token）…" else "Probing 4 endpoints (0 tokens)…"
+                            connRep != null -> if (zh) "上次体检：${connRep.okCount}/${connRep.items.size} 项通过" else "Last check: ${connRep.okCount}/${connRep.items.size} passed"
+                            else -> if (zh) "一键排查联网、代理端口、GitHub 与个人 API 端点" else "Test phone network, proxy tunnel, GitHub & BYOK /models"
+                        },
+                        iconTint = when {
+                            connRep == null -> skin.accent
+                            connRep.allPassed -> skin.ok
+                            else -> skin.warn
+                        },
+                        iconBg = when {
+                            connRep == null -> skin.accentSoft
+                            connRep.allPassed -> skin.ok.copy(alpha = 0.14f)
+                            else -> skin.warn.copy(alpha = 0.14f)
+                        },
+                        trailing = {
+                            Pill(
+                                text = if (st.connHealthBusy) (if (zh) "体检中" else "Running") else (if (zh) "体检" else "Check"),
+                                bg = skin.accentSoft,
+                                fg = skin.accent
+                            )
+                        }
+                    ) {
+                        showConnDialog = true
+                        st.runConnectionHealthCheck()
                     }
                 }
             }
@@ -675,6 +750,133 @@ fun SettingsScreen(
                 }
             },
             dismissButton = { OutlineBtn(tr("cancel")) { showProxyDialog = false } }
+        )
+    }
+
+    if (showBudgetDialog) {
+        val activeMId = st.activeModelId.ifBlank { "default" }
+        AlertDialog(
+            onDismissRequest = { showBudgetDialog = false },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "任务成本预算与参考单价" else "Cost Budget & Pricing Guard", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt(
+                        value = if (zh) "接近或超出单任务/月度预算时，内核将在每轮调用前自动暂停并等待你确认追加或放行（0 = 不限制，本地 Ollama 自动为 $0）。"
+                        else "Before exceeding a task or monthly cap, the kernel auto-pauses before calling the model (0 = uncapped, local Ollama = $0).",
+                        style = T.micro,
+                        color = skin.sub
+                    )
+                    Txt(value = if (zh) "单任务预算上限 (USD)" else "Per-Task Cap (USD)", style = T.capBold, color = skin.ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("0", "0.10", "0.50", "2.00").forEach { p ->
+                            Pill(
+                                text = if (p == "0") (if (zh) "不限" else "Off") else "\$$p",
+                                bg = if (budgetTaskInput == p) skin.btn else skin.card2,
+                                fg = if (budgetTaskInput == p) skin.on else skin.sub
+                            ) { budgetTaskInput = p }
+                        }
+                    }
+                    WarmInput(value = budgetTaskInput, onValueChange = { budgetTaskInput = it }, placeholder = "0.50")
+                    Txt(value = if (zh) "月度总预算上限 (USD)" else "Monthly Cap (USD)", style = T.capBold, color = skin.ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("0", "5.00", "20.00", "50.00").forEach { p ->
+                            Pill(
+                                text = if (p == "0") (if (zh) "不限" else "Off") else "\$$p",
+                                bg = if (budgetMonthInput == p) skin.btn else skin.card2,
+                                fg = if (budgetMonthInput == p) skin.on else skin.sub
+                            ) { budgetMonthInput = p }
+                        }
+                    }
+                    WarmInput(value = budgetMonthInput, onValueChange = { budgetMonthInput = it }, placeholder = "20.00")
+                    Txt(
+                        value = if (zh) "当前模型参考单价 ($activeMId · 每百万 Token USD)"
+                        else "Reference Rate ($activeMId · USD / 1M tokens)",
+                        style = T.capBold,
+                        color = skin.ink
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            WarmInput(value = rateInInput, onValueChange = { rateInInput = it }, placeholder = "In")
+                        }
+                        Box(Modifier.weight(1f)) {
+                            WarmInput(value = rateOutInput, onValueChange = { rateOutInput = it }, placeholder = "Out")
+                        }
+                        Box(Modifier.weight(1f)) {
+                            WarmInput(value = rateCachedInput, onValueChange = { rateCachedInput = it }, placeholder = "Cache")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                SolidBtn(tr("confirm")) {
+                    val tVal = budgetTaskInput.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    val mVal = budgetMonthInput.trim().toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    st.updateBudgetCaps(tVal, mVal)
+                    val inRate = rateInInput.trim().toDoubleOrNull()?.coerceAtLeast(0.0)
+                    val outRate = rateOutInput.trim().toDoubleOrNull()?.coerceAtLeast(0.0)
+                    val cachedRate = rateCachedInput.trim().toDoubleOrNull()?.coerceAtLeast(0.0)
+                    if (st.activeModelId.isNotBlank() && inRate != null && outRate != null) {
+                        st.updateModelPricingRate(
+                            st.activeModelId,
+                            com.dra.app.harness.ModelPricingRate(
+                                inputUsdPer1M = inRate,
+                                outputUsdPer1M = outRate,
+                                cachedInputUsdPer1M = cachedRate ?: (inRate * 0.25)
+                            )
+                        )
+                    }
+                    showBudgetDialog = false
+                    st.showToast(if (zh) "预算与参考单价已保存" else "Budget & pricing saved")
+                }
+            },
+            dismissButton = { OutlineBtn(tr("cancel")) { showBudgetDialog = false } }
+        )
+    }
+
+    if (showConnDialog) {
+        val rep = st.connHealthReport
+        AlertDialog(
+            onDismissRequest = { showConnDialog = false },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "4 项无状态连接体检" else "Connection Health Checkup", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (st.connHealthBusy) {
+                        Txt(value = if (zh) "正在并发检测联网、本地代理、GitHub Releases 与个人 API /models（消耗 0 Token）…" else "Probing network, proxy, GitHub Releases & BYOK /models (0 tokens spent)…", style = T.cap, color = skin.sub)
+                    } else if (rep != null) {
+                        rep.items.forEach { item ->
+                            QuoteCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Pill(
+                                        text = if (item.ok) (if (zh) "正常" else "OK") else (if (zh) "异常" else "FAIL"),
+                                        bg = if (item.ok) skin.ok.copy(alpha = 0.14f) else skin.bad.copy(alpha = 0.14f),
+                                        fg = if (item.ok) skin.ok else skin.bad
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Txt(
+                                        value = if (zh) item.titleZh else item.titleEn,
+                                        style = T.capBold,
+                                        color = skin.ink,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Txt(value = "${item.latencyMs}ms", style = T.micro, color = skin.faint)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Txt(
+                                    value = if (zh) item.detailZh else item.detailEn,
+                                    style = T.micro,
+                                    color = skin.ink2
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                SolidBtn(if (zh) "重新检测" else "Re-check") { st.runConnectionHealthCheck() }
+            },
+            dismissButton = { OutlineBtn(tr("confirm")) { showConnDialog = false } }
         )
     }
 

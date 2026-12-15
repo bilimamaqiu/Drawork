@@ -94,8 +94,20 @@ internal fun KernelControlBar(
                             fg = skin.warn
                         )
                     }
+                    val spentVal = activeTask?.spentUsd ?: 0.0
+                    if (spentVal > 0.0) {
+                        Pill(
+                            text = ModelPricingCatalog.formatUsd(spentVal),
+                            bg = skin.card2,
+                            fg = skin.ink2
+                        )
+                    }
                 }
+                val isBudgetPaused = activeTask?.state == KernelTaskState.PAUSED &&
+                    activeTask.lastError.startsWith(BudgetLedgerStore.BUDGET_EXCEEDED_PREFIX)
                 val subLine = when {
+                    isBudgetPaused ->
+                        if (zh) "已触及预算上限并暂停；可加额恢复或停止任务" else "Budget cap reached & paused; add budget or stop"
                     isRunning && elapsedSec > 0 ->
                         (activeTask?.prompt?.take(42).orEmpty().ifBlank { if (zh) "正在执行当前轮次" else "Executing current turn" }) + " · ${elapsedSec}s"
                     activeTask != null && activeTask.lastError.isNotBlank() && !activeTask.state.isTerminal ->
@@ -110,6 +122,10 @@ internal fun KernelControlBar(
             if (isRunning) {
                 Pill(if (zh) "暂停" else "Pause", skin.warn.copy(0.14f), skin.warn) { st.pauseKernelTask(sessionId) }
                 Pill(if (zh) "停止" else "Stop", skin.bad.copy(0.14f), skin.bad) { st.stopTurn(sessionId) }
+            } else if (activeTask != null && activeTask.state == KernelTaskState.PAUSED && activeTask.lastError.startsWith(BudgetLedgerStore.BUDGET_EXCEEDED_PREFIX)) {
+                Pill(if (zh) "+$0.50 继续" else "+$0.50 Resume", skin.accent, skin.on) { st.raiseTaskBudgetAndResume(activeTask.id, 0.50) }
+                Pill(if (zh) "本次不限" else "No Cap", skin.card2, skin.ink) { st.resumeTaskBypassBudgetOnce(activeTask.id) }
+                Pill(if (zh) "取消" else "Cancel", skin.bad.copy(0.12f), skin.bad) { st.cancelKernelTask(activeTask.id) }
             } else if (activeTask != null && activeTask.state.isRecoverable) {
                 Pill(if (zh) "继续" else "Resume", skin.accent, skin.on) { st.resumeKernelTask(activeTask.id) }
                 Pill(if (zh) "重试" else "Retry", skin.card2, skin.ink) { st.retryKernelTask(activeTask.id) }

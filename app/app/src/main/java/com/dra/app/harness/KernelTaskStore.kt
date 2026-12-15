@@ -49,7 +49,8 @@ data class KernelTask(
     val steps: List<KernelStepSnapshot> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val finishedAt: Long = 0L
+    val finishedAt: Long = 0L,
+    val spentUsd: Double = 0.0
 )
 
 /**
@@ -170,7 +171,8 @@ class KernelTaskStore internal constructor(private val dir: File) {
         partialReasoning: String,
         addedSteps: List<KernelStepSnapshot> = emptyList(),
         stateOverride: KernelTaskState? = null,
-        error: String? = null
+        error: String? = null,
+        spentUsd: Double? = null
     ): KernelTask? = synchronized(lock) {
         val cur = cache[taskId] ?: return null
         val sanitized = sanitizeConvoForStorage(convoMessages)
@@ -186,7 +188,8 @@ class KernelTaskStore internal constructor(private val dir: File) {
             steps = mergedSteps,
             lastError = error ?: cur.lastError,
             updatedAt = now,
-            finishedAt = if (nextState.isTerminal) now else cur.finishedAt
+            finishedAt = if (nextState.isTerminal) now else cur.finishedAt,
+            spentUsd = spentUsd?.coerceAtLeast(cur.spentUsd) ?: cur.spentUsd
         )
         cache[taskId] = next
         writeAtomic(next)
@@ -293,7 +296,8 @@ class KernelTaskStore internal constructor(private val dir: File) {
                 },
                 "createdAt" to task.createdAt,
                 "updatedAt" to task.updatedAt,
-                "finishedAt" to task.finishedAt
+                "finishedAt" to task.finishedAt,
+                "spentUsd" to task.spentUsd
             )
             val dst = fileFor(task.id)
             val tmp = File(dir, "${dst.name}.tmp")
@@ -354,7 +358,8 @@ class KernelTaskStore internal constructor(private val dir: File) {
             steps = steps,
             createdAt = (m["createdAt"] as? Number)?.toLong() ?: 0L,
             updatedAt = (m["updatedAt"] as? Number)?.toLong() ?: 0L,
-            finishedAt = (m["finishedAt"] as? Number)?.toLong() ?: 0L
+            finishedAt = (m["finishedAt"] as? Number)?.toLong() ?: 0L,
+            spentUsd = (m["spentUsd"] as? Number)?.toDouble() ?: 0.0
         )
     }
 }

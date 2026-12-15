@@ -1053,6 +1053,83 @@ fun WorkspacesScreen(st: AppState, onPickSaf: () -> Unit) {
             }
 
             item {
+                val goalTick = st.goalRevision
+                val spendTick = st.budgetRevision
+                var goalDraft by remember(curWs.id, goalTick) {
+                    mutableStateOf(st.app.workspaces.workspaceGoal(curWs.id))
+                }
+                val fileCount = remember(curWs.id, st.fileChanges.size) {
+                    runCatching { st.app.workspaces.listRelativeFiles(curWs.id, maxFiles = 500).size }.getOrDefault(0)
+                }
+                val memCount = remember(st.memories.size, st.kbDocs.size) {
+                    st.app.memory.all().size + st.app.memory.allKbDocs().size
+                }
+                val taskCount = remember(curWs.id, st.kernelTasksList.size) {
+                    st.kernelTasksList.count { it.workspaceId == curWs.id }
+                }
+                val artifactCount = remember(curWs.id, st.kernelTasksList.size) {
+                    runCatching { st.app.artifacts.listArtifacts(curWs.id).size }.getOrDefault(0)
+                }
+                val wsSpend = remember(curWs.id, spendTick) {
+                    com.dra.app.harness.ModelPricingCatalog.formatUsd(st.app.budget.workspaceSpentUsd(curWs.id))
+                }
+                WarmCard {
+                    Txt(
+                        value = if (zh) "项目空间总览与目标" else "Project Space Overview & Goal",
+                        style = T.bodyBold,
+                        color = skin.ink
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WarmInput(
+                            value = goalDraft,
+                            onValueChange = { goalDraft = it },
+                            placeholder = if (zh) "为当前工作区设置长期目标（可选）…" else "Set an active goal for this project space (optional)…",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SolidBtn(if (zh) "保存" else "Save", height = 40.dp) {
+                            st.updateWorkspaceGoal(curWs.id, goalDraft)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Pill(
+                            text = if (zh) "文件 $fileCount" else "Files $fileCount",
+                            bg = skin.card2,
+                            fg = skin.ink2
+                        )
+                        Pill(
+                            text = if (zh) "记忆 $memCount" else "Memory $memCount",
+                            bg = skin.card2,
+                            fg = skin.ink2
+                        ) { st.navigate(Route.Memory) }
+                        Pill(
+                            text = if (zh) "任务 $taskCount" else "Tasks $taskCount",
+                            bg = skin.card2,
+                            fg = skin.ink2
+                        ) { st.navigate(Route.Tasks) }
+                        Pill(
+                            text = if (zh) "产物 $artifactCount" else "Artifacts $artifactCount",
+                            bg = skin.card2,
+                            fg = skin.ink2
+                        )
+                        Pill(
+                            text = if (zh) "开销 $wsSpend" else "Spend $wsSpend",
+                            bg = skin.accentSoft,
+                            fg = skin.accent
+                        )
+                    }
+                }
+            }
+
+            item {
                 WarmCard {
                     Txt(value = tr("create_ws"), style = T.bodyBold, color = skin.ink)
                     Spacer(Modifier.height(8.dp))

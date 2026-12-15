@@ -47,6 +47,28 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v0.2.7",
+            version = "0.2.7",
+            name = "Drawork v0.2.7",
+            publishedAt = "2026-12-15",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.2.7",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - Hard Cost Budget Guard & Pre-Round Pause (`BudgetEngine.kt`, `AgentLoop.kt`, `SettingsScreen.kt`): tracks per-task, monthly, and per-workspace USD estimates (free `$0.00` for local Ollama) with atomic `<filesDir>/budget_ledger.json` persistence, automatic `PAUSED` hard stop before exceeding caps, and one-tap `+$0.50` / `No Cap` / `Cancel` recovery inside task cards.
+                - Stateless Connection Health Checkup (`ConnectionHealthEngine.kt`, `SettingsScreen.kt`): 0-token 4-probe health check across device transport, multi-layer proxy detection, GitHub Releases reachability, and active BYOK `/models` endpoint health.
+                - Scoped Project Space Overview & Goal (`NodesWorkspaces.kt`, `WorkspaceScreens.kt`): adds an editable persistent Project Goal alongside live scoped counters (Files, Memory, Tasks, Artifacts, and Spend) for the active workspace.
+                - 4-Step First-Run Onboarding & 20 Standard Kernel Benchmarks (`StandardBenchmarks.kt`, `DiagAndGitScreens.kt`): guided keyless quickstart chips (`Kernel -> Net Check -> BYOK Key -> First Task`) plus a one-tap deterministic 20-task benchmark suite covering files/rollback, OOXML verification, sandboxes, hard-gates, and budget/memory recovery (`81 / 81` unit tests).
+
+                ### 中文更新日志
+                - 硬性成本预算控制与轮前自动暂停（`BudgetEngine.kt`、`AgentLoop.kt`、`SettingsScreen.kt`）：精确追踪单任务、月度与按工作区隔离的参考美元估算（本机 Ollama 自动为 `$0.00`），原子持久化至 `<filesDir>/budget_ledger.json`，触及预算上限前自动 `PAUSED` 暂停并在任务卡内支持一键追加 `+$0.50` / 本次不限 / 取消任务。
+                - 无状态 4 项连接体检（`ConnectionHealthEngine.kt`、`SettingsScreen.kt`）：消耗 `0` Token 一键检测手机网络通道、系统/本地代理端口、GitHub Releases 连通性与个人 BYOK `/models` 端点。
+                - 项目空间总览与长期目标（`NodesWorkspaces.kt`、`WorkspaceScreens.kt`）：为当前工作区新增可编辑的持久项目目标，并联动展示当前空间下文件数、记忆条数、任务数、产物数与累计开销。
+                - 四步首用引导与 20 项标准内核基准测试（`StandardBenchmarks.kt`、`DiagAndGitScreens.kt`）：未配置 Key 时提供「本机内核 -> 连接体检 -> 填 Key -> 首任务」快捷引导，并在自检页内置可一键真机运行的 20 项标准化测试集（`81 / 81` 单元测试通过）。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.2.6",
             version = "0.2.6",
             name = "Drawork v0.2.6",
@@ -92,26 +114,6 @@ object AppUpdateEngine {
                 - GUI 执行控制中心（`KernelControlBar`）：实时沙箱切换器、审计日志流与断点恢复卡片。
                 - 工作区产物注册表、`[[wikilink]]` 知识图谱与确定性 `app_flow` 无障碍微流程。
                 - 声明式 Skill SDK 扩展引擎：支持 `.zip` / `drawork-skill.json` 安装与权限预审，全部 51 项工具全量英文化对齐（74/74 单测通过）。
-            """.trimIndent()
-        ),
-        ReleaseLogEntry(
-            tagName = "v0.2.4",
-            version = "0.2.4",
-            name = "Drawork v0.2.4",
-            publishedAt = "2026-12-12",
-            prerelease = false,
-            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.2.4",
-            assets = emptyList(),
-            body = """
-                ### English Changelog
-                - Added on-device Compose UI `androidTest` smoke suite (`DraworkSmokeAndroidTest`) & CI APK assembly check.
-                - Modularized all remaining >1,500-line engine files into <=800-line components and eliminated all 9 empty `catch` blocks.
-                - Added English live on-device demos, fixed `deepseek-v4-pro` preset reasoning options, and aligned `@Subagent` templates.
-
-                ### 中文更新日志
-                - 新增真机 Compose UI `androidTest` 冒烟测试套与 CI 编译校验，覆盖零前置敏感权限、语言切换与 `AndroidKeyStore` 真机加密闭环。
-                - 拆解全部剩余 5 个超 1,500 行核心文件至 800 行以内，并消除全部 9 处空 `catch` 吞异常块。
-                - 补齐英文版真机实拍动图与图库，修复 `deepseek-v4-pro` 预设推理档位并统一 `@Subagent` 模板双语。
             """.trimIndent()
         )
     )

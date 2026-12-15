@@ -156,4 +156,18 @@ class DraworkSmokeAndroidTest {
             )
         )
     }
+
+    @Test
+    fun standardBenchmarks_runAllPassOnRealDevice() {
+        val report = com.dra.app.harness.StandardBenchmarks.runAll()
+        assertEquals(20, report.total)
+        assertEquals(0, report.failed)
+        assertEquals(20, report.passed)
+        InstrumentationRegistry.getInstrumentation().sendStatus(
+            0,
+            android.os.Bundle().apply {
+                putString("BENCHMARK_SUMMARY", "${report.passed}/${report.total} (${report.totalMs}ms)")
+            }
+        )
+    }
 }

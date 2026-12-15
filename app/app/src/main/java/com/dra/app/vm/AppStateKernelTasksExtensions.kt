@@ -1,14 +1,38 @@
 package com.dra.app.vm
 
 import com.dra.app.data.local.LocalRunService
-import com.dra.app.harness.KernelTask
-import com.dra.app.harness.KernelTaskState
+import com.dra.app.harness.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 fun AppState.refreshKernelTasks() {
     kernelTasksList = app.kernelTasks.listAll()
+    budgetRevision++
+}
+
+fun AppState.raiseTaskBudgetAndResume(taskId: String, bonusUsd: Double = 0.50) {
+    app.budget.grantTaskBonus(taskId, bonusUsd)
+    app.kernelTasks.transition(taskId, KernelTaskState.PAUSED, error = "")
+    refreshKernelTasks()
+    resumeKernelTask(taskId)
+}
+
+fun AppState.resumeTaskBypassBudgetOnce(taskId: String) {
+    app.budget.clearTaskCapOnce(taskId)
+    app.kernelTasks.transition(taskId, KernelTaskState.PAUSED, error = "")
+    refreshKernelTasks()
+    resumeKernelTask(taskId)
+}
+
+fun AppState.updateBudgetCaps(perTaskUsd: Double, monthlyUsd: Double) {
+    app.budget.setBudgets(perTaskUsd, monthlyUsd)
+    budgetRevision++
+}
+
+fun AppState.updateModelPricingRate(modelId: String, rate: com.dra.app.harness.ModelPricingRate) {
+    app.budget.setCustomRate(modelId, rate)
+    budgetRevision++
 }
 
 fun AppState.activeKernelTaskFor(sessionId: String): KernelTask? =
@@ -84,4 +108,40 @@ fun AppState.cancelKernelTask(taskId: String, rollbackFiles: Boolean = false) {
 fun AppState.dismissKernelTask(taskId: String) {
     app.kernelTasks.deleteTask(taskId)
     refreshKernelTasks()
+}
+
+fun AppState.updateWorkspaceGoal(wsId: String, goal: String) {
+    app.workspaces.setWorkspaceGoal(wsId, goal)
+    goalRevision++
+    showToast(if (isZh()) "已更新项目空间目标" else "Project space goal updated")
+}
+
+fun AppState.runConnectionHealthCheck(onDone: ((ConnectionHealthReport) -> Unit)? = null) {
+    if (connHealthBusy) return
+    connHealthBusy = true
+    scope.launch {
+        val report = withContext(Dispatchers.IO) {
+            ConnectionHealthEngine.runCheck(ctx = ctx, byok = app.byok)
+        }
+        connHealthReport = report
+        connHealthBusy = false
+        onDone?.invoke(report)
+    }
+}
+
+fun AppState.runStandardBenchmarks20(onDone: ((BenchmarkSuiteReport) -> Unit)? = null) {
+    if (benchmarksBusy) return
+    benchmarksBusy = true
+    scope.launch {
+        val report = withContext(Dispatchers.IO) {
+            StandardBenchmarks.runAll()
+        }
+        benchmarksReport = report
+        benchmarksBusy = false
+        showToast(
+            if (isZh()) "20 项标准内核基准完成：${report.passed}/${report.total}（${report.totalMs}ms）"
+            else "20 Kernel Benchmarks: ${report.passed}/${report.total} passed (${report.totalMs}ms)"
+        )
+        onDone?.invoke(report)
+    }
 }

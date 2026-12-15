@@ -103,6 +103,37 @@ internal fun ThreadInlineJobsAgentsCard(
                                     }
                                     Pill(if (zh) "去配 Key →" else "Add Key →", skin.accent, skin.on)
                                 }
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Pill(
+                                        text = if (zh) "1.内核✓" else "1.Kernel ✓",
+                                        bg = skin.ok.copy(alpha = 0.14f),
+                                        fg = skin.ok
+                                    ) { st.navigate(Route.Diag) }
+                                    val netOk = st.connHealthReport?.allPassed == true
+                                    Pill(
+                                        text = if (netOk) (if (zh) "2.连接✓" else "2.Net ✓") else (if (zh) "2.连接体检" else "2.Net Check"),
+                                        bg = if (netOk) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                                        fg = if (netOk) skin.ok else skin.ink2
+                                    ) { st.runConnectionHealthCheck() }
+                                    Pill(
+                                        text = if (zh) "3.填 Key" else "3.Add Key",
+                                        bg = skin.accentSoft,
+                                        fg = skin.accent
+                                    ) { st.navigate(Route.Models) }
+                                    Pill(
+                                        text = if (zh) "4.首任务" else "4.1st Task",
+                                        bg = skin.card2,
+                                        fg = skin.ink2
+                                    ) {
+                                        st.composerDraftOverride =
+                                            if (zh) "在工作区生成并校验一份示例分析表 expense_report.xlsx"
+                                            else "Create and verify an example expense_report.xlsx in the workspace"
+                                    }
+                                }
                             }
                             Spacer(Modifier.height(10.dp))
                         }

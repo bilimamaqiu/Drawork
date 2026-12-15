@@ -475,6 +475,14 @@ class WorkspaceManager(private val ctx: Context) {
         prefs.edit().putString("active_ws", id).apply()
     }
 
+    fun workspaceGoal(wsId: String): String =
+        prefs.getString("goal_${wsId.trim().ifBlank { "default" }}", "").orEmpty()
+
+    fun setWorkspaceGoal(wsId: String, goal: String) {
+        val key = "goal_${wsId.trim().ifBlank { "default" }}"
+        prefs.edit().putString(key, goal.trim().take(240)).apply()
+    }
+
     fun addLocalWorkspace(name: String): WorkspaceInfo {
         val clean = name.trim()
         val id = "ws_" + System.currentTimeMillis().toString(36)

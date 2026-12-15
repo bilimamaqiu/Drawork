@@ -109,7 +109,8 @@ class AgentHarness(
     val appCtx: android.content.Context? = null,
     val tasks: KernelTaskStore? = null,
     val artifacts: WorkspaceArtifactEngine? = null,
-    val skillSdk: SkillSdkEngine? = null
+    val skillSdk: SkillSdkEngine? = null,
+    val budget: BudgetLedgerStore? = null
 ) {
     companion object {
         const val TURN_PAUSED_SENTINEL = "__DRA_TASK_PAUSED__"
@@ -407,7 +408,8 @@ class AgentHarness(
                 partialReasoning = finalReasoning.toString(),
                 addedSteps = addedSteps,
                 stateOverride = stateOverride,
-                error = err
+                error = err,
+                spentUsd = budget?.taskSpentUsd(effectiveTaskId)
             )
         }
 
@@ -436,6 +438,31 @@ class AgentHarness(
                     )
                 )
                 return returnTaskTurn(finalContent.toString(), finalReasoning.toString(), TURN_PAUSED_SENTINEL, KernelTaskState.PAUSED)
+            }
+            val bCheck = budget?.checkBeforeRound(
+                taskId = effectiveTaskId,
+                modelId = endpoint.modelId,
+                estContextTokens = latestContextPromptTok,
+                roundNumber = round + 1
+            )
+            if (bCheck != null && bCheck.exceeded) {
+                cb.onProcessStep(
+                    ProcessStep(
+                        id = "budget_pause_${System.currentTimeMillis()}",
+                        title = if (lang == "en") "Paused: budget limit reached" else "已暂停：触发预算上限保护",
+                        detail = if (lang == "en") bCheck.messageEn else bCheck.messageZh,
+                        toolName = "budget_guard",
+                        done = true,
+                        ok = false,
+                        turnId = turnId
+                    )
+                )
+                return returnTaskTurn(
+                    finalContent.toString(),
+                    finalReasoning.toString(),
+                    "${BudgetLedgerStore.BUDGET_EXCEEDED_PREFIX}${bCheck.reason}",
+                    KernelTaskState.PAUSED
+                )
             }
             round++
             checkpointTask(stateOverride = KernelTaskState.RUNNING)
@@ -473,6 +500,7 @@ class AgentHarness(
             val roundTotal = maxOf(resp.usage.totalTokens, resp.usage.promptTokens + resp.usage.completionTokens)
             if (roundTotal > 0) sumTotalTok += roundTotal
             if (resp.usage.usageReported) anyUsageReported = true
+            budget?.recordRoundSpend(effectiveTaskId, targetWs, endpoint.modelId, resp.usage)
             if (firstTtft == 0L && resp.usage.ttftMs > 0L) firstTtft = resp.usage.ttftMs
             if (resp.usage.genMs > 0L) {
                 sumGenMs += resp.usage.genMs

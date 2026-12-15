@@ -2,6 +2,7 @@ package com.dra.app.ui.screens
 
 import androidx.compose.foundation.lazy.LazyListState
 import com.dra.app.data.local.SessionEntry
+import com.dra.app.harness.ConnectionHealthReport
 import kotlinx.coroutines.CoroutineScope
 
 import android.content.Intent
@@ -453,6 +454,31 @@ internal fun ThreadDialogsHost(
                             color = skin.sub
                         )
                     }
+                    val estSessionCost = com.dra.app.harness.ModelPricingCatalog.estimateUsageCostUsd(
+                        st.activeModelDisplayLabel(),
+                        com.dra.app.harness.LlmUsage(
+                            promptTokens = sess.stats.totalPromptTokens,
+                            completionTokens = sess.stats.completionTokens,
+                            cachedTokens = sess.stats.totalCachedTokens
+                        ),
+                        st.app.budget.customRatesSnapshot()
+                    )
+                    val monthSpend = st.app.budget.monthlySpentUsd()
+                    val monthCap = st.app.budget.monthlyLimitUsd()
+                    val taskCap = st.app.budget.perTaskLimitUsd()
+                    val capNote = buildString {
+                        if (taskCap > 0.0) append(if (zh) " · 单次上限 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(taskCap)}" else " · Task cap ${com.dra.app.harness.ModelPricingCatalog.formatUsd(taskCap)}")
+                        if (monthCap > 0.0) append(if (zh) " · 本月 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthSpend)}/${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthCap)}" else " · Month ${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthSpend)}/${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthCap)}")
+                        else if (monthSpend > 0.0) append(if (zh) " · 本月 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthSpend)}" else " · Month ${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthSpend)}")
+                    }
+                    Txt(
+                        value = if (zh)
+                            "估算本会话费用: ${com.dra.app.harness.ModelPricingCatalog.formatUsd(estSessionCost)}$capNote"
+                        else
+                            "Est. Session Cost: ${com.dra.app.harness.ModelPricingCatalog.formatUsd(estSessionCost)}$capNote",
+                        style = T.cap,
+                        color = skin.sub
+                    )
                     Spacer(Modifier.height(6.dp))
                     SevenDayUsageTrendCard(
                         bars = st.dailyUsageBars,
@@ -503,7 +529,47 @@ internal fun ThreadWelcomeCard(st: AppState, sessionId: String, zh: Boolean) {
                 }
                 Pill(if (zh) "去配 Key →" else "Add Key →", skin.accent, skin.on)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
+            val netOk = st.connHealthReport?.allPassed == true
+            val keyOk = st.hasReadyByokProvider()
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Pill(
+                    text = if (zh) "1.本机内核✓" else "1.Kernel ✓",
+                    bg = skin.ok.copy(alpha = 0.14f),
+                    fg = skin.ok
+                ) { st.navigate(Route.Diag) }
+                Pill(
+                    text = when {
+                        st.connHealthBusy -> if (zh) "2.体检中…" else "2.Check…"
+                        netOk -> if (zh) "2.连接✓" else "2.Net ✓"
+                        st.connHealthReport != null -> if (zh) "2.连接!" else "2.Net !"
+                        else -> if (zh) "2.连接体检" else "2.Net Check"
+                    },
+                    bg = if (netOk) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                    fg = if (netOk) skin.ok else skin.ink2
+                ) {
+                    st.runConnectionHealthCheck { rep ->
+                        st.showToast(
+                            if (zh) "连接体检：${rep.okCount}/${rep.items.size} 项通过"
+                            else "Connection health: ${rep.okCount}/${rep.items.size} OK"
+                        )
+                    }
+                }
+                Pill(
+                    text = if (keyOk) (if (zh) "3.Key✓" else "3.Key ✓") else (if (zh) "3.填 Key" else "3.Add Key"),
+                    bg = if (keyOk) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
+                    fg = if (keyOk) skin.ok else skin.accent
+                ) { st.navigate(Route.Models) }
+                Pill(
+                    text = if (zh) "4.首任务" else "4.1st Task",
+                    bg = skin.card2,
+                    fg = skin.ink2
+                ) { st.composerDraftOverride = starters.first() }
+            }
+            Spacer(Modifier.height(8.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)

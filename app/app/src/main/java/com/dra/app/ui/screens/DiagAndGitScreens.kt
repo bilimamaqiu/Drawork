@@ -180,6 +180,81 @@ fun DiagScreen(st: AppState) {
                     }
                 }
 
+                val bRep = st.benchmarksReport
+                WarmCard(accentBorder = bRep != null && bRep.failed == 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(
+                                value = if (zh) "20 项标准内核基准测试" else "20 Standard Kernel Benchmarks",
+                                style = T.bodyBold,
+                                color = skin.ink
+                            )
+                            Txt(
+                                value = when {
+                                    st.benchmarksBusy -> if (zh) "正在真机执行 20 项标准测试（文件/回滚/DocKit/沙盒/安全/预算）…" else "Running 20 deterministic benchmarks…"
+                                    bRep != null -> if (zh) "通过 ${bRep.passed}/${bRep.total} · 总耗时 ${bRep.totalMs}ms" else "Passed ${bRep.passed}/${bRep.total} · ${bRep.totalMs}ms total"
+                                    else -> if (zh) "真机一键跑通文件、Diff/回滚、DocKit、安全闸门与预算账本 20 项校验" else "One-tap offline suite across files, rollback, DocKit, security & budget"
+                                },
+                                style = T.micro,
+                                color = skin.sub
+                            )
+                        }
+                        if (bRep != null) {
+                            Pill(
+                                text = "${bRep.passed}/${bRep.total}",
+                                bg = if (bRep.failed == 0) skin.ok.copy(0.15f) else skin.bad.copy(0.15f),
+                                fg = if (bRep.failed == 0) skin.ok else skin.bad
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SolidBtn(
+                            text = if (st.benchmarksBusy) (if (zh) "运行中…" else "Running…") else (if (zh) "运行 20 项基准" else "Run 20 Benchmarks"),
+                            modifier = Modifier.weight(1f),
+                            height = 38.dp
+                        ) { st.runStandardBenchmarks20() }
+                        OutlineBtn(
+                            text = if (st.connHealthBusy) (if (zh) "体检中…" else "Probing…") else (if (zh) "连接体检" else "Conn Check"),
+                            height = 38.dp
+                        ) { st.runConnectionHealthCheck() }
+                    }
+                    st.connHealthReport?.let { ch ->
+                        Spacer(Modifier.height(8.dp))
+                        Txt(
+                            value = if (zh) "连接体检：${ch.okCount}/${ch.items.size} 通过 — " + ch.items.joinToString(" · ") { "${it.titleZh}:${if (it.ok) "✓" else "✗"}" }
+                            else "Connection: ${ch.okCount}/${ch.items.size} OK — " + ch.items.joinToString(" · ") { "${it.id}:${if (it.ok) "OK" else "FAIL"}" },
+                            style = T.micro,
+                            color = if (ch.allPassed) skin.ok else skin.warn
+                        )
+                    }
+                    if (bRep != null) {
+                        Spacer(Modifier.height(8.dp))
+                        bRep.results.forEach { r ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Txt(
+                                    value = if (r.passed) "✓ ${r.id}" else "✗ ${r.id}",
+                                    style = T.microBold,
+                                    color = if (r.passed) skin.ok else skin.bad
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Txt(
+                                    value = if (zh) r.titleZh else r.titleEn,
+                                    style = T.micro,
+                                    color = skin.ink2,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Txt(value = "${r.elapsedMs}ms", style = T.micro, color = skin.faint)
+                            }
+                        }
+                    }
+                }
+
                 val copiedToast = tr("diag_copied")
                 SolidBtn(tr("copy_diag"), Modifier.fillMaxWidth()) {
                     val devLine = d.device?.let { "Device=${it.manufacturer} ${it.model} SDK=${it.sdkInt} Cores=${it.cpuCores} RAM=${it.totalRamMb}MB\n" } ?: ""
