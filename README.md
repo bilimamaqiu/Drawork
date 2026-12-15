@@ -35,7 +35,7 @@
 
 ---
 
-- **On-Device Execution**: Native **CPython 3.13.9**, **Node.js 26.10.0 (Javet V8)**, **Eclipse JGit**, and **51 local tools + MCP** run directly on phone.
+- **On-Device Execution**: Native **CPython 3.13.9**, **Node.js 26.10.0 (Javet V8)**, **Eclipse JGit**, and **52 local tools + MCP** run directly on phone.
 - **Pure BYOK Vault**: Zero vendor login or backend telemetry; keys live solely inside hardware **AndroidKeyStore** (`AES/GCM/NoPadding`).
 - **`/multi` Parallel Agents**: Dispatch concurrent named `@Subagents` or compare BYOK models side-by-side with per-round token & `tok/s` telemetry.
 - **Recoverable Task State Machine**: **KernelTaskStore** atomically persists turns across pause, resume, retry, and OS background kills.
@@ -135,7 +135,7 @@ flowchart TB
 | **Binary Audit (`verify-binaries`)** | **`134 / 134` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
 
 <details>
-<summary><strong>Compare Drawork vs. Cloud Chat Apps &amp; Explore All 51 Built-in Tools</strong></summary>
+<summary><strong>Compare Drawork vs. Cloud Chat Apps &amp; Explore All 52 Built-in Tools</strong></summary>
 
 ### Drawork vs. Cloud Mobile Chat Apps
 

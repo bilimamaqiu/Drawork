@@ -35,7 +35,7 @@
 
 ---
 
-- **端侧原生执行**：真机直接内嵌 **CPython 3.13.9**、**Node.js 26.10.0（Javet V8）**、**Eclipse JGit** 与 **51 项本地工具 + MCP**。
+- **端侧原生执行**：真机直接内嵌 **CPython 3.13.9**、**Node.js 26.10.0（Javet V8）**、**Eclipse JGit** 与 **52 项本地工具 + MCP**。
 - **纯净 BYOK 密钥库**：零账号墙、零云端中转与埋点，个人 API Key 仅由硬件级 **AndroidKeyStore**（`AES/GCM/NoPadding`）本机加密保存。
 - **`/multi` 并发协作**：支持同屏并发调度命名 `@子智能体` 或多家模型赛马对比，精准统计多轮 Token、`TTFT` 与真实生成 `tok/s`。
 - **可恢复任务状态机**：`KernelTaskStore` 原子持久化每轮轨迹，支持随时暂停、无损恢复、重试以及杀后台冷重启断点恢复。
@@ -135,7 +135,7 @@ flowchart TB
 | **二进制校验（`verify-binaries`）** | **`134 / 134` 项全部核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
 
 <details>
-<summary><strong>点击展开查看对比常见云端 AI 软件及全部 51 项内置本地工具清单</strong></summary>
+<summary><strong>点击展开查看对比常见云端 AI 软件及全部 52 项内置本地工具清单</strong></summary>
 
 ### 与常见云端 AI 应用对比
 
