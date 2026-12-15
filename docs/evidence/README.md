@@ -83,6 +83,7 @@ Signer #1 certificate SHA-256 digest: 837f61e2c02ca21a429992218339859a9f7858934f
 Signer #1 key algorithm: RSA (4096 bits)
 ```
 
+- `Drawork-0.2.7-arm64-stable.apk`: `68,097,287 bytes` (`64.9 MB`), `SHA-256 = d6ef6d34a9304a40d76bc3d818289b03edd1adf635de52722ec6fcd4fca54f90` (published in `Release APK #8`).
 - `Drawork-0.2.6-arm64-stable.apk`: `68,071,375 bytes` (`64.9 MB`), `SHA-256 = cd12e1bb1e9d56f3df05147b2638a19a4b3f95d1e5ba98117edb73e02e030816`.
 
 ---

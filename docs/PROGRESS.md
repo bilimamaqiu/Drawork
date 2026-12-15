@@ -51,5 +51,5 @@
 - [x] `scripts/verify-binaries.ps1` confirms `134 / 134` binaries.
 - [x] `:app:testDebugUnitTest` (`78 / 78` green across all 8 suites on both `zh-CN` & `en-US` locales), CI `:app:lintDebug`, `:app:assembleDebugAndroidTest`, and live `DraworkSmokeAndroidTest` (`3 / 3`) passed.
 - [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, and ALL `.md` files (`README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `ROADMAP.md`, `PROGRESS.md`) audited via `Select-String`.
-- [x] Signed APKs (`arm64-v8a` `64.9 MB` `sha256:cd12e1bb...`, `x86_64` `67.7 MB`, `universal` `153 MB`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`#7`, `v0.2.6`).
-- [x] Latest **3** releases retained both on GitHub Releases and in `releases/` (`v0.2.6`, `v0.2.5`, `v0.2.4`; `v0.2.3` pruned).
+- [x] Signed APKs (`arm64-v8a` `64.9 MB` `sha256:d6ef6d34...`, `x86_64` `67.7 MB`, `universal` `153 MB`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`#8`, `v0.2.7`).
+- [x] Latest **3** releases retained both on GitHub Releases and in `releases/` (`v0.2.7`, `v0.2.6`, `v0.2.5`; `v0.2.4` pruned).

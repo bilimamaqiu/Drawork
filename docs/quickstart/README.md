@@ -8,7 +8,8 @@
 2. Verify file SHA-256 against `SHA256SUMS`:
    ```bash
    sha256sum Drawork-0.2.7-arm64-stable.apk
-   # Compare with published v0.2.7 SHA256SUMS on GitHub Releases
+   # Expected (v0.2.7 arm64):
+   # d6ef6d34a9304a40d76bc3d818289b03edd1adf635de52722ec6fcd4fca54f90
    ```
 3. Verify APK signature certificate (`RSA 4096-bit`):
    ```bash

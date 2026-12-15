@@ -100,9 +100,9 @@ Official signed builds are published solely on [GitHub Releases](https://github.
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.7-arm64-stable.apk`** | Modern 64-bit Android 8.0+ phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | Pending CI | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
-| **`Drawork-0.2.7-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | Pending CI | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
-| **`Drawork-0.2.7-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | Pending CI | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
+| **`Drawork-0.2.7-arm64-stable.apk`** | Modern 64-bit Android 8.0+ phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
+| **`Drawork-0.2.7-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.7 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
+| **`Drawork-0.2.7-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
 
 > [!NOTE]
 > Verify `SHA256SUMS` ([`v0.2.7 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
