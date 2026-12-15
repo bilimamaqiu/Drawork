@@ -10,6 +10,11 @@
 
 ## 1. Completed Milestones
 
+### `main` (Post-`v0.2.7` — Milestone 2: `Phone-use v2 P0`)
+- **Shizuku `UserService` + `VirtualDisplay` Engine (`PhoneUseVirtualDisplay.kt`, `VirtualScreenOverlay.kt`)**: Pure Kotlin `Binder` daemon running in `shell` UID via `dev.rikka.shizuku:api/provider:13.1.5` (with R8 keep rules), `DisplayManager` `720x1280` background virtual display lifecycle, `ImageReader` capture, 5-probe virtual self-check, and draggable floating Pause / Stop / Takeover (Handoff) preview overlay.
+- **Fail-Closed Observation–Action Protocol (`PhoneUseProtocol.kt`, `PhoneUseEngine.kt`, `ToolsCatalog.kt`)**: Added `phone_use` (`52` total built-in tools) enforcing max 5 actions per batch bound to latest `observation_id`, local PNG zoom crop, `FLAG_SECURE` + payment/CAPTCHA/send/delete hard-stop handoff, per-app policies (`com.android.settings` & finance blocked by default), and transparent `Foreground Assist (Non-Virtual)` Tier 1 degrade labeling.
+- **5-Step Phone-use Control Center & 10-Case Benchmarks (`PhoneUseScreen.kt`, `PhoneUseV2Test.kt`, `PHONE_USE_V2_BENCHMARKS.md`)**: Default-off master toggle (`Tier 0`), 5-step onboarding wizard, BYOK locator model routing, and `10 / 10 PASS` (`29 ms` JVM) across all 5 P0 app categories (`83 / 83` unit tests green across 10 suites, `16.37%` overall / `31.6%` `harness/` JaCoCo line coverage, `134 / 134` verified binaries).
+
 ### `v0.2.7` (2026-12-15) — Simple Plan P0 Trust, Cost Control & 20-Task Benchmarks
 - **Hard Cost Budget Guard (`BudgetEngine.kt`, `AgentLoop.kt`, `KernelTaskStore.kt`, `SettingsScreen.kt`)**: Pre-round per-task / monthly USD cap check (`TASK_CAP` / `MONTHLY_CAP` auto-`PAUSED`), per-workspace spend isolation, `$0.00` local Ollama recognition, and one-tap `+$0.50` / `No Cap Once` recovery.
 - **Stateless Connection Health Checkup (`ConnectionHealthEngine.kt`, `SettingsScreen.kt`)**: Zero-token 4-probe health checkup across device transport, proxy tunnel detection, GitHub Releases `update.json`, and BYOK `/models`.

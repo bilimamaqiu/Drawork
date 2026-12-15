@@ -12,6 +12,7 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 | Persistent `KernelTaskStore`, `SandboxPolicy` & Skill SDK (`v0.2.5`) | **Done** | Pause/Resume/Cold-Boot Recovery, 3-Tier Sandbox, `.zip` Skill SDK |
 | Auto-Proxy, Token Telemetry, Bilingual Loops & Showcase (`v0.2.6`) | **Done** | System/Wi-Fi/VPN proxy cascade, EN 0-leak verification, `update.json` changelog fallback |
 | Verifiable Evidence, JaCoCo Coverage & Cost/Health Controls (`v0.2.7`) | **Done** | Budget caps & auto-pause, 4-probe health checkup, Project Space goals, `20 / 20` benchmarks, `docs/evidence/` |
+| Phone-use v2 (`VirtualDisplay`, Shizuku, Observation–Action Guards) | **Done (`main`)** | Tier 0–3, Shizuku `UserService` virtual screen + floating Pause/Stop/Handoff, 5-step onboarding, `10 / 10` benchmarks |
 | Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–17 CI emulator UI runs |
 
 > **Per-Version Known Limitations**: See [docs/known-limitations/README.md](docs/known-limitations/README.md) (e.g., 64-bit `arm64-v8a` / `x86_64` requirement, OEM background kills requiring battery whitelist for multi-minute turns, shared VPN `api.github.com` rate-limits handled via `update.json`).

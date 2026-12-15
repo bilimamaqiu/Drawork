@@ -125,12 +125,12 @@ flowchart TB
     GATE -->|手机端直接发起个人 API 调用| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / 自定义中转"))
 ```
 
-| 校验项 (`Xiaomi M2012K11AC · Android 13 · v0.2.6 / v0.2.7`) | 实机直接观测结果 |
+| 校验项 (`Xiaomi M2012K11AC · Android 13 · v0.2.7+`) | 实机直接观测结果 |
 | :--- | :--- |
-| **冷启动速度 (`am start -W`，`v0.2.6` 签名包)** | **`265 ms`**（亮屏冷启动；装后首次冷启动 `303 ms`） |
-| **渲染后内存占用 (`dumpsys meminfo`，`v0.2.6`)** | **`88,915 KB`（约 `86.8 MB`）TOTAL PSS**（`82,940 KB` RSS） |
-| **单元测试（`:app:testDebugUnitTest`，`v0.2.7`）** | **9 组套件共 `81 / 81` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
-| **20 项标准内核基准测试 (`StandardBenchmarks`)** | **`20 / 20` 全部 PASS**（`1,078 ms` JVM — [详表](docs/evidence/STANDARD_20_BENCHMARKS.md)） |
+| **冷启动速度 (`am start -W`，`v0.2.7` 签名包)** | **`292 ms`**（`LaunchState: COLD`；`v0.2.6` 为 `265 ms`） |
+| **渲染后内存占用 (`dumpsys meminfo`，`v0.2.7`)** | **`94,171 KB`（约 `92.0 MB`）TOTAL PSS**（`88,548 KB` RSS） |
+| **单元测试（`:app:testDebugUnitTest`，`main`）** | **10 组套件共 `83 / 83` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
+| **20 项标准 + 10 项 Phone-use v2 基准测试** | **`20 / 20` PASS**（真机 `43 ms` / JVM `1,078 ms`）及 **`10 / 10` PASS**（[Phone-use 详表](docs/evidence/PHONE_USE_V2_BENCHMARKS.md)） |
 | **真机 UI 冒烟（`androidTest`，`v0.2.6`）** | **`DraworkSmokeAndroidTest` `3 / 3` 通过**（`7.247s`） |
 | **二进制校验（`verify-binaries`）** | **`134 / 134` 项全部核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
 
@@ -149,7 +149,7 @@ flowchart TB
 | **`/multi` 并发** | 单轮并发流式对比 2 家及以上 BYOK 模型 | 单次单模型 |
 | **隐私与遥测** | 零后台遥测；诊断导出自动剥离 API Key 与私密路径 | 常含埋点上报 |
 
-### 8 大分组共 51 项本地内置工具（+ 动态 MCP 扩展）
+### 8 大分组共 52 项本地内置工具（+ 动态 MCP 扩展）
 
 | 分组 | 数量 | 包含工具 |
 | :--- | :---: | :--- |
@@ -160,7 +160,7 @@ flowchart TB
 | **长期记忆与交互** | 5 | `memory_save`, `memory_get` (BM25), `memory_list` (`[[双链]]`), `memory_delete`, `ask_user` |
 | **规划与多方案决策** | 3 | `todo_write`, `score_options`, `expert_panel` |
 | **并发子代理与定时** | 9 | `subagent_start`, `subagent_send`, `subagent_list`, `job_start`, `job_list`, `job_output`, `job_kill`, `schedule_task`, `list_scheduled_tasks` |
-| **屏控、浏览器与 MCP** | 8 | `quick_app_action`, `computer_control`, `browser_control`, `desktop_ground`, `desktop_recover`, `install_tool`, `remove_tool`, `mcp_call` |
+| **屏控、浏览器与 MCP** | 9 | `quick_app_action`, `computer_control`, `phone_use`, `browser_control`, `desktop_ground`, `desktop_recover`, `install_tool`, `remove_tool`, `mcp_call` |
 
 </details>
 

@@ -125,12 +125,12 @@ flowchart TB
     GATE -->|Direct User-Owned BYOK Requests| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / Custom"))
 ```
 
-| Verification Item (`Xiaomi M2012K11AC · Android 13 · v0.2.6 / v0.2.7`) | Directly Observed Result |
+| Verification Item (`Xiaomi M2012K11AC · Android 13 · v0.2.7+`) | Directly Observed Result |
 | :--- | :--- |
-| **Cold Start (`am start -W`, `v0.2.6` release)** | **`265 ms`** (`LaunchState: COLD` awake; `303 ms` post-install) |
-| **Rendered Memory (`dumpsys meminfo`, `v0.2.6`)** | **`88,915 KB` (~`86.8 MB`) TOTAL PSS** (`82,940 KB` RSS) |
-| **Unit Tests (`:app:testDebugUnitTest`, `v0.2.7`)** | **`81 / 81` passing** across 9 suites (`zh-CN` & `en-US` locales) |
-| **20 Standard Kernel Benchmarks (`StandardBenchmarks`)** | **`20 / 20` PASS** (`1,078 ms` JVM — [full table](docs/evidence/STANDARD_20_BENCHMARKS.md)) |
+| **Cold Start (`am start -W`, `v0.2.7` release)** | **`292 ms`** (`LaunchState: COLD`; `265 ms` on `v0.2.6`) |
+| **Rendered Memory (`dumpsys meminfo`, `v0.2.7`)** | **`94,171 KB` (~`92.0 MB`) TOTAL PSS** (`88,548 KB` RSS) |
+| **Unit Tests (`:app:testDebugUnitTest`, `main`)** | **`83 / 83` passing** across 10 suites (`zh-CN` & `en-US` locales) |
+| **20 Standard + 10 Phone-use v2 Benchmarks** | **`20 / 20` PASS** (`43 ms` Xiaomi / `1,078 ms` JVM) &amp; **`10 / 10` PASS** ([Benchmarks](docs/evidence/PHONE_USE_V2_BENCHMARKS.md)) |
 | **On-Device Smoke (`androidTest`, `v0.2.6`)** | **`3 / 3` passing** in `7.247s` (`DraworkSmokeAndroidTest`) |
 | **Binary Audit (`verify-binaries`)** | **`134 / 134` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
 
@@ -149,7 +149,7 @@ flowchart TB
 | **`/multi` Model Race** | Streams 2+ BYOK models concurrently side-by-side in one turn | Single model per chat |
 | **Telemetry** | Zero telemetry; sanitized offline crash bundle only | Analytics / account tracking |
 
-### All 51 Built-in Local Tools Across 8 Domains (+ Dynamic MCP)
+### All 52 Built-in Local Tools Across 8 Domains (+ Dynamic MCP)
 
 | Domain | Count | Tools |
 | :--- | :---: | :--- |
@@ -160,7 +160,7 @@ flowchart TB
 | **Memory &amp; Clarification** | 5 | `memory_save`, `memory_get` (BM25), `memory_list` (`[[wikilink]]` graph), `memory_delete`, `ask_user` |
 | **Planning &amp; Decision** | 3 | `todo_write`, `score_options`, `expert_panel` |
 | **Subagents &amp; Schedules** | 9 | `subagent_start`, `subagent_send`, `subagent_list`, `job_start`, `job_list`, `job_output`, `job_kill`, `schedule_task`, `list_scheduled_tasks` |
-| **UI Control, Browser &amp; MCP** | 8 | `quick_app_action`, `computer_control`, `browser_control`, `desktop_ground`, `desktop_recover`, `install_tool`, `remove_tool`, `mcp_call` |
+| **UI Control, Browser &amp; MCP** | 9 | `quick_app_action`, `computer_control`, `phone_use`, `browser_control`, `desktop_ground`, `desktop_recover`, `install_tool`, `remove_tool`, `mcp_call` |
 
 </details>
 

@@ -11,7 +11,8 @@ Every number in this document comes from actual command runs on physical hardwar
 | **AccessTier, Untrusted Taint & Irreversible Hard-Gate** | Unit (`AccessTierAndSafetyTest`) + `androidTest` | `11` unit + instrumentation checks | **Verified** (`0` failures) |
 | **BYOK KeyStore Vault & Model Presets** | Unit (`ByokGatewayAndPresetsTest`) + `androidTest` | `13` unit + hardware `AndroidKeyStore AES-GCM` roundtrip | **Verified** (`0` failures) |
 | **`KernelTaskStore`, `SandboxPolicy`, `ResultVerifier`, Telemetry** | Unit (`KernelAndSandboxTest`) | `6` unit tests | **Verified** (`0` failures) |
-| **Cost Budget Caps, Connection Check & 20 Standard Benchmarks** | Unit (`BudgetAndBenchmarksTest`) + [Benchmark Table](STANDARD_20_BENCHMARKS.md) | `3` suites (`20 / 20` benchmarks pass in `1,078 ms`) | **Verified** (`0` failures) |
+| **Cost Budget Caps, Connection Check & 20 Standard Benchmarks** | Unit (`BudgetAndBenchmarksTest`) + [Benchmark Table](STANDARD_20_BENCHMARKS.md) | `3` suites (`20 / 20` benchmarks pass in `1,078 ms` JVM / `43 ms` Xiaomi) | **Verified** (`0` failures) |
+| **Phone-use v2 (`VirtualDisplay`, Shizuku, Observation–Action Guards)** | Unit (`PhoneUseV2Test`) + `androidTest` + [Benchmarks](PHONE_USE_V2_BENCHMARKS.md) | `2` unit + `10 / 10` category benchmarks (`29 ms`) + `androidTest` | **Verified** (`0` failures) |
 | **Runtimes (`Node.js` / `CPython`), `Git`, `AppUpdateEngine`** | Unit (`RuntimesGitAndDocsTest`, `JsAndByokRegressionTest`) | `17` unit tests | **Verified** (`0` failures) |
 | **UI Routes, English Leak AST Guard & Compose Smoke** | Unit (`UiComponentsAndRoutesTest`) + `androidTest` + live `uiautomator` | `15` unit + `3` instrumentation + `173`-node traversal | **Verified** (`0` CJK leaks) |
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
@@ -22,15 +23,15 @@ Every number in this document comes from actual command runs on physical hardwar
 
 ## 2. Automated Unit Test Coverage (`JaCoCo 0.8.12`)
 
-Measured by `./gradlew :app:jacocoUnitTestReport` on `v0.2.7` across `81 / 81` passing unit tests (`0` fail, `0` err, `0` skip):
+Measured by `./gradlew :app:jacocoUnitTestReport` across `83 / 83` passing unit tests (`0` fail, `0` err, `0` skip):
 
 | Package | Line Coverage | Instruction Coverage | Notes |
 | :--- | :---: | :---: | :--- |
 | `com.dra.app.ui` (`Theme`, `Strings`, `Routes`) | **80.7%** (`518 / 642`) | 63.3% (`3,142 / 4,961`) | Bilingual localization & theme tokens |
 | `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **44.1%** (`490 / 1,110`) | 42.0% (`3,937 / 9,374`) | Persistence, rollback snapshots, activity ledger |
-| `com.dra.app.harness` (Kernel, BYOK, Sandbox, Budget, Updater, Skill SDK) | **31.5%** (`4,773 / 15,136`) | 28.6% (`38,943 / 136,318`) | Core agent logic; Android-Service methods tested on device |
+| `com.dra.app.harness` (Kernel, BYOK, Sandbox, Budget, Phone-use v2, Updater) | **31.6%** (`5,154 / 16,314`) | 29.0% (`42,760 / 147,361`) | Core agent logic; Android-Service methods tested on device |
 | `com.dra.app.ui.kit` / `ui.screens` / `vm` | **0.2% – 3.8%** | 0.1% – 3.7% | Compose UI surfaces verified via `androidTest` & live UI dumps |
-| **Overall Debug Bytecode (JVM Unit Tests Only)** | **16.08%** (`6,140 / 38,182`) | **12.49%** (`49,630 / 397,227`) | Excludes `androidTest` Compose UI runtime coverage |
+| **Overall Debug Bytecode (JVM Unit Tests Only)** | **16.37%** (`6,521 / 39,842`) | **12.88%** (`53,447 / 414,803`) | Excludes `androidTest` Compose UI runtime coverage |
 
 > JaCoCo XML/HTML artifacts are generated on every push/PR in [Android CI](../../.github/workflows/ci.yml) (`ci-reports` artifact). Increasing `harness/` and `vm/` unit test coverage toward `50%+` is an open Good-First-Issue track.
 
@@ -38,9 +39,9 @@ Measured by `./gradlew :app:jacocoUnitTestReport` on `v0.2.7` across `81 / 81` p
 
 ## 3. Live Physical Device Measurements (`Xiaomi M2012K11AC`)
 
-Observed directly via USB ADB on **`Xiaomi M2012K11AC`** (`Android 13 / SDK 33`, `arm64-v8a`) running signed release **`Drawork v0.2.6`** (`com.dra.app.open`, `versionCode = 206`):
+Observed directly via USB ADB on **`Xiaomi M2012K11AC`** (`Android 13 / SDK 33`, `arm64-v8a`) running signed release **`Drawork v0.2.7`** (`com.dra.app.open`, `versionCode = 207`) and **`v0.2.6`**:
 
-### Cold Start Latency (`am start -W`)
+### Cold Start Latency (`am start -W`, `v0.2.7` signed release)
 
 ```text
 > adb -s 83d7db0d shell am force-stop com.dra.app.open
@@ -49,10 +50,12 @@ Starting: Intent { cmp=com.dra.app.open/com.dra.app.MainActivity }
 Status: ok
 LaunchState: COLD
 Activity: com.dra.app.open/com.dra.app.MainActivity
-TotalTime: 265
-WaitTime: 269
+TotalTime: 292
+WaitTime: 295
 Complete
 ```
+
+- Previously measured `v0.2.6` cold start: `265 ms` (awake), `TOTAL PSS: 88,915 KB`; `v0.2.7` signed release live **20 Standard Kernel Benchmarks**: **`20 / 20 PASS` in `43 ms`**, **`TOTAL PSS: 94,171 KB`**.
 
 ### Rendered Memory Footprint (`dumpsys meminfo com.dra.app.open`)
 
