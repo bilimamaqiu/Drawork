@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
-  <img src="docs/media/hero_banner.png" width="880" alt="Drawork — On-Device Mobile AI Agent &amp; Execution Kernel" />
+  <img src="docs/media/hero_banner.png" width="880" alt="Drawork — Local-First AI Workspace for Android" />
 </a>
 
 <br /><br />
@@ -15,50 +15,40 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Total Downloads" /></a>
-  <a href="docs/ARCHITECTURE.md"><img src="https://img.shields.io/badge/Architecture-3b82f6?style=flat-square" alt="Dra Kernel Architecture" /></a>
+  <a href="docs/quickstart/README.md"><img src="https://img.shields.io/badge/Quickstart-5%20min-10b981?style=flat-square" alt="5-Minute Quickstart" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Evidence-Verified-3b82f6?style=flat-square" alt="Verified Evidence" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/134%20Binaries-8b5cf6?style=flat-square" alt="134 Binary Provenance" /></a>
-  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/Roadmap-64748b?style=flat-square" alt="Roadmap" /></a>
+  <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat%20Model-64748b?style=flat-square" alt="Security Policy" /></a>
+</p>
+
+<h3>Drawork is a local-first AI workspace for Android, combining multi-model agents with a native on-device execution kernel.</h3>
+<p><sub>Open-source Android workspace by <b>Darwork</b> (<code>Apache-2.0</code> · Official signed releases hosted solely on <code>bilimamaqiu/Drawork</code>).</sub></p>
+
+<p>
+  <a href="#download--signature-verification-v026"><b>Download APK</b></a> &nbsp;·&nbsp;
+  <a href="docs/media/drawork_showcase_landscape.mp4"><b>Watch 60s Showcase (MP4)</b></a> &nbsp;·&nbsp;
+  <a href="docs/evidence/README.md"><b>Verified Evidence &amp; Tests</b></a> &nbsp;·&nbsp;
+  <a href="docs/ARCHITECTURE.md"><b>Dra Kernel Architecture</b></a>
 </p>
 
 </div>
 
 ---
 
-> [!IMPORTANT]
-> **Not a thin chat wrapper glued to a cloud server.**
-> **Drawork** compiles the entire autonomous AI Agent and its execution engine (**`Dra Kernel`**) directly into an Android APK — bring your own API key (or local Ollama) and let your phone write & execute real Python/Node.js code, audit Excel/PDFs, track Git diffs, roll back mistakes in one tap, and run multi-model `/multi` races offline-capable.
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>Embedded 64-bit Multi-Language Kernel</strong><br />
-      Ships real <b>CPython 3.13.9</b> (dynamic <code>pylibs/</code> wheels), <b>Node.js 26.10.0</b> (Javet V8 + SHA-512 npm installer), <b>Eclipse JGit</b>, and <code>aarch64</code> toybox — executing directly on device.
-    </td>
-    <td width="50%" valign="top">
-      <strong>Fail-Closed Safety, 3-Tier Sandbox &amp; Recovery</strong><br />
-      <b>SandboxPolicy</b> (`READ_ONLY` / `WORKSPACE_WRITE` / `FULL_ACCESS`), secret env stripping, irreversible &amp; taint hard-gates, deterministic <b>ResultVerifier</b>, persistent pause/resume/cold-boot <b>KernelTaskStore</b>, and 1-tap <code>TurnCheckpointStore</code> rollback.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>Pure BYOK Vault + Zero Telemetry</strong><br />
-      Keys live exclusively inside hardware-backed <b>AndroidKeyStore</b> (<code>AES/GCM/NoPadding</code>). Zero login walls, zero analytics SDKs, zero backend relays.
-    </td>
-    <td width="50%" valign="top">
-      <strong>Parallel <code>@Subagents</code>, <code>/multi</code> &amp; Skill SDK</strong><br />
-      Dispatch Python + Node.js subagents or race BYOK models concurrently, track artifacts with <code>[[wikilink]]</code> KB links, and import permission-reviewed <code>.zip</code> Skill SDK plugins.
-    </td>
-  </tr>
-</table>
+- **On-Device Execution**: Native **CPython 3.13.9**, **Node.js 26.10.0 (Javet V8)**, **Eclipse JGit**, and **51 local tools + MCP** run directly on phone.
+- **Pure BYOK Vault**: Zero vendor login or backend telemetry; keys live solely inside hardware **AndroidKeyStore** (`AES/GCM/NoPadding`).
+- **`/multi` Parallel Agents**: Dispatch concurrent named `@Subagents` or compare BYOK models side-by-side with per-round token & `tok/s` telemetry.
+- **Recoverable Task State Machine**: **KernelTaskStore** atomically persists turns across pause, resume, retry, and OS background kills.
+- **Safety & One-Tap Rollback**: 3-tier **SandboxPolicy**, untrusted-input taint guard, irreversible action hard-gate, and **TurnCheckpointStore** JGit diffs.
 
 ---
 
-## Live On-Device Demos (`Xiaomi M2012K11AC · Android 13` & `OnePlus 15 · Android 17`)
+## Live On-Device Demos & 60s Showcase
 
 > [!TIP]
-> **Full 1080p Hardware Showcase Video (`5.88 MB`)**: **[▶ Watch Drawork 1080p Landscape Showcase (`docs/media/drawork_showcase_landscape.mp4`)](docs/media/drawork_showcase_landscape.mp4)** — Covers `CPython 3.13` Excel synthesis, `JGit` diff/rollback, `/multi` parallel subagents, system auto-proxy, hardware `AndroidKeyStore`, and signed `SHA256SUMS` updates.
+> **[▶ Watch Drawork 1080p Showcase (`docs/media/drawork_showcase_landscape.mp4`, 5.88 MB)](docs/media/drawork_showcase_landscape.mp4)** — End-to-end walkthrough of `CPython 3.13` Excel synthesis, `JGit` diff/rollback, `/multi` subagents, auto-proxy, and verified `SHA256SUMS` updates.
 
-> **Device Compatibility**: Verified on physical **`Xiaomi M2012K11AC` (Android 13)** and **`OnePlus 15` (Android 17)** — **theoretically supports all Android 8.0+ devices** (`API 26+` · `arm64-v8a` & `x86_64`). Recordings below were captured directly on signed **Drawork `v0.2.4`** (`DeepSeek V4.1 Flash`, zero post-editing):
+> **Compatibility Scope**: **Verified** on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`), **Partially Verified** on `OnePlus 15` (Android 17), **CI-Built** for `x86_64` emulators, **Theoretical Baseline** for `Android 8.0+ (API 26+)`. See [Device Matrix](docs/device-matrix/README.md) and [Known Limitations](docs/known-limitations/README.md).
 
 <div align="center">
 <table>
@@ -73,16 +63,15 @@
     <td align="center"><img src="docs/media/en/demo_safety_gate_en.gif" width="230" alt="Irreversible Hard Gate Demo" /></td>
   </tr>
   <tr>
-    <td><b>CPython 3.13</b> computes metrics locally, exports a verified <code>.xlsx</code> workbook, renders Unified Diff, and reverts cleanly via <code>TurnCheckpointStore</code>.</td>
-    <td>Dispatches 2 parallel subagents concurrently using embedded <b>Node.js 26.10.0</b> (<code>BigInt</code>) and <b>CPython 3.13.9</b> in ~2s tool execution.</td>
-    <td>Destructive actions (<code>delete_file</code> / pay / send / uninstall) strip batch auto-allow and lock down to single-shot <b>Allow once</b> or <b>Deny</b>.</td>
+    <td><b>CPython 3.13</b> exports a verified <code>.xlsx</code> workbook, renders Unified Diff, and reverts cleanly via <code>TurnCheckpointStore</code>.</td>
+    <td>Dispatches 2 parallel subagents concurrently using <b>Node.js 26.10.0</b> (<code>BigInt</code>) and <b>CPython 3.13.9</b> in ~2s.</td>
+    <td>Destructive actions (<code>delete_file</code> / pay / send / uninstall) strip auto-allow and lock down to <b>Allow once</b> or <b>Deny</b>.</td>
   </tr>
 </table>
 </div>
 
----
-
-## UI & Runtime Showcase
+<details>
+<summary><strong>Explore All 8 On-Device UI &amp; Runtime Screenshots</strong></summary>
 
 <div align="center">
 <table>
@@ -101,26 +90,28 @@
 </table>
 </div>
 
+</details>
+
 ---
 
 ## Download & Signature Verification (`v0.2.6`)
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (keeping the latest 3 signed historical releases: `v0.2.6`, `v0.2.5`, `v0.2.4`, also browsable directly inside **Me -> Check for Updates**):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.2.6`, `v0.2.5`, `v0.2.4`; also browsable inside **Me -> Check for Updates**):
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.6-arm64-stable.apk`** | All modern Android 8.0+ phones &amp; tablets (`arm64-v8a` · verified on Xiaomi Android 13 &amp; OnePlus 15 Android 17) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
+| **`Drawork-0.2.6-arm64-stable.apk`** | Modern 64-bit Android 8.0+ phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
 | **`Drawork-0.2.6-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.7 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
 | **`Drawork-0.2.6-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
 
 > [!NOTE]
-> All ABI splits include the **100% full kernel** (CPython 3.13.9, Node.js 26.10.0, JGit, Sherpa-ONNX, 51 tools + Skill SDK + MCP). Verify checksums via [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) and confirm signing certificate SHA-256 matches `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled prebuilt binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify `SHA256SUMS` ([`v0.2.6 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
-## Dra Kernel Architecture & Measured Benchmarks
+## Verified Evidence, Benchmarks & Architecture
 
-> Full technical teardown, state machine & defense layers: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** ([中文版](docs/ARCHITECTURE_ZH.md))
+> Reproducible ADB commands, instrumentation logs & JaCoCo coverage report: **[docs/evidence/README.md](docs/evidence/README.md)** · Architecture teardown: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**
 
 ```mermaid
 flowchart TB
@@ -134,21 +125,20 @@ flowchart TB
     GATE -->|Direct User-Owned BYOK Requests| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / Custom"))
 ```
 
-| Benchmark (`Xiaomi M2012K11AC · Android 13 · aarch64`) | Measured Result |
+| Verification Item (`Xiaomi M2012K11AC · Android 13 · v0.2.6`) | Directly Observed Result |
 | :--- | :--- |
-| **Cold Start (`am start -W`)** | **`271 – 406 ms`** (`LaunchState: COLD`) |
-| **Release APK Size (`arm64-v8a`)** | **`64.9 MiB`** (`68,004,283 bytes`), **58% smaller** than universal (`153.3 MiB`) |
-| **Embedded CPython &amp; Node.js** | **`Python 3.13.9`** (`15 / 15` core modules) + **`Node.js 26.10.0`** (`Javet`), parallel subagents **~2s** |
-| **Live Streaming (`DeepSeek V4.1 Flash`)** | **`TTFT: 435 – 532 ms`**, **`234.6 – 346 tok/s`**, **`88% – 97%`** prompt cache hit |
-| **Adaptive Hardware Profile** | Auto-tuned **`BALANCED`** (`concurrency=3`, `shell=20s`, `script=35s`) |
+| **Cold Start (`am start -W`)** | **`265 ms`** (`LaunchState: COLD` awake; `303 ms` post-install) |
+| **Rendered Memory (`dumpsys meminfo`)** | **`88,915 KB` (~`86.8 MB`) TOTAL PSS** (`82,940 KB` RSS) |
+| **Unit Tests (`:app:testDebugUnitTest`)** | **`78 / 78` passing** across 8 suites (`zh-CN` & `en-US` locales) |
+| **On-Device Smoke (`androidTest`)** | **`3 / 3` passing** in `7.247s` (`DraworkSmokeAndroidTest`) |
+| **Binary Audit (`verify-binaries`)** | **`134 / 134` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
 
-> Verified running end-to-end on **`Xiaomi M2012K11AC` (Android 13)** and **`OnePlus 15` (Android 17)**; theoretically supports **all Android 8.0+ devices** (`API 26+` · `arm64-v8a` & `x86_64`).
+<details>
+<summary><strong>Compare Drawork vs. Cloud Chat Apps &amp; Explore All 51 Built-in Tools</strong></summary>
 
----
+### Drawork vs. Cloud Mobile Chat Apps
 
-## Why Drawork vs. Cloud AI Apps
-
-| Capability | Drawork (`On-Device`) | Typical Mobile Cloud Chat Apps |
+| Capability | Drawork (`Local-First`) | Typical Mobile Cloud Chat Apps |
 | :--- | :--- | :--- |
 | **Execution Kernel** | Runs natively on Android (Kotlin + CPython 3.13 + Node.js 26 + JGit) | Server-hosted or chat-only |
 | **API Key Vault** | Hardware-backed `AndroidKeyStore (AES-256-GCM)` on device | Account-bound / server-side |
@@ -158,16 +148,7 @@ flowchart TB
 | **`/multi` Model Race** | Streams 2+ BYOK models concurrently side-by-side in one turn | Single model per chat |
 | **Telemetry** | Zero telemetry; sanitized offline crash bundle only | Analytics / account tracking |
 
----
-
-## First-Run Onboarding (3 Steps, Zero Sign-Up)
-
-1. **Install `Drawork-0.2.6-arm64-stable.apk`**: Only system **Notifications** permission is asked on launch. Preview built-in **keyless demos** (`Excel`, `/multi`, `Video Breakdown`) immediately.
-2. **Import Your Key (`BYOK`)**: Tap **Add Key ->** with presets for **DeepSeek**, **OpenAI**, **Anthropic**, **Google Gemini**, **Kimi**, **GLM**, **Qwen**, **MiniMax**, **Grok**, **OpenRouter**, or local **Ollama / LM Studio**.
-3. **Run Real On-Device Workflows**: Audit `.xlsx`/`.pdf`/`.docx` locally with Python 3.13, dispatch parallel `@CodeReviewer`/`@DataChecker` subagents, dissect videos with native frame grids, or automate apps via Accessibility &amp; floating DOM mini-browser.
-
-<details>
-<summary><strong>Explore All 51 Built-in Local Tools Across 8 Domains (+ Dynamic MCP)</strong></summary>
+### All 51 Built-in Local Tools Across 8 Domains (+ Dynamic MCP)
 
 | Domain | Count | Tools |
 | :--- | :---: | :--- |
@@ -184,40 +165,21 @@ flowchart TB
 
 ---
 
-## FAQ
+## Documentation, Security & Community
+
+- **Getting Started**: [5-Minute Quickstart](docs/quickstart/README.md) · [Device Matrix](docs/device-matrix/README.md) · [Known Limitations](docs/known-limitations/README.md)
+- **Trust & Verification**: [Verified Evidence](docs/evidence/README.md) · [Security & Threat Model](SECURITY.md) · [Dependencies](DEPENDENCIES.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
+- **Community & Build**: [Support & FAQ](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 <details>
-<summary><strong>Does Drawork collect my API keys or chat history?</strong></summary>
-
-No. Drawork contains zero backend telemetry, tracking SDKs, or cloud relays. API keys are encrypted locally via `AndroidKeyStore` (`AES/GCM/NoPadding`) and sent solely to the endpoints you configure.
-</details>
-
-<details>
-<summary><strong>Why aren't Accessibility or All-Files permissions requested at startup?</strong></summary>
-
-Only **Notifications** permission is asked at startup. Sensitive capabilities explain why they are needed and what continues working without them before opening Android settings.
-</details>
-
-<details>
-<summary><strong>How do I verify an APK before installing?</strong></summary>
-
-Compare `sha256sum` against `SHA256SUMS` and run `apksigner verify --print-certs Drawork-0.2.6-arm64-stable.apk` to verify certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`.
-</details>
-
----
-
-## Build from Source &amp; Contribute
+<summary><strong>Build from Source Commands</strong></summary>
 
 ```bash
 git clone https://github.com/bilimamaqiu/Drawork.git
 cd Drawork
 bash scripts/verify-binaries.sh
 cd app
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+./gradlew :app:testDebugUnitTest :app:jacocoUnitTestReport :app:lintDebug :app:assembleDebugAndroidTest --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 ```
 
-- **Architecture &amp; Benchmarks**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [中文解析](docs/ARCHITECTURE_ZH.md)
-- **Governance &amp; Releases**: [CONTRIBUTING.md](CONTRIBUTING.md) · [DEPENDENCIES.md](DEPENDENCIES.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [CHANGELOG.md](CHANGELOG.md)
-
-> [!TIP]
-> Licensed under **[Apache License 2.0](LICENSE)**. If having a real autonomous AI kernel in your pocket helps you, consider giving **Drawork** a **Star**!
+</details>

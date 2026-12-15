@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("jacoco")
 }
 
 android {
@@ -56,7 +57,10 @@ android {
             val ks = System.getenv("ANDROID_KEYSTORE_PATH") ?: System.getenv("DW_APK_STORE")
             if (!ks.isNullOrEmpty() && file(ks).exists()) signingConfig = signingConfigs.getByName("dra")
         }
-        getByName("debug") { applicationIdSuffix = ".debug" }
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+            enableUnitTestCoverage = true
+        }
     }
 
     compileOptions {
@@ -112,4 +116,33 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:rules:1.6.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoUnitTestReport") {
+    dependsOn("testDebugUnitTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+    val excludes = listOf(
+        "**/R.class",
+        "**/R$*.class",
+        "**/BuildConfig.*",
+        "**/Manifest*.*",
+        "**/*Test*.*"
+    )
+    val ktTree = fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+        exclude(excludes)
+    }
+    sourceDirectories.setFrom(files("src/main/java"))
+    classDirectories.setFrom(files(ktTree))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec", "jacoco/testDebugUnitTest.exec")
+        }
+    )
 }

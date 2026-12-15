@@ -48,20 +48,21 @@ jobs:
         working-directory: app
         run: chmod +x gradlew
 
-      - name: Run unit tests and Android Lint
+      - name: Run unit tests, JaCoCo coverage & Android Lint
         working-directory: app
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+        run: ./gradlew :app:testDebugUnitTest :app:jacocoUnitTestReport :app:lintDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Verify APK & androidTest instrumentation builds
         working-directory: app
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
-      - name: Upload JUnit & Lint reports
+      - name: Upload JUnit, JaCoCo & Lint reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ci-reports
           path: |
             app/app/build/test-results/testDebugUnitTest/
+            app/app/build/reports/jacoco/jacocoUnitTestReport/
             app/app/build/reports/lint-results-debug.html
           retention-days: 14

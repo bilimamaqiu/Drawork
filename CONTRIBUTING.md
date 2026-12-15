@@ -2,6 +2,15 @@
 
 Thanks for helping make Drawork better! Every Pull Request is welcome—whether it improves local tool reliability, UI clarity, security guards, tests, or documentation.
 
+## Your First Contribution (10-Minute Path)
+
+New to the codebase? Check [Good First Issues](https://github.com/bilimamaqiu/Drawork/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), review [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/evidence/README.md](docs/evidence/README.md), and pick one bounded starter track:
+- **Tests & Coverage**: Add unit tests for `SandboxPolicy`, `KernelTaskStore`, or `SkillSdkEngine` under `app/app/src/test/java/com/dra/app/`.
+- **Device Verification**: Test a signed APK on your Android phone (`8.0–15`) and submit a [Device Compatibility report](.github/ISSUE_TEMPLATE/device_compatibility.yml).
+- **UI & Localization**: Audit English/Chinese parity or accessibility labels in `app/app/src/main/java/com/dra/app/ui/`.
+
+See also [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SUPPORT.md](SUPPORT.md), and [SECURITY.md](SECURITY.md).
+
 ## Development Setup
 
 1. **Prerequisites**

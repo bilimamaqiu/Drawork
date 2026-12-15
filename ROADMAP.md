@@ -1,8 +1,20 @@
 # Drawork Public Roadmap
 
-[English](ROADMAP.md) · [README](README.md) · [Changelog](CHANGELOG.md)
+[English](ROADMAP.md) · [README](README.md) · [Changelog](CHANGELOG.md) · [Verified Evidence](docs/evidence/README.md) · [Known Limitations](docs/known-limitations/README.md)
 
-Our core priority is **trust** (safe to install & verify), **first-task retention** (fast BYOK onboarding without blockers), and **maintainable engineering**, before expanding into heavy extra surfaces.
+Our core priority is **trust & verifiability** (reproducible benchmarks, transparent test coverage, clear security boundaries), **first-task retention** (fast BYOK onboarding without blockers), and **maintainable engineering**, before adding heavy new surfaces.
+
+## Status Summary
+
+| Track | Status | Scope |
+| :--- | :--- | :--- |
+| Signing, ABI Splits & Binary Provenance (`v0.2.2+`) | **Done** | Signed `arm64`/`x86_64`/`universal` APKs, `SHA256SUMS`, `134` verified binaries |
+| Persistent `KernelTaskStore`, `SandboxPolicy` & Skill SDK (`v0.2.5`) | **Done** | Pause/Resume/Cold-Boot Recovery, 3-Tier Sandbox, `.zip` Skill SDK |
+| Auto-Proxy, Token Telemetry, Bilingual Loops & Showcase (`v0.2.6`) | **Done** | System/Wi-Fi/VPN proxy cascade, EN 0-leak verification, `update.json` changelog fallback |
+| Verifiable Evidence, JaCoCo CI Coverage & Community Infra | **In Progress** | `docs/quickstart/`, `docs/evidence/`, `docs/device-matrix/`, `SECURITY.md`, Discussions |
+| Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–15 CI emulator UI runs |
+
+> **Per-Version Known Limitations**: See [docs/known-limitations/README.md](docs/known-limitations/README.md) (e.g., 64-bit `arm64-v8a` / `x86_64` requirement, OEM background kills requiring battery whitelist for multi-minute turns, shared VPN `api.github.com` rate-limits handled via `update.json`).
 
 ## Completed in `v0.2.2`
 - **Formally Signed ABI-Split Releases**: Separate `Drawork-0.2.2-arm64-stable.apk` (~64.8 MB) and `Drawork-0.2.2-x86_64-stable.apk` (~67.6 MB) plus `universal` fallback—all shipping full local runtimes (CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX) with published SHA-256 & signing certificate fingerprints.

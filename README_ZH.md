@@ -1,7 +1,7 @@
 <div align="center">
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
-  <img src="docs/media/hero_banner_zh.png" width="880" alt="Drawork — 手机端原生 AI Agent 与执行内核" />
+  <img src="docs/media/hero_banner_zh.png" width="880" alt="Drawork — 本地优先的 Android AI 工作台" />
 </a>
 
 <br /><br />
@@ -15,50 +15,40 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="总下载量" /></a>
-  <a href="docs/ARCHITECTURE_ZH.md"><img src="https://img.shields.io/badge/%E5%86%85%E6%A0%B8%E6%9E%B6%E6%9E%84-3b82f6?style=flat-square" alt="Dra Kernel 内核架构" /></a>
+  <a href="docs/quickstart/README.md"><img src="https://img.shields.io/badge/5%E5%88%86%E9%92%9F%E4%B8%8A%E6%89%8B-10b981?style=flat-square" alt="5 分钟上手" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%AE%9E%E6%B5%8B%E8%AF%81%E6%8D%AE%E9%93%BE-Verified-3b82f6?style=flat-square" alt="真机实测证据" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/134%20%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6%E6%B8%85%E5%8D%95-8b5cf6?style=flat-square" alt="134 项二进制审计清单" /></a>
-  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/%E8%B7%AF%E7%BA%BF%E5%9B%BE-64748b?style=flat-square" alt="路线图" /></a>
+  <a href="SECURITY.md"><img src="https://img.shields.io/badge/%E5%AE%89%E5%85%A8%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B-64748b?style=flat-square" alt="安全模型" /></a>
+</p>
+
+<h3>Drawork 是一个本地优先的 Android AI 工作台，把多模型 Agent 与端侧原生执行内核结合起来。</h3>
+<p><sub><b>Darwork</b> 开源推出的手机原生 AI 工作台（<code>Apache-2.0</code> · 唯一官方发布入口为 <code>bilimamaqiu/Drawork</code>）。</sub></p>
+
+<p>
+  <a href="#下载安装与签名校验v026"><b>下载 APK</b></a> &nbsp;·&nbsp;
+  <a href="docs/media/drawork_showcase_landscape.mp4"><b>观看 60 秒演示 (MP4)</b></a> &nbsp;·&nbsp;
+  <a href="docs/evidence/README.md"><b>实测证据与测试矩阵</b></a> &nbsp;·&nbsp;
+  <a href="docs/ARCHITECTURE_ZH.md"><b>Dra Kernel 内核架构</b></a>
 </p>
 
 </div>
 
 ---
 
-> [!IMPORTANT]
-> **不是依赖云端转发的纯聊天外壳，你的手机就是完整 AI 执行工作站。**
-> **Drawork** 将完整 **AI Agent 决策主循环与本地执行内核（`Dra Kernel`）** 直接编译进 Android 安装包——填入你自己的 API Key（或连接本地 Ollama），手机本地即可独立编写并运行 Python / Node.js 脚本、精算导出 Excel/PDF、追踪 Git Diff、秒级一键回滚并并发调度多模型 `/multi`。
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>全量内嵌 64 位多语言执行内核</strong><br />
-      自带真实 <b>CPython 3.13.9</b>（动态 <code>pylibs/</code> 扩展）、<b>Node.js 26.10.0</b>（Javet V8 + SHA-512 npm 安装）、<b>Eclipse JGit</b> 与 <code>aarch64</code> toybox，端侧原生跑通。
-    </td>
-    <td width="50%" valign="top">
-      <strong>三档执行沙箱 · 任务状态机恢复 · 一键回滚</strong><br />
-      新增 <b>SandboxPolicy</b>（只读 / 工作区写 / 全权）+ 子进程密钥脱敏 + 不可逆硬闸 + <b>ResultVerifier</b> 结果校验；支持 <b>KernelTaskStore</b> 暂停/恢复/冷启动恢复与 <code>TurnCheckpointStore</code> 一键回滚。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <strong>纯本机 BYOK 密钥库 + 零遥测</strong><br />
-      密钥仅经硬件级 <b>AndroidKeyStore</b>（<code>AES/GCM/NoPadding</code>）加密保存于本机。无登录墙、无统计埋点、无后端中转。
-    </td>
-    <td width="50%" valign="top">
-      <strong><code>@子智能体</code> 并行 · <code>/multi</code> · Skill SDK 生态</strong><br />
-      并发派发 Python + Node.js 子代理或同屏对比多模型，自动沉淀产物索引与 <code>[[wikilink]]</code> 双链记忆，支持导入经权限预审的 <code>.zip</code> Skill 包。
-    </td>
-  </tr>
-</table>
+- **端侧原生执行**：真机直接内嵌 **CPython 3.13.9**、**Node.js 26.10.0（Javet V8）**、**Eclipse JGit** 与 **51 项本地工具 + MCP**。
+- **纯净 BYOK 密钥库**：零账号墙、零云端中转与埋点，个人 API Key 仅由硬件级 **AndroidKeyStore**（`AES/GCM/NoPadding`）本机加密保存。
+- **`/multi` 并发协作**：支持同屏并发调度命名 `@子智能体` 或多家模型赛马对比，精准统计多轮 Token、`TTFT` 与真实生成 `tok/s`。
+- **可恢复任务状态机**：`KernelTaskStore` 原子持久化每轮轨迹，支持随时暂停、无损恢复、重试以及杀后台冷重启断点恢复。
+- **沙箱边界与一键回滚**：三档 `SandboxPolicy` + 外源污点追踪 + 高危动作不可绕过硬闸 + `TurnCheckpointStore` 一键代码回滚。
 
 ---
 
-## 真机实录演示（`Xiaomi M2012K11AC · Android 13` & `一加 15 · Android 17`）
+## 真机实录演示与 60 秒宣传片
 
 > [!TIP]
-> **完整 1080p 宣传视频（`5.88 MB`）**：**[▶ 点击播放 Drawork 开源版 1080p 横屏宣传片（`docs/media/drawork_showcase_landscape.mp4`）](docs/media/drawork_showcase_landscape.mp4)** —— 一分钟概览 `CPython 3.13` 端侧执行、`JGit` 一键回滚、`/multi` 并发子代理、手机代理自动探测与硬件级密钥库（另已同步生成 `1080×1920` 竖屏版用于小红书/抖音分发）。
+> **[▶ 播放 Drawork 1080p 横屏宣传片（`docs/media/drawork_showcase_landscape.mp4`，5.88 MB）](docs/media/drawork_showcase_landscape.mp4)** —— 集中展示 `CPython 3.13` 生成 Excel、`JGit` Diff 回滚、`/multi` 并发子代理、手机代理自动探测与 `SHA256SUMS` 校验更新。
 
-> **机型兼容**：已在 **Xiaomi M2012K11AC（Android 13）** 与 **一加 15（Android 17）** 实机验证运行，**理论支持所有 Android 8.0+ 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。下方动图直接录制于安装正式签名包 **Drawork `v0.2.4`** 的 `arm64-v8a` 真机（`DeepSeek V4.1 Flash`，**零后期剪辑**）：
+> **机型兼容分级说明**：**已验证** `Xiaomi M2012K11AC`（Android 13, `arm64-v8a`）、**部分验证** `一加 15`（Android 17）、**CI 编译已验证** `x86_64` 模拟器、**理论基础支持** `Android 8.0+ (API 26+)`。详表与边界见 [设备兼容矩阵](docs/device-matrix/README.md) 与 [已知限制](docs/known-limitations/README.md)。
 
 <div align="center">
 <table>
@@ -73,16 +63,15 @@
     <td align="center"><img src="docs/media/demo_safety_gate.gif" width="230" alt="不可逆动作硬闸拦截演示" /></td>
   </tr>
   <tr>
-    <td>端侧 <b>CPython 3.13</b> 动态拉取 <code>openpyxl</code> 生成带公式报表，卡片直接展平 <code>Unified Diff</code> 并经 <code>TurnCheckpointStore</code> 一键恢复。</td>
-    <td>单轮并发派发 2 个子智能体，本机 <b>Node.js 26.10.0</b>（<code>BigInt</code>）与 <b>CPython 3.13.9</b> 同时核验运算，约 2 秒完成工具闭环。</td>
-    <td>遇 <code>delete_file</code>、转账/发送/卸载等不可逆操作自动隐藏“本轮全放行”，降级为单次人工审批或一键拦截。</td>
+    <td>端侧 <b>CPython 3.13</b> 生成带公式 <code>.xlsx</code> 报表，直接展开 <code>Unified Diff</code> 并经 <code>TurnCheckpointStore</code> 一键恢复。</td>
+    <td>单轮并发派发 2 个子智能体，本机 <b>Node.js 26.10.0</b>（<code>BigInt</code>）与 <b>CPython 3.13.9</b> 约 2 秒完成核验。</td>
+    <td>遇 <code>delete_file</code>、付款、外发或卸载等不可逆操作自动隐藏“本轮全放行”，降级为单次人工审批。</td>
   </tr>
 </table>
 </div>
 
----
-
-## 界面与内核实景展示
+<details>
+<summary><strong>点击展开查看 8 张真机界面与内核实景截图</strong></summary>
 
 <div align="center">
 <table>
@@ -101,26 +90,28 @@
 </table>
 </div>
 
+</details>
+
 ---
 
 ## 下载安装与签名校验（`v0.2.6`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.6`、`v0.2.5`、`v0.2.4`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读发行日志并跳转下载）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.6`、`v0.2.5`、`v0.2.4`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读双语日志并跳转下载）：
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.6-arm64-stable.apk`** | 所有主流 Android 8.0+ 手机 / 平板（`arm64-v8a` · 已验证 Xiaomi Android 13 与一加 15 Android 17） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
+| **`Drawork-0.2.6-arm64-stable.apk`** | 所有主流 64 位 Android 8.0+ 手机 / 平板（`arm64-v8a`） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-arm64-stable.apk) |
 | **`Drawork-0.2.6-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.7 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-x86_64-stable.apk) |
 | **`Drawork-0.2.6-universal-stable.apk`** | 双架构通用回退包 | 153 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/Drawork-0.2.6-universal-stable.apk) |
 
 > [!NOTE]
-> 所有分架构包均保留 **100% 完整内核与工具运行时**（CPython 3.13.9、Node.js 26.10.0、JGit、Sherpa-ONNX、51 项本地工具 + Skill SDK + MCP）。安装前可下载 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) 比对哈希，并用 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.6/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 
-## Dra Kernel 内核架构与真机实测指标
+## 可验证实测证据、测试矩阵与内核架构
 
-> 完整内核设计细节、状态机与安全防线解析见：**[docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md)**（[English](docs/ARCHITECTURE.md)）
+> 可复现 ADB 命令、CI 日志与 JaCoCo 覆盖率明细见 **[docs/evidence/README.md](docs/evidence/README.md)** · 内核设计深挖见 **[docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md)**
 
 ```mermaid
 flowchart TB
@@ -134,21 +125,20 @@ flowchart TB
     GATE -->|手机端直接发起个人 API 调用| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / 自定义中转"))
 ```
 
-| 实测项 (`Xiaomi M2012K11AC · Android 13 · aarch64`) | 真机实测数据 |
+| 校验项 (`Xiaomi M2012K11AC · Android 13 · v0.2.6`) | 实机直接观测结果 |
 | :--- | :--- |
-| **冷启动速度 (`am start -W`)** | **`271 – 406 ms`**（`LaunchState: COLD`） |
-| **正式签名包体积 (`arm64-v8a`)** | **`64.9 MiB`**（`68,004,283 B`），较通用包 `153.3 MiB` 瘦身 **58%** |
-| **内嵌 Python / Node.js 运行时** | **`Python 3.13.9`**（`15 / 15` 标准库模块）+ **`Node.js 26.10.0`**（`Javet`），子代理并行 **~2 秒**完成 |
-| **在线大模型端到端吞吐 (`DeepSeek V4.1 Flash`)** | 首字延迟 **`435 – 532 ms`**，生成速度 **`234.6 – 346 tok/s`**，提示词缓存命中 **`88% – 97%`** |
-| **硬件自适应档位** | 自动定档 **`BALANCED`**（并发=`3`，Shell 超时=`20s`，脚本超时=`35s`） |
+| **冷启动速度 (`am start -W`)** | **`265 ms`**（亮屏冷启动；装后首次冷启动 `303 ms`） |
+| **渲染后内存占用 (`dumpsys meminfo`)** | **`88,915 KB`（约 `86.8 MB`）TOTAL PSS**（`82,940 KB` RSS） |
+| **单元测试（`:app:testDebugUnitTest`）** | **8 组套件共 `78 / 78` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
+| **真机 UI 冒烟（`androidTest`）** | **`DraworkSmokeAndroidTest` `3 / 3` 通过**（`7.247s`） |
+| **二进制校验（`verify-binaries`）** | **`134 / 134` 项全部核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
 
-> 已于 **Xiaomi M2012K11AC（Android 13）** 与 **一加 15（Android 17）** 实机跑通全链路，理论兼容 **所有 Android 8.0+ 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。
+<details>
+<summary><strong>点击展开查看对比常见云端 AI 软件及全部 51 项内置本地工具清单</strong></summary>
 
----
+### 与常见云端 AI 应用对比
 
-## 与常见云端 AI 应用的差异
-
-| 维度 | Drawork（端侧原生） | 常见云端套壳聊天软件 |
+| 维度 | Drawork（本地优先） | 常见云端套壳聊天软件 |
 | :--- | :--- | :--- |
 | **执行内核** | 手机本机原生运行（Kotlin + CPython 3.13 + Node.js 26 + JGit） | 运行在远程服务器或仅聊天 |
 | **密钥安全** | 硬件级 `AndroidKeyStore (AES-256-GCM)` 本地加密 | 云端账户或平台托管 |
@@ -158,16 +148,7 @@ flowchart TB
 | **`/multi` 并发** | 单轮并发流式对比 2 家及以上 BYOK 模型 | 单次单模型 |
 | **隐私与遥测** | 零后台遥测；诊断导出自动剥离 API Key 与私密路径 | 常含埋点上报 |
 
----
-
-## 三步快速上手（无需注册）
-
-1. **安装 `Drawork-0.2.6-arm64-stable.apk`**：首次打开只申请系统通知权限；暂无 API Key 时也可直接在欢迎卡片点击 **「Excel / `/multi` / 视频拆解」** 查看示例演示效果。
-2. **填入个人 API Key（BYOK）**：支持 **DeepSeek / OpenAI / Anthropic / Gemini / Kimi / GLM / Qwen / MiniMax / Grok / OpenRouter / 本地 Ollama** 模板，填入 Key 即用并支持 `/models` 自动拉取模型列表。
-3. **直接跑真实任务**：用本机 Python 3.13 处理 `.xlsx`/`.pdf`/`.docx`、通过 `@` 并行调度 Node.js 26 + Python、解析视频与本地抽帧，或按需开启无障碍控制、小窗浏览器、MCP 与 `WorkManager` 定时巡检。
-
-<details>
-<summary><strong>点击展开查看 8 大分组共 51 项本地内置工具（+ 动态 MCP 扩展）</strong></summary>
+### 8 大分组共 51 项本地内置工具（+ 动态 MCP 扩展）
 
 | 分组 | 数量 | 包含工具 |
 | :--- | :---: | :--- |
@@ -184,40 +165,21 @@ flowchart TB
 
 ---
 
-## 常见问题（FAQ）
+## 文档、安全与开源社区
+
+- **上手与兼容**：[5 分钟快速上手](docs/quickstart/README.md) · [设备兼容矩阵](docs/device-matrix/README.md) · [已知限制与排查](docs/known-limitations/README.md)
+- **可信与审计**：[实测证据链](docs/evidence/README.md) · [安全政策与威胁模型](SECURITY.md) · [依赖治理](DEPENDENCIES.md) · [开源致谢](THIRD_PARTY_NOTICES.md)
+- **社区与构建**：[支持与常见问题](SUPPORT.md) · [参与贡献](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [公开路线图](ROADMAP.md) · [更新日志](CHANGELOG_ZH.md)
 
 <details>
-<summary><strong>为什么安装后不会立刻索要无障碍、所有文件、定位等权限？</strong></summary>
-
-`v0.2.2+` 已移除 `REQUEST_INSTALL_PACKAGES` 与 `QUERY_ALL_PACKAGES`。首次启动仅申请通知权限；无障碍、所有文件（`MANAGE_EXTERNAL_STORAGE`）、悬浮窗与定位都会在你用到相关功能前先弹出用途说明与「不开启的影响」说明，拒绝后其余全部能力（对话、Python/Node、单目录 SAF 文件访问）照常使用。
-</details>
-
-<details>
-<summary><strong>安全模式与自由模式的区别是什么？</strong></summary>
-
-**守护模式（默认）**：写入文件、Shell/Python/JS、屏幕点击均需确认；对付款/发送/删除/卸载及网页/视频/外部文件污染后的指令触发不可绕过硬闸。**全权模式**：尊重全放行效率，执行高危/外源动作前自动写入本地快照备份与完整审计日志，并提供可随时关闭的 4 秒倒计时提醒。
-</details>
-
-<details>
-<summary><strong>离线语音模型（SenseVoice / MeloTTS）是否会打包进 APK？</strong></summary>
-
-不会。两个语音模型仅在你主动触发下载时按需拉取（例如 MeloTTS `int8` 约 `71 MB`），设置页实时展示本地磁盘占用（MB），随时可一键删除释放空间。
-</details>
-
----
-
-## 从源码构建与参与贡献
+<summary><strong>从源码自行构建与校验命令</strong></summary>
 
 ```bash
 git clone https://github.com/bilimamaqiu/Drawork.git
 cd Drawork
 bash scripts/verify-binaries.sh
 cd app
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+./gradlew :app:testDebugUnitTest :app:jacocoUnitTestReport :app:lintDebug :app:assembleDebugAndroidTest --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 ```
 
-- **内核与架构深挖**：[docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md) · [English](docs/ARCHITECTURE.md)
-- **项目规范与更新记录**：[CONTRIBUTING.md](CONTRIBUTING.md) · [DEPENDENCIES.md](DEPENDENCIES.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · [CHANGELOG_ZH.md](CHANGELOG_ZH.md)
-
-> [!TIP]
-> 基于 **[Apache License 2.0](LICENSE)** 开源。如果把完整本地执行内核放进手机对你有启发，欢迎点亮右上角 **Star ⭐** 支持！
+</details>

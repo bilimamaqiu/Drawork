@@ -1,0 +1,101 @@
+# Verified Runtime & Test Evidence (`v0.2.6`)
+
+Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
+
+---
+
+## 1. Public Test & Verification Matrix
+
+| Module / Capability | Verification Type | Scope & Counts | Real Status |
+| :--- | :--- | :--- | :--- |
+| **AccessTier, Untrusted Taint & Irreversible Hard-Gate** | Unit (`AccessTierAndSafetyTest`) + `androidTest` | `11` unit + instrumentation checks | **Verified** (`0` failures) |
+| **BYOK KeyStore Vault & Model Presets** | Unit (`ByokGatewayAndPresetsTest`) + `androidTest` | `13` unit + hardware `AndroidKeyStore AES-GCM` roundtrip | **Verified** (`0` failures) |
+| **`KernelTaskStore`, `SandboxPolicy`, `ResultVerifier`, Telemetry** | Unit (`KernelAndSandboxTest`) | `6` unit tests | **Verified** (`0` failures) |
+| **Runtimes (`Node.js` / `CPython`), `Git`, `AppUpdateEngine`** | Unit (`RuntimesGitAndDocsTest`, `JsAndByokRegressionTest`) | `17` unit tests | **Verified** (`0` failures) |
+| **UI Routes, English Leak AST Guard & Compose Smoke** | Unit (`UiComponentsAndRoutesTest`) + `androidTest` + live `uiautomator` | `15` unit + `3` instrumentation + `173`-node traversal | **Verified** (`0` CJK leaks) |
+| **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
+| **Workspace Artifact Registry & `.zip` Skill SDK** | Unit (`WorkspaceAndSkillSdkTest`) | `3` unit tests | **Verified** (`0` failures) |
+| **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Integrity Script (`scripts/verify-binaries.sh`) | `134 / 134` SHA-256 matches | **Verified** in CI & local |
+
+---
+
+## 2. Automated Unit Test Coverage (`JaCoCo 0.8.12`)
+
+Measured by `./gradlew :app:jacocoUnitTestReport` across `78 / 78` passing unit tests (`0` fail, `0` err, `0` skip):
+
+| Package | Line Coverage | Instruction Coverage | Notes |
+| :--- | :---: | :---: | :--- |
+| `com.dra.app.ui` (`Theme`, `Strings`, `Routes`) | **80.7%** (`518 / 642`) | 63.3% (`3,142 / 4,961`) | Bilingual localization & theme tokens |
+| `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **44.1%** (`490 / 1,110`) | 42.0% (`3,937 / 9,374`) | Persistence, rollback snapshots, activity ledger |
+| `com.dra.app.harness` (Kernel, BYOK, Sandbox, Updater, Skill SDK) | **30.3%** (`4,413 / 14,566`) | 27.4% (`35,950 / 131,273`) | Core agent logic; Android-Service methods tested on device |
+| `com.dra.app.ui.kit` / `ui.screens` / `vm` | **0.2% – 3.8%** | 0.1% – 3.7% | Compose UI surfaces verified via `androidTest` & live UI dumps |
+| **Overall Debug Bytecode (JVM Unit Tests Only)** | **15.56%** (`5,780 / 37,144`) | **12.08%** (`46,637 / 386,122`) | Excludes `androidTest` Compose UI runtime coverage |
+
+> JaCoCo XML/HTML artifacts are generated on every push/PR in [Android CI](../../.github/workflows/ci.yml) (`ci-reports` artifact). Increasing `harness/` and `vm/` unit test coverage toward `50%+` is an open Good-First-Issue track.
+
+---
+
+## 3. Live Physical Device Measurements (`Xiaomi M2012K11AC`)
+
+Observed directly via USB ADB on **`Xiaomi M2012K11AC`** (`Android 13 / SDK 33`, `arm64-v8a`) running signed release **`Drawork v0.2.6`** (`com.dra.app.open`, `versionCode = 206`):
+
+### Cold Start Latency (`am start -W`)
+
+```text
+> adb -s 83d7db0d shell am force-stop com.dra.app.open
+> adb -s 83d7db0d shell am start -W -n com.dra.app.open/com.dra.app.MainActivity
+Starting: Intent { cmp=com.dra.app.open/com.dra.app.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.dra.app.open/com.dra.app.MainActivity
+TotalTime: 265
+WaitTime: 269
+Complete
+```
+
+### Rendered Memory Footprint (`dumpsys meminfo com.dra.app.open`)
+
+```text
+> adb -s 83d7db0d shell dumpsys meminfo com.dra.app.open
+** MEMINFO in pid 12986 [com.dra.app.open] **
+TOTAL PSS:    88915 KB (~86.8 MB)
+TOTAL RSS:    82940 KB (~81.0 MB)
+TOTAL SWAP PSS: 235 KB
+```
+
+### Live `androidTest` Instrumentation Run
+
+```text
+> adb -s 83d7db0d shell am instrument -w -e debug false com.dra.app.open.debug.test/androidx.test.runner.AndroidJUnitRunner
+com.dra.app.DraworkSmokeAndroidTest:...
+Time: 7.247
+OK (3 tests)
+```
+
+### Signed Release Integrity (`apksigner verify`)
+
+```text
+> apksigner verify -v --print-certs Drawork-0.2.6-arm64-stable.apk
+Verified using v2 scheme (APK Signature Scheme v2): true
+Signer #1 certificate DN: CN=Drawork, OU=OpenSource, O=Drawork, C=US
+Signer #1 certificate SHA-256 digest: 837f61e2c02ca21a429992218339859a9f7858934fc42a2fcde4b538d2c34124
+Signer #1 key algorithm: RSA (4096 bits)
+```
+
+- `Drawork-0.2.6-arm64-stable.apk`: `68,071,375 bytes` (`64.9 MB`), `SHA-256 = cd12e1bb1e9d56f3df05147b2638a19a4b3f95d1e5ba98117edb73e02e030816`.
+
+---
+
+## 4. Reproduce Locally
+
+```bash
+# 1. Verify all 134 bundled binaries
+bash scripts/verify-binaries.sh
+
+# 2. Run unit tests + JaCoCo coverage report
+cd app
+./gradlew :app:testDebugUnitTest :app:jacocoUnitTestReport --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+
+# 3. Inspect coverage HTML in browser
+# app/app/build/reports/jacoco/jacocoUnitTestReport/html/index.html
+```

@@ -1,0 +1,24 @@
+name: Performance or Resource Issue
+description: Report slow startup, high memory (PSS/RSS), ANRs, UI jank, or script execution bottlenecks.
+title: "[Perf]: <Summary>"
+labels: [ "performance", "triage" ]
+body:
+  - type: input
+    id: env
+    attributes:
+      label: Device Model, RAM & Drawork Version
+      placeholder: "e.g., Xiaomi M2012K11AC · 8GB RAM · Android 13 · v0.2.6 arm64"
+    validations:
+      required: true
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Observed Measurements / Reproduction Steps
+      description: If using ADB, `adb shell am start -W` or `adb shell dumpsys meminfo com.dra.app.open` outputs are super helpful.
+    validations:
+      required: true
+  - type: textarea
+    id: diag
+    attributes:
+      label: Redacted Diagnostic Bundle (optional)
+      description: Copied from Me -> Settings -> Crash Logs & Diagnostics (API keys stripped automatically).

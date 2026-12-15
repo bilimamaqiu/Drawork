@@ -1,0 +1,60 @@
+name: Device Compatibility Report
+description: Report installation, ABI, ROM permission, Dynamic Island, or runtime results on a specific Android device.
+title: "[Device]: <Brand Model> (Android <Version>)"
+labels: [ "compatibility", "device-report" ]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping verify Drawork across Android devices! Please provide exact device details so maintainers can update [docs/device-matrix](docs/device-matrix/README.md).
+  - type: input
+    id: device_model
+    attributes:
+      label: Device Brand & Model
+      placeholder: "e.g., Xiaomi M2012K11AC / Pixel 8 / OnePlus 15"
+    validations:
+      required: true
+  - type: dropdown
+    id: android_version
+    attributes:
+      label: Android Version / API Level
+      options:
+        - Android 8.x (API 26-27)
+        - Android 9 (API 28)
+        - Android 10 (API 29)
+        - Android 11 (API 30)
+        - Android 12 (API 31-32)
+        - Android 13 (API 33)
+        - Android 14 (API 34)
+        - Android 15 (API 35)
+        - Android 16+ / Other
+    validations:
+      required: true
+  - type: dropdown
+    id: abi
+    attributes:
+      label: Installed APK Architecture
+      options:
+        - Drawork-x.y.z-arm64-stable.apk (arm64-v8a)
+        - Drawork-x.y.z-x86_64-stable.apk (x86_64)
+        - Drawork-x.y.z-universal-stable.apk (universal)
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Drawork Version
+      placeholder: "e.g., v0.2.6"
+    validations:
+      required: true
+  - type: textarea
+    id: checks
+    attributes:
+      label: Checklist (What worked vs. what failed)
+      description: Please note Cold Start, Python (`run_python`), Node.js (`run_js`), JGit Rollback, Accessibility / Overlay permissions, or Proxy behavior.
+      placeholder: |
+        - Cold start: OK (~xxx ms)
+        - Python & Node runtimes: OK / Failed (...)
+        - Permissions / ROM quirks (MIUI / HyperOS / ColorOS / OneUI): ...
+    validations:
+      required: true
