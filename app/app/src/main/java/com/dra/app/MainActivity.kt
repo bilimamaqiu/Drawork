@@ -70,8 +70,17 @@ class MainActivity : ComponentActivity() {
     private var pendingShareUris by mutableStateOf<List<android.net.Uri>>(emptyList())
     private var pendingShareNonce by mutableIntStateOf(0)
 
+    private val shizukuPermListener = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        val granted = grantResult == android.content.pm.PackageManager.PERMISSION_GRANTED
+        DraApp.instance.appState.let { st ->
+            if (granted) st.markPhoneUseWizardStep(2, true)
+            st.phoneUseRevision++
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching { rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuPermListener) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashView -> splashView.remove() }
         }
@@ -95,6 +104,11 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermListener) }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -362,6 +376,7 @@ private fun DraRoot(
                             is Route.Mcp -> McpScreen(st)
                             is Route.Memory -> MemoryScreen(st) { importLauncher.launch(arrayOf("*/*")) }
                             is Route.Tier -> TierScreen(st) { safLauncher.launch(null) }
+                            is Route.PhoneUse -> PhoneUseScreen(st)
                             is Route.Models -> ModelsScreen(st)
                             is Route.Workspaces -> WorkspacesScreen(st) { safLauncher.launch(null) }
                             is Route.Diag -> DiagScreen(st)

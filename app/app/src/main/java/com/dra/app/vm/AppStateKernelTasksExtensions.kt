@@ -145,3 +145,111 @@ fun AppState.runStandardBenchmarks20(onDone: ((BenchmarkSuiteReport) -> Unit)? =
         onDone?.invoke(report)
     }
 }
+
+fun AppState.setPhoneUseEnabledAndTier(enabled: Boolean, tier: PhoneUseTier) {
+    app.phoneUseConfig.setEnabledAndTier(enabled, tier)
+    if (!enabled) app.phoneUse.release()
+    phoneUseRevision++
+}
+
+fun AppState.markPhoneUseWizardStep(step: Int, done: Boolean = true) {
+    app.phoneUseConfig.markWizardStep(step, done)
+    phoneUseRevision++
+}
+
+fun AppState.requestPhoneUseShizukuAuth() {
+    val binderUp = app.phoneUseVirtualDisplay.isShizukuBinderAlive()
+    if (!binderUp) {
+        showToast(if (isZh()) "未检测到运行中的 Shizuku 服务，请先在无线调试中启动 Shizuku" else "Shizuku service is not running yet; start it via Wireless Debugging first.")
+        return
+    }
+    if (app.phoneUseVirtualDisplay.hasShizukuPermission()) {
+        markPhoneUseWizardStep(2, true)
+        showToast(if (isZh()) "Shizuku 授权已就绪" else "Shizuku authorization is ready")
+        return
+    }
+    app.phoneUseVirtualDisplay.requestShizukuPermission()
+    phoneUseRevision++
+}
+
+fun AppState.runPhoneUseSelfCheck(onDone: ((VirtualSelfCheckReport) -> Unit)? = null) {
+    if (phoneUseSelfCheckBusy) return
+    phoneUseSelfCheckBusy = true
+    scope.launch {
+        val rep = withContext(Dispatchers.IO) {
+            app.phoneUse.runSelfCheckAndPersist()
+        }
+        phoneUseSelfCheckReport = rep
+        phoneUseSelfCheckBusy = false
+        phoneUseRevision++
+        showToast(
+            if (isZh()) "虚拟屏自检：${rep.passedCount}/${rep.items.size} 项通过"
+            else "Virtual Display self-check: ${rep.passedCount}/${rep.items.size} passed"
+        )
+        onDone?.invoke(rep)
+    }
+}
+
+fun AppState.runPhoneUseDryRun() {
+    scope.launch {
+        val pkg = withContext(Dispatchers.IO) {
+            app.phoneUseConfig.markWizardStep(4, true)
+            PhoneUseEngine.run10Benchmarks(app.phoneUseConfig)
+        }
+        phoneUseBenchReport = pkg
+        phoneUseRevision++
+        showToast(
+            if (isZh()) "无风险试跑与安全校验完成：${pkg.passed}/${pkg.total} 通过"
+            else "Dry run & policy checks: ${pkg.passed}/${pkg.total} passed"
+        )
+    }
+}
+
+fun AppState.setPhoneUseRouting(mode: String, locatorModelId: String) {
+    app.phoneUseConfig.setModelRouting(mode, locatorModelId)
+    app.phoneUseConfig.markWizardStep(5, true)
+    phoneUseRevision++
+    showToast(if (isZh()) "已保存手机操作定位路由" else "Saved Phone-use model routing")
+}
+
+fun AppState.setPhoneUseAppPolicy(pkg: String, policy: PhoneUseAppPolicy) {
+    app.phoneUseConfig.setAppPolicy(pkg, policy)
+    app.phoneUseConfig.markWizardStep(5, true)
+    phoneUseRevision++
+}
+
+fun AppState.runPhoneUse10Benchmarks(onDone: ((PhoneUseBenchReport) -> Unit)? = null) {
+    if (phoneUseBenchBusy) return
+    phoneUseBenchBusy = true
+    scope.launch {
+        val rep = withContext(Dispatchers.IO) {
+            PhoneUseEngine.run10Benchmarks(app.phoneUseConfig, app.phoneUse.effectiveRuntimeTier().labelEn)
+        }
+        phoneUseBenchReport = rep
+        phoneUseBenchBusy = false
+        phoneUseRevision++
+        showToast(
+            if (isZh()) "Phone-use 10 项基准：${rep.passed}/${rep.total} 通过（${rep.totalMs}ms）"
+            else "Phone-use 10 Benchmarks: ${rep.passed}/${rep.total} passed (${rep.totalMs}ms)"
+        )
+        onDone?.invoke(rep)
+    }
+}
+
+fun AppState.togglePhoneUsePause() {
+    val next = !app.phoneUse.paused
+    app.phoneUse.setPausedState(next)
+    phoneUseRevision++
+}
+
+fun AppState.resumePhoneUseHandoff() {
+    app.phoneUse.resumeAfterHandoff()
+    phoneUseRevision++
+    showToast(if (isZh()) "已恢复 Phone-use 执行权限" else "Resumed Phone-use after handoff")
+}
+
+fun AppState.stopAndReleasePhoneUse() {
+    app.phoneUse.release()
+    phoneUseRevision++
+    showToast(if (isZh()) "已释放虚拟屏预览" else "Virtual display released")
+}

@@ -363,7 +363,9 @@ class VideoFrameEngine(
         val direct = File(clean)
         if (wsCanonical != null && direct.isAbsolute && direct.isFile && direct.canRead()) {
             val dc = runCatching { direct.canonicalPath }.getOrNull().orEmpty()
+            val traceCanonical = runCatching { File(ctx.filesDir, "trace").canonicalPath }.getOrNull()
             if (dc == wsCanonical || dc.startsWith(wsCanonical + File.separator)) return direct
+            if (traceCanonical != null && (dc == traceCanonical || dc.startsWith(traceCanonical + File.separator))) return direct
         }
         val node = ws.nodeFor(clean) ?: return null
         if (!node.exists() || node.isDir()) return null

@@ -110,7 +110,8 @@ class AgentHarness(
     val tasks: KernelTaskStore? = null,
     val artifacts: WorkspaceArtifactEngine? = null,
     val skillSdk: SkillSdkEngine? = null,
-    val budget: BudgetLedgerStore? = null
+    val budget: BudgetLedgerStore? = null,
+    val phoneUse: PhoneUseEngine? = null
 ) {
     companion object {
         const val TURN_PAUSED_SENTINEL = "__DRA_TASK_PAUSED__"
@@ -304,6 +305,9 @@ class AgentHarness(
             append("Truthfulness rule: Never fabricate tool results, file contents, URLs, video transcripts, or execution outputs. Call the appropriate tool.\n")
             append("API & MCP FIRST RULE: For launching apps, searching in third-party apps (Douyin/Bilibili/Xiaohongshu/Taobao/JD/Amap/Zhihu/etc.), alarms, calendar events, sharing, system settings, or reading device status, ALWAYS prefer native protocol/API MCP tools (`mcp__offline_android_api__app_deeplink`, `mcp__offline_android_api__system_api`, `mcp__offline_android_api__device_status`, `browser_control`, `web_fetch`) FIRST! When opening a webpage for interactive browsing/automation, call `browser_control(action='open', url='...')` so the visible floating mini-browser opens on screen (if the user later minimizes it, DOM automation automatically keeps running in background).\n")
             append("Phone UI fallback rule: Only use `computer_control` when no API/DeepLink exists. Always call `computer_control(action='screen')` or `desktop_ground` first, and click/type by node `#index` or exact text/viewId (resize-safe semantic Accessibility ACTION_CLICK). Never guess x,y image coordinates or retry failed coordinate taps when a small window is shrunk/minimized.\n")
+            if (phoneUse?.config?.isEnabled() == true) {
+                append("PHONE-USE v2 ACTIVE (${phoneUse.effectiveRuntimeTier().labelEn}): For multi-step app UI workflows, prefer `phone_use(op='observe')` -> output structured `PhoneActionBatch` JSON (max 5 actions bound strictly to `observation_id`, zero free-text clicks) -> `phone_use(op='batch', batch_json=...)`. Use `zoom` for small visual targets and `handoff` on payment/send/delete/CAPTCHA/FLAG_SECURE.\n")
+            }
             append("VIDEO FRAME TOOL AVAILABLE: You HAVE a built-in native Android frame extractor `video_extract_frames` (powered by MediaMetadataRetriever, no external ffmpeg needed). Never claim there is no frame extraction tool!\n")
             if (hasVisionImages) {
                 append("VISION INPUT: One or more images are directly attached in the user message payload. Inspect the images directly with your multimodal vision and do NOT say you cannot view images.\n")
@@ -1003,6 +1007,12 @@ class AgentHarness(
             val res = executeBoundedTool(name, scopedWsId, sessionId) {
                 skillSdk.executeSkillTool(name, args, runtimes, lang)
             }
+            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
+        }
+
+        if (name == "phone_use") {
+            val engine = phoneUse ?: return ToolOutput(false, "phone_use unavailable", "PhoneUseEngine is not initialized.")
+            val res = executeBoundedTool(name, scopedWsId, sessionId) { engine.executeToolCall(args) }
             return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
         }
 

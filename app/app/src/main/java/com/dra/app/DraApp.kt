@@ -22,6 +22,9 @@ import com.dra.app.harness.McpManager
 import com.dra.app.harness.MemoryStore
 import com.dra.app.harness.OfflineAsrEngine
 import com.dra.app.harness.PhoneControlEngine
+import com.dra.app.harness.PhoneUseConfigStore
+import com.dra.app.harness.PhoneUseEngine
+import com.dra.app.harness.PhoneUseVirtualDisplayEngine
 import com.dra.app.harness.PhoneHttp
 import com.dra.app.harness.PhoneProxyConfig
 import com.dra.app.harness.PluginMarket
@@ -54,6 +57,9 @@ class DraApp : Application() {
     lateinit var byok: ByokStore private set
     lateinit var gateway: LlmGateway private set
     lateinit var phoneControl: PhoneControlEngine private set
+    lateinit var phoneUseConfig: PhoneUseConfigStore private set
+    lateinit var phoneUseVirtualDisplay: PhoneUseVirtualDisplayEngine private set
+    lateinit var phoneUse: PhoneUseEngine private set
     lateinit var videoFrames: VideoFrameEngine private set
     lateinit var kernelConfig: GlobalKernelConfig private set
     lateinit var scheduler: AutomationScheduler private set
@@ -115,11 +121,14 @@ class DraApp : Application() {
         skills = SkillStore(this)
         skillSdk = SkillSdkEngine(this)
         phoneControl = PhoneControlEngine(this)
+        phoneUseConfig = PhoneUseConfigStore(this)
+        phoneUseVirtualDisplay = PhoneUseVirtualDisplayEngine(this)
+        phoneUse = PhoneUseEngine(this, phoneUseConfig, phoneUseVirtualDisplay, phoneControl)
         mcp = McpManager(this, workspaces, phoneControl)
         market = PluginMarket(runtimes, skills, mcp)
         byok = ByokStore(this)
         gateway = LlmGateway()
-        harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts, skillSdk, budget)
+        harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts, skillSdk, budget, phoneUse)
         sessions = SessionStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })
         scheduler.syncAllWorkManager()

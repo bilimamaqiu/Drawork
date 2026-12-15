@@ -170,4 +170,13 @@ class DraworkSmokeAndroidTest {
             }
         )
     }
+
+    @Test
+    fun phoneUseBenchmarks_runAll10PassOnRealDevice() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val rep = com.dra.app.harness.PhoneUseEngine.run10Benchmarks(com.dra.app.harness.PhoneUseConfigStore(ctx))
+        assertEquals(10, rep.total)
+        assertEquals(10, rep.passed)
+        assertTrue(rep.allPassed)
+    }
 }

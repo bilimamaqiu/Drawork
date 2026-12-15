@@ -52,6 +52,35 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             WarmCard(
+                accentBorder = true,
+                onClick = { st.navigate(com.dra.app.vm.Route.PhoneUse) }
+            ) {
+                val puRev = st.phoneUseRevision
+                val puOn = remember(puRev) { st.app.phoneUseConfig.isEnabled() }
+                val puTier = remember(puRev) { st.app.phoneUse.effectiveRuntimeTier() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(
+                            value = if (zh) "Phone-use v2 虚拟屏控机中心" else "Phone-use v2 Virtual Display Console",
+                            style = T.bodyBold,
+                            color = skin.ink
+                        )
+                        Txt(
+                            value = if (puOn) (if (zh) "当前状态：${puTier.labelZh}" else "Active: ${puTier.labelEn}")
+                            else (if (zh) "默认关闭 · 支持 Shizuku 后台虚拟屏、五步向导、局部放大与 10 项基准" else "Default Off · Shizuku VirtualDisplay, 5-step wizard & 10 benchmarks"),
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                    }
+                    Pill(
+                        text = if (puOn) "T${puTier.level} →" else (if (zh) "配置 →" else "Setup →"),
+                        bg = skin.accentSoft,
+                        fg = skin.accent
+                    )
+                }
+            }
+
+            WarmCard(
                 accentBorder = st.tier == AccessTier.GUARDED,
                 onClick = { st.setAccessTier(AccessTier.GUARDED) }
             ) {

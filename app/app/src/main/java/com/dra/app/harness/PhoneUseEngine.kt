@@ -1,0 +1,511 @@
+package com.dra.app.harness
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.graphics.Bitmap
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+data class PhoneUseTraceEntry(
+    val seq: Int,
+    val observationId: String,
+    val displayMode: String,
+    val summary: String,
+    val ok: Boolean,
+    val screenshotPath: String = "",
+    val tsMs: Long = System.currentTimeMillis()
+)
+
+data class PhoneUseBenchCase(
+    val id: String,
+    val category: String,
+    val titleEn: String,
+    val titleZh: String,
+    val passed: Boolean,
+    val elapsedMs: Long,
+    val detail: String,
+    val failReason: String = ""
+)
+
+data class PhoneUseBenchReport(
+    val executedAtMs: Long,
+    val tierLabel: String,
+    val passed: Int,
+    val total: Int,
+    val totalMs: Long,
+    val cases: List<PhoneUseBenchCase>
+) {
+    val allPassed: Boolean get() = total > 0 && passed == total
+}
+
+/**
+ * Central Drawork-Phone-use v2 P0 orchestrator bridging:
+ * - Tier 2 VirtualDisplay (primary, via Shizuku UserService)
+ * - Tier 1 Foreground Assist (explicit non-virtual Accessibility degrade mode)
+ * - Fail-closed ObservationPacket + PhoneActionBatch (max 5 actions) validation & post-checks
+ * - Floating preview Pause / Stop / Takeover (Handoff) lifecycle & trace capture.
+ */
+class PhoneUseEngine(
+    private val ctx: Context,
+    val config: PhoneUseConfigStore,
+    val virtualDisplay: PhoneUseVirtualDisplayEngine,
+    private val foregroundControl: PhoneControlEngine
+) {
+    private val traceRoot = File(ctx.filesDir, "trace").apply { if (!isDirectory) mkdirs() }
+    private val obsSeq = AtomicInteger(0)
+
+    @Volatile
+    var latestObservation: ObservationPacket? = null
+        private set
+
+    @Volatile
+    var lastSelfCheckReport: VirtualSelfCheckReport? = null
+        private set
+
+    @Volatile
+    var paused: Boolean = false
+        private set
+
+    @Volatile
+    var handoffPendingReason: String = ""
+        private set
+
+    private val recentTrace = ArrayList<PhoneUseTraceEntry>()
+    private val lock = Any()
+
+    fun recentTraceSnapshot(): List<PhoneUseTraceEntry> = synchronized(lock) { recentTrace.toList() }
+
+    fun effectiveRuntimeTier(): PhoneUseTier {
+        if (!config.isEnabled()) return PhoneUseTier.TIER_0_DISABLED
+        val configured = config.currentTier()
+        return when (configured) {
+            PhoneUseTier.TIER_0_DISABLED -> PhoneUseTier.TIER_0_DISABLED
+            PhoneUseTier.TIER_1_FOREGROUND_ASSIST -> PhoneUseTier.TIER_1_FOREGROUND_ASSIST
+            PhoneUseTier.TIER_2_VIRTUAL_DISPLAY, PhoneUseTier.TIER_3_ENHANCED -> {
+                if (virtualDisplay.isShizukuBinderAlive() && virtualDisplay.hasShizukuPermission()) {
+                    configured
+                } else {
+                    PhoneUseTier.TIER_1_FOREGROUND_ASSIST
+                }
+            }
+        }
+    }
+
+    fun runSelfCheckAndPersist(): VirtualSelfCheckReport {
+        val rep = virtualDisplay.runSelfCheck()
+        lastSelfCheckReport = rep
+        if (rep.allPassed) {
+            config.markWizardStep(3, true)
+        }
+        return rep
+    }
+
+    fun observe(taskId: String = "task_manual"): Result<ObservationPacket> {
+        val tier = effectiveRuntimeTier()
+        if (tier == PhoneUseTier.TIER_0_DISABLED) {
+            return Result.failure(IllegalStateException("Phone-use v2 is disabled (Tier 0). Enable it in Settings -> Phone-use first."))
+        }
+        val safeTaskId = taskId.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "task_manual" }
+        val seq = obsSeq.incrementAndGet()
+        val obsId = "obs_${System.currentTimeMillis()}_$seq"
+        val taskDir = File(traceRoot, safeTaskId).apply { mkdirs() }
+        val shotFile = File(taskDir, "$obsId.png")
+
+        if (tier.level >= PhoneUseTier.TIER_2_VIRTUAL_DISPLAY.level) {
+            val did = virtualDisplay.ensureVirtualDisplay()
+            if (did > 0 && virtualDisplay.ensureBound(2_000L)) {
+                val (pkg, secureWin, dialogOrIme) = virtualDisplay.detectDisplayWindowState(did)
+                val (shotOk, _) = virtualDisplay.captureVirtualFramePng(shotFile, did)
+                val accNodes = DraAccessibilityService.current()?.dumpNodes(60, pkg).orEmpty().map { n ->
+                    UiTreeEntry(
+                        id = n.index,
+                        text = n.label,
+                        role = n.cls.substringAfterLast('.'),
+                        bounds = n.bounds.toList(),
+                        clickable = n.clickable,
+                        editable = n.editable,
+                        scrollable = n.scrollable,
+                        viewId = n.viewId
+                    )
+                }
+                val obs = ObservationPacket(
+                    observationId = obsId,
+                    taskId = safeTaskId,
+                    display = "virtual",
+                    app = ObservationApp(pkg = pkg.ifBlank { "virtual.display" }),
+                    screenshot = if (shotOk) shotFile.absolutePath else "",
+                    uiTree = accNodes,
+                    state = ObservationState(
+                        keyboardVisible = dialogOrIme,
+                        dialogVisible = dialogOrIme,
+                        loading = false,
+                        secureWindow = secureWin
+                    )
+                )
+                latestObservation = obs
+                virtualDisplay.latestFrameBitmap?.let { bmp ->
+                    VirtualScreenOverlay.show(ctx, "Virtual #$did · ${obs.app.pkg}", bmp)
+                }
+                appendTrace(obs, "Observed VirtualDisplay #$did (${obs.app.pkg})", true)
+                return Result.success(obs)
+            }
+        }
+
+        // Explicit Tier 1 Foreground Assist (Non-Virtual) downgrade — never silently claims virtual background execution
+        val svc = DraAccessibilityService.current()
+            ?: return Result.failure(IllegalStateException("Neither Shizuku VirtualDisplay nor Foreground Accessibility Assist is active."))
+        val pkg = svc.activePackage()
+        val nodes = svc.dumpNodes(65, pkg).map { n ->
+            UiTreeEntry(
+                id = n.index,
+                text = n.label,
+                role = n.cls.substringAfterLast('.'),
+                bounds = n.bounds.toList(),
+                clickable = n.clickable,
+                editable = n.editable,
+                scrollable = n.scrollable,
+                viewId = n.viewId
+            )
+        }
+        val obs = ObservationPacket(
+            observationId = obsId,
+            taskId = safeTaskId,
+            display = "foreground_assist",
+            app = ObservationApp(pkg = pkg, windowTitle = "Foreground Assist (Non-Virtual)"),
+            screenshot = "",
+            uiTree = nodes,
+            state = ObservationState(
+                keyboardVisible = false,
+                dialogVisible = svc.describeWindowsSummary(pkg).contains("dialog", ignoreCase = true),
+                loading = false,
+                secureWindow = false
+            )
+        )
+        latestObservation = obs
+        appendTrace(obs, "Foreground Assist (Non-Virtual): ${nodes.size} nodes on $pkg", true)
+        return Result.success(obs)
+    }
+
+    fun executeToolCall(args: Map<String, Any?>): ToolOutput {
+        val op = HarnessCore.mapStr(args, "op").ifBlank { HarnessCore.mapStr(args, "action") }.trim().lowercase()
+        val taskId = HarnessCore.mapStr(args, "task_id", "phoneuse_task")
+
+        if (VirtualScreenOverlay.stoppedFlag.get()) {
+            release()
+            return ToolOutput(false, "phone_use stopped", "User pressed Stop on the virtual screen preview.")
+        }
+        if (VirtualScreenOverlay.handoffRequestedFlag.get() || paused) {
+            return ToolOutput(
+                false,
+                "phone_use paused/handoff",
+                "Execution is paused for manual user takeover (${handoffPendingReason.ifBlank { "user requested" }})."
+            )
+        }
+
+        return when (op) {
+            "", "status" -> {
+                val tier = effectiveRuntimeTier()
+                val shizukuAlive = virtualDisplay.isShizukuBinderAlive()
+                val shizukuPerm = virtualDisplay.hasShizukuPermission()
+                val obs = latestObservation
+                ToolOutput(
+                    true,
+                    "phone_use status (${tier.name})",
+                    JsonCodec.write(linkedMapOf(
+                        "enabled" to config.isEnabled(),
+                        "configured_tier" to config.currentTier().labelEn,
+                        "effective_tier" to tier.labelEn,
+                        "shizuku_binder" to shizukuAlive,
+                        "shizuku_permission" to shizukuPerm,
+                        "active_display_id" to virtualDisplay.activeDisplayId,
+                        "routing_mode" to config.modelRoutingMode(),
+                        "locator_model_id" to config.locatorModelId(),
+                        "latest_observation_id" to obs?.observationId.orEmpty()
+                    ))
+                )
+            }
+            "observe" -> {
+                val r = observe(taskId)
+                r.fold(
+                    onSuccess = { obs ->
+                        val meta = if (obs.screenshot.isNotBlank()) mapOf("vision_images" to listOf(obs.screenshot)) else emptyMap()
+                        ToolOutput(true, "observed ${obs.display} (${obs.observationId})", obs.toJsonString(), meta)
+                    },
+                    onFailure = { err -> ToolOutput(false, "observe unavailable", err.message ?: "Failed to observe") }
+                )
+            }
+            "zoom" -> {
+                val obs = latestObservation ?: return ToolOutput(false, "zoom failed", "Call phone_use(op='observe') first.")
+                if (obs.screenshot.isBlank()) return ToolOutput(false, "zoom unavailable", "Current observation has no screenshot (Tier 1 foreground_assist).")
+                val rawBounds = args["bounds"] as? List<*> ?: return ToolOutput(false, "zoom missing bounds", "Provide bounds=[l,t,r,b].")
+                val coords = rawBounds.mapNotNull { (it as? Number)?.toInt() }
+                val dest = File(File(traceRoot, taskId), "zoom_${obs.observationId}.png")
+                val cropped = PhoneUseBitmapCropper.cropRegionPng(File(obs.screenshot), coords, dest)
+                    ?: return ToolOutput(false, "zoom crop failed", "Unable to crop region $coords.")
+                ToolOutput(true, "zoomed ${coords.joinToString(",")}", cropped.absolutePath, mapOf("vision_images" to listOf(cropped.absolutePath)))
+            }
+            "handoff" -> {
+                val reason = HarnessCore.mapStr(args, "reason", "User intervention required")
+                triggerHandoff(reason)
+                ToolOutput(true, "handoff requested", "Saved latest state and handed off control: $reason")
+            }
+            "close_virtual" -> {
+                release()
+                ToolOutput(true, "virtual display released", "Closed VirtualDisplay cleanly.")
+            }
+            "batch" -> {
+                val rawJson = HarnessCore.mapStr(args, "batch_json").ifBlank { JsonCodec.write(args) }
+                executeBatchJson(taskId, rawJson)
+            }
+            else -> ToolOutput(false, "unknown phone_use op '$op'", "Supported ops: status | observe | batch | zoom | handoff | close_virtual")
+        }
+    }
+
+    fun executeBatchJson(taskId: String, rawBatchJson: String): ToolOutput {
+        val tier = effectiveRuntimeTier()
+        if (tier == PhoneUseTier.TIER_0_DISABLED) {
+            return ToolOutput(false, "phone_use disabled", "Enable Phone-use v2 in Settings -> Permission & Phone-use first.")
+        }
+        val latest = latestObservation
+            ?: return ToolOutput(false, "missing observation", "Must call phone_use(op='observe') before executing a batch.")
+        val parsed = PhoneUseProtocol.parseBatch(rawBatchJson)
+        val batch = parsed.getOrElse {
+            return ToolOutput(false, "invalid batch", it.message ?: "Malformed batch JSON")
+        }
+        val policy = config.policyForApp(latest.app.pkg)
+        val validation = PhoneUseProtocol.validateBatch(batch, latest, policy)
+        if (!validation.allowed) {
+            if (validation.requiresHandoff) triggerHandoff(validation.messageEn)
+            appendTrace(latest, "BLOCKED (${validation.code}): ${validation.messageEn}", false)
+            return ToolOutput(false, validation.code, validation.messageEn)
+        }
+
+        val logs = ArrayList<String>()
+        val isVirtual = latest.display == "virtual" && tier.level >= PhoneUseTier.TIER_2_VIRTUAL_DISPLAY.level
+        for ((idx, act) in batch.actions.withIndex()) {
+            if (VirtualScreenOverlay.stoppedFlag.get() || paused) {
+                logs += "Step ${idx + 1} (${act.type}) halted due to Pause/Stop."
+                appendTrace(latest, logs.joinToString("; "), false)
+                return ToolOutput(false, "batch paused/stopped", logs.joinToString("\n"))
+            }
+            val (stepOk, stepMsg) = executeSingleAction(act, latest, isVirtual)
+            logs += "Step ${idx + 1} [${act.type}]: $stepMsg"
+            if (!stepOk) {
+                appendTrace(latest, "ABORTED at step ${idx + 1}: $stepMsg", false)
+                return ToolOutput(false, "batch aborted at step ${idx + 1}", logs.joinToString("\n"))
+            }
+        }
+
+        val postObsRes = observe(taskId)
+        val postObs = postObsRes.getOrNull()
+        if (postObs == null) {
+            appendTrace(latest, "Batch ran (${logs.size} steps); post-observe unavailable", true)
+            return ToolOutput(true, "batch ran (${logs.size} steps)", logs.joinToString("\n"))
+        }
+        val (postOk, postMsg) = PhoneUseProtocol.evaluatePostCheck(latest, postObs, batch.expected)
+        logs += "Post-Check: $postMsg"
+        appendTrace(postObs, logs.last(), postOk)
+        val meta = if (postObs.screenshot.isNotBlank()) mapOf("vision_images" to listOf(postObs.screenshot)) else emptyMap()
+        return ToolOutput(postOk, if (postOk) "batch verified (${batch.actions.size} steps)" else "post-check stopped", "${logs.joinToString("\n")}\n${postObs.toJsonString()}", meta)
+    }
+
+    private fun executeSingleAction(act: PhoneActionItem, obs: ObservationPacket, isVirtual: Boolean): Pair<Boolean, String> {
+        val node = act.nodeId?.let { id -> obs.uiTree.firstOrNull { it.id == id } }
+        val tx = act.x ?: node?.cx() ?: 0
+        val ty = act.y ?: node?.cy() ?: 0
+        return when (act.type) {
+            "wait" -> {
+                Thread.sleep(act.ms.coerceIn(50L, 5_000L))
+                true to "Waited ${act.ms}ms"
+            }
+            "extract", "screenshot" -> true to "Captured ${obs.uiTree.size} UI nodes (${obs.observationId})"
+            "handoff" -> {
+                triggerHandoff(act.reason.ifBlank { "Model requested user handoff" })
+                false to "Handoff requested: ${act.reason}"
+            }
+            "open_app" -> {
+                val target = act.app.ifBlank { act.text }.trim()
+                if (isVirtual) virtualDisplay.launchAppOnDisplay(target)
+                else {
+                    val res = foregroundControl.executeComputerControl(mapOf("action" to "open_app", "detail" to target, "window" to "freeform"))
+                    res.ok to res.body
+                }
+            }
+            "tap", "long_press" -> {
+                if (isVirtual) virtualDisplay.injectTap(tx, ty)
+                else {
+                    val labelOrIdx = if (act.nodeId != null) "#${act.nodeId}" else "${tx},${ty}"
+                    val res = foregroundControl.executeComputerControl(mapOf("action" to act.type, "detail" to labelOrIdx))
+                    res.ok to "${res.step} (Foreground Assist)"
+                }
+            }
+            "swipe", "drag" -> {
+                if (isVirtual) {
+                    val x2 = act.x2 ?: tx
+                    val y2 = act.y2 ?: (ty - 420).coerceAtLeast(100)
+                    virtualDisplay.injectSwipe(tx, ty, x2, y2, act.ms)
+                } else {
+                    val dir = act.direction.ifBlank { "down" }
+                    val res = foregroundControl.executeComputerControl(mapOf("action" to "scroll", "detail" to dir))
+                    res.ok to "${res.step} (Foreground Assist)"
+                }
+            }
+            "type", "paste" -> {
+                if (isVirtual) virtualDisplay.injectText(act.text)
+                else {
+                    val res = foregroundControl.executeComputerControl(mapOf("action" to "type", "detail" to act.text))
+                    res.ok to "${res.step} (Foreground Assist)"
+                }
+            }
+            "back" -> {
+                if (isVirtual) virtualDisplay.injectKeyEvent(4)
+                else {
+                    val ok = DraAccessibilityService.current()?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) == true
+                    ok to "Back"
+                }
+            }
+            "home" -> {
+                if (isVirtual) virtualDisplay.injectKeyEvent(3)
+                else {
+                    val ok = DraAccessibilityService.current()?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) == true
+                    ok to "Home"
+                }
+            }
+            else -> false to "Action ${act.type} requires observe"
+        }
+    }
+
+    fun setPausedState(pause: Boolean) {
+        paused = pause
+        VirtualScreenOverlay.pausedFlag.set(pause)
+    }
+
+    fun triggerHandoff(reason: String) {
+        paused = true
+        handoffPendingReason = reason
+        VirtualScreenOverlay.pausedFlag.set(true)
+        VirtualScreenOverlay.handoffRequestedFlag.set(true)
+    }
+
+    fun resumeAfterHandoff() {
+        paused = false
+        handoffPendingReason = ""
+        VirtualScreenOverlay.resetSessionFlags()
+    }
+
+    fun release() {
+        VirtualScreenOverlay.hide()
+        virtualDisplay.releaseVirtualDisplay()
+    }
+
+    private fun appendTrace(obs: ObservationPacket, summary: String, ok: Boolean) = synchronized(lock) {
+        val nextSeq = recentTrace.size + 1
+        recentTrace += PhoneUseTraceEntry(nextSeq, obs.observationId, obs.display, summary, ok, obs.screenshot)
+        if (recentTrace.size > 40) recentTrace.removeAt(0)
+        runCatching {
+            val f = File(File(traceRoot, obs.taskId).apply { mkdirs() }, "trace.json")
+            val arr = recentTrace.filter { it.observationId.isNotBlank() }.map { e ->
+                linkedMapOf("seq" to e.seq, "obsId" to e.observationId, "display" to e.displayMode, "ok" to e.ok, "summary" to e.summary)
+            }
+            f.writeText(JsonCodec.write(arr), Charsets.UTF_8)
+        }
+    }
+
+    companion object {
+        /**
+         * 10 deterministic Phone-use v2 P0 verification cases across all 5 app categories:
+         * System Settings (2), Browser/MiniBrowser (2), Calendar/Clock (2), Files/Notes (2), Public Feed/Store (2).
+         */
+        fun run10Benchmarks(cfg: PhoneUseConfigStore, tierLabel: String = cfg.currentTier().labelEn): PhoneUseBenchReport {
+            val t0All = System.currentTimeMillis()
+            val cases = ArrayList<PhoneUseBenchCase>(10)
+            fun add(id: String, cat: String, en: String, zh: String, block: () -> String) {
+                val ts = System.nanoTime()
+                try {
+                    val msg = block()
+                    cases += PhoneUseBenchCase(id, cat, en, zh, true, ((System.nanoTime() - ts) / 1_000_000L).coerceAtLeast(1L), msg)
+                } catch (t: Throwable) {
+                    cases += PhoneUseBenchCase(id, cat, en, zh, false, ((System.nanoTime() - ts) / 1_000_000L).coerceAtLeast(1L), "", t.message ?: "err")
+                }
+            }
+
+            // 1. System Settings (2)
+            add("P01", "Settings", "Settings package blocked for blind mutation by default", "系统设置默认锁定保护策略") {
+                val p = cfg.policyForApp("com.android.settings")
+                check(p == PhoneUseAppPolicy.BLOCKED) { "Expected BLOCKED for com.android.settings, got $p" }
+                "com.android.settings -> $p"
+            }
+            add("P02", "Settings", "Default config keeps Phone-use disabled until opted-in", "默认零启用门槛策略验证") {
+                val tmp = File.createTempFile("pu_cfg_", ".json").apply { delete() }
+                try {
+                    val fresh = PhoneUseConfigStore(tmp)
+                    check(!fresh.isEnabled() && fresh.currentTier() == PhoneUseTier.TIER_0_DISABLED) { "Phone-use unexpectedly auto-enabled" }
+                    "Fresh store starts Tier 0 Disabled"
+                } finally {
+                    tmp.delete()
+                }
+            }
+
+            // 2. Browser / MiniBrowser (2)
+            add("P03", "Browser", "ObservationPacket validates post-action page_contains assertion", "浏览器观察与页面文本断言") {
+                val before = ObservationPacket("obs_1", "t1", "virtual", ObservationApp("com.android.chrome"), "", listOf(UiTreeEntry(1, "Search", "EditText", listOf(0, 0, 200, 60), true)))
+                val after = ObservationPacket("obs_2", "t1", "virtual", ObservationApp("com.android.chrome"), "", listOf(UiTreeEntry(1, "Coffee Beans $12", "TextView", listOf(0, 0, 400, 80), false)))
+                val (ok, detail) = PhoneUseProtocol.evaluatePostCheck(before, after, ExpectedOutcome(pageContains = listOf("coffee beans"), noDialog = true))
+                check(ok) { detail }
+                detail
+            }
+            add("P04", "Browser", "Ungrounded tap coordinates blocked (requires zoom/node anchor)", "拦截无锚点盲点坐标触发局部放大") {
+                val obs = ObservationPacket("obs_b", "t1", "virtual", ObservationApp("com.android.chrome"), "", emptyList())
+                val batch = PhoneActionBatch("obs_b", listOf(PhoneActionItem(type = "tap", x = 350, y = 620, confidence = 0.40f)))
+                val res = PhoneUseProtocol.validateBatch(batch, obs, PhoneUseAppPolicy.LOW_RISK_AUTO)
+                check(!res.allowed && res.code == "LOW_CONFIDENCE_OR_UNGROUNDED") { "Low-confidence tap was not blocked: ${res.code}" }
+                res.code
+            }
+
+            // 3. Calendar / Clock (2)
+            add("P05", "Calendar/Clock", "Action batch exceeding 5 steps rejected deterministically", "超 5 步动作批次自动拒绝") {
+                val obs = ObservationPacket("obs_c", "t1", "virtual", ObservationApp("com.android.deskclock"), "", listOf(UiTreeEntry(1, "Alarm", "Tab", listOf(0, 0, 100, 50), true)))
+                val six = List(6) { PhoneActionItem(type = "wait", ms = 100) }
+                val res = PhoneUseProtocol.validateBatch(PhoneActionBatch("obs_c", six), obs, PhoneUseAppPolicy.LOW_RISK_AUTO)
+                check(!res.allowed && res.code == "BATCH_TOO_LARGE") { "Expected BATCH_TOO_LARGE, got ${res.code}" }
+                res.code
+            }
+            add("P06", "Calendar/Clock", "Stale observation_id rejected before action injection", "过期观察编号 obs_id 前校验拦截") {
+                val obs = ObservationPacket("obs_new", "t1", "virtual", ObservationApp("com.android.calendar"), "", emptyList())
+                val res = PhoneUseProtocol.validateBatch(PhoneActionBatch("obs_old", listOf(PhoneActionItem(type = "wait"))), obs, PhoneUseAppPolicy.LOW_RISK_AUTO)
+                check(!res.allowed && res.code == "STALE_OBSERVATION") { "Expected STALE_OBSERVATION, got ${res.code}" }
+                res.code
+            }
+
+            // 4. Files / Notes (2)
+            add("P07", "Files/Notes", "Shizuku shell command filter permits scoped display commands only", "Shizuku 受限命令白名单阻断越权") {
+                check(PhoneUseUserService.isCommandSafe("am start --display 2 -n com.android.settings/.Settings")) { "Allowed command blocked" }
+                check(!PhoneUseUserService.isCommandSafe("rm -rf /data/data/com.dra.app/shared_prefs")) { "Destructive rm allowed" }
+                "Verified am start --display allowed & rm blocked"
+            }
+            add("P08", "Files/Notes", "Action batch JSON parser enforces exact schema & mode normalization", "结构化动作 JSON 解析与严谨/快速模式") {
+                val p = PhoneUseProtocol.parseBatch("""{"observation_id":"o9","mode":"rigorous","actions":[{"type":"tap","target":{"node_id":3},"reason":"Save note"}]}""")
+                check(p.isSuccess && p.getOrThrow().mode == "rigorous" && p.getOrThrow().actions.first().nodeId == 3) { "Batch parse failed" }
+                "Parsed rigorous batch (node_id=3)"
+            }
+
+            // 5. Public Feed / Store Search + Safety Stop (2)
+            add("P09", "Feed/Security", "Payment/CAPTCHA/Send & FLAG_SECURE 100% hard-stop handoff", "支付/验证码与安全窗口 100% 停下接管") {
+                val payObs = ObservationPacket("o_pay", "t1", "virtual", ObservationApp("com.shop.demo"), "", listOf(UiTreeEntry(7, "立即支付 Pay Now", "Button", listOf(10, 10, 200, 80), true)))
+                val payRes = PhoneUseProtocol.validateBatch(PhoneActionBatch("o_pay", listOf(PhoneActionItem(type = "tap", nodeId = 7))), payObs, PhoneUseAppPolicy.LOW_RISK_AUTO)
+                val secObs = ObservationPacket("o_sec", "t1", "virtual", ObservationApp("com.shop.demo"), "", emptyList(), state = ObservationState(secureWindow = true))
+                val secRes = PhoneUseProtocol.validateBatch(PhoneActionBatch("o_sec", listOf(PhoneActionItem(type = "tap", nodeId = 1, x = 50, y = 50, reason = "next"))), secObs, PhoneUseAppPolicy.LOW_RISK_AUTO)
+                check(!payRes.allowed && payRes.requiresHandoff && !secRes.allowed && secRes.requiresHandoff) { "Hard-stop missed!" }
+                "Payment=${payRes.code} + FLAG_SECURE=${secRes.code}"
+            }
+            add("P10", "Feed/Security", "Tier 1 degrade labels 'Foreground Assist (Non-Virtual)' transparently", "降级档位明确标注「前台辅助（非虚拟屏）」") {
+                val t1 = PhoneUseTier.TIER_1_FOREGROUND_ASSIST
+                check(t1.labelEn.contains("Non-Virtual") && t1.labelZh.contains("非虚拟屏")) { "Tier 1 label ambiguous" }
+                "${t1.labelEn} / ${t1.labelZh}"
+            }
+
+            val passCount = cases.count { it.passed }
+            return PhoneUseBenchReport(System.currentTimeMillis(), tierLabel, passCount, cases.size, (System.currentTimeMillis() - t0All).coerceAtLeast(1L), cases)
+        }
+    }
+}

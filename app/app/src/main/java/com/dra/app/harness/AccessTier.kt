@@ -26,13 +26,14 @@ object AccessTier {
     )
 
     private val READONLY_CONTROL_ACTIONS = setOf(
-        "screen", "info", "windows", "apps", "clip", "inspect", "read", "status", "list", "get", "query", "snapshot"
+        "screen", "info", "windows", "apps", "clip", "inspect", "read", "status", "list", "get", "query", "snapshot",
+        "observe", "zoom", "close_virtual"
     )
 
     /** Whether a device/browser control call is purely read-only (safe without interactive approval in GUARDED mode). */
     fun isReadOnlyControlCall(toolName: String, args: Map<String, Any?>): Boolean {
         if (toolName == "desktop_ground") return true
-        if (toolName !in setOf("computer_control", "browser_control")) return false
+        if (toolName !in setOf("computer_control", "browser_control", "phone_use")) return false
         val act = HarnessCore.mapStr(args, "action").ifBlank { HarnessCore.mapStr(args, "op") }.trim().lowercase()
         return act in READONLY_CONTROL_ACTIONS
     }
@@ -147,7 +148,7 @@ object AccessTier {
                     reasons += "Potentially destructive command/script"
                 }
             }
-            "computer_control", "browser_control", "quick_app_action", "desktop_recover" -> {
+            "computer_control", "browser_control", "quick_app_action", "desktop_recover", "phone_use" -> {
                 val ctrlAct = HarnessCore.mapStr(args, "action").ifBlank { HarnessCore.mapStr(args, "op") }.lowercase()
                 val textBlob = listOf(
                     HarnessCore.mapStr(args, "text"),
@@ -158,7 +159,7 @@ object AccessTier {
                     HarnessCore.mapStr(args, "url"),
                     argBlob
                 ).joinToString(" ").lowercase()
-                val isMutatingUi = ctrlAct in setOf("click", "tap", "long_click", "type", "input", "paste", "press", "submit", "eval", "js", "script") ||
+                val isMutatingUi = ctrlAct in setOf("click", "tap", "long_click", "type", "input", "paste", "press", "submit", "eval", "js", "script", "batch") ||
                     toolName == "quick_app_action"
                 if (isMutatingUi && IRREVERSIBLE_KEYWORDS.any { textBlob.contains(it) }) {
                     irreversible = true

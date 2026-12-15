@@ -488,6 +488,25 @@ fun SettingsScreen(
                         }
                     ) { st.navigate(Route.Tier) }
                     GroupDivider()
+                    val puRev = st.phoneUseRevision
+                    val puOn = remember(puRev) { st.app.phoneUseConfig.isEnabled() }
+                    val puTier = remember(puRev) { st.app.phoneUse.effectiveRuntimeTier() }
+                    GroupedRow(
+                        icon = Lu.ShieldCheck,
+                        title = if (zh) "手机操作（虚拟屏 v2 · 默认关闭）" else "Phone-use (Virtual Screen v2)",
+                        subtitle = if (puOn) (if (zh) puTier.labelZh else puTier.labelEn)
+                        else (if (zh) "未启用 · 含 Shizuku 后台虚拟屏与五步开通向导" else "Off · Shizuku VirtualDisplay & 5-step safety onboarding"),
+                        iconTint = if (puOn) skin.ok else skin.sub,
+                        iconBg = if (puOn) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                        trailing = {
+                            Pill(
+                                text = if (puOn) "T${puTier.level}" else (if (zh) "去开通" else "Setup"),
+                                bg = if (puOn) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                                fg = if (puOn) skin.ok else skin.sub
+                            )
+                        }
+                    ) { st.navigate(Route.PhoneUse) }
+                    GroupDivider()
                     GroupedRow(
                         icon = Lu.FolderOpen,
                         title = tr("workspaces"),

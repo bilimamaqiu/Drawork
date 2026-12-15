@@ -59,6 +59,10 @@
 -keep class com.dra.app.MainActivity { *; }
 -keep class com.dra.app.MiniBrowserActivity { *; }
 
+# 8. Shizuku UserService Binder (Phone-use v2 VirtualDisplay daemon)
+-keep class com.dra.app.harness.PhoneUseUserService { *; }
+-keep class rikka.shizuku.** { *; }
+
 # 8. Keep Crypto/Security providers (EncryptedSharedPreferences / Tink)
 -keep class com.google.crypto.tink.** { *; }
 -keep class androidx.security.crypto.** { *; }

@@ -25,6 +25,7 @@ Drawork targets reproducible, stable production dependencies—zero `alpha` / `b
 | `libs/sherpa-onnx-2.0.3.aar` | `2.0.3` | Stable | Offline SenseVoice ASR & MeloTTS inference |
 | `androidx.camera:camera-{camera2,lifecycle,view}` | `1.3.4` | Stable | Camera capture & scanner |
 | `com.google.mlkit:barcode-scanning` | `17.3.0` | Stable | Offline QR / barcode parsing |
+| `dev.rikka.shizuku:api` & `provider` | `13.1.5` | Stable | Optional Shizuku UID-shell IPC for Tier 2 VirtualDisplay phone-use |
 | `junit:junit` (`testImplementation`) | `4.13.2` | Stable | JVM unit test runner |
 | `org.json:json` (`testImplementation`) | `20240303` | Stable | Standard JSON parsing in JVM tests |
 | `androidx.compose.ui:ui-test-junit4` & `ui-test-manifest` | `2024.12.01` (BOM) | Stable | On-device Compose UI instrumentation assertions |

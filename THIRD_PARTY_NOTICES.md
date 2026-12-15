@@ -43,6 +43,7 @@ Drawork incorporates or references the following open-source software, native ru
 | **AndroidX Lifecycle, Core, DocumentFile** | `lifecycle-*:2.8.7`, `core-ktx:1.13.1`, `documentfile:1.0.1` | https://developer.android.com/jetpack | Apache-2.0 | SAF 外部目录授权读写与生命周期管理 |
 | **Android Core Library Desugaring** | `com.android.tools:desugar_jdk_libs_nio:2.1.5` | https://github.com/google/desugar_jdk_libs | BSD / GPL+Classpath | 低版本 Android 的 Java 17 / NIO API 兼容支持 |
 | **Google ML Kit Barcode Scanning** | `com.google.mlkit:barcode-scanning:17.3.0` | https://developers.google.com/ml-kit/vision/barcode-scanning | Google APIs Terms / Apache-2.0 SDK wrapper | 本地离线二维码/条码识别能力 |
+| **Shizuku API & Provider (`rikka.shizuku`)** | `13.1.5` (`dev.rikka.shizuku:api`, `provider`) | https://github.com/RikkaApps/Shizuku-API | Apache-2.0 | 免 Root 无线调试 `UserService` IPC，支撑 Tier 2 后台虚拟屏与受限输入注入（默认关闭、按需授权） |
 | **JUnit & org.json** | `junit:4.13.2`, `org.json:20240303` | https://junit.org/ · https://github.com/stleary/JSON-java | EPL-1.0 / Public Domain | JVM 单元测试框架与测试 JSON 解析 |
 
 ---

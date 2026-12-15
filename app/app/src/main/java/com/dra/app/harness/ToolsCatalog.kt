@@ -222,6 +222,15 @@ object ToolsCatalog {
                 "window" to sProp("Optional 'freeform' (default small window) or 'full'"),
                 "target" to sProp("Optional element label, or 'phone'/'desktop'")
             ), listOf("action"))),
+        ToolSpec("phone_use", "sys", AccessTier.ACT_SYSTEM, false, "虚拟屏结构化操控 (v2)", "virtual-display phone_use v2",
+            "按观察-动作闭环在后台虚拟屏（或明确降级的前台辅助）执行最多 5 步结构化动作：op=status|observe|batch|zoom|handoff|close_virtual。每批动作必须绑定最新 observation_id，遇支付/发送/删除/验证码/FLAG_SECURE 自动交由用户接管。", "Structured Observation-Action Phone-use v2 loop on Shizuku VirtualDisplay (or explicit Foreground Assist fallback): op=status|observe|batch|zoom|handoff|close_virtual. Batches (<=5 steps) must cite latest observation_id and stop on payment/send/delete/CAPTCHA/FLAG_SECURE.",
+            objSchema(mapOf(
+                "op" to sProp("status | observe | batch | zoom | handoff | close_virtual"),
+                "task_id" to sProp("Task identifier for trace grouping"),
+                "batch_json" to sProp("JSON object {observation_id, mode:'fast'|'rigorous', actions:[<=5], expected:{page_contains, no_dialog}}"),
+                "bounds" to mapOf("type" to "array", "description" to "For zoom: [left, top, right, bottom] pixel crop"),
+                "reason" to sProp("Handoff reason")
+            ), listOf("op"))),
         ToolSpec("browser_control", "sys", AccessTier.ACT_SYSTEM, false, "小窗浏览器操控", "mini-browser DOM automation",
             "拉起内置悬浮小窗浏览器并精准执行 DOM 审查、点击、输入、滚动或 JS 求值（用户最小化小窗后自动保活继续执行）。", "Open the visible built-in floating mini-browser and run deterministic DOM inspect/click/type/scroll/eval (automatically stays alive if the user minimizes it).",
             objSchema(mapOf(
