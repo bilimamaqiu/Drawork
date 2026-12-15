@@ -48,7 +48,7 @@
 > [!TIP]
 > **[▶ Watch Drawork 1080p Showcase (`docs/media/drawork_showcase_landscape.mp4`, 5.88 MB)](docs/media/drawork_showcase_landscape.mp4)** — End-to-end walkthrough of `CPython 3.13` Excel synthesis, `JGit` diff/rollback, `/multi` subagents, auto-proxy, and verified `SHA256SUMS` updates.
 
-> **Compatibility Scope**: **Verified** on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`), **Partially Verified** on `OnePlus 15` (Android 17), **CI-Built** for `x86_64` emulators, **Theoretical Baseline** for `Android 8.0+ (API 26+)`. See [Device Matrix](docs/device-matrix/README.md) and [Known Limitations](docs/known-limitations/README.md).
+> **Compatibility Scope**: **Verified** on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`), **Partially Verified** on `OnePlus 15` (Android 17), **CI-Built** for `x86_64` emulators, **Theoretical Baseline** for `Android 8.0–17 (API 26+)`. See [Device Matrix](docs/device-matrix/README.md) and [Known Limitations](docs/known-limitations/README.md).
 
 <div align="center">
 <table>
@@ -100,7 +100,7 @@ Official signed builds are published solely on [GitHub Releases](https://github.
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.7-arm64-stable.apk`** | Modern 64-bit Android 8.0+ phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
+| **`Drawork-0.2.7-arm64-stable.apk`** | Modern 64-bit Android 8.0–17 phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
 | **`Drawork-0.2.7-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.7 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
 | **`Drawork-0.2.7-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
 

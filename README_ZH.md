@@ -48,7 +48,7 @@
 > [!TIP]
 > **[▶ 播放 Drawork 1080p 横屏宣传片（`docs/media/drawork_showcase_landscape.mp4`，5.88 MB）](docs/media/drawork_showcase_landscape.mp4)** —— 集中展示 `CPython 3.13` 生成 Excel、`JGit` Diff 回滚、`/multi` 并发子代理、手机代理自动探测与 `SHA256SUMS` 校验更新。
 
-> **机型兼容分级说明**：**已验证** `Xiaomi M2012K11AC`（Android 13, `arm64-v8a`）、**部分验证** `一加 15`（Android 17）、**CI 编译已验证** `x86_64` 模拟器、**理论基础支持** `Android 8.0+ (API 26+)`。详表与边界见 [设备兼容矩阵](docs/device-matrix/README.md) 与 [已知限制](docs/known-limitations/README.md)。
+> **机型兼容分级说明**：**已验证** `Xiaomi M2012K11AC`（Android 13, `arm64-v8a`）、**部分验证** `一加 15`（Android 17）、**CI 编译已验证** `x86_64` 模拟器、**理论基础支持** `Android 8.0–17 (API 26+)`。详表与边界见 [设备兼容矩阵](docs/device-matrix/README.md) 与 [已知限制](docs/known-limitations/README.md)。
 
 <div align="center">
 <table>
@@ -100,7 +100,7 @@
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.7-arm64-stable.apk`** | 所有主流 64 位 Android 8.0+ 手机 / 平板（`arm64-v8a`） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
+| **`Drawork-0.2.7-arm64-stable.apk`** | 所有主流 64 位 Android 8.0–17 手机 / 平板（`arm64-v8a`） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
 | **`Drawork-0.2.7-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.7 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
 | **`Drawork-0.2.7-universal-stable.apk`** | 双架构通用回退包 | 153 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
 

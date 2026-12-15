@@ -12,7 +12,7 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 | Persistent `KernelTaskStore`, `SandboxPolicy` & Skill SDK (`v0.2.5`) | **Done** | Pause/Resume/Cold-Boot Recovery, 3-Tier Sandbox, `.zip` Skill SDK |
 | Auto-Proxy, Token Telemetry, Bilingual Loops & Showcase (`v0.2.6`) | **Done** | System/Wi-Fi/VPN proxy cascade, EN 0-leak verification, `update.json` changelog fallback |
 | Verifiable Evidence, JaCoCo Coverage & Cost/Health Controls (`v0.2.7`) | **Done** | Budget caps & auto-pause, 4-probe health checkup, Project Space goals, `20 / 20` benchmarks, `docs/evidence/` |
-| Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–15 CI emulator UI runs |
+| Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–17 CI emulator UI runs |
 
 > **Per-Version Known Limitations**: See [docs/known-limitations/README.md](docs/known-limitations/README.md) (e.g., 64-bit `arm64-v8a` / `x86_64` requirement, OEM background kills requiring battery whitelist for multi-minute turns, shared VPN `api.github.com` rate-limits handled via `update.json`).
 
@@ -52,5 +52,5 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 
 ## Upcoming Milestones
 - **Modularize Remaining Medium-Large Files (`1,000–1,500` lines)**: Split `MarkdownView.kt`, `ComposerBar.kt`, `SkillMarketMcp.kt`, `AgentLoop.kt`, and `ModelsScreen.kt` down to `<= 800` lines each.
-- **Expanded Android Emulator & OEM Matrix in CI**: Automated multi-API UI smoke runs across Android 10–15 (`arm64-v8a` / `x86_64`) plus automated dependency CVE checks on PRs.
+- **Expanded Android Emulator & OEM Matrix in CI**: Automated multi-API UI smoke runs across Android 10–17 (`arm64-v8a` / `x86_64`) plus automated dependency CVE checks on PRs.
 - **Community Curated Local Skills & MCP Presets**: Verified community recipe directory for zero-backend mobile workflows.

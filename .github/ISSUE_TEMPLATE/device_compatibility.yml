@@ -27,7 +27,9 @@ body:
         - Android 13 (API 33)
         - Android 14 (API 34)
         - Android 15 (API 35)
-        - Android 16+ / Other
+        - Android 16 (API 36)
+        - Android 17
+        - Other
     validations:
       required: true
   - type: dropdown

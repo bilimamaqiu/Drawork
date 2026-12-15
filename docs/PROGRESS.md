@@ -42,7 +42,7 @@
 
 1. Modularize medium-large UI/loop files (`MarkdownView.kt`, `ComposerBar.kt`, `SkillMarketMcp.kt`, `AgentLoop.kt`, `ModelsScreen.kt`) toward `<= 800` lines per file.
 2. Add on-device `androidTest` instrumentation coverage for `KernelTaskStore`, `SandboxPolicy`, `AppUpdateEngine`, and `SkillSdkEngine` UI flows.
-3. Expand CI emulator smoke matrix across Android 10–15 (`arm64-v8a` / `x86_64`) and dependency CVE checks.
+3. Expand CI emulator smoke matrix across Android 10–17 (`arm64-v8a` / `x86_64`) and dependency CVE checks.
 
 ---
 
