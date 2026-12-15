@@ -6,7 +6,7 @@
 
 - **Pass Rate**: **`20 / 20`** (`0` failures)
 - **JVM Measured Wall Time (`BudgetAndBenchmarksTest`)**: **`1,078 ms`** total
-- **Android Hardware Verification (`Xiaomi M2012K11AC`)**: Run inside `DraworkSmokeAndroidTest.standardBenchmarks_runAllPassOnRealDevice` and directly from **Diagnostics -> Run 20 Benchmarks**.
+- **Android Hardware Verification (`Xiaomi M2012K11AC · Android 13 · v0.2.7` signed APK)**: **`20 / 20 PASS` in `43 ms`** live inside **Diagnostics -> Run 20 Benchmarks** (`Connection Health Checkup`: Network `✓`, Proxy `✓`, GitHub `✓`, unconfigured BYOK `✗`; cold start `292 ms`; `TOTAL PSS: 94,171 KB`).
 
 ## Detailed Results (Observed JVM Run)
 
