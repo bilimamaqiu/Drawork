@@ -74,5 +74,5 @@
 - [x] `scripts/verify-binaries.ps1` / provenance check (`134 / 134` binaries).
 - [x] `:app:testDebugUnitTest --offline` (`86 / 86` green across all 11 suites including `OfficialBackendsAndFullAccessTest` and `PhoneUseV2Test` `30/30`), `:app:compileDebugAndroidTestKotlin`, and local `:app:assembleRelease` passed.
 - [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `SECURITY.md`, and `PROGRESS.md`.
-- [ ] Signed APKs (`arm64-v8a`, `x86_64`, `universal`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`v0.3.0`) and hardware-verified on `Xiaomi M2012K11AC` (`83d7db0d`).
-- [x] Latest **3** releases window configured (`v0.3.0`, `v0.2.7`, `v0.2.6`).
+- [x] Signed APKs (`arm64-v8a` `65.1 MB` `sha256:79be44c3...`, `x86_64` `67.8 MB` `sha256:9022fcc1...`, `universal` `153.5 MB` `sha256:30ca23cd...`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`Release APK #9`, `v0.3.0`, `Android CI #36` passed) and hardware-verified on `Xiaomi M2012K11AC` (`83d7db0d`: `versionCode=300`, cold start `301 ms`, `TOTAL PSS: 99,206 KB`, live `30 / 30` Phone-use v2 benchmarks in `5 ms`, native `codex-cli 0.178.0`).
+- [x] Latest **3** signed releases retained on both GitHub Releases and local `releases/` (`v0.3.0`, `v0.2.7`, `v0.2.6`; `v0.2.5` pruned).
