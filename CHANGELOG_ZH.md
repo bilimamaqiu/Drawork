@@ -2,6 +2,22 @@
 
 本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版）。
 
+## [0.3.0] - 2026-12-16
+
+### 新增与升级
+- **官方多后端 Agent 客户端架构（`OfficialBackendEngine.kt`、`BackendsScreen.kt`、`ComposerBar.kt`、`SessionStore.kt`）**：零封号风险接入真实官方客户端作为可插拔执行后端，同时工作区文件、沙箱审计、检查点回滚与导出交付仍由 Drawork 统一承接：
+  - **OpenAI Codex CLI（`@openai/codex@0.178.0-linux-arm64`）**：支持端内校验 npm 元数据一键安装官方静态 `musl arm64` 二进制至 Shizuku `shell` 目录、官方设备码网页授权（`codex login --device-auth`）或 `OPENAI_API_KEY` 登录、自动从 `$CODEX_HOME/models_cache.json` 与 `/v1/models` 拉取账号实际可用模型，并流式解析 `codex exec --json` JSONL 实时步骤。
+  - **DeepSeek Harness（`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`）**：支持在 Drawork 内置 Node.js 26 V8 纯 JS 运行官方 DSH 核心包（免 Shizuku 可用，亦支持绑定电脑端官方 DSH Host）、自动从 DeepSeek 官方接口拉取账号可用模型与真实账户余额，并联动 Drawork 52 项本地工具核。
+  - **会话内客户端热切换与扩展卡位**：在输入框顶部胶囊即可直接在 `Drawork 原生核`、`Codex CLI` 与 `DSH` 间随时切换并延续当前对话上下文（亦支持 `/codex`、`/dsh` 快捷指令），另已预留 `Claude Code CLI` 与 `Gemini CLI` 官方接入卡位。
+- **公开目录自动镜像 `/sdcard/Download/Drawork/`（`NodesWorkspaces.kt`、`EngineFs.kt`、`EngineRuntimes.kt`、`ThreadFileChangesCard.kt`、`AppStateWorkspaceAndBrowserExtensions.kt`）**：`write_file`、`edit_file`、`export_file` 及 `run_python` / `run_js` / `shell` / Codex 生成的文档、表格、网页、代码与图片，自动双轨同步一份到公开 **`/sdcard/Download/Drawork/<工作区>/`**（已授权所有文件权限时直写，Android 10–17 未授权亦自动走 `MediaStore.Downloads` 静默落盘）；回复文件卡片直接标出真实可见路径，点击「其他软件 / 文件夹」直达系统文件管理器可见目录。
+- **Phone-use v2 虚屏闭环与 P1 能力补全（`PhoneUseVirtualDisplay.kt`、`PhoneUseProtocol.kt`、`PhoneUseEngine.kt`、`PhoneUseScreen.kt`）**：通过 Shizuku Binder `ParcelFileDescriptor` 管道打通真实 `screencap -d` 虚拟屏截图与专屏 `uiautomator dump` XML UI 控件树解析；新增 **`Planner -> Safety -> Executor -> Auditor` 四角色严谨验证模式**、覆盖 14 个常见生态的 **`AppCapabilityRegistry`**、操作轨迹一键转存 Skill（`exportTraceAsSkillDraft`），并将内置自检基准由 10 项扩充至 **30 项（`run30Benchmarks`）**。
+
+### 修复与验证
+- **真正零拦截的「全权」体验与外部路径放行（`SandboxPolicy.kt`、`EngineGitAndShell.kt`、`EngineRuntimes.kt`、`PhoneControlCatalog.kt`、`PhoneControlEngine.kt`、`AgentLoop.kt`、`AppState.kt`）**：根治开启全权仍被拦截的问题——修正 `PRIVATE_APP_PATTERNS` 与 `BLOCKED_SHELL_FRAGMENTS` 误把 `/data/user/0/com.dra.app.open/files/workshop` 自有工作区当作私有密钥库的问题，使 `checkShellSandbox` 与 `PhoneControlGuard` 正确尊重全权模式直通，默认关闭全权强制倒计时确认，并支持在全权下读写 `/sdcard/`、`/storage/` 真实外部路径（同时严守 `dra_byok.xml` / `shared_prefs` / `databases` 密钥防泄露防误删底线）。
+- **自动化测试与实机验收（`OfficialBackendsAndFullAccessTest`、`PhoneUseV2Test`）**：全量单元测试扩容至 **`86 / 86`（11 组套件）全绿**，并在 `Xiaomi M2012K11AC`（Android 13，`arm64-v8a`）完成实机冷启动、内存、官方 Codex 二进制与 `v0.3.0` UI/目录实测。
+
+---
+
 ## [0.2.7] - 2026-12-15
 
 ### 新增与优化
@@ -26,18 +42,3 @@
 ### 修复与真机验证
 - **英文模式全量无泄漏对齐与 AST 单测门禁**：彻底清理悬浮小窗、后台服务、崩溃导出、语音控制与扩展中的中文硬编码（`S.isZh()`），并在 `UiComponentsAndRoutesTest` 固化静态回归检查。
 - **实体机实测验证（`Xiaomi M2012K11AC · Android 13`）**：真机跑通 `DraworkSmokeAndroidTest`（`3 / 3` 全绿）及冷启动（`414 ms`）、中英文实时更新日志拉取、全界面 173 节点英文遍历（**0 中文残留**、零崩溃）。
-
----
-
-## [0.2.5] - 2026-12-14
-
-### 新增核心能力
-- **持久化 `KernelTask` 任务状态机（`KernelTaskStore.kt`、`AppStateKernelTasksExtensions.kt`）**：在 `<filesDir>/tasks/` 原子持久化 ReAct 轮次上下文与工具轨迹，支持 `PENDING` / `RUNNING` / `PAUSED` / `WAITING_APPROVAL` / `RETRYING` / `INTERRUPTED` / `FAILED` / `COMPLETED` / `CANCELLED` 完整状态流转，落地**暂停、无损恢复、重试、取消**与杀后台冷启动自动标定恢复（`markInterruptedOnColdBoot`）。
-- **三档执行沙箱与确定性结果校验器（`SandboxPolicy.kt`、`ResultVerifier.kt`）**：强制执行 `READ_ONLY`（只读）、`WORKSPACE_WRITE`（工作区内可修改）与 `FULL_ACCESS`（完全访问）策略，阻断目录逃逸与私有密钥/配置读取；自动从子进程环境变量剥离 `API_KEY`/`TOKEN`/`PASSWORD`/`KEYSTORE`；对导出 Excel/Word/PDF 文件头与 Python/JS 未捕获堆栈执行确定性二次校验。
-- **GUI 执行控制中心（`ControlCenterWidgets.kt`）**：新增 `KernelControlBar` 实时状态控制条、三档沙箱即时切换器、实时沙箱审计日志流与断点任务恢复卡。
-- **工作区产物注册表、`[[wikilink]]` 知识图谱与 `app_flow` 确定性动作流（`WorkspaceArtifactEngine.kt`、`LocalAppScripts.kt`）**：记录生成文档/报表/网页哈希并自动写入 `MemoryStore` 双链笔记，加速 SAF 目录索引；支持 `click`/`type`/`scroll` + 文本断言的多步 `app_flow` 无障碍确定性微流程。
-- **声明式 Skill SDK 扩展引擎（`SkillSdkEngine.kt`、`CapabilitiesScreens.kt`）**：支持导入 `.zip` / `drawork-skill.json` 技能包，动态注册自定义 Python/Node 工具（`skill__<id>__<tool>`），激活前强制弹出权限预审，未授权绝不注入工具 Schema。
-- **Git 持久化研发进度账本（`docs/PROGRESS.md`）**：将里程碑进度、测试基线与发版清单一并提交入库，防止本地会话清理后上下文丢失。
-
-### 修复与验证
-- **全量英文一致化（`ToolsCatalog.kt`、`SkillMarketMcp.kt`）**：核验全部 **51 项内置工具**、能力市场、Skill 模板与提示词全量英文化并新增自动化断言，8 组测试套件 **74 / 74 用例全绿通过**。

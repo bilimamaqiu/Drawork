@@ -377,6 +377,7 @@ private fun DraRoot(
                             is Route.Memory -> MemoryScreen(st) { importLauncher.launch(arrayOf("*/*")) }
                             is Route.Tier -> TierScreen(st) { safLauncher.launch(null) }
                             is Route.PhoneUse -> PhoneUseScreen(st)
+                            is Route.Backends -> BackendsScreen(st)
                             is Route.Models -> ModelsScreen(st)
                             is Route.Workspaces -> WorkspacesScreen(st) { safLauncher.launch(null) }
                             is Route.Diag -> DiagScreen(st)

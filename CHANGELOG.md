@@ -2,6 +2,22 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
 
+## [0.3.0] - 2026-12-16
+
+### Added & Improved
+- **Official Multi-Backend Client Architecture (`OfficialBackendEngine.kt`, `BackendsScreen.kt`, `ComposerBar.kt`, `SessionStore.kt`)**: Zero-ban-risk pluggable execution backends running unmodified official agent clients while Drawork continues owning workspace files, sandbox policies, checkpoints, and exports:
+  - **OpenAI Codex CLI (`@openai/codex@0.178.0-linux-arm64`)**: One-tap verified npm installation of the official static `musl` ARM64 binary via Shizuku (`shell` UID), official OpenAI Device-Code web auth (`codex login --device-auth`) or `OPENAI_API_KEY` login, automatic discovery of account-unlocked models (`models_cache.json` / `/v1/models`), real-time `codex exec --json` JSONL streaming, and isolated `$CODEX_HOME`.
+  - **DeepSeek Harness (`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`)**: Pure-JS official DSH kernel running natively inside Drawork's embedded Node.js 26 V8 isolate (plus optional Official Desktop DSH Host bridge), automatic DeepSeek account model listing & live balance checks (`https://api.deepseek.com`), and full 52-tool Drawork kernel orchestration.
+  - **Hot-Switchable Per-Session Backend Selector & Extensible Client Slots**: Switch between `Drawork Kernel`, `Codex CLI`, and `DSH` mid-conversation right from the composer pill or via `/codex` / `/dsh` with automatic conversation-context bridging; includes preview slots for `Claude Code CLI` & `Gemini CLI`.
+- **Public Download Mirror & File Discoverability (`NodesWorkspaces.kt`, `EngineFs.kt`, `EngineRuntimes.kt`, `ThreadFileChangesCard.kt`, `AppStateWorkspaceAndBrowserExtensions.kt`)**: Automatically mirrors user-created documents, spreadsheets, web files, code, and images (`write_file`, `edit_file`, `export_file`, `run_python`, `run_js`, `shell`, Codex output) to public **`/sdcard/Download/Drawork/<workspace>/`** (using direct external write when permitted or Android 10–17 Scoped `MediaStore.Downloads` with zero extra storage prompts), surfaces public paths directly on reply file cards, and routes **"Open With / Folder"** straight to the browsable system Download folder.
+- **Phone-use v2 P0 Fixes & P1 Completion (`PhoneUseVirtualDisplay.kt`, `PhoneUseProtocol.kt`, `PhoneUseEngine.kt`, `PhoneUseScreen.kt`)**: Replaces stubbed screencap fallback with real Binder `ParcelFileDescriptor` streaming (`screencap -d <displayId>` + scoped `uiautomator dump` XML UI tree parsing), adds **4-role `rigorous` verification (`Planner -> Safety -> Executor -> Auditor`)**, **`AppCapabilityRegistry`** across 14+ Android ecosystems, trace-to-Skill recording (`exportTraceAsSkillDraft`), and expands Phone-use benchmarks from 10 to **30** deterministic cases across all 5 app categories.
+
+### Fixed & Verified
+- **True Zero-Block Full Access (`SandboxPolicy.kt`, `EngineGitAndShell.kt`, `EngineRuntimes.kt`, `PhoneControlCatalog.kt`, `PhoneControlEngine.kt`, `AgentLoop.kt`, `AppState.kt`)**: Fixed false sandbox blocks when **Full Access (`全权`)** was active — `PRIVATE_APP_PATTERNS` / `BLOCKED_SHELL_FRAGMENTS` no longer misclassify Drawork's own `/data/user/0/com.dra.app.open/files/workshop` workspace as private keystore storage, `checkShellSandbox` and `PhoneControlGuard` respect Full Access pass-through, `freeRiskPromptEnabled` defaults off, and `WorkspaceManager` resolves real `/sdcard/` / `/storage/` external paths in Full Access while continuing to guard private keystore files (`dra_byok.xml`, `shared_prefs`, `databases`).
+- **Expanded Automated Verification (`OfficialBackendsAndFullAccessTest`, `PhoneUseV2Test`)**: **`86 / 86`** unit tests across `11` suites passing cleanly (`0` failures, `0` skipped) and verified on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`).
+
+---
+
 ## [0.2.7] - 2026-12-15
 
 ### Added & Improved
@@ -26,18 +42,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
 ### Fixed & Verified on Device
 - **Complete English Mode Parity & AST Regression Guard**: Eliminated remaining untranslated Chinese strings across floating browser, local service, crash reporter, voice controls, and extensions (`S.isZh()`), enforced by `UiComponentsAndRoutesTest.uiAndVmFiles_haveNoUngatedChineseToastOrTitleLeaks`.
 - **Live Physical Hardware Verification (`Xiaomi M2012K11AC · Android 13`)**: Ran `DraworkSmokeAndroidTest` (`3 / 3` passed), verified live cold startup (`414 ms`), verified live GitHub Release changelog extraction in both Chinese and English, and audited all 6 top-level screens/dialogs (`173` nodes, `0` CJK leaks in English mode).
-
----
-
-## [0.2.5] - 2026-12-14
-
-### Added
-- **Persistent KernelTask State Machine (`KernelTaskStore.kt`, `AppStateKernelTasksExtensions.kt`)**: Atomically persists ReAct turn state under `<filesDir>/tasks/` with full lifecycle transitions (`PENDING`, `RUNNING`, `PAUSED`, `WAITING_APPROVAL`, `RETRYING`, `INTERRUPTED`, `FAILED`, `COMPLETED`, `CANCELLED`), supporting user Pause, zero-loss Resume, Retry, Cancel, and cold-boot OS-kill recovery (`markInterruptedOnColdBoot`).
-- **3-Tier Execution Sandbox & Deterministic Result Verifier (`SandboxPolicy.kt`, `ResultVerifier.kt`)**: Enforces `READ_ONLY`, `WORKSPACE_WRITE`, and `FULL_ACCESS` modes against workspace escapes and private keystore/prefs paths, strips sensitive secrets (`API_KEY`/`TOKEN`/`PASSWORD`/`KEYSTORE`) from subprocess environments, logs live audit events, and deterministically validates written files, OOXML/PDF exports, and Python/JS tracebacks.
-- **GUI Execution Control Center (`ControlCenterWidgets.kt`)**: Added `KernelControlBar`, interactive sandbox tier switcher, live sandbox audit drawer, and one-tap recoverable task cards.
-- **Workspace Artifact Registry, Wikilink KB & `app_flow` Recipes (`WorkspaceArtifactEngine.kt`, `LocalAppScripts.kt`)**: Indexes generated spreadsheets/PDFs/HTML under `<filesDir>/artifacts/`, cross-links them into `MemoryStore` via `[[Task:<id>]]`, speeds up SAF `@file` lookups, and adds deterministic multi-step accessibility `app_flow` recipes (`click`/`type`/`scroll` + text assertions).
-- **Declarative Skill SDK Engine (`SkillSdkEngine.kt`, `CapabilitiesScreens.kt`)**: Supports importing `.zip` / `drawork-skill.json` skill packages under `<filesDir>/skills_sdk/` binding Python/Node runtime tools (`skill__<id>__<tool>`) with mandatory permission pre-review before tool schemas activate.
-- **Persistent Project Progress & Recovery Ledger (`docs/PROGRESS.md`)**: Tracks milestones, test baselines, and release workflow state directly in Git.
-
-### Fixed & Verified
-- **Full English Parity (`ToolsCatalog.kt`, `SkillMarketMcp.kt`)**: Verified clean English titles and descriptions across all **51** built-in tools, marketplace items, skill entries, and kernel prompts (`74 / 74` unit tests passing across 8 suites).

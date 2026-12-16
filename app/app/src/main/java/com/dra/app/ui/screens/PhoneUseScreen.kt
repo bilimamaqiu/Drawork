@@ -341,13 +341,13 @@ fun PhoneUseScreen(st: AppState) {
                 }
             }
 
-            // 10 Phone-Use P0 Benchmarks (5 Categories)
+            // 30 Phone-Use P0+P1 Benchmarks + Trace-to-Skill
             val benchRep = st.phoneUseBenchReport
             WarmCard(accentBorder = benchRep?.allPassed == true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Txt(
-                            value = if (zh) "5 大应用类别 · 10 项 Phone-use 基准校验" else "10 Phone-use P0 Benchmarks (5 Categories)",
+                            value = if (zh) "5 大类别 · 30 项 Phone-use v2 基准校验" else "30 Phone-use v2 Benchmarks (5 Categories)",
                             style = T.bodyBold,
                             color = skin.ink
                         )
@@ -355,16 +355,31 @@ fun PhoneUseScreen(st: AppState) {
                             value = benchRep?.let {
                                 if (zh) "通过 ${it.passed}/${it.total} · 总耗时 ${it.totalMs}ms"
                                 else "Passed ${it.passed}/${it.total} · ${it.totalMs}ms total"
-                            } ?: (if (zh) "覆盖系统设置 / 浏览器 / 日历时钟 / 文件笔记 / 公开信息与停下接管"
-                            else "Covers Settings, Browser, Calendar/Clock, Files/Notes & Feed Safety"),
+                            } ?: (if (zh) "覆盖虚屏截图/XML 树 / 4 角色严谨模式 / App 能力表 / 安全停下接管"
+                            else "Covers screencap/XML, 4-role pipeline, AppCapabilityRegistry & Safety handoff"),
                             style = T.micro,
                             color = skin.sub
                         )
                     }
                     SolidBtn(
-                        text = if (st.phoneUseBenchBusy) (if (zh) "运行中…" else "Running…") else (if (zh) "运行 10 项" else "Run 10 Tests"),
+                        text = if (st.phoneUseBenchBusy) (if (zh) "运行中…" else "Running…") else (if (zh) "运行 30 项" else "Run 30 Tests"),
                         height = 36.dp
                     ) { st.runPhoneUse10Benchmarks() }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlineBtn(
+                        text = if (zh) "动作记录存为 Skill" else "Trace -> Skill",
+                        modifier = Modifier.weight(1f),
+                        height = 34.dp
+                    ) { st.savePhoneUseTraceAsSkill() }
+                    OutlineBtn(
+                        text = if (zh) "已内置 ${AppCapabilityRegistry.all().size} 应用档案" else "${AppCapabilityRegistry.all().size} App Profiles",
+                        modifier = Modifier.weight(1f),
+                        height = 34.dp
+                    ) {
+                        st.showToast(AppCapabilityRegistry.all().take(5).joinToString(" · ") { it.labelZh })
+                    }
                 }
                 if (benchRep != null) {
                     Spacer(Modifier.height(8.dp))

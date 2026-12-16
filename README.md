@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.2.7-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.2.7 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.3.0-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.3.0 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0284c7?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -25,7 +25,7 @@
 <p><sub>Open-source Android workspace by <b>Darwork</b> (<code>Apache-2.0</code> · Official signed releases hosted solely on <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v027"><b>Download APK</b></a> &nbsp;·&nbsp;
+  <a href="#download--signature-verification-v030"><b>Download APK</b></a> &nbsp;·&nbsp;
   <a href="docs/media/drawork_showcase_landscape.mp4"><b>Watch 60s Showcase (MP4)</b></a> &nbsp;·&nbsp;
   <a href="docs/evidence/README.md"><b>Verified Evidence &amp; Tests</b></a> &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE.md"><b>Dra Kernel Architecture</b></a>
@@ -35,11 +35,11 @@
 
 ---
 
-- **On-Device Execution**: Native **CPython 3.13.9**, **Node.js 26.10.0 (Javet V8)**, **Eclipse JGit**, and **52 local tools + MCP** run directly on phone.
-- **Pure BYOK Vault**: Zero vendor login or backend telemetry; keys live solely inside hardware **AndroidKeyStore** (`AES/GCM/NoPadding`).
-- **`/multi` Parallel Agents**: Dispatch concurrent named `@Subagents` or compare BYOK models side-by-side with per-round token & `tok/s` telemetry.
-- **Recoverable Task State Machine**: **KernelTaskStore** atomically persists turns across pause, resume, retry, and OS background kills.
-- **Safety & One-Tap Rollback**: 3-tier **SandboxPolicy**, untrusted-input taint guard, irreversible action hard-gate, and **TurnCheckpointStore** JGit diffs.
+- **Official Multi-Backend Clients (Zero Ban Risk)**: Sign in with real **OpenAI Codex CLI** (`codex login --device-auth` / `OPENAI_API_KEY` static `musl arm64` binary via Shizuku) or **DeepSeek Harness (`@deepseek-ai/dsh`)** (on-device pure-JS Node 26 / Desktop DSH Host), auto-discover account models, and hot-switch clients mid-session while keeping Drawork's sandbox, checkpoints, and exports.
+- **On-Device Execution & Public `Download/Drawork/` Mirror**: Native **CPython 3.13.9**, **Node.js 26.10.0 (Javet V8)**, **Eclipse JGit**, and **52 local tools + MCP** run directly on phone; generated files auto-mirror to `/sdcard/Download/Drawork/<workspace>/` so your system File Manager finds every spreadsheet, doc, script, and web artifact effortlessly.
+- **Pure BYOK Vault**: Zero vendor telemetry; keys live solely inside hardware **AndroidKeyStore** (`AES/GCM/NoPadding`) and isolated client homes (`$CODEX_HOME`).
+- **`/multi` & Phone-use v2 Virtual Screen**: Dispatch concurrent BYOK models, or operate background **VirtualDisplay** (`screencap` + XML UI tree + 4-role `rigorous` guard + 14-app `AppCapabilityRegistry`).
+- **Safety, Full-Access Zero-Block & One-Tap Rollback**: True zero-block **Full Access** across workspaces and `/sdcard`, untrusted-input taint guard, irreversible action hard-gate, and **TurnCheckpointStore** JGit diffs.
 
 ---
 
@@ -94,18 +94,18 @@
 
 ---
 
-## Download & Signature Verification (`v0.2.7`)
+## Download & Signature Verification (`v0.3.0`)
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.2.7`, `v0.2.6`, `v0.2.5`; also browsable inside **Me -> Check for Updates**):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.3.0`, `v0.2.7`, `v0.2.6`; also browsable inside **Me -> Check for Updates**):
 
 | Artifact | Target Devices | Size | Direct Download |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.7-arm64-stable.apk`** | Modern 64-bit Android 8.0–17 phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | 64.9 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
-| **`Drawork-0.2.7-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.7 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
-| **`Drawork-0.2.7-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
+| **`Drawork-0.3.0-arm64-stable.apk`** | Modern 64-bit Android 8.0–17 phones (`arm64-v8a` · Xiaomi / OnePlus / Pixel) | 65.1 MB | [**Download Recommended**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-arm64-stable.apk) |
+| **`Drawork-0.3.0-x86_64-stable.apk`** | Android Emulators / WSA (`x86_64`) | 67.8 MB | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-x86_64-stable.apk) |
+| **`Drawork-0.3.0-universal-stable.apk`** | Dual-ABI fallback (`arm64` + `x86_64`) | 153.5 MB | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-universal-stable.apk) |
 
 > [!NOTE]
-> Verify `SHA256SUMS` ([`v0.2.7 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify `SHA256SUMS` ([`v0.3.0 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
@@ -129,8 +129,8 @@ flowchart TB
 | :--- | :--- |
 | **Cold Start (`am start -W`, `v0.2.7` release)** | **`292 ms`** (`LaunchState: COLD`; `265 ms` on `v0.2.6`) |
 | **Rendered Memory (`dumpsys meminfo`, `v0.2.7`)** | **`94,171 KB` (~`92.0 MB`) TOTAL PSS** (`88,548 KB` RSS) |
-| **Unit Tests (`:app:testDebugUnitTest`, `main`)** | **`83 / 83` passing** across 10 suites (`zh-CN` & `en-US` locales) |
-| **20 Standard + 10 Phone-use v2 Benchmarks** | **`20 / 20` PASS** (`43 ms` Xiaomi / `1,078 ms` JVM) &amp; **`10 / 10` PASS** ([Benchmarks](docs/evidence/PHONE_USE_V2_BENCHMARKS.md)) |
+| **Unit Tests (`:app:testDebugUnitTest`, `v0.3.0`)** | **`86 / 86` passing** across 11 suites (`zh-CN` & `en-US` locales) |
+| **20 Standard + 30 Phone-use v2 Benchmarks** | **`20 / 20` PASS** &amp; **`30 / 30` PASS** (including Codex CLI `0.178.0` static `musl arm64` execution on `Xiaomi M2012K11AC`) |
 | **On-Device Smoke (`androidTest`, `v0.2.6`)** | **`3 / 3` passing** in `7.247s` (`DraworkSmokeAndroidTest`) |
 | **Binary Audit (`verify-binaries`)** | **`134 / 134` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
 

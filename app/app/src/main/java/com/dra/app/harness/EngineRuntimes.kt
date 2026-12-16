@@ -144,10 +144,17 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
             rootDir: File,
             timeoutMs: Long = activeShellTimeoutMs,
             pyInlineExec: ((String) -> ToolOutput)? = null,
-            jsInlineExec: ((String) -> ToolOutput)? = null
-        ): ToolOutput = EngineGitShell.runBuiltinShellOrProcess(cmd, rootDir, timeoutMs, pyInlineExec, jsInlineExec)
-        internal fun checkShellSandbox(cmd: String): String? = EngineGitShell.checkShellSandbox(cmd)
-        internal fun execSystemShell(cmd: String, dir: File, timeoutMs: Long = activeShellTimeoutMs): ToolOutput = EngineGitShell.execSystemShell(cmd, dir, timeoutMs)
+            jsInlineExec: ((String) -> ToolOutput)? = null,
+            fullAccess: Boolean = SandboxPolicy.isCurrentThreadFullAccess()
+        ): ToolOutput = EngineGitShell.runBuiltinShellOrProcess(cmd, rootDir, timeoutMs, pyInlineExec, jsInlineExec, fullAccess)
+        internal fun checkShellSandbox(cmd: String, fullAccess: Boolean = SandboxPolicy.isCurrentThreadFullAccess(), workspaceRoot: File? = null): String? =
+            EngineGitShell.checkShellSandbox(cmd, fullAccess, workspaceRoot)
+        internal fun execSystemShell(
+            cmd: String,
+            dir: File,
+            timeoutMs: Long = activeShellTimeoutMs,
+            fullAccess: Boolean = SandboxPolicy.isCurrentThreadFullAccess()
+        ): ToolOutput = EngineGitShell.execSystemShell(cmd, dir, timeoutMs, fullAccess)
         internal fun buildWrappedJsScript(code: String, modsDir: String, wsPath: String, textArg: String, rowsArg: Any?): String = EngineNodeNpmHelpers.buildWrappedJsScript(code, modsDir, wsPath, textArg, rowsArg)
         fun inspectGitRepo(dir: File, commitLimit: Int = 20): GitRepoSnapshot = EngineGitShell.inspectGitRepo(dir, commitLimit)
         val NPM_TARBALL_PREFIXES: List<String> get() = EngineNodeNpmHelpers.NPM_TARBALL_PREFIXES
@@ -293,8 +300,13 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 return ToolOutput(false, "run_python timeout (${timeoutMs / 1000}s)", "Python execution timed out after ${timeoutMs / 1000}s.")
             }
             ws.syncMirrorToSafSince(t0)
+            val mirrored = ws.syncDeliverablesToPublicSince(t0)
             if (out.startsWith("ERROR:")) ToolOutput(false, "run_python error", out)
-            else ToolOutput(true, "run_python finished", out.ifBlank { "(no output)" })
+            else {
+                val baseBody = out.ifBlank { "(no output)" }
+                val suffix = if (mirrored.isNotEmpty()) "\n[已同步公开下载目录: ${mirrored.joinToString(", ")}]" else ""
+                ToolOutput(true, "run_python finished", "$baseBody$suffix")
+            }
         } catch (e: InterruptedException) {
             pyStuck.set(true)
             ToolOutput(false, "run_python interrupted", "Python execution interrupted.")
@@ -384,21 +396,28 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
         val t0 = System.currentTimeMillis()
         val timeoutSec = HarnessCore.mapInt(args, "timeout_sec", 0)
         val timeoutMs = if (timeoutSec > 0) (timeoutSec * 1000L).coerceIn(2_000L, 120_000L) else activeShellTimeoutMs
+        val fullAccess = SandboxPolicy.isCurrentThreadFullAccess()
         return runBuiltinShellOrProcess(
             cmd = cmd,
             rootDir = ws.activeDir(),
             timeoutMs = timeoutMs,
             pyInlineExec = { code -> runPython(mapOf("code" to code)) },
-            jsInlineExec = { code -> runJs(mapOf("code" to code)) }
-        ).also { ws.syncMirrorToSafSince(t0) }
+            jsInlineExec = { code -> runJs(mapOf("code" to code)) },
+            fullAccess = fullAccess
+        ).also { res ->
+            ws.syncMirrorToSafSince(t0)
+            ws.syncDeliverablesToPublicSince(t0)
+        }
     }
 
     fun startJob(args: Map<String, Any?>, sessionId: String = ws.currentSessionScope()): ToolOutput {
         val cmd = HarnessCore.mapStr(args, "cmd").ifEmpty { HarnessCore.mapStr(args, "command") }
         if (cmd.isBlank()) return ToolOutput(false, "job_start empty command", "Error: 'cmd' is required.")
-        checkShellSandbox(cmd)?.let { return ToolOutput(false, "job_start sandbox blocked", it) }
-        val id = "job_${jobSeq.getAndIncrement()}"
         val workDir = ws.activeDir()
+        checkShellSandbox(cmd, SandboxPolicy.isCurrentThreadFullAccess(), workDir)?.let {
+            return ToolOutput(false, "job_start sandbox blocked", it)
+        }
+        val id = "job_${jobSeq.getAndIncrement()}"
         val job = BgJob(id, cmd, System.currentTimeMillis(), sessionId = sessionId)
         jobs[id] = job
         Thread {

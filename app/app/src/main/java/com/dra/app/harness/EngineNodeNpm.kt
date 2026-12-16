@@ -405,8 +405,12 @@ internal fun EngineRuntimes.runJsImpl(args: Map<String, Any?>): ToolOutput {
             "ERROR: ${e.cause?.message ?: e.message ?: e.javaClass.simpleName}"
         }
         ws.syncMirrorToSafSince(t0)
+        val mirrored = ws.syncDeliverablesToPublicSince(t0)
         return if (out.startsWith("ERROR:")) ToolOutput(false, "run_js error", out)
-        else ToolOutput(true, "run_js finished", out)
+        else {
+            val suffix = if (mirrored.isNotEmpty()) "\n[已同步公开下载目录: ${mirrored.joinToString(", ")}]" else ""
+            ToolOutput(true, "run_js finished", "$out$suffix")
+        }
     }
 
     // ── JGit (pure JVM, confined to active workspace) ─────────────────────────

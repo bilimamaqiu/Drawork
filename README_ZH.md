@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.2.7-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.2.7 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.3.0-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.3.0 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-0284c7?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -25,7 +25,7 @@
 <p><sub><b>Darwork</b> 开源推出的手机原生 AI 工作台（<code>Apache-2.0</code> · 唯一官方发布入口为 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
-  <a href="#下载安装与签名校验v027"><b>下载 APK</b></a> &nbsp;·&nbsp;
+  <a href="#下载安装与签名校验v030"><b>下载 v0.3.0 APK</b></a> &nbsp;·&nbsp;
   <a href="docs/media/drawork_showcase_landscape.mp4"><b>观看 60 秒演示 (MP4)</b></a> &nbsp;·&nbsp;
   <a href="docs/evidence/README.md"><b>实测证据与测试矩阵</b></a> &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE_ZH.md"><b>Dra Kernel 内核架构</b></a>
@@ -35,11 +35,11 @@
 
 ---
 
-- **端侧原生执行**：真机直接内嵌 **CPython 3.13.9**、**Node.js 26.10.0（Javet V8）**、**Eclipse JGit** 与 **52 项本地工具 + MCP**。
-- **纯净 BYOK 密钥库**：零账号墙、零云端中转与埋点，个人 API Key 仅由硬件级 **AndroidKeyStore**（`AES/GCM/NoPadding`）本机加密保存。
-- **`/multi` 并发协作**：支持同屏并发调度命名 `@子智能体` 或多家模型赛马对比，精准统计多轮 Token、`TTFT` 与真实生成 `tok/s`。
-- **可恢复任务状态机**：`KernelTaskStore` 原子持久化每轮轨迹，支持随时暂停、无损恢复、重试以及杀后台冷重启断点恢复。
-- **沙箱边界与一键回滚**：三档 `SandboxPolicy` + 外源污点追踪 + 高危动作不可绕过硬闸 + `TurnCheckpointStore` 一键代码回滚。
+- **官方多后端客户端热切换（v0.3.0 新增）**：在手机端统一接入 **OpenAI Codex CLI (`@openai/codex@0.178.0`)** 与 **DeepSeek Harness (`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`)** 官方客户端；支持 **网页 Device-Code OAuth / 官方 API Key** 登录自动拉取账户可用模型与余额，并在聊天输入栏 **1 秒热切换**（`Drawork 核` / `Codex CLI` / `DSH`），保留会话级上下文桥接。
+- **端侧原生执行与零拦截全权**：真机直接内嵌 **CPython 3.13.9**、**Node.js 26.10.0（Javet V8）**、**Eclipse JGit** 与 **52 项本地工具 + MCP**；开启「全权模式（`FULL_ACCESS`）」后仅保护私钥/数据库不外泄与不清空，不再误拦正常文件写入与 Shell 执行。
+- **公开导出可查找**：工作区写出的代码、Excel、脚本与 Agent 产物自动双写镜像至系统 **`/sdcard/Download/Drawork/<workspace>/`**，文件卡片可直接点开系统文件管理器定位，零额外存储权限（`MediaStore.Downloads` 兼容 Android 10–17）。
+- **`/multi` 并发协作与 Phone-use v2**：支持同屏并发调度命名 `@子智能体` 或多家模型赛马对比；Phone-use v2 实现 Shizuku Binder `ParcelFileDescriptor` 虚拟屏截图与 UI XML 解析、Planner→Safety→Executor→Auditor 四阶段流水线、14 款应用能力画像与 30 项自动化基准（`30/30` 通过）。
+- **纯净 BYOK 密钥库与可恢复状态机**：零账号墙、零云端中转与埋点，API Key 与后端凭据仅由硬件级 **AndroidKeyStore**（`AES/GCM/NoPadding`）本机加密保存；`KernelTaskStore` 与 `TurnCheckpointStore` 支持断点续跑与一键回滚。
 
 ---
 
@@ -94,18 +94,18 @@
 
 ---
 
-## 下载安装与签名校验（`v0.2.7`）
+## 下载安装与签名校验（`v0.3.0`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.2.7`、`v0.2.6`、`v0.2.5`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读双语日志并跳转下载）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.3.0`、`v0.2.7`、`v0.2.6`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读双语日志并跳转下载）：
 
 | 安装包 | 适用设备 | 体积 | 一键直链 |
 | :--- | :--- | ---: | :--- |
-| **`Drawork-0.2.7-arm64-stable.apk`** | 所有主流 64 位 Android 8.0–17 手机 / 平板（`arm64-v8a`） | 64.9 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-arm64-stable.apk) |
-| **`Drawork-0.2.7-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.7 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-x86_64-stable.apk) |
-| **`Drawork-0.2.7-universal-stable.apk`** | 双架构通用回退包 | 153 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/Drawork-0.2.7-universal-stable.apk) |
+| **`Drawork-0.3.0-arm64-stable.apk`** | 所有主流 64 位 Android 8.0–17 手机 / 平板（`arm64-v8a`） | 65.1 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-arm64-stable.apk) |
+| **`Drawork-0.3.0-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.8 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-x86_64-stable.apk) |
+| **`Drawork-0.3.0-universal-stable.apk`** | 双架构通用回退包 | 153.5 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-universal-stable.apk) |
 
 > [!NOTE]
-> 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.2.7/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 
@@ -129,8 +129,8 @@ flowchart TB
 | :--- | :--- |
 | **冷启动速度 (`am start -W`，`v0.2.7` 签名包)** | **`292 ms`**（`LaunchState: COLD`；`v0.2.6` 为 `265 ms`） |
 | **渲染后内存占用 (`dumpsys meminfo`，`v0.2.7`)** | **`94,171 KB`（约 `92.0 MB`）TOTAL PSS**（`88,548 KB` RSS） |
-| **单元测试（`:app:testDebugUnitTest`，`main`）** | **10 组套件共 `83 / 83` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
-| **20 项标准 + 10 项 Phone-use v2 基准测试** | **`20 / 20` PASS**（真机 `43 ms` / JVM `1,078 ms`）及 **`10 / 10` PASS**（[Phone-use 详表](docs/evidence/PHONE_USE_V2_BENCHMARKS.md)） |
+| **单元测试（`:app:testDebugUnitTest`，`v0.3.0`）** | **11 组套件共 `86 / 86` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
+| **20 项标准 + 30 项 Phone-use v2 基准测试** | **`20 / 20` PASS** 及 **`30 / 30` PASS**（含 `Xiaomi M2012K11AC` 真机运行 `codex-cli 0.178.0` 静态 arm64 实测） |
 | **真机 UI 冒烟（`androidTest`，`v0.2.6`）** | **`DraworkSmokeAndroidTest` `3 / 3` 通过**（`7.247s`） |
 | **二进制校验（`verify-binaries`）** | **`134 / 134` 项全部核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
 

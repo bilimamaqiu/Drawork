@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Parcel
+import android.os.ParcelFileDescriptor
 import android.util.Base64
 import androidx.annotation.Keep
 import rikka.shizuku.Shizuku
@@ -22,6 +23,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -37,6 +39,14 @@ class PhoneUseUserService : Binder() {
         const val TX_PING = FIRST_CALL_TRANSACTION + 0
         const val TX_EXEC_SHELL = FIRST_CALL_TRANSACTION + 1
         const val TX_DESTROY = FIRST_CALL_TRANSACTION + 2
+        const val TX_CAPTURE_DISPLAY = FIRST_CALL_TRANSACTION + 3
+        const val TX_DUMP_UI_XML = FIRST_CALL_TRANSACTION + 4
+        const val TX_RUN_BACKEND = FIRST_CALL_TRANSACTION + 5
+        const val TX_STAGE_BACKEND_BIN = FIRST_CALL_TRANSACTION + 6
+        const val TX_READ_BACKEND_FILE = FIRST_CALL_TRANSACTION + 7
+
+        const val BACKEND_ROOT_DIR = "/data/local/tmp/drawork_backends"
+        const val BACKEND_WS_DIR = "/data/local/tmp/drawork_ws"
 
         private val ALLOWED_PREFIXES = listOf(
             "am start",
@@ -54,15 +64,26 @@ class PhoneUseUserService : Binder() {
             "id"
         )
 
+        private val ALLOWED_BACKEND_EXEC_PREFIXES = listOf(
+            "$BACKEND_ROOT_DIR/",
+            "/data/local/tmp/codex_test",
+            "/data/data/com.termux/files/usr/bin/"
+        )
+
         fun isCommandSafe(cmd: String): Boolean {
             val clean = cmd.trim()
             if (clean.isBlank() || clean.length > 600) return false
             if (clean.contains("&&") || clean.contains("||") || clean.contains(";") || clean.contains("`") || clean.contains("$(")) {
-                // Only permit known safe pipeline idioms inside uiautomator dump / cat
                 if (!clean.startsWith("uiautomator dump ")) return false
             }
             if (clean.contains("/shared_prefs") || clean.contains("dra_byok") || clean.contains("rm -")) return false
             return ALLOWED_PREFIXES.any { clean.startsWith(it) }
+        }
+
+        fun isBackendExecutableAllowed(exePath: String): Boolean {
+            val clean = exePath.trim().replace('\\', '/')
+            if (clean.isBlank() || ".." in clean || '\u0000' in clean) return false
+            return ALLOWED_BACKEND_EXEC_PREFIXES.any { clean.startsWith(it) }
         }
     }
 
@@ -71,7 +92,7 @@ class PhoneUseUserService : Binder() {
             TX_PING -> {
                 data.enforceInterface(DESCRIPTOR)
                 reply?.writeNoException()
-                reply?.writeString("pong:uid=${android.os.Process.myUid()}")
+                reply?.writeString("pong:uid=${android.os.Process.myUid()}:v2")
                 return true
             }
             TX_EXEC_SHELL -> {
@@ -87,8 +108,191 @@ class PhoneUseUserService : Binder() {
                 reply?.writeNoException()
                 return true
             }
+            TX_CAPTURE_DISPLAY -> {
+                data.enforceInterface(DESCRIPTOR)
+                val displayId = data.readInt()
+                val pfd = captureDisplayViaPipe(displayId)
+                reply?.writeNoException()
+                if (pfd != null) {
+                    reply?.writeInt(1)
+                    pfd.writeToParcel(reply!!, ParcelFileDescriptor.PARCELABLE_WRITE_RETURN_VALUE)
+                    runCatching { pfd.close() }
+                } else {
+                    reply?.writeInt(0)
+                }
+                return true
+            }
+            TX_DUMP_UI_XML -> {
+                data.enforceInterface(DESCRIPTOR)
+                val displayId = data.readInt()
+                val xml = dumpUiXmlScoped(displayId)
+                reply?.writeNoException()
+                reply?.writeString(xml)
+                return true
+            }
+            TX_RUN_BACKEND -> {
+                data.enforceInterface(DESCRIPTOR)
+                val reqJson = data.readString().orEmpty()
+                val pfd = runBackendViaPipe(reqJson)
+                reply?.writeNoException()
+                if (pfd != null) {
+                    reply?.writeInt(1)
+                    pfd.writeToParcel(reply!!, ParcelFileDescriptor.PARCELABLE_WRITE_RETURN_VALUE)
+                    runCatching { pfd.close() }
+                } else {
+                    reply?.writeInt(0)
+                }
+                return true
+            }
+            TX_STAGE_BACKEND_BIN -> {
+                data.enforceInterface(DESCRIPTOR)
+                val relPath = data.readString().orEmpty()
+                val executable = data.readInt() != 0
+                val inPfd = ParcelFileDescriptor.CREATOR.createFromParcel(data)
+                val status = stageBackendFileFromPipe(relPath, executable, inPfd)
+                reply?.writeNoException()
+                reply?.writeString(status)
+                return true
+            }
+            TX_READ_BACKEND_FILE -> {
+                data.enforceInterface(DESCRIPTOR)
+                val relPath = data.readString().orEmpty()
+                val content = readBackendFileScoped(relPath)
+                reply?.writeNoException()
+                reply?.writeString(content)
+                return true
+            }
         }
         return super.onTransact(code, data, reply, flags)
+    }
+
+    private fun readBackendFileScoped(relPath: String): String {
+        val cleanRel = relPath.trim().replace('\\', '/').trimStart('/')
+        if (cleanRel.isBlank() || ".." in cleanRel || cleanRel.contains('\u0000')) return ""
+        val f = File(BACKEND_ROOT_DIR, cleanRel)
+        if (!f.isFile || f.length() > 512_000L) return ""
+        return runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
+    }
+
+    private fun captureDisplayViaPipe(displayId: Int): ParcelFileDescriptor? {
+        if (displayId < 0) return null
+        val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull() ?: return null
+        val readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        Thread {
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
+                    val pb = ProcessBuilder("screencap", "-d", displayId.toString(), "-p")
+                    val proc = pb.start()
+                    proc.inputStream.use { inp -> inp.copyTo(out) }
+                    proc.waitFor(6, TimeUnit.SECONDS)
+                }
+            } catch (_: Throwable) {
+                runCatching { writeEnd.close() }
+            }
+        }.apply { isDaemon = true; start() }
+        return readEnd
+    }
+
+    private fun dumpUiXmlScoped(displayId: Int): String {
+        val outPath = "/data/local/tmp/dra_ui_${displayId}.xml"
+        val outFile = File(outPath)
+        runCatching { outFile.delete() }
+        val attempts = if (displayId > 0) {
+            listOf(
+                listOf("uiautomator", "dump", "--display", displayId.toString(), "--compressed", outPath),
+                listOf("uiautomator", "dump", "--compressed", outPath)
+            )
+        } else {
+            listOf(listOf("uiautomator", "dump", "--compressed", outPath))
+        }
+        for (argv in attempts) {
+            val ok = runCatching {
+                val p = ProcessBuilder(argv).redirectErrorStream(true).start()
+                p.waitFor(7, TimeUnit.SECONDS) && p.exitValue() == 0 && outFile.isFile && outFile.length() > 32
+            }.getOrDefault(false)
+            if (ok) {
+                val xml = runCatching { outFile.readText(Charsets.UTF_8).take(512_000) }.getOrDefault("")
+                runCatching { outFile.delete() }
+                if (xml.contains("<hierarchy")) return xml
+            }
+        }
+        runCatching { outFile.delete() }
+        return ""
+    }
+
+    private fun runBackendViaPipe(reqJson: String): ParcelFileDescriptor? {
+        val m = JsonCodec.parseMap(reqJson)
+        val cmdList = (m["cmd"] as? List<*>)?.mapNotNull { it?.toString() }?.filter { it.isNotEmpty() }.orEmpty()
+        val exe = cmdList.firstOrNull().orEmpty()
+        if (!isBackendExecutableAllowed(exe)) return null
+        val cwd = HarnessCore.mapStr(m, "cwd").ifBlank { BACKEND_WS_DIR }
+        val stdinText = m["stdin"]?.toString()
+        val timeoutSec = ((m["timeoutSec"] as? Number)?.toInt() ?: 180).coerceIn(5, 900)
+        val envMap = (m["env"] as? Map<*, *>)?.entries?.mapNotNull { (k, v) ->
+            val ks = k?.toString()?.trim().orEmpty()
+            val vs = v?.toString().orEmpty()
+            if (ks.isNotBlank()) ks to vs else null
+        }?.toMap().orEmpty()
+
+        val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull() ?: return null
+        val readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        Thread {
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
+                    val wd = File(cwd).apply { if (!isDirectory) mkdirs() }
+                    val pb = ProcessBuilder(cmdList).apply {
+                        directory(wd)
+                        redirectErrorStream(true)
+                        envMap.forEach { (k, v) -> environment()[k] = v }
+                    }
+                    val proc = pb.start()
+                    if (stdinText != null) {
+                        runCatching {
+                            OutputStreamWriter(proc.outputStream, Charsets.UTF_8).use { w ->
+                                w.write(stdinText)
+                                w.flush()
+                            }
+                        }
+                    } else {
+                        runCatching { proc.outputStream.close() }
+                    }
+                    val reader = Thread {
+                        runCatching { proc.inputStream.copyTo(out) }
+                    }.apply { isDaemon = true; start() }
+                    val finished = proc.waitFor(timeoutSec.toLong(), TimeUnit.SECONDS)
+                    if (!finished) runCatching { proc.destroyForcibly() }
+                    runCatching { reader.join(800L) }
+                    val code = if (finished) runCatching { proc.exitValue() }.getOrDefault(-1) else -124
+                    val trailer = "\n__DRA_EXIT_CODE__=$code\n".toByteArray(Charsets.UTF_8)
+                    out.write(trailer)
+                    out.flush()
+                }
+            } catch (t: Throwable) {
+                runCatching { writeEnd.close() }
+            }
+        }.apply { isDaemon = true; start() }
+        return readEnd
+    }
+
+    private fun stageBackendFileFromPipe(relPath: String, executable: Boolean, inPfd: ParcelFileDescriptor): String {
+        val cleanRel = relPath.trim().replace('\\', '/').trimStart('/')
+        if (cleanRel.isBlank() || ".." in cleanRel || cleanRel.contains('\u0000')) {
+            runCatching { inPfd.close() }
+            return "ERR:INVALID_REL_PATH"
+        }
+        val dest = File(BACKEND_ROOT_DIR, cleanRel)
+        return try {
+            dest.parentFile?.mkdirs()
+            ParcelFileDescriptor.AutoCloseInputStream(inPfd).use { inp ->
+                FileOutputStream(dest).use { out -> inp.copyTo(out) }
+            }
+            if (executable) dest.setExecutable(true, false)
+            "OK:${dest.absolutePath}:${dest.length()}"
+        } catch (t: Throwable) {
+            "ERR:${t.message ?: t.javaClass.simpleName}"
+        }
     }
 
     private fun executeScopedShell(command: String): String {
@@ -165,7 +369,7 @@ class PhoneUseVirtualDisplayEngine(private val ctx: Context) {
             .daemon(false)
             .processNameSuffix("phoneuse")
             .debuggable(isDbg)
-            .version(1)
+            .version(2)
     }
 
     private val serviceConn = object : ServiceConnection {
@@ -369,6 +573,42 @@ class PhoneUseVirtualDisplayEngine(private val ctx: Context) {
 
     fun captureVirtualFramePng(destFile: File, displayId: Int = activeDisplayId): Pair<Boolean, String> {
         destFile.parentFile?.mkdirs()
+        if (displayId > 0 && ensureBound()) {
+            val b = serviceBinder
+            if (b != null) {
+                val data = Parcel.obtain()
+                val reply = Parcel.obtain()
+                val pipeOk = try {
+                    data.writeInterfaceToken(PhoneUseUserService.DESCRIPTOR)
+                    data.writeInt(displayId)
+                    b.transact(PhoneUseUserService.TX_CAPTURE_DISPLAY, data, reply, 0)
+                    reply.readException()
+                    val hasPfd = reply.readInt() != 0
+                    if (hasPfd) {
+                        val pfd = ParcelFileDescriptor.CREATOR.createFromParcel(reply)
+                        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { inp ->
+                            FileOutputStream(destFile).use { fos -> inp.copyTo(fos) }
+                        }
+                        if (destFile.isFile && destFile.length() > 128L) {
+                            runCatching {
+                                android.graphics.BitmapFactory.decodeFile(destFile.absolutePath)?.let { bmp ->
+                                    latestFrameBitmap = bmp
+                                    onFrameUpdated?.invoke(bmp)
+                                }
+                            }
+                            true
+                        } else false
+                    } else false
+                } catch (t: Throwable) {
+                    DraLog.w("PhoneUseVD", "captureDisplay pipe failed", t)
+                    false
+                } finally {
+                    data.recycle()
+                    reply.recycle()
+                }
+                if (pipeOk) return true to "Captured display #$displayId via screencap (${destFile.length()} B)"
+            }
+        }
         latestFrameBitmap?.let { bmp ->
             val ok = runCatching {
                 FileOutputStream(destFile).use { fos -> bmp.compress(Bitmap.CompressFormat.PNG, 90, fos) }
@@ -376,27 +616,196 @@ class PhoneUseVirtualDisplayEngine(private val ctx: Context) {
             }.getOrDefault(false)
             if (ok) return true to "Captured live ImageReader frame (${destFile.length()} B)"
         }
-        if (displayId > 0 && hasShizukuPermission()) {
-            // Screencap via shell UID when ImageReader frame isn't flushed yet
-            val cmd = "screencap -d $displayId -p | base64"
-            val (ok, b64) = execShell("echo __NOP__")
-            if (ok) {
-                // Keep strict non-piped check: try screencap directly inside app private trace or check ImageReader
-                return false to "Waiting for virtual display frame flush"
-            }
-            return false to b64
+        return false to "No frame available from VirtualDisplay #$displayId"
+    }
+
+    fun dumpDisplayUiXml(displayId: Int = activeDisplayId): String {
+        if (!ensureBound()) return ""
+        val b = serviceBinder ?: return ""
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(PhoneUseUserService.DESCRIPTOR)
+            data.writeInt(displayId)
+            b.transact(PhoneUseUserService.TX_DUMP_UI_XML, data, reply, 0)
+            reply.readException()
+            reply.readString().orEmpty()
+        } catch (t: Throwable) {
+            DraLog.w("PhoneUseVD", "dumpDisplayUiXml failed", t)
+            ""
+        } finally {
+            data.recycle()
+            reply.recycle()
         }
-        return false to "No frame available from VirtualDisplay"
+    }
+
+    fun parseUiXmlToEntries(xml: String, maxNodes: Int = 75): List<UiTreeEntry> {
+        if (xml.isBlank()) return emptyList()
+        val entries = ArrayList<UiTreeEntry>()
+        val nodeRx = Regex("""<node\s+([^>]+?)/?>""")
+        fun attr(attrs: String, key: String): String {
+            val m = Regex("""\b$key="([^"]*)"""").find(attrs) ?: return ""
+            return m.groupValues[1]
+                .replace("&quot;", "\"")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+        }
+        val boundsRx = Regex("""\[(\d+),(\d+)\]\[(\d+),(\d+)\]""")
+        var idx = 1
+        for (m in nodeRx.findAll(xml)) {
+            if (entries.size >= maxNodes) break
+            val attrs = m.groupValues[1]
+            val text = attr(attrs, "text").trim()
+            val desc = attr(attrs, "content-desc").trim()
+            val clickable = attr(attrs, "clickable") == "true"
+            val editable = attr(attrs, "editable") == "true" || attr(attrs, "class").contains("EditText")
+            val scrollable = attr(attrs, "scrollable") == "true"
+            val viewId = attr(attrs, "resource-id").trim()
+            val label = text.ifBlank { desc }
+            if (label.isBlank() && !clickable && !editable && !scrollable) continue
+            val bMatch = boundsRx.find(attr(attrs, "bounds")) ?: continue
+            val bounds = listOf(
+                bMatch.groupValues[1].toIntOrNull() ?: 0,
+                bMatch.groupValues[2].toIntOrNull() ?: 0,
+                bMatch.groupValues[3].toIntOrNull() ?: 0,
+                bMatch.groupValues[4].toIntOrNull() ?: 0
+            )
+            entries += UiTreeEntry(
+                id = idx++,
+                text = label.ifBlank { viewId.substringAfterLast('/') },
+                role = attr(attrs, "class").substringAfterLast('.'),
+                bounds = bounds,
+                clickable = clickable,
+                editable = editable,
+                scrollable = scrollable,
+                viewId = viewId
+            )
+        }
+        return entries
+    }
+
+    fun readBackendFile(relPath: String): String {
+        if (!ensureBound(2_000L)) return ""
+        val b = serviceBinder ?: return ""
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(PhoneUseUserService.DESCRIPTOR)
+            data.writeString(relPath)
+            b.transact(PhoneUseUserService.TX_READ_BACKEND_FILE, data, reply, 0)
+            reply.readException()
+            reply.readString().orEmpty()
+        } catch (_: Throwable) {
+            ""
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
+    }
+
+    fun stageBackendFile(relPath: String, sourceFile: File, executable: Boolean = true): Pair<Boolean, String> {
+        if (!sourceFile.isFile) return false to "Missing local file: ${sourceFile.absolutePath}"
+        if (!ensureBound(3_500L)) return false to "Shizuku daemon not bound"
+        val b = serviceBinder ?: return false to "Shizuku binder missing"
+        val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull() ?: return false to "Pipe creation failed"
+        val writerThread = Thread {
+            runCatching {
+                ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
+                    sourceFile.inputStream().use { inp -> inp.copyTo(out) }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(PhoneUseUserService.DESCRIPTOR)
+            data.writeString(relPath)
+            data.writeInt(if (executable) 1 else 0)
+            pipe[0].writeToParcel(data, 0)
+            b.transact(PhoneUseUserService.TX_STAGE_BACKEND_BIN, data, reply, 0)
+            reply.readException()
+            val status = reply.readString().orEmpty()
+            runCatching { writerThread.join(5_000L) }
+            status.startsWith("OK:") to status
+        } catch (t: Throwable) {
+            false to (t.message ?: "Stage failed")
+        } finally {
+            runCatching { pipe[0].close() }
+            data.recycle()
+            reply.recycle()
+        }
+    }
+
+    fun runBackendCommand(
+        cmd: List<String>,
+        cwd: String = PhoneUseUserService.BACKEND_WS_DIR,
+        env: Map<String, String> = emptyMap(),
+        stdinText: String? = null,
+        timeoutSec: Int = 180,
+        onLine: (String) -> Unit = {}
+    ): Pair<Int, String> {
+        if (!ensureBound(3_000L)) return -1 to "Shizuku daemon not bound"
+        val b = serviceBinder ?: return -1 to "Shizuku binder missing"
+        val req = linkedMapOf<String, Any?>(
+            "cmd" to cmd,
+            "cwd" to cwd,
+            "env" to env,
+            "stdin" to stdinText,
+            "timeoutSec" to timeoutSec
+        )
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(PhoneUseUserService.DESCRIPTOR)
+            data.writeString(JsonCodec.write(req))
+            b.transact(PhoneUseUserService.TX_RUN_BACKEND, data, reply, 0)
+            reply.readException()
+            val hasPfd = reply.readInt() != 0
+            if (!hasPfd) return -1 to "Backend command rejected or failed to start"
+            val pfd = ParcelFileDescriptor.CREATOR.createFromParcel(reply)
+            val sb = StringBuilder()
+            var exitCode = 0
+            BufferedReader(InputStreamReader(ParcelFileDescriptor.AutoCloseInputStream(pfd), Charsets.UTF_8)).use { br ->
+                var line: String?
+                while (br.readLine().also { line = it } != null) {
+                    val ln = line ?: continue
+                    if (ln.startsWith("__DRA_EXIT_CODE__=")) {
+                        exitCode = ln.removePrefix("__DRA_EXIT_CODE__=").trim().toIntOrNull() ?: -1
+                    } else {
+                        if (sb.length < 512_000) sb.append(ln).append('\n')
+                        onLine(ln)
+                    }
+                }
+            }
+            exitCode to sb.toString()
+        } catch (t: Throwable) {
+            DraLog.w("PhoneUseVD", "runBackendCommand failed", t)
+            -1 to (t.message ?: "Binder execution failed")
+        } finally {
+            data.recycle()
+            reply.recycle()
+        }
     }
 
     fun detectDisplayWindowState(displayId: Int = activeDisplayId): Triple<String, Boolean, Boolean> {
-        // Returns (pkg, secureWindow, dialogVisible)
+        // Returns (pkg, secureWindow, dialogVisible) scoped to displayId when present
         val (ok, dump) = execShell("dumpsys window displays")
         if (!ok) return Triple("", false, false)
-        val lines = dump.lineSequence().toList()
+        val scopedSection = if (displayId > 0) {
+            val marker = "Display: mDisplayId=$displayId"
+            val altMarker = "Display #$displayId"
+            val startIdx = dump.indexOf(marker).takeIf { it >= 0 } ?: dump.indexOf(altMarker)
+            if (startIdx >= 0) {
+                val tail = dump.substring(startIdx + 10)
+                val nextDisp = Regex("""\n\s*Display(?::\s+mDisplayId=|\s+#)\d+""").find(tail)?.range?.first
+                if (nextDisp != null) dump.substring(startIdx, startIdx + 10 + nextDisp) else dump.substring(startIdx)
+            } else dump
+        } else dump
+        val lines = scopedSection.lineSequence().toList()
         val hasSecure = lines.any { it.contains("FLAG_SECURE", ignoreCase = true) }
         val hasIme = lines.any { it.contains("InputMethod", ignoreCase = true) && it.contains("mHasSurface=true") }
-        val focusMatch = Regex("""mCurrentFocus=Window\{[^\}]+\s+([a-zA-Z0-9._]+)/""").find(dump)?.groupValues?.getOrNull(1).orEmpty()
+        val focusMatch = Regex("""(?:mCurrentFocus|mFocusedApp)=.*?([a-zA-Z0-9._]+)/""").find(scopedSection)?.groupValues?.getOrNull(1).orEmpty()
         return Triple(focusMatch, hasSecure, hasIme)
     }
 

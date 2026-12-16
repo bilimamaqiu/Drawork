@@ -377,7 +377,12 @@ fun AppState.openWorkspaceFilePreview(relPath: String) {
 
 fun AppState.openFolderInSystem(filePath: String) {
     val (node, rel) = app.workspaces.rootNode(filePath)
-    val raw = (node as? FileNode)?.rawFile()
+    val rawInternal = (node as? FileNode)?.rawFile()
+    val extRootPath = android.os.Environment.getExternalStorageDirectory()?.absolutePath?.trimEnd('/') ?: "/storage/emulated/0"
+    val mirrorCandidate = if (rawInternal == null || !rawInternal.absolutePath.startsWith(extRootPath)) {
+        app.workspaces.resolvePublicMirrorFile(filePath)
+    } else null
+    val raw = mirrorCandidate ?: rawInternal
     val dir = when {
         raw == null -> null
         raw.exists() && raw.isDirectory -> raw

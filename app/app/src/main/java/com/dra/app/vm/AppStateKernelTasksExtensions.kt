@@ -194,7 +194,7 @@ fun AppState.runPhoneUseDryRun() {
     scope.launch {
         val pkg = withContext(Dispatchers.IO) {
             app.phoneUseConfig.markWizardStep(4, true)
-            PhoneUseEngine.run10Benchmarks(app.phoneUseConfig)
+            PhoneUseEngine.run30Benchmarks(app.phoneUseConfig)
         }
         phoneUseBenchReport = pkg
         phoneUseRevision++
@@ -223,17 +223,28 @@ fun AppState.runPhoneUse10Benchmarks(onDone: ((PhoneUseBenchReport) -> Unit)? = 
     phoneUseBenchBusy = true
     scope.launch {
         val rep = withContext(Dispatchers.IO) {
-            PhoneUseEngine.run10Benchmarks(app.phoneUseConfig, app.phoneUse.effectiveRuntimeTier().labelEn)
+            PhoneUseEngine.run30Benchmarks(app.phoneUseConfig, app.phoneUse.effectiveRuntimeTier().labelEn)
         }
         phoneUseBenchReport = rep
         phoneUseBenchBusy = false
         phoneUseRevision++
         showToast(
-            if (isZh()) "Phone-use 10 项基准：${rep.passed}/${rep.total} 通过（${rep.totalMs}ms）"
-            else "Phone-use 10 Benchmarks: ${rep.passed}/${rep.total} passed (${rep.totalMs}ms)"
+            if (isZh()) "Phone-use 30 项基准：${rep.passed}/${rep.total} 通过（${rep.totalMs}ms）"
+            else "Phone-use 30 Benchmarks: ${rep.passed}/${rep.total} passed (${rep.totalMs}ms)"
         )
         onDone?.invoke(rep)
     }
+}
+
+fun AppState.savePhoneUseTraceAsSkill() {
+    val trace = app.phoneUse.recentTraceSnapshot()
+    if (trace.isEmpty()) {
+        showToast(if (isZh()) "暂无成功操作记录，请先运行一次观察或动作" else "No recorded Phone-use trace yet")
+        return
+    }
+    val name = PhoneUseEngine.exportTraceAsSkillDraft(app.skills, trace)
+    skills = app.skills.list()
+    showToast(if (isZh()) "已沉淀为技能：$name" else "Saved trace as Skill: $name")
 }
 
 fun AppState.togglePhoneUsePause() {

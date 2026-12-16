@@ -105,7 +105,9 @@ class EngineFs(private val ws: WorkspaceManager) {
         if (!ok) return ToolOutput(false, "write_file failed", "Error: failed to write ${node.label}")
         val after = node.text() ?: ""
         ws.recordChange(node.label, before, after)
-        return ToolOutput(true, "wrote ${node.label} (${after.length} chars)", "Successfully wrote ${node.label} (${after.toByteArray().size} bytes).")
+        val publicMirror = ws.mirrorNodeToPublicDownloads(path, node)
+        val extra = if (publicMirror != null) "\n[公开下载目录已同步: $publicMirror]" else ""
+        return ToolOutput(true, "wrote ${node.label} (${after.length} chars)", "Successfully wrote ${node.label} (${after.toByteArray().size} bytes).$extra")
     }
 
     fun editFile(args: Map<String, Any?>): ToolOutput {
@@ -123,7 +125,9 @@ class EngineFs(private val ws: WorkspaceManager) {
         val after = before.replace(target, replacement)
         if (!node.put(after, append = false)) return ToolOutput(false, "edit_file write failed", "Error: failed saving edits to ${node.label}.")
         ws.recordChange(node.label, before, after)
-        return ToolOutput(true, "edited ${node.label} ($count replacements)", "Updated ${node.label} ($count occurrence(s) replaced).")
+        val publicMirror = ws.mirrorNodeToPublicDownloads(path, node)
+        val extra = if (publicMirror != null) "\n[公开下载目录已同步: $publicMirror]" else ""
+        return ToolOutput(true, "edited ${node.label} ($count replacements)", "Updated ${node.label} ($count occurrence(s) replaced).$extra")
     }
 
     fun deleteFile(args: Map<String, Any?>): ToolOutput {
@@ -242,7 +246,9 @@ class EngineFs(private val ws: WorkspaceManager) {
             else -> node.put(content, append = false)
         }
         if (!ok) return ToolOutput(false, "export_file failed", "Error: could not export ${node.label} ($format).")
-        return ToolOutput(true, "exported ${node.label} ($format)", "Exported $format file to ${node.label} (${node.size()} bytes).")
+        val publicMirror = ws.mirrorNodeToPublicDownloads(path, node)
+        val extra = if (publicMirror != null) "\n[公开下载目录已同步: $publicMirror]" else ""
+        return ToolOutput(true, "exported ${node.label} ($format)", "Exported $format file to ${node.label} (${node.size()} bytes).$extra")
     }
 
     companion object {

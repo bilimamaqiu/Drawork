@@ -10,6 +10,43 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
+data class AppCapabilityProfile(
+    val id: String,
+    val pkg: String,
+    val labelZh: String,
+    val labelEn: String,
+    val defaultPolicy: PhoneUseAppPolicy,
+    val preferredSurface: String, // "virtual" | "freeform" | "deeplink"
+    val sensitiveZones: List<String>,
+    val noteZh: String
+)
+
+object AppCapabilityRegistry {
+    private val PROFILES = listOf(
+        AppCapabilityProfile("settings", "com.android.settings", "系统设置", "System Settings", PhoneUseAppPolicy.BLOCKED, "freeform", listOf("安全", "密码", "Reset"), "默认禁止自动点击安全/重置项"),
+        AppCapabilityProfile("chrome", "com.android.chrome", "Chrome 浏览器", "Chrome Browser", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "virtual", listOf("Pay", "Checkout", "Sign in"), "支持虚拟屏浏览、提取与无头抓取"),
+        AppCapabilityProfile("edge", "com.microsoft.emmx", "Edge 浏览器", "Edge Browser", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "virtual", listOf("Pay", "Sign in"), "网页阅读与研究自动化"),
+        AppCapabilityProfile("files", "com.google.android.documentsui", "系统文件", "Files", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "virtual", listOf("Delete", "Format"), "文件浏览，删除需二次确认"),
+        AppCapabilityProfile("clock", "com.android.deskclock", "时钟闹钟", "Clock", PhoneUseAppPolicy.LOW_RISK_AUTO, "virtual", emptyList(), "闹钟、计时器低风险操作"),
+        AppCapabilityProfile("calendar", "com.android.calendar", "日历日程", "Calendar", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "virtual", listOf("Delete"), "日程创建确认"),
+        AppCapabilityProfile("notes", "com.miui.notes", "便签笔记", "Notes", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "virtual", listOf("删除"), "笔记整理与保存"),
+        AppCapabilityProfile("bilibili", "tv.danmaku.bili", "哔哩哔哩", "Bilibili", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "deeplink", listOf("评论", "购买", "充电"), "优先深链检索，禁发评充值"),
+        AppCapabilityProfile("douyin", "com.ss.android.ugc.aweme", "抖音", "Douyin", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "deeplink", listOf("支付", "下单", "发私信"), "优先深链直达，付款私信停下"),
+        AppCapabilityProfile("xhs", "com.xingin.xhs", "小红书", "Xiaohongshu", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "deeplink", listOf("发布", "评论", "下单"), "只读查找优，发布购买拦截"),
+        AppCapabilityProfile("wechat", "com.tencent.mm", "微信", "WeChat", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "freeform", listOf("发送", "转账", "红包", "付款"), "发消息/转账强制停下人工确认"),
+        AppCapabilityProfile("alipay", "com.eg.android.AlipayGphone", "支付宝", "Alipay", PhoneUseAppPolicy.BLOCKED, "freeform", listOf("支付", "转账", "密码"), "金融钱包默认严格锁定"),
+        AppCapabilityProfile("taobao", "com.taobao.taobao", "淘宝", "Taobao", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "virtual", listOf("立即购买", "提交订单", "付款"), "支持比价检索，下单页拦截"),
+        AppCapabilityProfile("meituan", "com.sankuai.meituan", "美团", "Meituan", PhoneUseAppPolicy.CONFIRM_BEFORE_ACTION, "virtual", listOf("提交订单", "支付"), "选品浏览安全，支付前接管")
+    )
+
+    fun all(): List<AppCapabilityProfile> = PROFILES
+
+    fun findByPackage(pkg: String): AppCapabilityProfile? {
+        val clean = pkg.trim().lowercase()
+        return PROFILES.firstOrNull { it.pkg.equals(clean, ignoreCase = true) }
+    }
+}
+
 enum class PhoneUseTier(val level: Int, val labelEn: String, val labelZh: String) {
     TIER_0_DISABLED(0, "Off (Disabled)", "档位 0 · 未开通"),
     TIER_1_FOREGROUND_ASSIST(1, "Foreground Assist (Non-Virtual)", "档位 1 · 前台辅助（非虚拟屏）"),

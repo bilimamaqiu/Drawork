@@ -64,6 +64,8 @@ data class SessionEntry(
     val archived: Boolean = false,
     val unread: Boolean = false,
     val previewPath: String = "",
+    val backendId: String = "drawork", // "drawork" | "codex" | "dsh"
+    val backendModelId: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList(),
     val steps: List<ProcessStep> = emptyList(),
@@ -336,6 +338,8 @@ class SessionStore internal constructor(
             archived = HarnessCore.mapBool(m, "archived"),
             unread = HarnessCore.mapBool(m, "unread"),
             previewPath = HarnessCore.mapStr(m, "previewPath"),
+            backendId = HarnessCore.mapStr(m, "backendId", "drawork"),
+            backendModelId = HarnessCore.mapStr(m, "backendModelId"),
             updatedAt = (m["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
             messages = msgs,
             steps = steps,
@@ -355,6 +359,8 @@ class SessionStore internal constructor(
         "archived" to s.archived,
         "unread" to s.unread,
         "previewPath" to s.previewPath,
+        "backendId" to s.backendId,
+        "backendModelId" to s.backendModelId,
         "updatedAt" to s.updatedAt,
         "messages" to s.messages.map { m ->
             val base = linkedMapOf<String, Any?>(

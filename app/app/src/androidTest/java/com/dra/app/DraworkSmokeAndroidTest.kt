@@ -172,11 +172,27 @@ class DraworkSmokeAndroidTest {
     }
 
     @Test
-    fun phoneUseBenchmarks_runAll10PassOnRealDevice() {
+    fun phoneUseBenchmarks_runAll30PassOnRealDevice() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        val rep = com.dra.app.harness.PhoneUseEngine.run10Benchmarks(com.dra.app.harness.PhoneUseConfigStore(ctx))
-        assertEquals(10, rep.total)
-        assertEquals(10, rep.passed)
+        val cfg = com.dra.app.harness.PhoneUseConfigStore(ctx)
+        val rep = com.dra.app.harness.PhoneUseEngine.run30Benchmarks(cfg)
+        assertEquals(30, rep.total)
+        assertEquals(30, rep.passed)
         assertTrue(rep.allPassed)
+
+        // Verify Bug #1 & #2 fixes on real Android ART + Scoped Storage
+        val ws = com.dra.app.harness.WorkspaceManager(ctx)
+        val okMirror = ws.mirrorBytesToPublicDownloads("smoke_v030.txt", "Drawork v0.3.0 Public Mirror OK".toByteArray())
+        assertNotNull("Expected MediaStore/Download mirror path", okMirror)
+        assertTrue(okMirror!!.contains("Download/Drawork/"))
+        assertTrue(
+            com.dra.app.harness.SandboxPolicy.evaluateToolCall(
+                com.dra.app.harness.SandboxMode.FULL_ACCESS,
+                "shell",
+                AccessTier.ACT_SHELL,
+                mapOf("command" to "ls /sdcard/Download"),
+                ws.activeDir()
+            ).allowed
+        )
     }
 }

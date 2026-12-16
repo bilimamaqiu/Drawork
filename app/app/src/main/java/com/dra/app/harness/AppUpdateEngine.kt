@@ -47,6 +47,28 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v0.3.0",
+            version = "0.3.0",
+            name = "Drawork v0.3.0",
+            publishedAt = "2026-12-16",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.3.0",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - Official Multi-Backend Agent Clients (`OfficialBackendEngine.kt`, `BackendsScreen.kt`, `ComposerBar.kt`): integrates unmodified official OpenAI Codex CLI (`@openai/codex@0.178.0-linux-arm64`) via Shizuku and official DeepSeek Harness (`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`) inside Node.js 26 V8 (plus Desktop DSH Host bridge); supports Device-Code OAuth / official API key login, automatic account model & balance discovery, and 1-tap `Drawork Kernel | Codex CLI | DSH` session hot-switching.
+                - Bug #1 — True Zero-Block Full Access (`SandboxPolicy.kt`, `EngineGitAndShell.kt`, `PhoneControlEngine.kt`): fixes `/data/user/0/com.dra.app` substring false block on `/files/workshop`, switches `FULL_ACCESS` to strict `isKeystoreTarget(...)` keystore isolation, propagates thread-local `withSandboxMode` to Shell/Python/JS/`PhoneControlGuard`, and defaults `freeRiskPromptEnabled = false`.
+                - Bug #2 — Discoverable Public Output Mirror (`NodesWorkspaces.kt`, `EngineFs.kt`, `EngineNodeNpm.kt`): resolves `/sdcard/`, `/storage/emulated/0/`, `/data/local/tmp/` in `FULL_ACCESS` and automatically mirrors workspace deliverables (`write_file`, `edit_file`, `export_file`, Python/JS/Shell/Codex outputs) into `/sdcard/Download/Drawork/<workspace>/` via direct write or `MediaStore.Downloads`.
+                - Phone-use v2 Complete Closure (`PhoneUseVirtualDisplay.kt`, `PhoneUseEngine.kt`, `PhoneUseV2Test.kt`): real Binder `ParcelFileDescriptor` `screencap -d` + `uiautomator dump` XML parsing in Shizuku `UserService` v2, 4-role `rigorous` trace pipeline, `AppCapabilityRegistry` (14 apps), `exportTraceAsSkillDraft`, and `30 / 30` benchmarks (`86 / 86` unit tests passing).
+
+                ### 中文更新日志
+                - 官方多后端客户端热切换（`OfficialBackendEngine.kt`、`BackendsScreen.kt`、`ComposerBar.kt`）：真机接入官方原版 OpenAI Codex CLI（`@openai/codex@0.178.0-linux-arm64`，Shizuku 执行）与 DeepSeek 官方 DSH（`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`，内置 Node.js 26 V8 运行并支持连接桌面 DSH Host），支持网页 Device-Code / 官方 API Key 登录自动拉取模型列表与余额，聊天输入栏一键热切换 `Drawork 核 / Codex CLI / DSH`。
+                - 修复全权模式误拦截（`SandboxPolicy.kt`、`EngineGitAndShell.kt`、`PhoneControlEngine.kt`）：消除 `/data/user/0/com.dra.app` 误伤 `/files/workshop` 的历史缺陷；全权模式仅通过 `isKeystoreTarget(...)` 守住私钥与数据库不外泄/不清空，Shell/Python/JS 与操控防线统一跟随线程级 `withSandboxMode`。
+                - 公开目录 `/sdcard/Download/Drawork/<workspace>/` 自动镜像（`NodesWorkspaces.kt`、`EngineFs.kt`、`EngineNodeNpm.kt`）：全权模式支持直接读写外部存储，所有工作区产物双写镜像至系统下载目录（含 Android 10–17 零权限 `MediaStore.Downloads` 兜底），点开目录直达系统下载。
+                - Phone-use v2 完整闭环（`PhoneUseVirtualDisplay.kt`、`PhoneUseEngine.kt`、`PhoneUseV2Test.kt`）：Shizuku `UserService` v2 升级 Binder `ParcelFileDescriptor` 真机虚拟屏截图与 UI XML 解析，新增 `Planner -> Safety -> Executor -> Auditor` 四阶段流水线、14 款应用能力画像、轨迹导出 Skill 草案及 30 项自动化基准（`30/30` 通过，单元测试共 `86 / 86` 全绿）。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.2.7",
             version = "0.2.7",
             name = "Drawork v0.2.7",

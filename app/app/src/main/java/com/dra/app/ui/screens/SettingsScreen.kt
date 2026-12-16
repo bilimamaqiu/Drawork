@@ -507,6 +507,31 @@ fun SettingsScreen(
                         }
                     ) { st.navigate(Route.PhoneUse) }
                     GroupDivider()
+                    val codexOn = (st.backendStates[com.dra.app.harness.OfficialBackendId.CODEX]?.signedIn == true)
+                    val dshOn = (st.backendStates[com.dra.app.harness.OfficialBackendId.DSH]?.signedIn == true)
+                    val readyBackends = listOfNotNull(
+                        if (codexOn) "Codex" else null,
+                        if (dshOn) "DSH" else null
+                    )
+                    GroupedRow(
+                        icon = Lu.Blocks,
+                        title = if (zh) "多后端官方客户端（Codex · DSH）" else "Official Agent Backends (Codex · DSH)",
+                        subtitle = if (readyBackends.isNotEmpty()) {
+                            (if (zh) "已连接：${readyBackends.joinToString(" + ")} · 会话可随时切换" else "Connected: ${readyBackends.joinToString(" + ")}")
+                        } else {
+                            if (zh) "用真实官方 Codex CLI / DeepSeek Harness 账号登录并自动获取模型" else "Sign in with official Codex / DSH accounts & auto-fetch models"
+                        },
+                        iconTint = if (readyBackends.isNotEmpty()) skin.ok else skin.accent,
+                        iconBg = if (readyBackends.isNotEmpty()) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
+                        trailing = {
+                            Pill(
+                                text = if (readyBackends.isNotEmpty()) "${readyBackends.size} On" else (if (zh) "去登录" else "Setup"),
+                                bg = if (readyBackends.isNotEmpty()) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                                fg = if (readyBackends.isNotEmpty()) skin.ok else skin.sub
+                            )
+                        }
+                    ) { st.navigate(Route.Backends) }
+                    GroupDivider()
                     GroupedRow(
                         icon = Lu.FolderOpen,
                         title = tr("workspaces"),

@@ -79,13 +79,20 @@ class PhoneUseV2Test {
             assertTrue(PhoneUseTier.TIER_1_FOREGROUND_ASSIST.labelEn.contains("Non-Virtual"))
             assertTrue(PhoneUseTier.TIER_1_FOREGROUND_ASSIST.labelZh.contains("非虚拟屏"))
 
-            // 10 Phone-use P0 Benchmarks pass 10/10
+            // 10 Phone-use P0 Benchmarks + 30 P0/P1 Benchmarks pass 100%
             val bench = PhoneUseEngine.run10Benchmarks(cfg)
             assertEquals(10, bench.total)
             assertEquals(10, bench.passed)
             assertTrue(bench.allPassed)
-            val lines = bench.cases.joinToString("\n") { "${it.id}|${it.category}|${it.titleEn}|${it.elapsedMs}ms|${it.detail}" }
-            println("PHONEUSE_BENCH10_JVM total=${bench.totalMs}ms passed=${bench.passed}/${bench.total}\n$lines")
+
+            val bench30 = PhoneUseEngine.run30Benchmarks(cfg)
+            assertEquals(30, bench30.total)
+            assertEquals(30, bench30.passed)
+            assertTrue(bench30.allPassed)
+            assertTrue(AppCapabilityRegistry.all().size >= 14)
+            assertNotNull(AppCapabilityRegistry.findByPackage("com.eg.android.AlipayGphone"))
+            val lines = bench30.cases.joinToString("\n") { "${it.id}|${it.category}|${it.titleEn}|${it.elapsedMs}ms|${it.detail}" }
+            println("PHONEUSE_BENCH30_JVM total=${bench30.totalMs}ms passed=${bench30.passed}/${bench30.total}\n$lines")
         } finally {
             dir.deleteRecursively()
         }

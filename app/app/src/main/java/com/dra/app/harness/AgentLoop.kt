@@ -72,7 +72,7 @@ interface HarnessCallbacks {
     fun onVideoProgress(progress: VideoProgressState?) {}
     fun onMissingPermission(kind: String) {}
     fun onWorkspaceFileWritten(path: String) {}
-    fun isFreeRiskPromptEnabled(): Boolean = true
+    fun isFreeRiskPromptEnabled(): Boolean = false
     fun ensurePreActionBackup(sessionId: String, reason: String) {}
 }
 
@@ -850,12 +850,20 @@ class AgentHarness(
         name: String,
         targetWs: String,
         sessionId: String,
+        sandboxMode: SandboxMode = SandboxMode.WORKSPACE_WRITE,
         block: () -> ToolOutput
     ): ToolOutput {
         val ms = timeoutMsForTool(name)
-        if (ms <= 0L) return block()
+        val isFull = sandboxMode == SandboxMode.FULL_ACCESS
+        if (ms <= 0L) {
+            return SandboxPolicy.withSandboxMode(sandboxMode) {
+                ws.withScope(targetWs, sessionId, fullAccess = isFull) { block() }
+            }
+        }
         val fut = toolExecPool.submit(Callable {
-            ws.withScope(targetWs, sessionId) { block() }
+            SandboxPolicy.withSandboxMode(sandboxMode) {
+                ws.withScope(targetWs, sessionId, fullAccess = isFull) { block() }
+            }
         })
         return try {
             fut.get(ms, TimeUnit.MILLISECONDS)
@@ -992,7 +1000,7 @@ class AgentHarness(
                 return halted
             }
             val parts = name.removePrefix("mcp__").split("__", limit = 2)
-            val res = executeBoundedTool(name, scopedWsId, sessionId) {
+            val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
                 if (parts.size == 2) mcp.callTool(parts[0], parts[1], args)
                 else ToolOutput(false, "mcp invalid tool", "Invalid MCP tool format: $name")
             }
@@ -1004,7 +1012,7 @@ class AgentHarness(
 
         // Handle Skill SDK packaged custom tools (`skill__<skillId>__<toolName>`)
         if (sdkHit != null && skillSdk != null) {
-            val res = executeBoundedTool(name, scopedWsId, sessionId) {
+            val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
                 skillSdk.executeSkillTool(name, args, runtimes, lang)
             }
             return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
@@ -1012,7 +1020,7 @@ class AgentHarness(
 
         if (name == "phone_use") {
             val engine = phoneUse ?: return ToolOutput(false, "phone_use unavailable", "PhoneUseEngine is not initialized.")
-            val res = executeBoundedTool(name, scopedWsId, sessionId) { engine.executeToolCall(args) }
+            val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) { engine.executeToolCall(args) }
             return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
         }
 
@@ -1028,7 +1036,7 @@ class AgentHarness(
                 EmergencyStopOverlay.show(appCtx, if (lang == "en") "AI Controlling ($name) · Tap Stop" else "AI 控机中 ($name) · 点此急停")
             }
             val out = try {
-                executeBoundedTool(name, scopedWsId, sessionId) {
+                executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
                     if (name == "quick_app_action" && appCtx != null) {
                         LocalAppScripts.execute(appCtx, phoneControl, args, lang)
                     } else if (cb.isDesktopPaired() && targetPref == "desktop") {
@@ -1063,7 +1071,7 @@ class AgentHarness(
             return finalizeAndVerifyToolOutput(stepId, name, args, out, sessionId, turnId, lang, cb)
         }
 
-        val out: ToolOutput = executeBoundedTool(name, scopedWsId, sessionId) {
+        val out: ToolOutput = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
             when (name) {
             // File & Git
             "read_file" -> fs.readFile(args)

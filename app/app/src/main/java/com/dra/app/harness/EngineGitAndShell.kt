@@ -385,7 +385,8 @@ internal object EngineGitShell {
             rootDir: File,
             timeoutMs: Long = EngineRuntimes.activeShellTimeoutMs,
             pyInlineExec: ((String) -> ToolOutput)? = null,
-            jsInlineExec: ((String) -> ToolOutput)? = null
+            jsInlineExec: ((String) -> ToolOutput)? = null,
+            fullAccess: Boolean = SandboxPolicy.isCurrentThreadFullAccess()
         ): ToolOutput {
             fun resolveBuiltin(tok: List<String>, dir: File): ToolOutput? {
                 if (tok.isEmpty()) return null
@@ -424,15 +425,20 @@ internal object EngineGitShell {
                             if (tok[0] == "cd") {
                                 val target = tok.getOrNull(1) ?: ""
                                 if (target.isNotEmpty() && target != ".") {
-                                    val next = HarnessCore.inside(curDir, target)
-                                        ?: return ToolOutput(false, "cd failed", "Invalid or outside-workspace directory: $target")
+                                    val next = if (fullAccess) {
+                                        val f = File(target)
+                                        if (f.isAbsolute) f.canonicalFile else File(curDir, target).canonicalFile
+                                    } else {
+                                        HarnessCore.inside(curDir, target)
+                                    }
+                                    if (next == null) return ToolOutput(false, "cd failed", "Invalid or outside-workspace directory: $target")
                                     if (!next.isDirectory) return ToolOutput(false, "cd failed", "No such directory: $target")
                                     curDir = next
                                 }
                                 continue
                             }
                             val built = resolveBuiltin(tok, curDir)
-                            val out = built ?: execSystemShell(seg.text, curDir, timeoutMs)
+                            val out = built ?: execSystemShell(seg.text, curDir, timeoutMs, fullAccess = fullAccess)
                             if (out.body.isNotBlank()) {
                                 if (sb.isNotEmpty()) sb.append('\n')
                                 sb.append(out.body)
@@ -449,24 +455,25 @@ internal object EngineGitShell {
                     }
                 }
             }
-            return execSystemShell(cmd, rootDir, timeoutMs)
+            return execSystemShell(cmd, rootDir, timeoutMs, fullAccess = fullAccess)
         }
 
-        private val BLOCKED_SHELL_FRAGMENTS = listOf(
-            "/shared_prefs", "/databases/", "mcp_servers.json", "dra_auth_sec", "dra_e2ee_pair",
-            "/data/data/com.dra.app", "/data/user/0/com.dra.app"
-        )
+        private val DESTRUCTIVE_SHELL_FRAG = Regex("""(?:^|[;&|\s])(?:rm|unlink|shred|truncate)\b""", RegexOption.IGNORE_CASE)
 
-        internal fun checkShellSandbox(cmd: String): String? {
-            val low = cmd.lowercase()
-            for (frag in BLOCKED_SHELL_FRAGMENTS) {
-                if (frag in low) return "Shell command blocked: access to private app storage ($frag) is not permitted."
+        internal fun checkShellSandbox(cmd: String, fullAccess: Boolean = false, workspaceRoot: File? = null): String? {
+            if (!SandboxPolicy.isKeystoreTarget(cmd, workspaceRoot)) return null
+            return "Shell command blocked: access to private keystore/database files is not permitted."
+        }
+
+        internal fun execSystemShell(
+            cmd: String,
+            dir: File,
+            timeoutMs: Long = EngineRuntimes.activeShellTimeoutMs,
+            fullAccess: Boolean = false
+        ): ToolOutput {
+            checkShellSandbox(cmd, fullAccess = fullAccess, workspaceRoot = dir)?.let {
+                return ToolOutput(false, "shell sandbox blocked", it)
             }
-            return null
-        }
-
-        internal fun execSystemShell(cmd: String, dir: File, timeoutMs: Long = EngineRuntimes.activeShellTimeoutMs): ToolOutput {
-            checkShellSandbox(cmd)?.let { return ToolOutput(false, "shell sandbox blocked", it) }
             return try {
                 val safeTimeout = timeoutMs.coerceIn(2_000L, 120_000L)
                 val pb = ProcessBuilder("/system/bin/sh", "-c", cmd).apply {

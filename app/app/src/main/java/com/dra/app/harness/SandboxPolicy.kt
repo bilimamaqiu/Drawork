@@ -49,10 +49,27 @@ object SandboxPolicy {
 
     private val auditRing = ConcurrentLinkedDeque<SandboxAuditEntry>()
 
-    private val PRIVATE_APP_PATTERNS = listOf(
+    private val SENSITIVE_KEYSTORE_FRAGMENTS = listOf(
         "/shared_prefs", "/databases/", "mcp_servers.json", "dra_auth_sec",
-        "dra_e2ee_pair", "dra_byok", "/data/data/com.dra.app", "/data/user/0/com.dra.app"
+        "dra_e2ee_pair", "dra_byok"
     )
+
+    private val DESTRUCTIVE_SHELL_RX = Regex("""(?:^|[;&|\s])(?:rm|unlink|shred|truncate|mv\s+.*>/dev/null|>\s*['"]?/)""", RegexOption.IGNORE_CASE)
+
+    /** True if path/cmd targets an internal keystore or encrypted pref file outside normal workspaces. */
+    fun isKeystoreTarget(raw: String, workspaceRoot: File? = null): Boolean {
+        val low = raw.trim().lowercase().replace('\\', '/')
+        if (low.isBlank()) return false
+        if (SENSITIVE_KEYSTORE_FRAGMENTS.any { it in low }) return true
+        if ("/data/data/com.dra.app" in low || "/data/user/0/com.dra.app" in low) {
+            val wsCanon = workspaceRoot?.let { runCatching { it.canonicalPath.lowercase().replace('\\', '/') }.getOrNull() }.orEmpty()
+            // Never mistake active workspace (`.../files/workshop` or `.../files/workspaces/...`) for private keystores!
+            if (wsCanon.isNotBlank() && low.contains(wsCanon)) return false
+            if ("/files/workshop" in low || "/files/workspaces" in low) return false
+            return true
+        }
+        return false
+    }
 
     private val EXTERNAL_SYSTEM_PREFIXES = listOf(
         "/sdcard", "/storage/emulated", "/storage/self", "/system/", "/vendor/", "/proc/sys", "/etc/"
@@ -102,6 +119,20 @@ object SandboxPolicy {
     fun recentAudits(limit: Int = 40): List<SandboxAuditEntry> =
         auditRing.take(limit.coerceIn(1, 120))
 
+    private val scopedMode = ThreadLocal<SandboxMode?>()
+
+    fun <T> withSandboxMode(mode: SandboxMode, block: () -> T): T {
+        val prev = scopedMode.get()
+        scopedMode.set(mode)
+        return try {
+            block()
+        } finally {
+            if (prev == null) scopedMode.remove() else scopedMode.set(prev)
+        }
+    }
+
+    fun isCurrentThreadFullAccess(): Boolean = scopedMode.get() == SandboxMode.FULL_ACCESS
+
     fun clearAudits() {
         auditRing.clear()
     }
@@ -125,24 +156,28 @@ object SandboxPolicy {
         workspaceRoot: File?,
         isSafWorkspace: Boolean = false
     ): SandboxDecision {
-        // 1. Always protect internal app private storage & keystores regardless of mode
+        // 1. Keystore protection & Full-Access pass-through
         val pathArg = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "target") }
         val cmdOrCode = listOf(
             HarnessCore.mapStr(args, "command"),
             HarnessCore.mapStr(args, "cmd"),
             HarnessCore.mapStr(args, "code"),
-            pathArg
+            pathArg,
+            HarnessCore.mapStr(args, "src"),
+            HarnessCore.mapStr(args, "dst")
         ).joinToString(" ").lowercase()
 
-        for (priv in PRIVATE_APP_PATTERNS) {
-            if (cmdOrCode.contains(priv)) {
-                return SandboxDecision(
-                    allowed = false,
-                    mode = mode,
-                    reasonZh = "沙箱拦截：禁止访问应用私有密钥或内部存储 ($priv)",
-                    reasonEn = "Sandbox blocked: access to private app storage/keystores ($priv) is prohibited."
-                )
-            }
+        if (isKeystoreTarget(cmdOrCode, workspaceRoot)) {
+            return SandboxDecision(
+                allowed = false,
+                mode = mode,
+                reasonZh = "沙箱保护：禁止访问或修改应用私有密钥/数据库文件，请通过设置面板操作。",
+                reasonEn = "Sandbox protection: access to private keystore/database files is not permitted."
+            )
+        }
+
+        if (mode == SandboxMode.FULL_ACCESS) {
+            return SandboxDecision(allowed = true, mode = mode)
         }
 
         // 2. READ_ONLY blocks all mutating, runtime, shell, and UI control tools

@@ -88,6 +88,22 @@ fun AppState.sendMessage(
     val userMsg = existingMsg ?: ChatMessage("m_${System.currentTimeMillis()}", "user", finalPrompt)
     val isMuseTarget = sessCur?.mode == "muse"
     val isMultiTurn = multiModels.size >= 2
+
+    // Resolve session backend client (supports slash /codex or /dsh or session-pinned client)
+    val slashCodex = displayBody.startsWith("/codex ", true) || displayBody.equals("/codex", true)
+    val slashDsh = displayBody.startsWith("/dsh ", true) || displayBody.equals("/dsh", true)
+    val effectiveBackend = when {
+        slashCodex -> OfficialBackendId.CODEX
+        slashDsh -> OfficialBackendId.DSH
+        else -> activeBackendForSession(sid)
+    }
+    val effectiveBackendModel = activeBackendModelForSession(sid)
+    val cleanUserPrompt = when {
+        slashCodex -> displayBody.removePrefix("/codex").trim().ifBlank { displayBody }
+        slashDsh -> displayBody.removePrefix("/dsh").trim().ifBlank { displayBody }
+        else -> finalPrompt
+    }
+
     if (existingMsg == null) {
         app.sessions.update(sid) { cur ->
             val newTitle = if (cur.messages.isEmpty()) cleanImmediateTitle(displayBody) else cur.title
@@ -98,7 +114,21 @@ fun AppState.sendMessage(
         refreshSessions()
     }
 
-    val epRes = if (isMultiTurn) null else resolveEndpointConfig()
+    val useDirectExternalCli = !isMultiTurn && (
+        effectiveBackend == OfficialBackendId.CODEX ||
+            (effectiveBackend == OfficialBackendId.DSH && !app.backends.isDshOnDeviceApiMode())
+        )
+    val useDshOnDeviceHarness = !isMultiTurn && effectiveBackend == OfficialBackendId.DSH && app.backends.isDshOnDeviceApiMode()
+
+    val epRes = when {
+        isMultiTurn || useDirectExternalCli -> null
+        useDshOnDeviceHarness -> {
+            val dshEp = app.backends.dshEndpointForTurn(effectiveBackendModel, effortLevel)
+            if (dshEp != null) Result.success(dshEp)
+            else Result.failure(IllegalStateException(if (zh) "请先在「设置 -> 官方客户端」完成 DeepSeek Harness 登录或密钥配置。" else "Sign in or set key in Settings -> Official Clients for DSH."))
+        }
+        else -> resolveEndpointConfig()
+    }
     if (epRes != null && epRes.isFailure) {
         val errTxt = epRes.exceptionOrNull()?.message ?: if (zh) "请先导入个人 API Key 后再发起对话。" else "Please add a BYOK API Key first."
         val botMsg = ChatMessage("e_${System.currentTimeMillis()}", "assistant", errTxt)
@@ -514,22 +544,45 @@ fun AppState.sendMessage(
                 todos = sess?.todos.orEmpty(),
                 subagents = app.harness.allSubagents().filter { it.sessionId == sid }
             )
-            val ctxCharBudget = (effectiveContextWindow().coerceIn(8_000, 200_000) * 2).coerceIn(24_000, 140_000)
-            val turnOut = app.harness.runTurn(
-                endpoint = effectiveEp,
-                history = history,
-                lang = lang,
-                cb = turnCallbacks,
-                sessionId = sid,
-                workspaceId = targetWsId,
-                goalMode = goalMode,
-                turnId = turnId,
-                sessionFactLedger = factLedger,
-                contextCharBudget = ctxCharBudget,
-                taskId = activeKernelTask.id,
-                resumeFromTask = resumeTask
-            )
-            turnOut
+            if (useDirectExternalCli) {
+                val bridge = buildBackendConversationBridge(sess?.messages.orEmpty())
+                val bRes = app.backends.runTurn(
+                    backendId = effectiveBackend,
+                    modelId = effectiveBackendModel,
+                    prompt = cleanUserPrompt,
+                    conversationBridge = bridge,
+                    accessTier = tier,
+                    sessionId = sid,
+                    turnId = turnId,
+                    onTextDelta = { chunk -> turnCallbacks.onStreamDelta(chunk) },
+                    onReasoningDelta = { rc -> turnCallbacks.onReasoningDelta(rc) },
+                    onStep = { step -> turnCallbacks.onProcessStep(step) }
+                )
+                LlmTurnResponse(
+                    content = bRes.content,
+                    reasoning = bRes.reasoning,
+                    toolCalls = emptyList(),
+                    error = bRes.error,
+                    usage = LlmUsage(elapsedMs = bRes.elapsedMs)
+                )
+            } else {
+                val ctxCharBudget = (effectiveContextWindow().coerceIn(8_000, 200_000) * 2).coerceIn(24_000, 140_000)
+                val turnOut = app.harness.runTurn(
+                    endpoint = effectiveEp,
+                    history = history,
+                    lang = lang,
+                    cb = turnCallbacks,
+                    sessionId = sid,
+                    workspaceId = targetWsId,
+                    goalMode = goalMode,
+                    turnId = turnId,
+                    sessionFactLedger = factLedger,
+                    contextCharBudget = ctxCharBudget,
+                    taskId = activeKernelTask.id,
+                    resumeFromTask = resumeTask
+                )
+                turnOut
+            }
         }
 
         // 严格校验当前会话仍属于本轮 turnId，避免 stopTurn 后用户立刻发新轮次时旧轮次覆盖状态或抢走文件改动

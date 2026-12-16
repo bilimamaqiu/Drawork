@@ -204,6 +204,22 @@ object PhoneHttp {
         return if (isVpnActive()) "Android VPN" else ""
     }
 
+    /** Returns HTTP_PROXY/HTTPS_PROXY map for child CLI processes when a local HTTP proxy is active. */
+    fun resolveProxyEnvMap(): Map<String, String> {
+        val pair = resolveProxyConfig("https://api.openai.com/v1/models") ?: return emptyMap()
+        val sa = pair.first.address() as? InetSocketAddress ?: return emptyMap()
+        val scheme = if (pair.first.type() == Proxy.Type.SOCKS) "socks5h" else "http"
+        val host = sa.hostString ?: "127.0.0.1"
+        val url = "$scheme://$host:${sa.port}"
+        return mapOf(
+            "HTTP_PROXY" to url,
+            "HTTPS_PROXY" to url,
+            "http_proxy" to url,
+            "https_proxy" to url,
+            "ALL_PROXY" to url
+        )
+    }
+
     fun hasOverseasRouting(): Boolean = resolveProxyConfig() != null || isVpnActive()
 
     fun isOverseasUrl(url: String): Boolean {

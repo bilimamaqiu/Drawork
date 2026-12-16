@@ -85,7 +85,8 @@ object PhoneControlGuard {
         "screen", "info", "ground", "apps", "clip", "back", "home", "recents", "notifications", "recover"
     )
 
-    fun checkAllowed(foregroundPkg: String, action: String): String? {
+    fun checkAllowed(foregroundPkg: String, action: String, fullAccess: Boolean = false): String? {
+        if (fullAccess) return null
         val act = action.trim().lowercase()
         if (act in READ_ONLY_ACTIONS) return null
         val pkg = foregroundPkg.trim().lowercase()

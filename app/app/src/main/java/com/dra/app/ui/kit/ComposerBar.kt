@@ -519,8 +519,11 @@ fun ComposerControlBar(
 
         // Primary composer capsule strip directly above InputDock
         val hasByok = st.hasReadyByokProvider()
-        val rawModelLabel = st.activeModelDisplayLabel()
-        val curModelName = rawModelLabel.let { if (it.length > 14) it.take(13) + "…" else it }
+        val curSessionBackend = st.activeBackendForSession(sessionId)
+        val rawModelLabel = st.activeComposerBadgeLabel(sessionId)
+        val curModelName = rawModelLabel.let { if (it.length > 18) it.take(17) + "…" else it }
+        val hasAnyClientReady = hasByok || curSessionBackend != com.dra.app.harness.OfficialBackendId.DRAWORK ||
+            st.backendStates.values.any { it.signedIn }
         val totalByokModels = remember(st.byokProviders) {
             st.byokProviders.filter { it.hasKey || it.isLocalNoKey }.sumOf { it.models.size }
         }
@@ -537,14 +540,14 @@ fun ComposerControlBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // BYOK Model Picker pill
+            // Backend / Model Picker pill
             Pill(
                 text = curModelName,
                 bg = skin.accentSoft,
                 fg = skin.accent,
                 border = skin.accent.copy(alpha = 0.35f)
             ) {
-                if (hasByok) showModelSheet = true
+                if (hasAnyClientReady) showModelSheet = true
                 else st.navigate(Route.Models)
             }
 
@@ -647,6 +650,7 @@ fun ComposerControlBar(
     if (showModelSheet) {
         MobileModelEffortSheet(
             st = st,
+            sessionId = sessionId,
             zh = zh,
             onOpenMulti = {
                 showModelSheet = false
@@ -710,6 +714,7 @@ fun ComposerControlBar(
 @Composable
 private fun MobileModelEffortSheet(
     st: AppState,
+    sessionId: String?,
     zh: Boolean,
     onOpenMulti: () -> Unit,
     onDismiss: () -> Unit
@@ -721,6 +726,9 @@ private fun MobileModelEffortSheet(
     val curEff = st.effectiveCloudEffort().ifBlank { "off" }
     val readyByokProviders = st.byokProviders.filter { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
     val totalModels = readyByokProviders.sumOf { it.models.size }
+    var activeTab by remember(sessionId) { mutableStateOf(st.activeBackendForSession(sessionId)) }
+    val codexSt = st.backendStates[com.dra.app.harness.OfficialBackendId.CODEX]
+    val dshSt = st.backendStates[com.dra.app.harness.OfficialBackendId.DSH]
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -752,41 +760,160 @@ private fun MobileModelEffortSheet(
             ) {
                 Column(Modifier.weight(1f)) {
                     Txt(
-                        value = if (zh) "选择模型与思考强度" else "Model & Thinking Effort",
+                        value = if (zh) "切换客户端引擎与模型" else "Backend Client & Model",
                         style = T.h2,
                         color = skin.ink
                     )
                     Spacer(Modifier.height(2.dp))
                     Txt(
-                        value = if (zh) "直连你导入的自备模型 API" else "Direct connection via your BYOK APIs",
+                        value = if (zh) "可随时在本会话切换不同官方客户端，共用 Drawork 沙箱与工作区"
+                        else "Switch clients mid-session while keeping Drawork sandbox & workspace",
                         style = T.micro,
                         color = skin.sub
                     )
                 }
                 if (totalModels >= 2) {
                     Pill(
-                        text = if (zh) "⚡ 多模型对比" else "⚡ Multi",
+                        text = if (zh) "⚡ 多模型" else "⚡ Multi",
                         bg = skin.card2,
                         fg = skin.ink,
                         border = skin.hair
                     ) { onOpenMulti() }
                 }
                 Pill(
-                    text = if (zh) "管理 API →" else "APIs →",
+                    text = if (zh) "官方客户端 →" else "Backends →",
                     bg = skin.accentSoft,
                     fg = skin.accent
                 ) {
                     onDismiss()
-                    st.navigate(Route.Models)
+                    st.navigate(Route.Backends)
+                }
+            }
+
+            // Client switcher tabs: Drawork Kernel | Official Codex | Official DSH
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val tabs = listOf(
+                    Triple(
+                        com.dra.app.harness.OfficialBackendId.DRAWORK,
+                        if (zh) "Drawork 核" else "Drawork",
+                        true
+                    ),
+                    Triple(
+                        com.dra.app.harness.OfficialBackendId.CODEX,
+                        "Codex CLI",
+                        codexSt?.signedIn == true
+                    ),
+                    Triple(
+                        com.dra.app.harness.OfficialBackendId.DSH,
+                        "DSH",
+                        dshSt?.signedIn == true
+                    )
+                )
+                tabs.forEach { (bid, label, ready) ->
+                    val sel = activeTab == bid
+                    val statusTag = if (bid == com.dra.app.harness.OfficialBackendId.DRAWORK) ""
+                    else if (ready) " · ✓" else (if (zh) " · 未登" else " · Off")
+                    Pill(
+                        text = "$label$statusTag",
+                        bg = if (sel) skin.accent else skin.card2,
+                        fg = if (sel) skin.on else if (ready) skin.ink else skin.faint,
+                        border = if (sel) skin.accent else skin.hair
+                    ) {
+                        activeTab = bid
+                        if (bid == com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                            st.setSessionBackendAndModel(sessionId, bid, "")
+                        } else if (ready) {
+                            val firstM = st.backendStates[bid]?.selectedModelId
+                                ?: st.backendStates[bid]?.models?.firstOrNull()?.id.orEmpty()
+                            st.setSessionBackendAndModel(sessionId, bid, firstM)
+                        }
+                    }
                 }
             }
 
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp),
+                    .heightIn(max = 340.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (activeTab != com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                    val bState = st.backendStates[activeTab] ?: st.app.backends.stateOf(activeTab)
+                    item("ext_client_hdr") {
+                        Txt(
+                            value = if (bState.signedIn) {
+                                if (zh) "${activeTab.titleZh}（${bState.accountLabel}）可用模型："
+                                else "${activeTab.titleEn} (${bState.accountLabel}) models:"
+                            } else {
+                                if (zh) "尚未登录 ${activeTab.titleZh} 官方账号" else "${activeTab.titleEn} not signed in"
+                            },
+                            style = T.microBold,
+                            color = skin.sub
+                        )
+                    }
+                    if (!bState.signedIn) {
+                        item("ext_client_signin") {
+                            WarmCard(onClick = {
+                                onDismiss()
+                                st.navigate(Route.Backends)
+                            }) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Txt(
+                                            value = if (zh) "前往设置登录 ${activeTab.titleZh}" else "Sign in to ${activeTab.titleEn}",
+                                            style = T.capBold,
+                                            color = skin.accent
+                                        )
+                                        Txt(
+                                            value = if (zh) "登录后自动拉取该账号全部可用模型，零封号风险"
+                                            else "Auto-discovers models from your official account",
+                                            style = T.micro,
+                                            color = skin.sub
+                                        )
+                                    }
+                                    Icon(Lu.ChevronRight, contentDescription = null, tint = skin.accent, modifier = Modifier.size(15.dp))
+                                }
+                            }
+                        }
+                    } else if (bState.models.isEmpty()) {
+                        item("ext_client_nomodels") {
+                            WarmCard(onClick = { st.refreshBackendsProbe() }) {
+                                Txt(
+                                    value = if (zh) "暂未检测到模型列表，点此立即刷新或使用默认模型继续对话"
+                                    else "No model catalog cached yet. Tap to refresh or continue with default.",
+                                    style = T.micro,
+                                    color = skin.sub
+                                )
+                            }
+                        }
+                    } else {
+                        items(bState.models, key = { "ext_${activeTab.wireId}_${it.id}" }) { bm ->
+                            val curM = st.activeBackendModelForSession(sessionId).ifBlank { bState.selectedModelId }
+                            val selected = st.activeBackendForSession(sessionId) == activeTab && curM == bm.id
+                            WarmCard(
+                                accentBorder = selected,
+                                onClick = {
+                                    st.setSessionBackendAndModel(sessionId, activeTab, bm.id)
+                                    st.showToast(if (zh) "会话已切换为 ${activeTab.wireId} · ${bm.id}" else "Switched to ${activeTab.wireId} · ${bm.id}")
+                                    onDismiss()
+                                }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Txt(value = bm.displayName, style = T.bodyBold, color = if (selected) skin.ok else skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Txt(value = "${bm.id} · ${com.dra.app.harness.ModelCap.capPretty(bm.contextWindow)}", style = T.micro, color = skin.faint)
+                                    }
+                                    if (selected) {
+                                        Icon(Lu.Check, contentDescription = "Selected", tint = skin.ok, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
                 item("byok_group_hdr") {
                     Txt(
                         value = if (zh) "我的自备模型（个人 API）" else "My Personal Models (BYOK)",
@@ -829,6 +956,7 @@ private fun MobileModelEffortSheet(
                             WarmCard(
                                 accentBorder = selected,
                                 onClick = {
+                                    st.setSessionBackendAndModel(sessionId, com.dra.app.harness.OfficialBackendId.DRAWORK, "")
                                     st.selectByokModel(prov.id, mid)
                                     st.showToast(if (zh) "已切换个人模型：$dispName" else "Switched to $dispName")
                                 }
@@ -891,6 +1019,7 @@ private fun MobileModelEffortSheet(
                             }
                         }
                     }
+                }
                 }
             }
 

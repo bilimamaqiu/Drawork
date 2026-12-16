@@ -463,11 +463,12 @@ class PhoneControlEngine(internal val ctx: Context) {
                 "Phone Accessibility Service is not enabled yet. Ask the user to enable Drawork in Settings -> Permission Tier / Accessibility Settings."
             )
 
-        // 安全护栏同时校验真实焦点窗口与目标窗口，防止 pinnedTargetPkg 绕过安装器/系统设置拦截
-        PhoneControlGuard.checkAllowed(svc.foregroundPackageForGuard(), action)?.let { blockedMsg ->
+        // 全权模式下直通；否则同时校验真实焦点窗口与目标窗口，防止绕过安装器/系统设置拦截
+        val isFullAccess = SandboxPolicy.isCurrentThreadFullAccess()
+        PhoneControlGuard.checkAllowed(svc.foregroundPackageForGuard(), action, fullAccess = isFullAccess)?.let { blockedMsg ->
             return ToolOutput(false, "safety blocked", blockedMsg)
         }
-        PhoneControlGuard.checkAllowed(svc.activePackage(), action)?.let { blockedMsg ->
+        PhoneControlGuard.checkAllowed(svc.activePackage(), action, fullAccess = isFullAccess)?.let { blockedMsg ->
             return ToolOutput(false, "safety blocked", blockedMsg)
         }
 

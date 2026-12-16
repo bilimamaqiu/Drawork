@@ -2,13 +2,31 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `0.2.7` (`versionCode = 207`, `applicationId = com.dra.app.open`)
-- **Last Updated**: `2026-12-15`
-- **Maintained Release Window**: Latest **3** signed releases (`v0.2.7`, `v0.2.6`, `v0.2.5`)
+- **Current Version**: `0.3.0` (`versionCode = 300`, `applicationId = com.dra.app.open`)
+- **Last Updated**: `2026-12-16`
+- **Maintained Release Window**: Latest **3** signed releases (`v0.3.0`, `v0.2.7`, `v0.2.6`)
 
 ---
 
 ## 1. Completed Milestones
+
+### `v0.3.0` (2026-12-16) — Official Multi-Backend Clients, Zero-Block Full Access, Public Download Mirror & Phone-use v2
+- **Official Multi-Backend Agent Clients (`OfficialBackendEngine.kt`, `BackendsScreen.kt`, `ComposerBar.kt`, `AppStateBackendsExtensions.kt`)**:
+  - **OpenAI Codex CLI (`@openai/codex@0.178.0`)**: Unmodified official static `aarch64-linux-musl` binary deployed via Shizuku UID 2000 (`/data/local/tmp/drawork_backends/codex/bin/codex`), official web Device-Code OAuth (`codex login --device-auth`) or `OPENAI_API_KEY`, automatic account model discovery (`$CODEX_HOME/models_cache.json` + `/v1/models`), and `codex exec --json` streaming mapped to `ProcessStep` with matching sandbox tier.
+  - **DeepSeek Harness (`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`)**: Official DeepSeek DSH backend running directly inside Drawork's embedded Node.js 26 V8 (works with or without Shizuku; also supports Official Desktop DSH Host bridge), `DEEPSEEK_API_KEY` login, automatic account model & balance discovery (`/models`, `/user/balance`), and full 52-tool Drawork kernel orchestration.
+  - **Settings & Composer Hot-Switch**: Dedicated `Settings -> Official Multi-Backend Clients` management center, isolated `AndroidKeyStore` (`dra_backends_sec`) encryption, and instant `Drawork Kernel | Codex CLI | DSH` tabs inside `MobileModelEffortSheet` (plus `/codex` & `/dsh` slash commands) with automatic 6-turn cross-backend context bridging.
+- **Bug #1 — True Zero-Block Full Access (`SandboxPolicy.kt`, `EngineGitAndShell.kt`, `EngineRuntimes.kt`, `PhoneControlCatalog.kt`, `PhoneControlEngine.kt`, `AgentLoop.kt`)**:
+  - Fixed `/data/user/0/com.dra.app` false substring block on `/files/workshop` and `/files/workspaces`.
+  - Replaced blanket `FULL_ACCESS` intercepts with `isKeystoreTarget(...)` isolation (`shared_prefs`, `databases/`, `dra_byok`, `dra_auth_sec`, `dra_e2ee_pair`, `mcp_servers.json`), thread-local `withSandboxMode` propagation across Shell/Python/JS/`PhoneControlGuard`, and defaulted `freeRiskPromptEnabled = false`.
+- **Bug #2 — Public Discoverable Deliverables (`NodesWorkspaces.kt`, `EngineFs.kt`, `EngineNodeNpm.kt`, `AppStateWorkspaceAndBrowserExtensions.kt`)**:
+  - Enabled `/sdcard/`, `/storage/emulated/0/`, `/data/local/tmp/` resolution in `rootNode` under `FULL_ACCESS`.
+  - Added dual-write mirror (`mirrorBytesToPublicDownloads`, `mirrorNodeToPublicDownloads`, `MediaStore.Downloads` fallback for Android 10–17) writing deliverables automatically to `/sdcard/Download/Drawork/<workspace>/` and pointing `openFolderInSystem` directly there.
+- **Phone-use v2 Complete Closure (`PhoneUseVirtualDisplay.kt`, `PhoneUseProtocol.kt`, `PhoneUseEngine.kt`, `PhoneUseScreen.kt`, `PhoneUseV2Test.kt`)**:
+  - Shizuku `UserService` v2 with Binder `ParcelFileDescriptor` `TX_CAPTURE_DISPLAY` (`screencap -d`), `TX_DUMP_UI_XML` (`uiautomator dump`), and backend execution transactions (`TX_RUN_BACKEND`, `TX_STAGE_BACKEND_BIN`, `TX_READ_BACKEND_FILE`).
+  - Added 4-role `rigorous` trace pipeline (`Planner -> Safety -> Executor -> Auditor`), `AppCapabilityRegistry` (14 apps), `exportTraceAsSkillDraft`, and **30 benchmarks** (`30 / 30 PASS`).
+- **Verification**:
+  - Unit tests (`:app:testDebugUnitTest --offline`): **`86 / 86` passed, `0` failed, `0` skipped** across `11` suites (including `OfficialBackendsAndFullAccessTest` and `PhoneUseV2Test`).
+  - AndroidTest compile (`:app:compileDebugAndroidTestKotlin`) + local release build (`:app:assembleRelease`): **`BUILD SUCCESSFUL`** (`arm64-v8a`, `x86_64`, `universal`).
 
 ### `main` (Post-`v0.2.7` — Milestone 2: `Phone-use v2 P0`)
 - **Shizuku `UserService` + `VirtualDisplay` Engine (`PhoneUseVirtualDisplay.kt`, `VirtualScreenOverlay.kt`)**: Pure Kotlin `Binder` daemon running in `shell` UID via `dev.rikka.shizuku:api/provider:13.1.5` (with R8 keep rules), `DisplayManager` `720x1280` background virtual display lifecycle, `ImageReader` capture, 5-probe virtual self-check, and draggable floating Pause / Stop / Takeover (Handoff) preview overlay.
@@ -53,8 +71,8 @@
 
 ## 3. Release Verification Checklist (Mandatory Before Tagging)
 
-- [x] `scripts/verify-binaries.ps1` confirms `134 / 134` binaries.
-- [x] `:app:testDebugUnitTest` (`78 / 78` green across all 8 suites on both `zh-CN` & `en-US` locales), CI `:app:lintDebug`, `:app:assembleDebugAndroidTest`, and live `DraworkSmokeAndroidTest` (`3 / 3`) passed.
-- [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, and ALL `.md` files (`README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `ROADMAP.md`, `PROGRESS.md`) audited via `Select-String`.
-- [x] Signed APKs (`arm64-v8a` `64.9 MB` `sha256:d6ef6d34...`, `x86_64` `67.7 MB`, `universal` `153 MB`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`#8`, `v0.2.7`).
-- [x] Latest **3** releases retained both on GitHub Releases and in `releases/` (`v0.2.7`, `v0.2.6`, `v0.2.5`; `v0.2.4` pruned).
+- [x] `scripts/verify-binaries.ps1` / provenance check (`134 / 134` binaries).
+- [x] `:app:testDebugUnitTest --offline` (`86 / 86` green across all 11 suites including `OfficialBackendsAndFullAccessTest` and `PhoneUseV2Test` `30/30`), `:app:compileDebugAndroidTestKotlin`, and local `:app:assembleRelease` passed.
+- [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `SECURITY.md`, and `PROGRESS.md`.
+- [ ] Signed APKs (`arm64-v8a`, `x86_64`, `universal`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`v0.3.0`) and hardware-verified on `Xiaomi M2012K11AC` (`83d7db0d`).
+- [x] Latest **3** releases window configured (`v0.3.0`, `v0.2.7`, `v0.2.6`).

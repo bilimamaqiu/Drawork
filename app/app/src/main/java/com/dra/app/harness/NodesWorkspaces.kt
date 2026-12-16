@@ -1,11 +1,14 @@
 package com.dra.app.harness
 
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import java.io.File
 
 /**
@@ -407,19 +410,25 @@ class WorkspaceManager(private val ctx: Context) {
     private val turnChangesBySession = LinkedHashMap<String, LinkedHashMap<String, TrackedFileChange>>()
     private val scopedWs = ThreadLocal<String?>()
     private val scopedSession = ThreadLocal<String?>()
+    private val scopedFullAccess = ThreadLocal<Boolean?>()
 
-    fun <T> withScope(wsId: String?, sessionId: String? = null, block: () -> T): T {
+    fun <T> withScope(wsId: String?, sessionId: String? = null, fullAccess: Boolean? = null, block: () -> T): T {
         val prevWs = scopedWs.get()
         val prevSess = scopedSession.get()
+        val prevFull = scopedFullAccess.get()
         if (!wsId.isNullOrBlank()) scopedWs.set(wsId)
         if (!sessionId.isNullOrBlank()) scopedSession.set(sessionId)
+        if (fullAccess != null) scopedFullAccess.set(fullAccess)
         return try {
             block()
         } finally {
             scopedWs.set(prevWs)
             scopedSession.set(prevSess)
+            scopedFullAccess.set(prevFull)
         }
     }
+
+    fun isFullAccessScope(): Boolean = scopedFullAccess.get() == true || SandboxPolicy.isCurrentThreadFullAccess()
 
     fun currentSessionScope(): String = scopedSession.get()?.takeIf { it.isNotBlank() } ?: "main"
 
@@ -620,6 +629,24 @@ class WorkspaceManager(private val ctx: Context) {
     }
 
     fun rootNode(pathHint: String? = null): Pair<FsNode, String> {
+        val rawTrimmed = (pathHint ?: "").trim().replace('\\', '/')
+        if (isFullAccessScope()) {
+            val extRoot = runCatching { Environment.getExternalStorageDirectory() }.getOrNull() ?: File("/storage/emulated/0")
+            val mappedExt: Pair<File, String>? = when {
+                rawTrimmed == "/sdcard" || rawTrimmed.startsWith("/sdcard/") ->
+                    extRoot to rawTrimmed.removePrefix("/sdcard").trimStart('/')
+                rawTrimmed == "/storage/emulated/0" || rawTrimmed.startsWith("/storage/emulated/0/") ->
+                    extRoot to rawTrimmed.removePrefix("/storage/emulated/0").trimStart('/')
+                rawTrimmed == "/storage/self/primary" || rawTrimmed.startsWith("/storage/self/primary/") ->
+                    extRoot to rawTrimmed.removePrefix("/storage/self/primary").trimStart('/')
+                rawTrimmed == "/data/local/tmp" || rawTrimmed.startsWith("/data/local/tmp/") ->
+                    File("/data/local/tmp") to rawTrimmed.removePrefix("/data/local/tmp").trimStart('/')
+                else -> null
+            }
+            if (mappedExt != null) {
+                return FileNode(mappedExt.first, mappedExt.second, mappedExt.first.absolutePath) to mappedExt.second
+            }
+        }
         val p = HarnessCore.norm(pathHint ?: "")
         val allWs = listWorkspaces()
         val cur = activeInfo()
@@ -657,6 +684,147 @@ class WorkspaceManager(private val ctx: Context) {
     fun nodeFor(path: String): FsNode? {
         val (node, _) = rootNode(path)
         return node
+    }
+
+    /** Public Download sub-folder (`Download/Drawork/<ws>/`) visible in Mi File Manager & Google Files. */
+    fun publicWorkspaceFolderName(wsId: String = activeWorkspaceId()): String {
+        val info = infoForWorkspace(wsId)
+        val clean = HarnessCore.safeName(info.name, "workshop").replace(Regex("\\s+"), "_")
+        return clean.take(40).ifBlank { "workshop" }
+    }
+
+    fun publicRelativePathFor(pathOrRel: String, wsId: String = activeWorkspaceId()): String? {
+        val (_, rel) = rootNode(pathOrRel)
+        val clean = rel.trimStart('/')
+        if (clean.isBlank()) return null
+        val segs = clean.split('/')
+        if (segs.any { it.startsWith(".") || it in setOf("node_modules", "__pycache__", "build", "checkpoints") }) return null
+        return "Download/Drawork/${publicWorkspaceFolderName(wsId)}/$clean"
+    }
+
+    fun publicMirrorFile(pathOrRel: String, wsId: String = activeWorkspaceId()): File? {
+        val (_, rel) = rootNode(pathOrRel)
+        val clean = rel.trimStart('/')
+        if (clean.isBlank()) return null
+        val dl = runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) }.getOrNull()
+            ?: File("/storage/emulated/0/Download")
+        return HarnessCore.inside(File(dl, "Drawork/${publicWorkspaceFolderName(wsId)}"), clean)
+    }
+
+    fun resolvePublicMirrorFile(pathOrRel: String, wsId: String = activeWorkspaceId()): File? {
+        val f = publicMirrorFile(pathOrRel, wsId)
+        if (f != null && f.exists()) return f
+        val dl = runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) }.getOrNull()
+            ?: File("/storage/emulated/0/Download")
+        val folder = File(dl, "Drawork/${publicWorkspaceFolderName(wsId)}")
+        return if (folder.isDirectory) folder else dl.takeIf { it.isDirectory }
+    }
+
+    fun mirrorBytesToPublicDownloads(pathOrRel: String, bytes: ByteArray, wsId: String = activeWorkspaceId()): String? {
+        if (bytes.size > 50 * 1024 * 1024) return null
+        val publicRel = publicRelativePathFor(pathOrRel, wsId) ?: return null
+        val (_, rel) = rootNode(pathOrRel)
+        val cleanRel = rel.trimStart('/')
+        val wsFolder = publicWorkspaceFolderName(wsId)
+        val subDir = cleanRel.substringBeforeLast('/', "")
+        val fileName = cleanRel.substringAfterLast('/')
+        if (fileName.isBlank()) return null
+
+        // If target already IS in public external storage (e.g. /sdcard/Download/...), don't duplicate
+        val rawNorm = pathOrRel.trim().lowercase().replace('\\', '/')
+        if (rawNorm.startsWith("/sdcard/download/drawork") || rawNorm.startsWith("/storage/emulated/0/download/drawork")) {
+            return publicRel
+        }
+
+        // 1. Direct write when permitted (Android <= 9 or MANAGE_EXTERNAL_STORAGE)
+        val destFile = publicMirrorFile(pathOrRel, wsId)
+        if (destFile != null) {
+            val directOk = runCatching {
+                destFile.parentFile?.mkdirs()
+                destFile.writeBytes(bytes)
+                if (destFile.isFile) {
+                    runCatching {
+                        MediaScannerConnection.scanFile(ctx, arrayOf(destFile.absolutePath), null, null)
+                    }
+                    true
+                } else false
+            }.getOrDefault(false)
+            if (directOk) return publicRel
+        }
+
+        // 2. Android 10+ Scoped Storage MediaStore.Downloads (works with ZERO storage permissions!)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relCol = if (subDir.isBlank()) {
+                "${Environment.DIRECTORY_DOWNLOADS}/Drawork/$wsFolder/"
+            } else {
+                "${Environment.DIRECTORY_DOWNLOADS}/Drawork/$wsFolder/$subDir/"
+            }
+            val msOk = runCatching {
+                val resolver = ctx.contentResolver
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val sel = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?"
+                resolver.delete(collection, sel, arrayOf(relCol, fileName))
+                val cv = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relCol)
+                    put(MediaStore.MediaColumns.MIME_TYPE, guessMimeForPath(fileName))
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(collection, cv) ?: return@runCatching false
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+                true
+            }.getOrDefault(false)
+            if (msOk) return publicRel
+        }
+        return null
+    }
+
+    fun mirrorNodeToPublicDownloads(pathOrRel: String, node: FsNode, wsId: String = activeWorkspaceId()): String? {
+        if (!node.exists() || node.isDir()) return null
+        val bytes = node.bytes() ?: return null
+        return mirrorBytesToPublicDownloads(pathOrRel, bytes, wsId)
+    }
+
+    fun syncDeliverablesToPublicSince(sinceMs: Long, wsId: String = activeWorkspaceId()): List<String> {
+        val root = dirForWorkspace(wsId)
+        if (!root.isDirectory) return emptyList()
+        val rootAbs = root.absolutePath.lowercase().replace('\\', '/')
+        if (rootAbs.contains("/download/drawork")) return emptyList()
+        val synced = ArrayList<String>()
+        val skip = setOf(".git", ".drawork", "node_modules", "__pycache__", "build", "checkpoints")
+        fun walk(dir: File, prefix: String, depth: Int) {
+            if (depth > 5 || synced.size >= 24) return
+            val kids = dir.listFiles() ?: return
+            for (f in kids) {
+                if (synced.size >= 24) break
+                val nm = f.name
+                if (nm in skip || nm.startsWith(".")) continue
+                val rel = if (prefix.isEmpty()) nm else "$prefix/$nm"
+                if (f.isDirectory) {
+                    walk(f, rel, depth + 1)
+                } else if (f.isFile && f.lastModified() >= sinceMs - 1_500L && f.length() in 1L..(30 * 1024 * 1024L)) {
+                    val bytes = runCatching { f.readBytes() }.getOrNull() ?: continue
+                    mirrorBytesToPublicDownloads(rel, bytes, wsId)?.let { synced += it }
+                }
+            }
+        }
+        walk(root, "", 0)
+        return synced
+    }
+
+    private fun guessMimeForPath(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "txt", "md", "csv", "log", "json", "xml", "yaml", "yml", "py", "js", "ts", "kt", "java" -> "text/plain"
+        "html", "htm" -> "text/html"
+        "pdf" -> "application/pdf"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "mp4" -> "video/mp4"
+        else -> "application/octet-stream"
     }
 
     /** Record before/after state for Files/Diff/Accept/Revert UI. */

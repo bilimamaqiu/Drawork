@@ -67,6 +67,7 @@ sealed class Route {
     object Memory : Route()
     object Tier : Route()
     object PhoneUse : Route()
+    object Backends : Route()
     object Settings : Route()
     object About : Route()
     object Models : Route()
@@ -365,7 +366,7 @@ class AppState(context: Context) {
 
     // Local Harness live states
     var tier by mutableStateOf(AccessTier.normalize(uiPrefs.getString("tier", AccessTier.GUARDED)))
-    var freeRiskPromptEnabled by mutableStateOf(uiPrefs.getBoolean("free_risk_prompt_enabled", true))
+    var freeRiskPromptEnabled by mutableStateOf(uiPrefs.getBoolean("free_risk_prompt_enabled", false))
     var pendingPermRationale by mutableStateOf<PendingPermRationale?>(null)
     var workspaces by mutableStateOf(app.workspaces.listWorkspaces())
     var activeWorkspace by mutableStateOf(app.workspaces.activeInfo())
@@ -402,6 +403,10 @@ class AppState(context: Context) {
     var benchmarksBusy by mutableStateOf(false)
     var goalRevision by mutableIntStateOf(0)
     var phoneUseRevision by mutableIntStateOf(0)
+    var backendStates by mutableStateOf(app.backends.snapshotAll())
+    var backendProbe by mutableStateOf<BackendRuntimeProbe?>(null)
+    var backendBusyId by mutableStateOf<String?>(null)
+    var backendProgressText by mutableStateOf("")
     var phoneUseSelfCheckReport by mutableStateOf<VirtualSelfCheckReport?>(null)
     var phoneUseSelfCheckBusy by mutableStateOf(false)
     var phoneUseBenchReport by mutableStateOf<PhoneUseBenchReport?>(null)

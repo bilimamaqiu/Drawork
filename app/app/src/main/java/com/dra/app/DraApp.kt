@@ -21,6 +21,7 @@ import com.dra.app.harness.LlmGateway
 import com.dra.app.harness.McpManager
 import com.dra.app.harness.MemoryStore
 import com.dra.app.harness.OfflineAsrEngine
+import com.dra.app.harness.OfficialBackendEngine
 import com.dra.app.harness.PhoneControlEngine
 import com.dra.app.harness.PhoneUseConfigStore
 import com.dra.app.harness.PhoneUseEngine
@@ -56,6 +57,7 @@ class DraApp : Application() {
     lateinit var market: PluginMarket private set
     lateinit var byok: ByokStore private set
     lateinit var gateway: LlmGateway private set
+    lateinit var backends: OfficialBackendEngine private set
     lateinit var phoneControl: PhoneControlEngine private set
     lateinit var phoneUseConfig: PhoneUseConfigStore private set
     lateinit var phoneUseVirtualDisplay: PhoneUseVirtualDisplayEngine private set
@@ -128,6 +130,7 @@ class DraApp : Application() {
         market = PluginMarket(runtimes, skills, mcp)
         byok = ByokStore(this)
         gateway = LlmGateway()
+        backends = OfficialBackendEngine(this, workspaces, runtimes, phoneUseVirtualDisplay, gateway)
         harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts, skillSdk, budget, phoneUse)
         sessions = SessionStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })
