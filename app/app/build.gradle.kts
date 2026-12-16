@@ -13,7 +13,7 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.3.0"
+        versionName = "0.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionName!!.split('.').let { p ->
             p[0].toInt() * 10000 + (p.getOrNull(1) ?: "0").toInt() * 100 + (p.getOrNull(2) ?: "0").toInt()
@@ -21,13 +21,43 @@ android {
         resourceConfigurations += listOf("zh", "en")
     }
 
-    // 开源完整包：按架构拆分 APK（arm64-v8a / x86_64 / universal），每份保留完整 CPython 3.13 + Node.js v26 + JGit + Sherpa-ONNX
+    val abiArm64Only = project.hasProperty("abiArm64Only") ||
+        gradle.startParameter.taskNames.any { it.contains("Full", ignoreCase = true) }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("lite") {
+            dimension = "edition"
+            buildConfigField("boolean", "IS_FULL_EDITION", "false")
+            buildConfigField("String", "EDITION_NAME", "\"lite\"")
+            buildConfigField("String", "EDITION_BADGE_ZH", "\"Lite 轻量版\"")
+            buildConfigField("String", "EDITION_BADGE_EN", "\"Lite\"")
+        }
+        create("full") {
+            dimension = "edition"
+            buildConfigField("boolean", "IS_FULL_EDITION", "true")
+            buildConfigField("String", "EDITION_NAME", "\"full\"")
+            buildConfigField("String", "EDITION_BADGE_ZH", "\"Full 全内置版\"")
+            buildConfigField("String", "EDITION_BADGE_EN", "\"Full All-in-One\"")
+        }
+    }
+
+    sourceSets {
+        getByName("full").jniLibs.srcDirs("src/full/jniLibs")
+    }
+
+    // 开源双版拆分：Lite 输出 arm64-v8a / x86_64 / universal；Full 全内置版专注 arm64-v8a 真机包
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "x86_64")
-            isUniversalApk = true
+            if (abiArm64Only) {
+                include("arm64-v8a")
+                isUniversalApk = false
+            } else {
+                include("arm64-v8a", "x86_64")
+                isUniversalApk = true
+            }
         }
     }
 
@@ -70,7 +100,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     lint { checkReleaseBuilds = false; abortOnError = false }
     packaging {
         jniLibs {
@@ -128,7 +161,7 @@ jacoco {
 }
 
 tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoUnitTestReport") {
-    dependsOn("testDebugUnitTest")
+    dependsOn("testLiteDebugUnitTest")
     reports {
         xml.required.set(true)
         html.required.set(true)
@@ -140,14 +173,17 @@ tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoUnitTestRepo
         "**/Manifest*.*",
         "**/*Test*.*"
     )
-    val ktTree = fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+    val ktTree = fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/liteDebug")) {
         exclude(excludes)
     }
     sourceDirectories.setFrom(files("src/main/java"))
     classDirectories.setFrom(files(ktTree))
     executionData.setFrom(
         fileTree(layout.buildDirectory) {
-            include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec", "jacoco/testDebugUnitTest.exec")
+            include(
+                "outputs/unit_test_code_coverage/liteDebugUnitTest/testLiteDebugUnitTest.exec",
+                "jacoco/testLiteDebugUnitTest.exec"
+            )
         }
     )
 }

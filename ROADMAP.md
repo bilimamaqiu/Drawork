@@ -12,7 +12,7 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 | Persistent `KernelTaskStore`, `SandboxPolicy` & Skill SDK (`v0.2.5`) | **Done** | Pause/Resume/Cold-Boot Recovery, 3-Tier Sandbox, `.zip` Skill SDK |
 | Auto-Proxy, Token Telemetry, Bilingual Loops & Showcase (`v0.2.6`) | **Done** | System/Wi-Fi/VPN proxy cascade, EN 0-leak verification, `update.json` changelog fallback |
 | Verifiable Evidence, JaCoCo Coverage & Cost/Health Controls (`v0.2.7`) | **Done** | Budget caps & auto-pause, 4-probe health checkup, Project Space goals, `20 / 20` benchmarks, `docs/evidence/` |
-| Official Multi-Backend Clients (`Codex` + `DSH`), Zero-Block Full Access, `/sdcard/Download/Drawork/` Mirror & Phone-use v2 (`v0.3.0`) | **Done (`v0.3.0`)** | Official Codex CLI & DSH SDK/Host OAuth+Key auth & session hot-switch, strict keystore-only `FULL_ACCESS`, `MediaStore.Downloads` deliverable mirror, Shizuku `UserService` v2 `screencap`/`uiautomator` XML + 4-role rigorous pipeline + `30 / 30` benchmarks (`86 / 86` unit tests) |
+| Official Multi-Backend Clients (`Codex` + `DSH` + `agy` + `Claude`) & Dual `Lite`/`Full` Editions (`v0.3.1`) | **Done (`v0.3.1`)** | Redesigned `Me` profile with exposed 5-brand vector icons & inline BYOK keys, minimal Home, `Lite` (~68MB + DSH) vs `Full` (Codex+`agy`+Claude+DSH), built-in Wireless ADB, & 42-Intent Dual Phone-use |
 | Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–17 CI emulator UI runs |
 
 > **Per-Version Known Limitations**: See [docs/known-limitations/README.md](docs/known-limitations/README.md) (e.g., 64-bit `arm64-v8a` / `x86_64` requirement, OEM background kills requiring battery whitelist for multi-minute turns, shared VPN `api.github.com` rate-limits handled via `update.json`).
@@ -25,6 +25,11 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 - **First-Run Onboarding & Offline Demos**: Pre-filled December 2026 model presets (DeepSeek, OpenAI, Anthropic, Gemini, Kimi, GLM, Qwen, MiniMax, Grok, Ollama), 3 curated starter tasks, and lightweight keyless demo previews.
 - **On-Disk Voice Cache Management & Feedback Loop**: Settings displays real disk MB usage for SenseVoice ASR & MeloTTS with one-tap deletion; built-in sanitized GitHub Issues feedback launcher and diagnostic redaction.
 - **Modular Refactor & Dependency Governance**: Split `AppState.kt`, `Thread.kt`, `SettingsAndParity.kt`, and `HarnessUnitTest.kt` into focused modules (`< 800` lines each); removed `androidx.security:security-crypto` alpha in favor of native `AndroidKeyStore (AES-256-GCM)`.
+
+## Completed in `v0.3.1`
+- **Dual Edition APKs (`Lite` vs `Full All-in-One`)**: `Lite` (~68 MB with built-in CPython 3.13 + Node 26 + JGit + DeepSeek DSH `assets/node/dsh_minimal.zip`) alongside `Full` (`arm64-v8a`, staging official `Codex CLI`, `Antigravity agy`, and `Claude Code CLI` into `jniLibs` during CI).
+- **Redesigned `Me` Profile & Brand Logo Matrix**: Inline BYOK API key & model switching right on `Me`, zero-prose 5-brand official logo strip (`Drawork | Codex | DSH | agy | Claude`) opening compact action sheets, plus minimal opening Home welcome.
+- **Built-in Wireless ADB & Dual-Engine Phone-use**: Pure-Kotlin local ADB loopback + `NsdManager` discovery, removed the 0/5 onboarding lock, and added 42 zero-permission Android Intent / DeepLink actions + Stealth WebView.
 
 ## Completed in `v0.3.0`
 - **Official Multi-Backend Agent Clients (`Codex CLI` + `DeepSeek DSH`)**: Unmodified official `@openai/codex@0.178.0-linux-arm64` via Shizuku + `@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3` inside Node.js 26 V8 (and Desktop DSH Host bridge), Device-Code OAuth / official key login, auto-fetched account models & balance, and instant `Drawork Kernel | Codex CLI | DSH` session hot-switching.

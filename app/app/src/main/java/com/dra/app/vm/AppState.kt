@@ -405,6 +405,7 @@ class AppState(context: Context) {
     var phoneUseRevision by mutableIntStateOf(0)
     var backendStates by mutableStateOf(app.backends.snapshotAll())
     var backendProbe by mutableStateOf<BackendRuntimeProbe?>(null)
+    var wirelessAdbStatus by mutableStateOf(app.wirelessAdb.status())
     var backendBusyId by mutableStateOf<String?>(null)
     var backendProgressText by mutableStateOf("")
     var phoneUseSelfCheckReport by mutableStateOf<VirtualSelfCheckReport?>(null)

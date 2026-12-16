@@ -4,10 +4,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -44,159 +46,225 @@ fun ProfileScreen(
     val zh = LocalLang.current != "en"
     val localVer = remember { st.localVersionName() }
     var showTerms by remember { mutableStateOf(false) }
+    var activeBackendSheet by remember { mutableStateOf<com.dra.app.harness.OfficialBackendId?>(null) }
+    var quickPresetId by remember { mutableStateOf<String?>(null) }
+    var quickKeyText by remember { mutableStateOf("") }
+    var quickBusy by remember { mutableStateOf(false) }
+
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) st.updateUserAvatar(uri)
     }
+
+    LaunchedEffect(Unit) { st.refreshBackendsProbe() }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(skin.paper)
     ) {
+        val rightLabel = st.updateResult?.takeIf { it.hasUpdate }?.latestRelease?.tagName?.let {
+            if (zh) "新版 $it" else "New $it"
+        } ?: "v$localVer · ${if (st.isFullEdition()) "Full" else "Lite"}"
+
         TopBar(
             title = tr("tab_settings"),
             leftIcon = Lu.Menu,
             onLeft = { st.drawerOpen = true },
-            rightBadge = st.updateResult?.takeIf { it.hasUpdate }?.latestRelease?.tagName?.let {
-                if (zh) "新版本 $it" else "New $it"
-            } ?: "v$localVer",
+            rightBadge = rightLabel,
             onRight = { st.checkForAppUpdates(openDialog = true, manual = true) }
         )
 
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 18.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 1. Direct BYOK Multi-Model & API Key Card (no Settings detour!)
             item {
                 val hasByok = st.hasReadyByokProvider()
-                val provCount = st.byokProviders.size
-                val modelCount = st.byokProviders.sumOf { it.models.size }
-                WarmCard(accentBorder = hasByok, onClick = { st.navigate(Route.Models) }) {
+                val readyProviders = st.byokProviders.filter { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+                val modelCount = readyProviders.sumOf { it.models.size }
+                WarmCard(accentBorder = hasByok) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(modifier = Modifier.clickable { pickAvatar.launch("image/*") }) {
                             AgentAvatarView(
                                 mode = st.effectiveAvatarMode,
                                 customBitmap = st.avatarBitmap,
-                                size = 56.dp
+                                size = 48.dp
                             )
                         }
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Txt(
-                                    value = "Drawork",
-                                    style = T.h3,
-                                    color = skin.ink
+                                    value = if (hasByok) st.activeModelDisplayLabel() else (if (zh) "多模型与 API Key" else "Models & API Keys"),
+                                    style = T.bodyBold,
+                                    color = skin.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Pill(
-                                    text = "On-Device Agent · Apache-2.0",
+                                    text = st.localEditionLabel(),
                                     bg = skin.accentSoft,
                                     fg = skin.accent
                                 )
                             }
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(2.dp))
                             Txt(
                                 value = if (hasByok) {
-                                    if (zh) "当前模型：${st.activeModelDisplayLabel()}（$provCount 家 / $modelCount 模型）"
-                                    else "Active: ${st.activeModelDisplayLabel()} ($provCount providers)"
+                                    if (zh) "${readyProviders.size} 家提供商 · $modelCount 个模型可用" else "${readyProviders.size} providers · $modelCount models"
                                 } else {
-                                    if (zh) "点击配置或 JSON 导入你的个人 API Key" else "Tap to import your personal API key"
+                                    if (zh) "点下方厂商快配 Key，或导入 JSON" else "Tap a provider below or import JSON"
                                 },
-                                style = T.micro,
-                                color = if (hasByok) skin.sub else skin.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(Lu.ChevronRight, contentDescription = null, tint = skin.faint, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-
-            item {
-                val hasByok = st.hasReadyByokProvider()
-                val modelCount = st.byokProviders.sumOf { it.models.size }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        WarmCard(
-                            modifier = Modifier.weight(1f),
-                            onClick = { st.navigate(Route.Models) }
-                        ) {
-                            SoftIconBadge(
-                                Lu.Brain,
-                                tint = if (hasByok) skin.ok else skin.accent,
-                                bg = if (hasByok) skin.ok.copy(alpha = 0.14f) else skin.accentSoft
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Txt(value = if (zh) "模型与 API" else "Models & API", style = T.bodyBold, color = skin.ink, maxLines = 1)
-                            Txt(
-                                value = if (hasByok) (if (zh) "$modelCount 个自备模型" else "$modelCount BYOK models") else (if (zh) "点击导入 Key" else "Add API Key"),
                                 style = T.micro,
                                 color = if (hasByok) skin.ok else skin.sub,
                                 maxLines = 1
                             )
                         }
-                        WarmCard(
-                            modifier = Modifier.weight(1f),
-                            onClick = { st.navigate(Route.Workspaces) }
-                        ) {
-                            SoftIconBadge(Lu.FolderOpen, tint = skin.accent, bg = skin.accentSoft)
-                            Spacer(Modifier.height(10.dp))
-                            Txt(value = if (zh) "工作区目录" else "Workspaces", style = T.bodyBold, color = skin.ink, maxLines = 1)
-                            Txt(
-                                value = st.activeWorkspace.name,
-                                style = T.micro,
-                                color = skin.sub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Pill(
+                            text = if (zh) "全部模型 →" else "All →",
+                            bg = skin.btn,
+                            fg = skin.on
+                        ) { st.navigate(Route.Models) }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Direct inline quick-provider pills (add key / switch model straight from Profile)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "deepseek" to "DeepSeek",
+                            "openai" to "OpenAI",
+                            "anthropic" to "Claude",
+                            "gemini" to "Gemini",
+                            "ollama" to "Ollama"
+                        ).forEach { (pid, title) ->
+                            val ready = st.byokProviders.any { it.id == pid && (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+                            Pill(
+                                text = if (ready) "$title ✓" else "+ $title",
+                                bg = if (ready) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                                fg = if (ready) skin.ok else skin.ink2,
+                                border = if (ready) skin.ok.copy(0.3f) else skin.hair
+                            ) {
+                                quickPresetId = pid
+                                quickKeyText = ""
+                            }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        WarmCard(
-                            modifier = Modifier.weight(1f),
-                            onClick = { st.navigate(Route.Tier) }
+
+                    // Active BYOK model quick-switch chips directly visible on Profile
+                    if (readyProviders.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            val permReady = st.devicePerms.grantedCount == st.devicePerms.totalCount
-                            SoftIconBadge(
-                                Lu.ShieldCheck,
-                                tint = if (permReady) skin.ok else skin.accent,
-                                bg = if (permReady) skin.ok.copy(alpha = 0.14f) else skin.accentSoft
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Txt(value = tr("perm_tier"), style = T.bodyBold, color = skin.ink, maxLines = 1)
-                            Txt(
-                                value = "${st.devicePerms.grantedCount}/${st.devicePerms.totalCount} · " +
-                                    if (st.tier == AccessTier.FREE) (if (zh) "全权" else "Auto") else (if (zh) "守护" else "Guard"),
-                                style = T.micro,
-                                color = if (permReady) skin.ok else skin.sub,
-                                maxLines = 1
-                            )
-                        }
-                        WarmCard(
-                            modifier = Modifier.weight(1f),
-                            onClick = { st.navigate(Route.Diag) }
-                        ) {
-                            SoftIconBadge(Lu.Activity, tint = skin.accent, bg = skin.accentSoft)
-                            Spacer(Modifier.height(10.dp))
-                            Txt(value = if (zh) "完整环境自检" else "Diagnostics", style = T.bodyBold, color = skin.ink, maxLines = 1)
-                            Txt(
-                                value = android.os.Build.MODEL.orEmpty().ifBlank { "Android" },
-                                style = T.micro,
-                                color = skin.sub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            readyProviders.flatMap { p -> p.models.take(4).map { m -> p.id to m } }.take(10).forEach { (pid, mid) ->
+                                val isSel = st.activeProviderId == pid && st.activeModelId == mid &&
+                                    st.activeBackendForSession(st.currentSessionId) == com.dra.app.harness.OfficialBackendId.DRAWORK
+                                Pill(
+                                    text = mid,
+                                    bg = if (isSel) skin.accent else skin.card2,
+                                    fg = if (isSel) skin.on else skin.sub,
+                                    border = if (isSel) skin.accent else skin.hair
+                                ) {
+                                    st.setSessionBackendAndModel(st.currentSessionId, com.dra.app.harness.OfficialBackendId.DRAWORK, "")
+                                    st.selectByokModel(pid, mid)
+                                    st.showToast(if (zh) "已切换模型：$mid" else "Selected: $mid")
+                                }
+                            }
                         }
                     }
                 }
             }
 
+            // 2. Exposed Multi-Backend Brand Matrix (Zero verbose text, pure brand icons!)
+            item {
+                val adb = st.wirelessAdbStatus
+                WarmCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Txt(
+                            value = if (zh) "多后端（直连官方）" else "Official Backends",
+                            style = T.bodyBold,
+                            color = skin.ink,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val envTag = when {
+                            st.isFullEdition() -> if (zh) "Full 全内置" else "Full Built-in"
+                            adb.connected -> if (zh) "无线调试 ✓" else "ADB Ready"
+                            else -> if (zh) "DSH 内置 · 探测" else "DSH Built-in"
+                        }
+                        Pill(
+                            text = envTag,
+                            bg = if (adb.connected || st.isFullEdition()) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                            fg = if (adb.connected || st.isFullEdition()) skin.ok else skin.sub
+                        ) {
+                            st.probeWirelessAdbLoopback { res ->
+                                st.refreshBackendsProbe()
+                                st.showToast(
+                                    if (res.connected) (if (zh) "无线调试已连通 (${res.deviceBanner})" else "ADB connected")
+                                    else (if (zh) "已刷新后端状态" else "Backends refreshed")
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    BackendBrandStrip(st = st, onOpenBackend = { activeBackendSheet = it })
+                }
+            }
+
+            // 3. Compact Workspace & Full Access / Phone-use Quick Row
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WarmCard(
+                        modifier = Modifier.weight(1f),
+                        onClick = { st.navigate(Route.Workspaces) }
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SoftIconBadge(Lu.FolderOpen, tint = skin.accent, bg = skin.accentSoft)
+                            Column(Modifier.weight(1f)) {
+                                Txt(value = if (zh) "工作区" else "Workspace", style = T.capBold, color = skin.ink, maxLines = 1)
+                                Txt(value = st.activeWorkspace.name, style = T.micro, color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    WarmCard(
+                        modifier = Modifier.weight(1f),
+                        onClick = { st.navigate(Route.Tier) }
+                    ) {
+                        val isFree = st.tier == AccessTier.FREE
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SoftIconBadge(
+                                Lu.ShieldCheck,
+                                tint = if (isFree) skin.ok else skin.accent,
+                                bg = if (isFree) skin.ok.copy(alpha = 0.14f) else skin.accentSoft
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Txt(value = tr("perm_tier"), style = T.capBold, color = skin.ink, maxLines = 1)
+                                Txt(
+                                    value = if (isFree) (if (zh) "全权零拦截" else "Full Access") else (if (zh) "守护模式" else "Guarded"),
+                                    style = T.micro,
+                                    color = if (isFree) skin.ok else skin.sub,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Theme switcher
             item {
                 WarmCard {
                     Row(
@@ -230,32 +298,32 @@ fun ProfileScreen(
                 }
             }
 
+            // 5. Compact Utility Rows
             item {
                 GroupedCard {
                     GroupedRow(
-                        icon = Lu.Info,
-                        title = if (zh) "关于 Drawork" else "About Drawork",
-                        subtitle = if (zh) "v$localVer · 端侧 Agent 与本地内核 · arm64 + x86_64" else "v$localVer · On-Device Agent & Kernel",
-                        iconTint = skin.ink,
-                        iconBg = skin.card2
-                    ) { st.navigate(Route.About) }
+                        icon = Lu.Activity,
+                        title = if (zh) "环境自检 & 手机操控双擎" else "Diagnostics & Phone-use",
+                        subtitle = "${android.os.Build.MODEL.orEmpty()} · ${st.localEditionLabel()}",
+                        iconTint = skin.accent,
+                        iconBg = skin.accentSoft
+                    ) { st.navigate(Route.Diag) }
                     GroupDivider()
                     val upd = st.updateResult
                     GroupedRow(
                         icon = Lu.Download,
                         title = tr("check_update"),
                         subtitle = when {
-                            st.updateChecking -> if (zh) "正在连接 GitHub Releases 检测更新…" else "Checking GitHub Releases…"
-                            upd?.hasUpdate == true -> if (zh) "发现新版 ${upd.latestRelease?.tagName.orEmpty()} · 点击查看更新日志与下载" else "Update ${upd.latestRelease?.tagName.orEmpty()} available · View changelog"
-                            upd != null && upd.error.isBlank() -> if (zh) "当前已是最新 v$localVer · 点击查看发布日志" else "Up to date (v$localVer) · View release notes"
-                            else -> tr("check_update_desc")
+                            st.updateChecking -> if (zh) "正在连接 GitHub Releases…" else "Checking GitHub…"
+                            upd?.hasUpdate == true -> if (zh) "新版 ${upd.latestRelease?.tagName.orEmpty()} (含 Lite / Full 双包)" else "Update ${upd.latestRelease?.tagName.orEmpty()}"
+                            else -> if (zh) "v$localVer · ${st.localEditionLabel()} · Lite / Full 双包发布" else "v$localVer · ${st.localEditionLabel()}"
                         },
                         iconTint = if (upd?.hasUpdate == true) skin.ok else skin.accent,
                         iconBg = if (upd?.hasUpdate == true) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
                         trailing = {
                             if (upd?.hasUpdate == true) {
                                 Pill(
-                                    text = upd.latestRelease?.tagName ?: (if (zh) "更新" else "Update"),
+                                    text = upd.latestRelease?.tagName ?: "Update",
                                     bg = skin.ok.copy(alpha = 0.16f),
                                     fg = skin.ok
                                 )
@@ -264,23 +332,97 @@ fun ProfileScreen(
                     ) { st.checkForAppUpdates(openDialog = true, manual = true) }
                     GroupDivider()
                     GroupedRow(
-                        icon = Lu.Scale,
-                        title = tr("terms_privacy"),
-                        subtitle = tr("terms_privacy_desc"),
-                        iconTint = skin.accent,
-                        iconBg = skin.accentSoft
-                    ) { showTerms = true }
-                    GroupDivider()
-                    GroupedRow(
                         icon = Lu.Settings,
                         title = tr("settings"),
-                        subtitle = if (zh) "内核样式、离线语音、工作区权限、代理与灵动岛" else "Kernel style, offline voice, permissions, proxy & island",
+                        subtitle = if (zh) "语音引擎、代理端口、灵动岛与工作区" else "Voice, proxy, dynamic island & workspaces",
                         iconTint = skin.ink,
                         iconBg = skin.card2
                     ) { st.navigate(Route.Settings) }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Info,
+                        title = if (zh) "关于 & 开源协议" else "About & License",
+                        subtitle = "v$localVer · ${st.localEditionLabel()} · Apache-2.0",
+                        iconTint = skin.ink,
+                        iconBg = skin.card2
+                    ) { st.navigate(Route.About) }
                 }
             }
         }
+    }
+
+    activeBackendSheet?.let { bid ->
+        BackendActionSheet(st = st, backendId = bid) { activeBackendSheet = null }
+    }
+
+    quickPresetId?.let { pid ->
+        val scope = rememberCoroutineScope()
+        val (title, url, proto) = when (pid) {
+            "deepseek" -> Triple("DeepSeek", "https://api.deepseek.com/v1", "openai-completions")
+            "openai" -> Triple("OpenAI", "https://api.openai.com/v1", "openai-completions")
+            "anthropic" -> Triple("Anthropic Claude", "https://api.anthropic.com/v1", "anthropic-messages")
+            "gemini" -> Triple("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "openai-completions")
+            else -> Triple("Ollama (Local)", "http://127.0.0.1:11434/v1", "openai-completions")
+        }
+        AlertDialog(
+            onDismissRequest = { if (!quickBusy) quickPresetId = null },
+            containerColor = skin.card,
+            title = { Txt(value = if (zh) "快速接入 $title" else "Quick Setup $title", style = T.h3, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt(value = url, style = T.micro, color = skin.sub)
+                    if (pid != "ollama") {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = quickKeyText,
+                            onValueChange = { quickKeyText = it },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            label = { Txt(value = "API Key", style = T.micro, color = skin.sub) }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                SolidBtn(if (quickBusy) "..." else (if (zh) "拉取并启用" else "Save"), height = 36.dp, enabled = !quickBusy) {
+                    quickBusy = true
+                    scope.launch {
+                        val key = quickKeyText.trim()
+                        val probed = st.probeByokProviderModels(url, key, proto, pid).getOrNull().orEmpty()
+                        val modelIds = probed.map { it.id }.ifEmpty {
+                            when (pid) {
+                                "deepseek" -> listOf("deepseek-chat", "deepseek-reasoner")
+                                "openai" -> listOf("gpt-4.1", "gpt-5.4")
+                                "anthropic" -> listOf("claude-sonnet-4-6")
+                                "gemini" -> listOf("gemini-2.5-pro", "gemini-2.5-flash")
+                                else -> listOf("qwen2.5:7b")
+                            }
+                        }
+                        val prov = com.dra.app.harness.ByokProvider(
+                            id = pid,
+                            displayName = title,
+                            baseUrl = url,
+                            apiProtocol = proto,
+                            apiKey = key,
+                            models = modelIds,
+                            defaultContextWindow = 128_000,
+                            modelConfigs = emptyMap()
+                        )
+                        st.app.byok.upsertProvider(prov, keepExistingKeyIfBlank = true)
+                        st.byokProviders = st.app.byok.listProviders()
+                        st.selectByokModel(pid, modelIds.first())
+                        quickBusy = false
+                        quickPresetId = null
+                        st.showToast(if (zh) "$title 已就绪 (${modelIds.size} 模型)" else "$title ready (${modelIds.size})")
+                    }
+                }
+            },
+            dismissButton = {
+                OutlineBtn(if (zh) "详细编辑" else "Full Edit", height = 36.dp) {
+                    quickPresetId = null
+                    st.navigate(Route.Models)
+                }
+            }
+        )
     }
 
     if (showTerms) {

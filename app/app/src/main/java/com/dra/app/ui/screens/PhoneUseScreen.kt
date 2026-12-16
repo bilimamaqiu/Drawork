@@ -71,18 +71,18 @@ fun PhoneUseScreen(st: AppState) {
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Master Opt-In Toggle + Effective Mode
+            // Master Dual-Engine Hub (Intent Hub + Stealth Web + Optional VirtualDisplay)
             WarmCard(accentBorder = isEnabled) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Txt(
-                            value = if (zh) "Phone-use 观察-动作闭环" else "Phone-use Observation-Action Engine",
+                            value = if (zh) "Drawork 双擎手机操控" else "Drawork Dual-Engine Phone Control",
                             style = T.bodyBold,
                             color = skin.ink
                         )
                         Txt(
-                            value = if (zh) "默认关闭。需本人手动开通，金融/支付/验证码/发送/删除永远停下等待确认。"
-                            else "Off by default. Payment, messaging, deletions, CAPTCHAs & login forms always pause for manual confirmation.",
+                            value = if (zh) "内置 ${IntentActionHub.CATALOG.size} 项零权限 Intent 直达 + 隐形 Web 小窗；配对无线调试即可自动升级后台虚拟屏。"
+                            else "${IntentActionHub.CATALOG.size} zero-permission Intents + Stealth Web built in; Wireless ADB upgrades to background VirtualDisplay.",
                             style = T.micro,
                             color = skin.sub
                         )
@@ -91,7 +91,7 @@ fun PhoneUseScreen(st: AppState) {
                         checked = isEnabled,
                         onCheckedChange = { on ->
                             val target = if (!on) PhoneUseTier.TIER_0_DISABLED
-                            else if (shizukuAlive && shizukuPerm) PhoneUseTier.TIER_2_VIRTUAL_DISPLAY
+                            else if ((shizukuAlive && shizukuPerm) || st.wirelessAdbStatus.connected) PhoneUseTier.TIER_2_VIRTUAL_DISPLAY
                             else PhoneUseTier.TIER_1_FOREGROUND_ASSIST
                             st.setPhoneUseEnabledAndTier(on, target)
                         }
@@ -115,106 +115,69 @@ fun PhoneUseScreen(st: AppState) {
                         ) { st.setPhoneUseEnabledAndTier(true, tierOpt) }
                     }
                 }
-                if (isEnabled && configuredTier.level >= 2 && effectiveTier == PhoneUseTier.TIER_1_FOREGROUND_ASSIST) {
-                    Spacer(Modifier.height(8.dp))
-                    QuoteCard {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val adbReady = st.wirelessAdbStatus.connected || (shizukuAlive && shizukuPerm)
+                    Txt(
+                        value = if (st.wirelessAdbStatus.connected) (if (zh) "内置无线调试 ✓ (${st.wirelessAdbStatus.deviceBanner})" else "Wireless ADB ✓")
+                        else if (shizukuAlive && shizukuPerm) "Shizuku ✓"
+                        else (if (zh) "当前零权限模式（Web + ${IntentActionHub.CATALOG.size} Intent 立即可用）" else "Zero-Perm Mode Ready"),
+                        style = T.micro,
+                        color = if (adbReady) skin.ok else skin.sub,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Pill(
+                        text = if (zh) "无线调试检测" else "Probe ADB",
+                        bg = skin.accentSoft,
+                        fg = skin.accent
+                    ) { st.probeWirelessAdbLoopback() }
+                    Pill(
+                        text = if (zh) "5 项自检" else "Self-Check",
+                        bg = skin.card2,
+                        fg = skin.ink
+                    ) { st.runPhoneUseSelfCheck() }
+                }
+                st.phoneUseSelfCheckReport?.let { rep ->
+                    Spacer(Modifier.height(6.dp))
+                    rep.items.forEach { item ->
                         Txt(
-                            value = if (zh) "当前降级为「档位 1 · 前台辅助（非虚拟屏）」：未检测到运行中并已授权的 Shizuku，无法后台独立运行虚拟屏。"
-                            else "Degraded to 'Foreground Assist (Non-Virtual)': active Shizuku authorization is missing, so background virtual display is unavailable.",
+                            value = "${if (item.passed) "✓" else "✗"} ${if (zh) item.titleZh else item.titleEn} — ${item.detail}",
                             style = T.micro,
-                            color = skin.warn
+                            color = if (item.passed) skin.ok else skin.sub
                         )
                     }
                 }
             }
 
-            // 5-Step Onboarding Wizard
+            // Quick Intent Hub Demo Strip (zero-permission real shortcuts)
             WarmCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Txt(
-                        value = if (zh) "五步安全开通向导 (${wizardDone.size}/5)" else "5-Step Safe Onboarding (${wizardDone.size}/5)",
-                        style = T.bodyBold,
-                        color = skin.ink,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Pill(
-                        text = if (wizardDone.size == 5) (if (zh) "已就绪" else "Complete") else "${wizardDone.size}/5",
-                        bg = if (wizardDone.size == 5) skin.ok.copy(0.14f) else skin.accentSoft,
-                        fg = if (wizardDone.size == 5) skin.ok else skin.accent
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-
-                // Step 1: Explain
-                WizardStepRow(
-                    stepNum = 1,
-                    done = 1 in wizardDone,
-                    title = if (zh) "1. 边界说明（数据不出手机）" else "1. Data & Safety Boundaries",
-                    detail = if (zh) "截图与控件树仅保存在本地 trace/ 与您自备 BYOK 视觉模型会话中；绝不绕过验证码、风控或密码窗。"
-                    else "Screenshots stay local under trace/ and go only to your BYOK model; never bypasses CAPTCHA, login, or payment screens.",
-                    actionLabel = if (1 in wizardDone) (if (zh) "已确认" else "Ack ✓") else (if (zh) "我已了解" else "Acknowledge")
-                ) { st.markPhoneUseWizardStep(1, true) }
-
-                // Step 2: Shizuku Debugging Authorization
-                WizardStepRow(
-                    stepNum = 2,
-                    done = shizukuAlive && shizukuPerm,
-                    title = if (zh) "2. 调试授权（Shizuku 免 Root）" else "2. Debugging Auth (Shizuku No-Root)",
-                    detail = when {
-                        shizukuAlive && shizukuPerm -> if (zh) "Shizuku 已运行且授权生效，可创建后台虚拟屏。" else "Shizuku service running & authorized for background VirtualDisplay."
-                        shizukuAlive -> if (zh) "检测到 Shizuku 服务运行中，点击下方授权 Drawork。" else "Shizuku service running; tap to grant Drawork permission."
-                        else -> if (zh) "未检测到 Shizuku（Android 11–17 请在「开发者选项 -> 无线调试」启动 Shizuku）；无 Shizuku 时仅可使用 Tier 1 前台辅助。"
-                        else "Shizuku not running (pair via Wireless Debugging on Android 11-17). Tier 1 Foreground Assist remains usable without it."
-                    },
-                    actionLabel = if (shizukuAlive && shizukuPerm) (if (zh) "已授权✓" else "Granted ✓")
-                    else if (shizukuAlive) (if (zh) "请求授权" else "Authorize")
-                    else (if (zh) "重试检测" else "Re-check")
-                ) { st.requestPhoneUseShizukuAuth() }
-
-                // Step 3: 5-Probe Self-Check
-                WizardStepRow(
-                    stepNum = 3,
-                    done = st.phoneUseSelfCheckReport?.allPassed == true || 3 in wizardDone,
-                    title = if (zh) "3. 五项能力自检（虚拟屏/截图/树/注入）" else "3. 5-Probe VirtualDisplay Self-Check",
-                    detail = st.phoneUseSelfCheckReport?.let { rep ->
-                        if (zh) "上次结果：${rep.passedCount}/${rep.items.size} 通过"
-                        else "Last check: ${rep.passedCount}/${rep.items.size} passed"
-                    } ?: (if (zh) "校验绑定状态、DisplayManager 虚拟屏、帧缓冲抓取、界面读数与输入注入" else "Verify Shizuku binder, DisplayManager virtual screen, capture & input"),
-                    actionLabel = if (st.phoneUseSelfCheckBusy) (if (zh) "检测中…" else "Running…") else (if (zh) "运行自检" else "Self-Check")
-                ) { st.runPhoneUseSelfCheck() }
-
-                st.phoneUseSelfCheckReport?.let { rep ->
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        rep.items.forEach { item ->
-                            Txt(
-                                value = "${if (item.passed) "✓" else "✗"} ${if (zh) item.titleZh else item.titleEn} — ${item.detail}",
-                                style = T.micro,
-                                color = if (item.passed) skin.ok else skin.sub
-                            )
+                Txt(
+                    value = if (zh) "零权限 Intent / DeepLink 直达 (${IntentActionHub.CATALOG.size} 项)" else "Intent / DeepLink Hub (${IntentActionHub.CATALOG.size})",
+                    style = T.capBold,
+                    color = skin.ink
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "downloads_folder" to (if (zh) "打开 Download/Drawork" else "Open Downloads"),
+                        "wireless_debug" to (if (zh) "无线调试设置" else "Wireless Debug"),
+                        "wechat_scan" to (if (zh) "微信扫一扫" else "WeChat Scan"),
+                        "alipay_scan" to (if (zh) "支付宝扫码" else "Alipay Scan"),
+                        "bilibili_search" to (if (zh) "B站搜教程" else "Bilibili")
+                    ).forEach { (actId, lbl) ->
+                        Pill(text = lbl, bg = skin.card2, fg = skin.ink2) {
+                            val (ok, msg) = IntentActionHub.dispatch(st.app, actId, if (actId == "bilibili_search") "Drawork" else "")
+                            st.showToast(if (ok) msg else (if (zh) "未安装目标应用或系统限制：$msg" else msg))
                         }
                     }
                 }
-
-                // Step 4: Dry Run
-                WizardStepRow(
-                    stepNum = 4,
-                    done = 4 in wizardDone,
-                    title = if (zh) "4. 无风险试跑" else "4. Risk-Free Dry Run",
-                    detail = if (zh) "执行只读规则检查与协议校验试跑，不触动敏感应用。" else "Runs read-only protocol & safety checks without touching sensitive apps.",
-                    actionLabel = if (zh) "一键试跑" else "Dry Run"
-                ) { st.runPhoneUseDryRun() }
-
-                // Step 5: Policy & Routing
-                WizardStepRow(
-                    stepNum = 5,
-                    done = 5 in wizardDone,
-                    title = if (zh) "5. 定位模型与每应用策略" else "5. Model Routing & Per-App Policies",
-                    detail = if (zh) "在下方选择定位路由并保存每应用自动化边界。" else "Choose your BYOK locator routing & per-app policy below.",
-                    actionLabel = if (zh) "标记完成" else "Mark Done"
-                ) { st.markPhoneUseWizardStep(5, true) }
             }
 
             // Virtual Preview Controls + Pause/Stop/Handoff

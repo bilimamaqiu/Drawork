@@ -729,6 +729,8 @@ private fun MobileModelEffortSheet(
     var activeTab by remember(sessionId) { mutableStateOf(st.activeBackendForSession(sessionId)) }
     val codexSt = st.backendStates[com.dra.app.harness.OfficialBackendId.CODEX]
     val dshSt = st.backendStates[com.dra.app.harness.OfficialBackendId.DSH]
+    val agySt = st.backendStates[com.dra.app.harness.OfficialBackendId.ANTIGRAVITY]
+    val claudeSt = st.backendStates[com.dra.app.harness.OfficialBackendId.CLAUDE_CODE]
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -781,16 +783,16 @@ private fun MobileModelEffortSheet(
                     ) { onOpenMulti() }
                 }
                 Pill(
-                    text = if (zh) "官方客户端 →" else "Backends →",
+                    text = if (zh) "个人 · 后端 →" else "Me · Backends →",
                     bg = skin.accentSoft,
                     fg = skin.accent
                 ) {
                     onDismiss()
-                    st.navigate(Route.Backends)
+                    st.navigate(Route.Home(3))
                 }
             }
 
-            // Client switcher tabs: Drawork Kernel | Official Codex | Official DSH
+            // Client switcher tabs: Drawork | Codex | DSH | agy | Claude
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -803,13 +805,23 @@ private fun MobileModelEffortSheet(
                     ),
                     Triple(
                         com.dra.app.harness.OfficialBackendId.CODEX,
-                        "Codex CLI",
+                        "Codex",
                         codexSt?.signedIn == true
                     ),
                     Triple(
                         com.dra.app.harness.OfficialBackendId.DSH,
                         "DSH",
                         dshSt?.signedIn == true
+                    ),
+                    Triple(
+                        com.dra.app.harness.OfficialBackendId.ANTIGRAVITY,
+                        "agy",
+                        agySt?.signedIn == true
+                    ),
+                    Triple(
+                        com.dra.app.harness.OfficialBackendId.CLAUDE_CODE,
+                        "Claude",
+                        claudeSt?.signedIn == true
                     )
                 )
                 tabs.forEach { (bid, label, ready) ->
@@ -858,12 +870,12 @@ private fun MobileModelEffortSheet(
                         item("ext_client_signin") {
                             WarmCard(onClick = {
                                 onDismiss()
-                                st.navigate(Route.Backends)
+                                st.navigate(Route.Home(3))
                             }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Txt(
-                                            value = if (zh) "前往设置登录 ${activeTab.titleZh}" else "Sign in to ${activeTab.titleEn}",
+                                            value = if (zh) "前往「个人」登录 ${activeTab.titleZh}" else "Open Me tab to sign in ${activeTab.titleEn}",
                                             style = T.capBold,
                                             color = skin.accent
                                         )

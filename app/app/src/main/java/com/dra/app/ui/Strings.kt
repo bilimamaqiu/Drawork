@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 object L {
     private val ZH = mapOf(
         "app_name" to "Drawork",
-        "version" to "v0.3.0",
+        "version" to "v0.3.1",
         "tab_sessions" to "会话",
         "tab_tasks" to "面板",
         "tab_caps" to "能力",
@@ -280,7 +280,7 @@ object L {
 
     private val EN = mapOf(
         "app_name" to "Drawork",
-        "version" to "v0.3.0",
+        "version" to "v0.3.1",
         "tab_sessions" to "Sessions",
         "tab_tasks" to "Panel",
         "tab_caps" to "Caps",

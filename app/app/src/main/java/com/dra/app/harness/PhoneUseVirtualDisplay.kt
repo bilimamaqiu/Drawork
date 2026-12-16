@@ -337,7 +337,10 @@ data class VirtualSelfCheckReport(
 /**
  * Shizuku + DisplayManager VirtualDisplay lifecycle engine for Tier 2 background Phone-use.
  */
-class PhoneUseVirtualDisplayEngine(private val ctx: Context) {
+class PhoneUseVirtualDisplayEngine(
+    private val ctx: Context,
+    private val wirelessAdb: WirelessAdbEngine? = null
+) {
 
     @Volatile
     private var serviceBinder: IBinder? = null
@@ -451,7 +454,12 @@ class PhoneUseVirtualDisplayEngine(private val ctx: Context) {
 
     fun execShell(cmd: String): Pair<Boolean, String> {
         if (!ensureBound()) {
-            return false to "Shizuku daemon not bound or permission denied"
+            val w = wirelessAdb
+            if (w != null && w.isConnected() && PhoneUseUserService.isCommandSafe(cmd)) {
+                val (rc, out) = w.runShell(cmd, timeoutMs = 10_000)
+                return (rc == 0) to out
+            }
+            return false to "Shizuku / Built-in Wireless ADB not connected yet"
         }
         val b = serviceBinder ?: return false to "Shizuku binder missing"
         val data = Parcel.obtain()

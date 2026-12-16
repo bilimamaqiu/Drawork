@@ -38,6 +38,7 @@ import com.dra.app.harness.VideoFrameEngine
 import com.dra.app.harness.VoiceAudioPlayer
 import com.dra.app.harness.VoiceMessageStorage
 import com.dra.app.harness.VoiceTtsEngine
+import com.dra.app.harness.WirelessAdbEngine
 import com.dra.app.harness.WorkspaceArtifactEngine
 import com.dra.app.harness.WorkspaceManager
 
@@ -58,6 +59,7 @@ class DraApp : Application() {
     lateinit var byok: ByokStore private set
     lateinit var gateway: LlmGateway private set
     lateinit var backends: OfficialBackendEngine private set
+    lateinit var wirelessAdb: WirelessAdbEngine private set
     lateinit var phoneControl: PhoneControlEngine private set
     lateinit var phoneUseConfig: PhoneUseConfigStore private set
     lateinit var phoneUseVirtualDisplay: PhoneUseVirtualDisplayEngine private set
@@ -123,14 +125,15 @@ class DraApp : Application() {
         skills = SkillStore(this)
         skillSdk = SkillSdkEngine(this)
         phoneControl = PhoneControlEngine(this)
+        wirelessAdb = WirelessAdbEngine(this).also { it.startDiscovery() }
         phoneUseConfig = PhoneUseConfigStore(this)
-        phoneUseVirtualDisplay = PhoneUseVirtualDisplayEngine(this)
+        phoneUseVirtualDisplay = PhoneUseVirtualDisplayEngine(this, wirelessAdb)
         phoneUse = PhoneUseEngine(this, phoneUseConfig, phoneUseVirtualDisplay, phoneControl)
         mcp = McpManager(this, workspaces, phoneControl)
         market = PluginMarket(runtimes, skills, mcp)
         byok = ByokStore(this)
         gateway = LlmGateway()
-        backends = OfficialBackendEngine(this, workspaces, runtimes, phoneUseVirtualDisplay, gateway)
+        backends = OfficialBackendEngine(this, workspaces, runtimes, phoneUseVirtualDisplay, gateway, wirelessAdb)
         harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts, skillSdk, budget, phoneUse)
         sessions = SessionStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })

@@ -143,7 +143,17 @@ fun AppState.localVersionName(): String =
     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
         .getOrNull()
         .orEmpty()
-        .ifBlank { "0.3.0" }
+        .ifBlank { "0.3.1" }
+
+fun AppState.isFullEdition(): Boolean = runCatching {
+    com.dra.app.BuildConfig.IS_FULL_EDITION
+}.getOrDefault(false)
+
+fun AppState.localEditionLabel(): String = if (isFullEdition()) {
+    if (isZh()) "Full 全内置版" else "Full All-in-One"
+} else {
+    if (isZh()) "Lite 轻量版" else "Lite"
+}
 
 // ── Sessions ──────────────────────────────────────────────────────────────
 fun AppState.currentSession(): SessionEntry =

@@ -47,6 +47,28 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v0.3.1",
+            version = "0.3.1",
+            name = "Drawork v0.3.1",
+            publishedAt = "2026-12-16",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.3.1",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - Dual Edition APK Releases (`Lite` vs `Full All-in-One`): `Drawork-0.3.1-lite-arm64-stable.apk` (~68 MB, built-in CPython 3.13 + Node 26 + JGit + DeepSeek DSH + Dual Phone-use, fetches Codex/agy/Claude online on tap) alongside `Drawork-0.3.1-full-arm64-stable.apk` (All-in-One bundle packing official `OpenAI Codex CLI` + `Antigravity (agy android_arm64)` + `Claude Code CLI` + `DeepSeek DSH`).
+                - Redesigned Profile (`Me`) Tab & Brand Logo Matrix (`ProfileAndAboutScreens.kt`, `BackendBrandLogos.kt`, `BackendsScreen.kt`): Direct BYOK API Key quick setup & model switcher straight on `Me` without Settings detours, zero-prose 5-brand official logo matrix (`Drawork | Codex | DSH | agy | Claude`) with compact action sheets, and minimal breathing-room opening Home (`ThreadUsageAndDialogs.kt`).
+                - Full `Antigravity (agy 1.5.32)` + `Claude Code` + Bundled `DSH`: Native Android ARM64 `agy` (`--no-browser`, `--output-format stream-json`, `models`, `usage`), `claude-code-linux-arm64-musl`, auto-unpacked `assets/node/dsh_minimal.zip` (3.26 MB), and universal Desktop Companion Bridge.
+                - Built-in Wireless ADB & Dual-Engine Phone-use (`WirelessAdbEngine.kt`, `IntentActionHub`, `PhoneUseScreen.kt`): Removed the 0/5 onboarding lock; 42 zero-permission Intents/DeepLinks + Stealth WebView ready immediately, plus built-in local ADB loopback / `nativeLibraryDir` runner.
+
+                ### 中文更新日志
+                - 双版本安装包重磅发布（**重点标注 `Lite 轻量版` vs `Full 全内置版`**）：同时提供 `Drawork-0.3.1-lite-arm64-stable.apk`（约 68 MB，内置 Python 3.13 / Node 26 / JGit / **DeepSeek DSH** / 双擎 Phone-use，按需拉取原生 CLI）与 `Drawork-0.3.1-full-arm64-stable.apk`（**Full 全内置版**，APK 直接内嵌官方 **Codex CLI + Antigravity (`agy`) + Claude Code CLI + DSH**）。
+                - 「个人」主页大改与多后端品牌图标裸露直达（`ProfileAndAboutScreens.kt`、`BackendBrandLogos.kt`、`BackendsScreen.kt`）：多模型、快速填 Key 与模型切换直接放在「个人」首屏；5 大后端统一绘制官方矢量品牌图标（`Drawork / Codex / DSH / agy / Claude`），去除冗长文字介绍，点图标即弹轻量登录与模型切换窗；同步极简化开屏会话首页。
+                - 补全 `Antigravity (agy android_arm64)` 与 `Claude Code CLI` + 内置 `DSH`：接入原生 `agy 1.5.32`（官方 Google 授权 + `stream-json`）、`claude-code`、`assets/node/dsh_minimal.zip` 开箱即跑，并全系支持直连电脑端官方软件桥。
+                - 免外装 Shizuku 本机无线调试 + 双擎 Phone-use：取消 0/5 向导锁定，开箱零权限直用 42 项系统/应用 Intent 直达与隐形 Web 视觉小窗，连接本机无线调试自动解锁后台虚拟屏。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.3.0",
             version = "0.3.0",
             name = "Drawork v0.3.0",
@@ -340,15 +362,23 @@ object AppUpdateEngine {
         val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
         if (apks.isEmpty()) return null
         val lowAbi = abi.lowercase()
+        val preferFull = runCatching { com.dra.app.BuildConfig.IS_FULL_EDITION }.getOrDefault(false)
         return when {
             lowAbi.contains("x86_64") || lowAbi.contains("amd64") ->
                 apks.firstOrNull { it.name.contains("x86_64", ignoreCase = true) }
                     ?: apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }
                     ?: apks.first()
-            lowAbi.contains("arm64") || lowAbi.contains("aarch64") ->
-                apks.firstOrNull { it.name.contains("arm64", ignoreCase = true) }
+            lowAbi.contains("arm64") || lowAbi.contains("aarch64") -> {
+                val edMatch = if (preferFull) {
+                    apks.firstOrNull { it.name.contains("full", true) && it.name.contains("arm64", true) }
+                } else {
+                    apks.firstOrNull { it.name.contains("lite", true) && it.name.contains("arm64", true) }
+                }
+                edMatch
+                    ?: apks.firstOrNull { it.name.contains("arm64", ignoreCase = true) }
                     ?: apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }
                     ?: apks.first()
+            }
             else ->
                 apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }
                     ?: apks.firstOrNull { it.name.contains("arm64", ignoreCase = true) }

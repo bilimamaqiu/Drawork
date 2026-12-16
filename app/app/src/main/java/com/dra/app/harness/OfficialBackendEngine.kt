@@ -24,11 +24,11 @@ enum class OfficialBackendId(
     val titleEn: String,
     val implemented: Boolean
 ) {
-    DRAWORK("drawork", "Drawork 原生核", "Drawork Kernel", true),
-    CODEX("codex", "OpenAI Codex CLI", "OpenAI Codex CLI", true),
-    DSH("dsh", "DeepSeek Harness (DSH)", "DeepSeek Harness (DSH)", true),
-    CLAUDE_CODE("claude", "Claude Code CLI", "Claude Code CLI", false),
-    GEMINI_CLI("gemini", "Gemini CLI", "Gemini CLI", false);
+    DRAWORK("drawork", "Drawork 原生核", "Drawork", true),
+    CODEX("codex", "Codex CLI", "Codex", true),
+    DSH("dsh", "DeepSeek DSH", "DeepSeek DSH", true),
+    ANTIGRAVITY("agy", "Antigravity (agy)", "Antigravity", true),
+    CLAUDE_CODE("claude", "Claude Code", "Claude Code", true);
 
     companion object {
         fun fromWireId(raw: String?): OfficialBackendId {
@@ -51,6 +51,7 @@ data class BackendClientState(
     val installed: Boolean = false,
     val version: String = "",
     val binOrPkgPath: String = "",
+    val packagedBuiltin: Boolean = false,
     val authMode: String = "none", // "none" | "account" | "api_key" | "desktop_host"
     val signedIn: Boolean = false,
     val accountLabel: String = "",
@@ -73,7 +74,11 @@ data class BackendRuntimeProbe(
     val shizukuPerm: Boolean,
     val codexBinPath: String,
     val dshPkgInstalled: Boolean,
-    val proxyLabel: String
+    val proxyLabel: String,
+    val wirelessAdbReady: Boolean = false,
+    val agyBinPath: String = "",
+    val claudeBinPath: String = "",
+    val editionTag: String = "lite"
 )
 
 data class BackendTurnResult(
@@ -99,21 +104,24 @@ class OfficialBackendEngine internal constructor(
     private val ws: WorkspaceManager,
     private val runtimes: EngineRuntimes?,
     private val virtualDisplay: PhoneUseVirtualDisplayEngine?,
-    private val gateway: LlmGateway
+    private val gateway: LlmGateway,
+    private val wirelessAdb: WirelessAdbEngine? = null
 ) {
     constructor(
         ctx: Context,
         ws: WorkspaceManager,
         runtimes: EngineRuntimes,
         virtualDisplay: PhoneUseVirtualDisplayEngine,
-        gateway: LlmGateway
+        gateway: LlmGateway,
+        wirelessAdb: WirelessAdbEngine? = null
     ) : this(
         ctx = ctx,
         stateFile = File(ctx.filesDir, "backends_state.json"),
         ws = ws,
         runtimes = runtimes,
         virtualDisplay = virtualDisplay,
-        gateway = gateway
+        gateway = gateway,
+        wirelessAdb = wirelessAdb
     )
 
     private val lock = Any()
@@ -131,6 +139,13 @@ class OfficialBackendEngine internal constructor(
         const val CODEX_BIN_REL = "codex/bin/codex"
         const val DSH_NPM_PKG = "@deepseek-ai/dsh-sdk-minimal"
         const val DSH_NPM_VER = "0.3.0-rc.3"
+        const val DSH_BUNDLE_ASSET = "node/dsh_minimal.zip"
+        const val AGY_MANIFEST_URL = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json"
+        const val AGY_HOME_REL = "agy_home"
+        const val AGY_BIN_REL = "agy/bin/agy"
+        const val CLAUDE_NPM_PKG_ARM64 = "@anthropic-ai/claude-code-linux-arm64-musl"
+        const val CLAUDE_HOME_REL = "claude_home"
+        const val CLAUDE_BIN_REL = "claude/bin/claude"
         const val CODEX_DEVICE_URL = "https://auth.openai.com/codex/device"
 
         private val ANSI_RX = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]""")
@@ -267,6 +282,117 @@ class OfficialBackendEngine internal constructor(
             if (idx >= 0) list[idx] = st else list.add(st)
         }
 
+        internal fun parseAntigravityAuthUrl(rawOutput: String): String {
+            val clean = stripAnsi(rawOutput)
+            return Regex("""https://accounts\.google\.com/[^\s\)\]"']+""", RegexOption.IGNORE_CASE)
+                .find(clean)?.value
+                ?: Regex("""https://[a-zA-Z0-9._/-]*google[a-zA-Z0-9._/-]*auth[^\s\)\]"']*""", RegexOption.IGNORE_CASE)
+                    .find(clean)?.value
+                ?: ""
+        }
+
+        internal fun parseAntigravityModelsOutput(rawOutput: String): List<BackendModelInfo> {
+            val clean = stripAnsi(rawOutput)
+            val found = ArrayList<BackendModelInfo>()
+            clean.lines().forEach { line ->
+                val t = line.trim().trimStart('-', '*', '•', ' ')
+                if (t.isBlank() || t.startsWith("ERROR:", true) || t.startsWith("Usage:", true) || t.startsWith("Available", true)) return@forEach
+                val idToken = Regex("""([a-zA-Z0-9][a-zA-Z0-9._/-]{2,60})""").find(t)?.groupValues?.getOrNull(1).orEmpty()
+                if (idToken.isNotBlank() && (idToken.contains("gemini", true) || idToken.contains("neon", true) || idToken.contains("carbon", true) || idToken.contains("hydrogen", true) || idToken.contains("claude", true) || idToken.contains("gpt", true) || idToken.contains("orchestrator", true))) {
+                    found += BackendModelInfo(
+                        id = idToken,
+                        displayName = t.take(48),
+                        contextWindow = 1_000_000,
+                        supportsReasoning = true,
+                        source = "account_live"
+                    )
+                }
+            }
+            return found.distinctBy { it.id }
+        }
+
+        internal fun parseUnifiedStreamJsonLine(
+            line: String,
+            textOut: StringBuilder,
+            reasoningOut: StringBuilder,
+            steps: MutableList<ProcessStep>,
+            turnId: String,
+            backendTag: String
+        ): String? {
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("{")) return null
+            val doc = JsonCodec.parseOrNull(trimmed) as? Map<*, *> ?: return null
+            val type = HarnessCore.mapStr(doc, "type").lowercase()
+            var emitted: String? = null
+            when (type) {
+                "assistant", "message" -> {
+                    val msgObj = (doc["message"] as? Map<*, *>) ?: doc
+                    val content = msgObj["content"]
+                    if (content is List<*>) {
+                        for (blk in content) {
+                            val bm = blk as? Map<*, *> ?: continue
+                            val bt = HarnessCore.mapStr(bm, "type").lowercase()
+                            if (bt == "text") {
+                                val t = HarnessCore.mapStr(bm, "text")
+                                if (t.isNotBlank()) {
+                                    if (textOut.isNotEmpty() && !textOut.endsWith("\n")) textOut.append("\n")
+                                    textOut.append(t)
+                                    emitted = (emitted.orEmpty() + t)
+                                }
+                            } else if (bt == "thinking" || bt == "thought") {
+                                val th = HarnessCore.mapStr(bm, "thinking").ifBlank { HarnessCore.mapStr(bm, "text") }
+                                if (th.isNotBlank()) {
+                                    if (reasoningOut.isNotEmpty()) reasoningOut.append("\n")
+                                    reasoningOut.append(th)
+                                }
+                            } else if (bt == "tool_use") {
+                                val toolName = HarnessCore.mapStr(bm, "name").ifBlank { "tool" }
+                                val id = HarnessCore.mapStr(bm, "id").ifBlank { "${backendTag}_${steps.size + 1}" }
+                                upsertStep(
+                                    steps,
+                                    ProcessStep(
+                                        id = id,
+                                        title = "$backendTag: $toolName",
+                                        detail = JsonCodec.write(bm["input"] ?: emptyMap<String, Any>()).take(160),
+                                        toolName = "${backendTag}_$toolName",
+                                        done = false,
+                                        ok = true,
+                                        turnId = turnId
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        val txt = HarnessCore.mapStr(msgObj, "text").ifBlank { HarnessCore.mapStr(doc, "text") }
+                        if (txt.isNotBlank()) {
+                            if (textOut.isNotEmpty()) textOut.append("\n")
+                            textOut.append(txt)
+                            emitted = txt
+                        }
+                    }
+                }
+                "content_block_delta", "delta" -> {
+                    val dObj = (doc["delta"] as? Map<*, *>) ?: doc
+                    val txt = HarnessCore.mapStr(dObj, "text").ifBlank { HarnessCore.mapStr(dObj, "partial_json") }
+                    val thought = HarnessCore.mapStr(dObj, "thinking")
+                    if (thought.isNotBlank()) reasoningOut.append(thought)
+                    if (txt.isNotBlank()) {
+                        textOut.append(txt)
+                        emitted = txt
+                    }
+                }
+                "result" -> {
+                    val resTxt = HarnessCore.mapStr(doc, "result")
+                    if (resTxt.isNotBlank() && textOut.isEmpty()) {
+                        textOut.append(resTxt)
+                        emitted = resTxt
+                    }
+                    steps.replaceAll { if (!it.done) it.copy(done = true, ok = !HarnessCore.mapBool(doc, "is_error", false)) else it }
+                }
+            }
+            return emitted
+        }
+
         /** Pure JVM streaming .tar.gz extractor for extracting a specific member without heavy RAM usage. */
         internal fun extractTarGzMembers(
             tgzFile: File,
@@ -365,16 +491,14 @@ class OfficialBackendEngine internal constructor(
 
     init {
         stateFile.parentFile?.mkdirs()
-        states[OfficialBackendId.CODEX] = BackendClientState(
-            id = OfficialBackendId.CODEX,
-            models = emptyList(),
-            selectedModelId = ""
-        )
-        states[OfficialBackendId.DSH] = BackendClientState(
-            id = OfficialBackendId.DSH,
-            models = emptyList(),
-            selectedModelId = ""
-        )
+        for (id in listOf(
+            OfficialBackendId.CODEX,
+            OfficialBackendId.DSH,
+            OfficialBackendId.ANTIGRAVITY,
+            OfficialBackendId.CLAUDE_CODE
+        )) {
+            states[id] = BackendClientState(id = id)
+        }
         loadStateLocked()
     }
 
@@ -451,65 +575,254 @@ class OfficialBackendEngine internal constructor(
         val nodeReady = runtimes?.nodeAvailableShallow() == true
         val shizukuAlive = virtualDisplay?.isShizukuBinderAlive() == true
         val shizukuPerm = virtualDisplay?.hasShizukuPermission() == true
-        val codexBin = detectCodexBinPath(shizukuAlive && shizukuPerm)
+        val wirelessStatus = wirelessAdb?.probeLocalLoopback() ?: WirelessAdbEngine.WirelessAdbStatus()
+        val hasShellRunner = (shizukuAlive && shizukuPerm) || wirelessStatus.connected
+
+        ensureBundledDshUnpacked()
+        val codexBin = detectBackendBinPath(OfficialBackendId.CODEX, CODEX_BIN_REL, "libcodex_cli.so", hasShellRunner)
+        val agyBin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", hasShellRunner)
+        val claudeBin = detectBackendBinPath(OfficialBackendId.CLAUDE_CODE, CLAUDE_BIN_REL, "libclaude_cli.so", hasShellRunner)
         val dshPkg = detectDshPackageDir() != null
         val proxy = PhoneHttp.detectedProxyLabel()
+        val edition = runCatching { com.dra.app.BuildConfig.EDITION_NAME }.getOrDefault("lite")
 
         synchronized(lock) {
-            val cx = stateOf(OfficialBackendId.CODEX)
-            val dsh = stateOf(OfficialBackendId.DSH)
-            if (codexBin.isNotBlank() && (!cx.installed || cx.binOrPkgPath != codexBin)) {
-                states[OfficialBackendId.CODEX] = cx.copy(installed = true, binOrPkgPath = codexBin)
+            fun markBin(id: OfficialBackendId, path: String) {
+                if (path.isBlank()) return
+                val cur = stateOf(id)
+                val isBuiltin = path.contains("/lib/") || path.endsWith(".so")
+                states[id] = cur.copy(installed = true, binOrPkgPath = path, packagedBuiltin = isBuiltin)
             }
-            if (dshPkg && !dsh.installed) {
-                states[OfficialBackendId.DSH] = dsh.copy(installed = true, version = DSH_NPM_VER, binOrPkgPath = detectDshPackageDir()?.absolutePath.orEmpty())
+            markBin(OfficialBackendId.CODEX, codexBin)
+            markBin(OfficialBackendId.ANTIGRAVITY, agyBin)
+            markBin(OfficialBackendId.CLAUDE_CODE, claudeBin)
+            val dsh = stateOf(OfficialBackendId.DSH)
+            if (dshPkg) {
+                states[OfficialBackendId.DSH] = dsh.copy(
+                    installed = true,
+                    version = DSH_NPM_VER,
+                    binOrPkgPath = detectDshPackageDir()?.absolutePath.orEmpty(),
+                    packagedBuiltin = true
+                )
             }
             saveStateLocked()
         }
 
         return BackendRuntimeProbe(
             abi = abi,
-            libcType = "Android Bionic (${System.getProperty("os.arch") ?: "aarch64"}, no glibc)",
+            libcType = "Android Bionic (${System.getProperty("os.arch") ?: "aarch64"})",
             targetSdk = ctx?.applicationInfo?.targetSdkVersion ?: 35,
             nodeReady = nodeReady,
             shizukuAlive = shizukuAlive,
             shizukuPerm = shizukuPerm,
             codexBinPath = codexBin,
             dshPkgInstalled = dshPkg,
-            proxyLabel = proxy
+            proxyLabel = proxy,
+            wirelessAdbReady = wirelessStatus.connected,
+            agyBinPath = agyBin,
+            claudeBinPath = claudeBin,
+            editionTag = edition
         )
     }
 
-    fun detectCodexBinPath(shizukuReady: Boolean = (virtualDisplay?.isShizukuBinderAlive() == true && virtualDisplay.hasShizukuPermission())): String {
-        val candidates = listOf(
-            "${PhoneUseUserService.BACKEND_ROOT_DIR}/$CODEX_BIN_REL",
-            "/data/local/tmp/codex_test",
-            "/data/data/com.termux/files/usr/bin/codex"
-        )
+    private fun isAnyShellRunnerReady(): Boolean {
+        val shi = virtualDisplay?.isShizukuBinderAlive() == true && virtualDisplay.hasShizukuPermission()
+        if (shi) return true
+        return wirelessAdb?.isConnected() == true
+    }
+
+    private fun detectNativeLibFile(libFileName: String): File? {
+        val nDir = ctx?.applicationInfo?.nativeLibraryDir ?: return null
+        val f = File(nDir, libFileName)
+        return if (f.isFile && f.length() > 1_000_000L) f else null
+    }
+
+    private fun detectBackendBinPath(
+        id: OfficialBackendId,
+        relBin: String,
+        nativeLibName: String,
+        checkShell: Boolean = isAnyShellRunnerReady()
+    ): String {
+        detectNativeLibFile(nativeLibName)?.let { return it.absolutePath }
+        val candidates = ArrayList<String>()
+        candidates += "${PhoneUseUserService.BACKEND_ROOT_DIR}/$relBin"
+        if (id == OfficialBackendId.CODEX) {
+            candidates += "/data/local/tmp/codex_test"
+            candidates += "/data/data/com.termux/files/usr/bin/codex"
+        } else if (id == OfficialBackendId.ANTIGRAVITY) {
+            candidates += "/data/data/com.termux/files/usr/bin/agy"
+        } else if (id == OfficialBackendId.CLAUDE_CODE) {
+            candidates += "/data/data/com.termux/files/usr/bin/claude"
+        }
         for (p in candidates) {
             if (runCatching { File(p).isFile }.getOrDefault(false)) return p
         }
-        if (shizukuReady && virtualDisplay != null) {
+        if (checkShell) {
             for (p in candidates) {
-                val (rc, out) = virtualDisplay.runBackendCommand(listOf(p, "--version"), timeoutSec = 10)
-                if (rc == 0 && out.contains("codex", ignoreCase = true)) {
-                    synchronized(lock) {
-                        val ver = out.trim().lines().lastOrNull { it.contains("codex", true) }?.trim().orEmpty()
-                        states[OfficialBackendId.CODEX] = stateOf(OfficialBackendId.CODEX).copy(
-                            installed = true,
-                            version = ver.ifBlank { "codex-cli 0.178.0" },
-                            binOrPkgPath = p
-                        )
-                        saveStateLocked()
-                    }
-                    return p
-                }
+                val (rc, out) = runCommandAcrossRunners(listOf(p, "--version"), timeoutSec = 10)
+                if (rc == 0 && out.isNotBlank()) return p
             }
         }
-        return stateOf(OfficialBackendId.CODEX).binOrPkgPath
+        return stateOf(id).binOrPkgPath.takeIf { it.isNotBlank() && stateOf(id).installed }.orEmpty()
+    }
+
+    fun detectCodexBinPath(shizukuReady: Boolean = isAnyShellRunnerReady()): String =
+        detectBackendBinPath(OfficialBackendId.CODEX, CODEX_BIN_REL, "libcodex_cli.so", shizukuReady)
+
+    private fun runCommandAcrossRunners(
+        cmd: List<String>,
+        cwd: String = "",
+        env: Map<String, String> = emptyMap(),
+        stdinText: String = "",
+        timeoutSec: Int = 60,
+        onLine: ((String) -> Unit)? = null
+    ): Pair<Int, String> {
+        val exe = cmd.firstOrNull().orEmpty()
+        val nativeDir = ctx?.applicationInfo?.nativeLibraryDir.orEmpty()
+        val isPackagedLib = nativeDir.isNotBlank() && exe.startsWith(nativeDir) && File(exe).isFile
+
+        // 1. Direct in-app execution when packaged inside nativeLibraryDir (Full edition apk_data_file)
+        if (isPackagedLib) {
+            val direct = runCatching {
+                val pb = ProcessBuilder(cmd)
+                if (cwd.isNotBlank() && File(cwd).isDirectory) pb.directory(File(cwd))
+                pb.redirectErrorStream(true)
+                val pe = pb.environment()
+                env.forEach { (k, v) -> pe[k] = v }
+                val proc = pb.start()
+                if (stdinText.isNotEmpty()) {
+                    proc.outputStream.use { os ->
+                        os.write(stdinText.toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
+                } else {
+                    runCatching { proc.outputStream.close() }
+                }
+                val sb = StringBuilder()
+                proc.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                    seq.forEach { ln ->
+                        sb.append(ln).append('\n')
+                        onLine?.invoke(ln)
+                    }
+                }
+                val finished = proc.waitFor(timeoutSec.toLong().coerceIn(5L, 300L), java.util.concurrent.TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    -2 to "${sb}\n[Timeout after ${timeoutSec}s]"
+                } else {
+                    proc.exitValue() to sb.toString()
+                }
+            }
+            if (direct.isSuccess) return direct.getOrThrow()
+            val errMsg = direct.exceptionOrNull()?.message.orEmpty()
+            // Fall through to Shizuku/Wireless ADB only if OS SELinux denied exec
+            if (!errMsg.contains("Permission denied", true) && !errMsg.contains("error=13", true)) {
+                return -1 to errMsg
+            }
+        }
+
+        // 2. Shizuku Binder shell UID 2000
+        if (virtualDisplay != null && virtualDisplay.isShizukuBinderAlive() && virtualDisplay.hasShizukuPermission()) {
+            return virtualDisplay.runBackendCommand(cmd, cwd, env, stdinText, timeoutSec, onLine ?: {})
+        }
+
+        // 3. Built-in Wireless ADB Loopback (no PC, no external Shizuku app)
+        val wad = wirelessAdb
+        if (wad != null && wad.isConnected()) {
+            val baseCmd = buildString {
+                if (cwd.isNotBlank()) append("cd ").append(shellSq(cwd)).append(" && ")
+                env.forEach { (k, v) ->
+                    if (k.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) {
+                        append(k).append('=').append(shellSq(v)).append(' ')
+                    }
+                }
+                append(cmd.joinToString(" ") { shellSq(it) })
+            }
+            val shellScript = if (stdinText.isNotBlank()) {
+                val b64 = Base64.getEncoder().encodeToString(stdinText.toByteArray(Charsets.UTF_8))
+                "printf '%s' '$b64' | base64 -d | ($baseCmd)"
+            } else baseCmd
+            val (rc, out) = wad.runShell(shellScript, timeoutMs = timeoutSec * 1000)
+            if (onLine != null && out.isNotBlank()) {
+                out.lines().forEach { onLine(it) }
+            }
+            return rc to out
+        }
+
+        return -1 to "No active native executor (enable Full edition direct exec, Built-in Wireless ADB, or Shizuku)."
+    }
+
+    private fun stageBinaryAcrossRunners(relBin: String, localBin: File): Pair<Boolean, String> {
+        if (virtualDisplay != null && virtualDisplay.isShizukuBinderAlive() && virtualDisplay.hasShizukuPermission()) {
+            return virtualDisplay.stageBackendFile(relBin, localBin, executable = true)
+        }
+        val wad = wirelessAdb
+        if (wad != null && wad.isConnected()) {
+            val tmpPub = File("/storage/emulated/0/Download/Drawork/.stage_${localBin.name}")
+            return runCatching {
+                tmpPub.parentFile?.mkdirs()
+                localBin.copyTo(tmpPub, overwrite = true)
+                val dst = "${PhoneUseUserService.BACKEND_ROOT_DIR}/$relBin"
+                val dstDir = File(dst).parentFile?.absolutePath ?: PhoneUseUserService.BACKEND_ROOT_DIR
+                val cmd = "mkdir -p ${shellSq(dstDir)} && cp ${shellSq(tmpPub.absolutePath)} ${shellSq(dst)} && chmod 755 ${shellSq(dst)} && rm -f ${shellSq(tmpPub.absolutePath)}"
+                val (rc, out) = wad.runShell(cmd, timeoutMs = 20_000)
+                if (rc == 0) true to dst else false to "Wireless ADB stage rc=$rc: $out"
+            }.getOrElse { e ->
+                false to (e.message ?: "Wireless ADB stage failed")
+            }
+        }
+        return false to "Wireless ADB / Shizuku required to stage runtime binary."
+    }
+
+    private fun shellSq(raw: String): String = "'" + raw.replace("'", "'\"'\"'") + "'"
+
+    private fun backendHomeDir(rel: String): File {
+        val shellBase = File("${PhoneUseUserService.BACKEND_ROOT_DIR}/$rel")
+        return if (isAnyShellRunnerReady() && !detectNativeLibFile("libcodex_cli.so")?.let { true }.let { it == true }) {
+            shellBase
+        } else {
+            val localBase = File(ctx?.filesDir ?: ws.baseDir, "official_backends/$rel")
+            localBase.mkdirs()
+            localBase
+        }
+    }
+
+    private fun ensureBundledDshUnpacked(): Boolean {
+        val root = runtimes?.nodeModulesDir() ?: return false
+        val targetCheck = File(root, "@deepseek-ai/dsh-sdk-minimal/package.json")
+        if (targetCheck.isFile) return true
+        val am = ctx?.assets ?: return false
+        return runCatching {
+            val destParent = root.parentFile ?: return false
+            destParent.mkdirs()
+            am.open(DSH_BUNDLE_ASSET).use { assetStream ->
+                java.util.zip.ZipInputStream(BufferedInputStream(assetStream, 32768)).use { zis ->
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        val outFile = File(destParent, entry.name)
+                        if (!outFile.canonicalPath.startsWith(destParent.canonicalPath + File.separator)) continue
+                        if (entry.isDirectory) {
+                            outFile.mkdirs()
+                        } else {
+                            outFile.parentFile?.mkdirs()
+                            FileOutputStream(outFile).use { fos ->
+                                while (true) {
+                                    val n = zis.read(buf)
+                                    if (n <= 0) break
+                                    fos.write(buf, 0, n)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            targetCheck.isFile
+        }.getOrDefault(false)
     }
 
     private fun detectDshPackageDir(): File? {
+        ensureBundledDshUnpacked()
         val root = runtimes?.nodeModulesDir() ?: return null
         val minimal = File(root, "@deepseek-ai/dsh-sdk-minimal/package.json")
         if (minimal.isFile) return minimal.parentFile
@@ -518,7 +831,7 @@ class OfficialBackendEngine internal constructor(
         return null
     }
 
-    private fun codexHomeDirPath(): String = "${PhoneUseUserService.BACKEND_ROOT_DIR}/$CODEX_HOME_REL"
+    private fun codexHomeDirPath(): String = backendHomeDir(CODEX_HOME_REL).absolutePath
 
     private fun codexEnv(apiKeyOverride: String = ""): Map<String, String> {
         val env = LinkedHashMap<String, String>()
@@ -536,14 +849,13 @@ class OfficialBackendEngine internal constructor(
     fun installOfficialCodex(
         onProgress: (stage: String, frac: Float, msg: String) -> Unit = { _, _, _ -> }
     ): Result<BackendClientState> {
-        val vd = virtualDisplay ?: return Result.failure(IllegalStateException("VirtualDisplay/Shizuku engine unavailable"))
-        if (!vd.isShizukuBinderAlive() || !vd.hasShizukuPermission()) {
-            return Result.failure(IllegalStateException("Codex CLI needs Shizuku UID 2000 active (Android 15+ W^X prevents executing downloaded ELF binaries inside app filesDir)."))
-        }
-        val probe = detectCodexBinPath(true)
-        if (probe.isNotBlank()) {
+        val existing = detectCodexBinPath(true)
+        if (existing.isNotBlank()) {
             val st = refreshCodexAccountAndModels()
             return Result.success(st)
+        }
+        if (!isAnyShellRunnerReady()) {
+            return Result.failure(IllegalStateException("Codex CLI needs Full Edition or Built-in Wireless ADB / Shizuku active to stage downloaded binaries."))
         }
 
         onProgress("resolve", 0.08f, "Fetching @openai/codex@$CODEX_NPM_VER_ARM64 metadata…")
@@ -587,12 +899,12 @@ class OfficialBackendEngine internal constructor(
                 return Result.failure(IllegalStateException("Codex binary missing inside npm archive"))
             }
 
-            onProgress("stage", 0.85f, "Staging official Codex binary via Shizuku…")
-            val (ok, detail) = vd.stageBackendFile(CODEX_BIN_REL, binTmp, executable = true)
+            onProgress("stage", 0.85f, "Staging official Codex binary…")
+            val (ok, detail) = stageBinaryAcrossRunners(CODEX_BIN_REL, binTmp)
             if (!ok) return Result.failure(IllegalStateException("Failed staging Codex binary: $detail"))
 
             val stagedPath = "${PhoneUseUserService.BACKEND_ROOT_DIR}/$CODEX_BIN_REL"
-            val (rc, verOut) = vd.runBackendCommand(listOf(stagedPath, "--version"), timeoutSec = 15)
+            val (rc, verOut) = runCommandAcrossRunners(listOf(stagedPath, "--version"), timeoutSec = 15)
             if (rc != 0) {
                 return Result.failure(IllegalStateException("Codex self-test failed (rc=$rc): $verOut"))
             }
@@ -617,11 +929,10 @@ class OfficialBackendEngine internal constructor(
     }
 
     fun startCodexDeviceLogin(): Result<Pair<String, String>> {
-        val vd = virtualDisplay ?: return Result.failure(IllegalStateException("Shizuku engine unavailable"))
         val bin = detectCodexBinPath(true)
-        if (bin.isBlank()) return Result.failure(IllegalStateException("Install Official Codex CLI first."))
+        if (bin.isBlank()) return Result.failure(IllegalStateException("Install Official Codex CLI or use Full Edition first."))
         val env = codexEnv()
-        val (rc, out) = vd.runBackendCommand(
+        val (rc, out) = runCommandAcrossRunners(
             cmd = listOf(bin, "login", "--device-auth"),
             env = env,
             timeoutSec = 25
@@ -653,8 +964,8 @@ class OfficialBackendEngine internal constructor(
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("API Key is required."))
         setSecret("openai_api_key", clean)
         val bin = detectCodexBinPath()
-        if (bin.isNotBlank() && virtualDisplay?.isShizukuBinderAlive() == true && virtualDisplay.hasShizukuPermission()) {
-            virtualDisplay.runBackendCommand(
+        if (bin.isNotBlank()) {
+            runCommandAcrossRunners(
                 cmd = listOf(bin, "login", "--with-api-key"),
                 env = codexEnv(clean),
                 stdinText = "$clean\n",
@@ -681,22 +992,23 @@ class OfficialBackendEngine internal constructor(
     }
 
     fun refreshCodexAccountAndModels(): BackendClientState {
-        val vd = virtualDisplay
-        val bin = detectCodexBinPath(vd?.isShizukuBinderAlive() == true && vd.hasShizukuPermission())
+        val bin = detectCodexBinPath(true)
         var signedIn = false
         var authMode = stateOf(OfficialBackendId.CODEX).authMode
         var acctLabel = stateOf(OfficialBackendId.CODEX).accountLabel
         val models = ArrayList<BackendModelInfo>()
 
-        if (bin.isNotBlank() && vd != null && vd.isShizukuBinderAlive() && vd.hasShizukuPermission()) {
-            val (rc, statusOut) = vd.runBackendCommand(listOf(bin, "login", "status"), env = codexEnv(), timeoutSec = 15)
+        if (bin.isNotBlank()) {
+            val (rc, statusOut) = runCommandAcrossRunners(listOf(bin, "login", "status"), env = codexEnv(), timeoutSec = 15)
             val clean = stripAnsi(statusOut).trim()
             if (rc == 0 && (clean.contains("Logged in", true) || clean.contains("ChatGPT", true) || clean.contains("API", true))) {
                 signedIn = true
                 authMode = if (clean.contains("ChatGPT", true)) "account" else if (authMode == "api_key") "api_key" else "account"
                 acctLabel = clean.lines().lastOrNull { !it.startsWith("WARNING:") && it.isNotBlank() }?.take(64) ?: "ChatGPT Account"
             }
-            val cacheJson = vd.readBackendFile("$CODEX_HOME_REL/models_cache.json")
+            val cacheFile = File(codexHomeDirPath(), "models_cache.json")
+            val cacheJson = if (cacheFile.isFile) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            else virtualDisplay?.readBackendFile("$CODEX_HOME_REL/models_cache.json").orEmpty()
             if (cacheJson.isNotBlank()) {
                 models += parseCodexModelsCache(cacheJson)
             }
@@ -984,19 +1296,455 @@ class OfficialBackendEngine internal constructor(
         )
     }
 
+    // ── Antigravity (agy Android ARM64) & Claude Code CLI & Universal Desktop Bridge ──
+
+    private fun agyEnv(apiKeyOverride: String = ""): Map<String, String> {
+        val env = LinkedHashMap<String, String>()
+        env["HOME"] = backendHomeDir(AGY_HOME_REL).absolutePath
+        env["TERM"] = "dumb"
+        val key = apiKeyOverride.ifBlank { getSecret("gemini_api_key") }
+        if (key.isNotBlank()) env["GEMINI_API_KEY"] = key
+        env.putAll(PhoneHttp.resolveProxyEnvMap())
+        return env
+    }
+
+    private fun claudeEnv(apiKeyOverride: String = ""): Map<String, String> {
+        val env = LinkedHashMap<String, String>()
+        env["HOME"] = backendHomeDir(CLAUDE_HOME_REL).absolutePath
+        env["TERM"] = "dumb"
+        val key = apiKeyOverride.ifBlank { getSecret("anthropic_api_key") }
+        if (key.isNotBlank()) env["ANTHROPIC_API_KEY"] = key
+        env.putAll(PhoneHttp.resolveProxyEnvMap())
+        return env
+    }
+
+    fun installOfficialAntigravity(
+        onProgress: (stage: String, frac: Float, msg: String) -> Unit = { _, _, _ -> }
+    ): Result<BackendClientState> {
+        val existing = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", true)
+        if (existing.isNotBlank()) {
+            return Result.success(refreshAntigravityAccountAndModels())
+        }
+        if (!isAnyShellRunnerReady()) {
+            return Result.failure(IllegalStateException("Antigravity CLI needs Full Edition or Built-in Wireless ADB / Shizuku active to run native binary."))
+        }
+        onProgress("resolve", 0.08f, "Fetching official Antigravity (android_arm64) manifest…")
+        val man = PhoneHttp.call(AGY_MANIFEST_URL, maxBytes = 128_000L, connectTimeoutMs = 15_000, readTimeoutMs = 20_000)
+        if (!man.ok) return Result.failure(IllegalStateException("Failed to fetch Antigravity manifest: HTTP ${man.code} ${man.err}"))
+        val doc = JsonCodec.parseOrNull(man.text) as? Map<*, *> ?: return Result.failure(IllegalStateException("Invalid Antigravity manifest JSON"))
+        val ver = HarnessCore.mapStr(doc, "version", "1.5.32")
+        val url = HarnessCore.mapStr(doc, "url")
+        if (!url.startsWith("https://")) return Result.failure(IllegalStateException("Missing Antigravity download URL"))
+
+        val cacheDir = ctx?.cacheDir ?: ws.baseDir
+        val tgzTmp = File(cacheDir, "agy_android.tar.gz")
+        val binTmp = File(cacheDir, "agy_bin_extracted")
+        return try {
+            onProgress("download", 0.25f, "Downloading Antigravity $ver (android_arm64)…")
+            val dl = PhoneHttp.call(url, maxBytes = 250_000_000L, connectTimeoutMs = 20_000, readTimeoutMs = 180_000)
+            if (!dl.ok || dl.bytes.isEmpty()) {
+                return Result.failure(IllegalStateException("Download failed: HTTP ${dl.code} ${dl.err}"))
+            }
+            tgzTmp.writeBytes(dl.bytes)
+            onProgress("extract", 0.68f, "Extracting Antigravity Android ARM64 binary…")
+            val got = extractTarGzMembers(tgzTmp, mapOf("antigravity" to binTmp))
+            if (got.isEmpty() || !binTmp.isFile || binTmp.length() < 1_000_000L) {
+                return Result.failure(IllegalStateException("antigravity binary missing in tarball"))
+            }
+            onProgress("stage", 0.85f, "Staging Antigravity binary…")
+            val (ok, detail) = stageBinaryAcrossRunners(AGY_BIN_REL, binTmp)
+            if (!ok) return Result.failure(IllegalStateException("Stage failed: $detail"))
+            val stagedPath = "${PhoneUseUserService.BACKEND_ROOT_DIR}/$AGY_BIN_REL"
+            val (rc, verOut) = runCommandAcrossRunners(listOf(stagedPath, "--version"), env = agyEnv(), timeoutSec = 15)
+            val parsedVer = stripAnsi(verOut).lines().lastOrNull { it.contains(".") }?.trim().orEmpty().ifBlank { ver }
+            synchronized(lock) {
+                states[OfficialBackendId.ANTIGRAVITY] = stateOf(OfficialBackendId.ANTIGRAVITY).copy(
+                    installed = rc == 0 || stagedPath.isNotBlank(),
+                    version = parsedVer,
+                    binOrPkgPath = stagedPath,
+                    lastError = ""
+                )
+                saveStateLocked()
+            }
+            onProgress("done", 1.0f, "Antigravity $parsedVer ready")
+            Result.success(refreshAntigravityAccountAndModels())
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            runCatching { tgzTmp.delete() }
+            runCatching { binTmp.delete() }
+        }
+    }
+
+    fun startAntigravityWebLogin(): Result<String> {
+        val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", true)
+        if (bin.isBlank()) return Result.failure(IllegalStateException("Install Antigravity CLI or use Full Edition first."))
+        val (rc, out) = runCommandAcrossRunners(
+            cmd = listOf(bin, "login", "--no-browser"),
+            env = agyEnv(),
+            stdinText = "\n",
+            timeoutSec = 20
+        )
+        val url = parseAntigravityAuthUrl(out)
+        if (url.isNotBlank()) {
+            synchronized(lock) {
+                states[OfficialBackendId.ANTIGRAVITY] = stateOf(OfficialBackendId.ANTIGRAVITY).copy(
+                    installed = true,
+                    binOrPkgPath = bin,
+                    deviceAuthUrl = url,
+                    lastError = ""
+                )
+                saveStateLocked()
+            }
+            return Result.success(url)
+        }
+        val (_, stOut) = runCommandAcrossRunners(listOf(bin, "login", "--status"), env = agyEnv(), timeoutSec = 10)
+        if (rc == 0 || stOut.contains("signed in", true) || stOut.contains("@")) {
+            refreshAntigravityAccountAndModels()
+            return Result.success("ALREADY_SIGNED_IN")
+        }
+        return Result.failure(IllegalStateException("Unable to read Antigravity OAuth URL: ${stripAnsi(out).take(220)}"))
+    }
+
+    fun completeAntigravityWebCode(codeOrUrl: String): Result<BackendClientState> {
+        val clean = codeOrUrl.trim()
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("Authorization code is required."))
+        val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", true)
+        if (bin.isBlank()) return Result.failure(IllegalStateException("Antigravity CLI not installed."))
+        val (rc, out) = runCommandAcrossRunners(
+            cmd = listOf(bin, "login", "--no-browser"),
+            env = agyEnv(),
+            stdinText = "$clean\n",
+            timeoutSec = 25
+        )
+        val st = refreshAntigravityAccountAndModels()
+        return if (st.signedIn || rc == 0) {
+            Result.success(st)
+        } else {
+            Result.failure(IllegalStateException("Antigravity OAuth code failed: ${stripAnsi(out).take(220)}"))
+        }
+    }
+
+    fun loginAntigravityWithApiKey(apiKey: String): Result<BackendClientState> {
+        val clean = apiKey.trim()
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("Gemini API Key is required."))
+        val models = fetchGeminiModelsLive(clean)
+        setSecret("gemini_api_key", clean)
+        val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so")
+        val st = synchronized(lock) {
+            val cur = stateOf(OfficialBackendId.ANTIGRAVITY)
+            val catalog = models.ifEmpty { defaultAntigravityCatalog() }
+            val updated = cur.copy(
+                installed = bin.isNotBlank() || cur.installed,
+                binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
+                authMode = "api_key",
+                signedIn = true,
+                accountLabel = "Gemini Key (${maskKey(clean)})",
+                models = catalog,
+                selectedModelId = cur.selectedModelId.takeIf { id -> catalog.any { it.id == id } } ?: catalog.first().id,
+                lastSyncedAt = System.currentTimeMillis(),
+                lastError = ""
+            )
+            states[OfficialBackendId.ANTIGRAVITY] = updated
+            saveStateLocked()
+            updated
+        }
+        return Result.success(st)
+    }
+
+    fun refreshAntigravityAccountAndModels(): BackendClientState {
+        val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", true)
+        var signedIn = false
+        var authMode = stateOf(OfficialBackendId.ANTIGRAVITY).authMode
+        var acct = stateOf(OfficialBackendId.ANTIGRAVITY).accountLabel
+        var quota = stateOf(OfficialBackendId.ANTIGRAVITY).quotaSummary
+        val models = ArrayList<BackendModelInfo>()
+
+        if (bin.isNotBlank()) {
+            val (rc, stOut) = runCommandAcrossRunners(listOf(bin, "login", "--status"), env = agyEnv(), timeoutSec = 10)
+            if (rc == 0) {
+                signedIn = true
+                authMode = "account"
+                acct = stripAnsi(stOut).lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") }?.take(64) ?: "Google Account"
+                val (mrc, mOut) = runCommandAcrossRunners(listOf(bin, "models"), env = agyEnv(), timeoutSec = 15)
+                if (mrc == 0) models += parseAntigravityModelsOutput(mOut)
+                val (urc, uOut) = runCommandAcrossRunners(listOf(bin, "usage"), env = agyEnv(), timeoutSec = 12)
+                if (urc == 0) quota = stripAnsi(uOut).lines().filter { it.isNotBlank() && !it.startsWith("ERROR:") }.take(2).joinToString(" · ").take(64)
+            }
+        }
+        val key = getSecret("gemini_api_key")
+        if (key.isNotBlank()) {
+            val live = fetchGeminiModelsLive(key)
+            if (live.isNotEmpty()) {
+                signedIn = true
+                if (authMode == "none") authMode = "api_key"
+                if (acct.isBlank()) acct = "Gemini Key (${maskKey(key)})"
+                live.forEach { lm -> if (models.none { it.id == lm.id }) models += lm }
+            }
+        }
+        if (signedIn && models.isEmpty()) models += defaultAntigravityCatalog()
+        return synchronized(lock) {
+            val cur = stateOf(OfficialBackendId.ANTIGRAVITY)
+            val merged = models.ifEmpty { cur.models }
+            val updated = cur.copy(
+                installed = bin.isNotBlank() || cur.authMode == "desktop_host",
+                binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
+                packagedBuiltin = bin.contains("/lib/") || bin.endsWith(".so"),
+                authMode = if (signedIn || cur.authMode == "desktop_host") authMode else "none",
+                signedIn = signedIn || cur.authMode == "desktop_host",
+                accountLabel = if (signedIn) acct else cur.accountLabel,
+                quotaSummary = quota,
+                models = merged,
+                selectedModelId = cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty(),
+                lastSyncedAt = System.currentTimeMillis()
+            )
+            states[OfficialBackendId.ANTIGRAVITY] = updated
+            saveStateLocked()
+            updated
+        }
+    }
+
+    private fun defaultAntigravityCatalog(): List<BackendModelInfo> = listOf(
+        BackendModelInfo("gemini-4-neon", "Gemini 4 Neon", 1_000_000, true, "official_catalog"),
+        BackendModelInfo("gemini-4-carbon", "Gemini 4 Carbon", 1_000_000, true, "official_catalog"),
+        BackendModelInfo("gemini-4-hydrogen", "Gemini 4 Hydrogen", 1_000_000, false, "official_catalog")
+    )
+
+    private fun fetchGeminiModelsLive(apiKey: String): List<BackendModelInfo> {
+        val resp = PhoneHttp.call(
+            rawUrl = "https://generativelanguage.googleapis.com/v1beta/models?key=${java.net.URLEncoder.encode(apiKey, "UTF-8")}",
+            maxBytes = 1_500_000L,
+            connectTimeoutMs = 12_000,
+            readTimeoutMs = 18_000
+        )
+        if (!resp.ok) return emptyList()
+        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return emptyList()
+        val arr = doc["models"] as? List<*> ?: return emptyList()
+        return arr.mapNotNull { raw ->
+            val m = raw as? Map<*, *> ?: return@mapNotNull null
+            val id = HarnessCore.mapStr(m, "name").removePrefix("models/")
+            if (id.isBlank() || !id.contains("gemini", true)) return@mapNotNull null
+            val dn = HarnessCore.mapStr(m, "displayName").ifBlank { id }
+            val inLimit = HarnessCore.mapInt(m, "inputTokenLimit", 1_000_000)
+            BackendModelInfo(id, dn, inLimit, id.contains("pro", true) || id.contains("think", true), "account_live")
+        }.distinctBy { it.id }
+    }
+
+    fun installOfficialClaude(
+        onProgress: (stage: String, frac: Float, msg: String) -> Unit = { _, _, _ -> }
+    ): Result<BackendClientState> {
+        val existing = detectBackendBinPath(OfficialBackendId.CLAUDE_CODE, CLAUDE_BIN_REL, "libclaude_cli.so", true)
+        if (existing.isNotBlank()) return Result.success(refreshClaudeAccountAndModels())
+        if (!isAnyShellRunnerReady()) {
+            return Result.failure(IllegalStateException("Claude Code CLI needs Full Edition or Built-in Wireless ADB / Shizuku active."))
+        }
+        onProgress("resolve", 0.08f, "Fetching $CLAUDE_NPM_PKG_ARM64 metadata…")
+        val metaUrls = EngineNodeNpmHelpers.resolveNpmMetaUrls(CLAUDE_NPM_PKG_ARM64, "latest", preferMirror = true)
+        var tarballUrl = ""
+        var resolvedVer = "latest"
+        for (u in metaUrls) {
+            val resp = PhoneHttp.call(u, maxBytes = 8_000_000L, connectTimeoutMs = 15_000, readTimeoutMs = 25_000)
+            if (!resp.ok) continue
+            val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: continue
+            val verObj = EngineNodeNpmHelpers.extractNpmVersionObject(doc, "latest") ?: continue
+            resolvedVer = verObj.first
+            val dist = verObj.second["dist"] as? Map<*, *> ?: continue
+            val tb = HarnessCore.mapStr(dist, "tarball")
+            if (EngineNodeNpmHelpers.isTrustedNpmTarball(tb)) {
+                tarballUrl = tb
+                break
+            }
+        }
+        if (tarballUrl.isBlank()) return Result.failure(IllegalStateException("Unable to resolve Claude Code tarball URL."))
+        val cacheDir = ctx?.cacheDir ?: ws.baseDir
+        val tgzTmp = File(cacheDir, "claude_arm64.tgz")
+        val binTmp = File(cacheDir, "claude_bin_extracted")
+        return try {
+            onProgress("download", 0.25f, "Downloading Claude Code ($resolvedVer)…")
+            val dl = PhoneHttp.call(tarballUrl, maxBytes = 250_000_000L, connectTimeoutMs = 20_000, readTimeoutMs = 180_000)
+            if (!dl.ok || dl.bytes.isEmpty()) return Result.failure(IllegalStateException("Download failed: HTTP ${dl.code} ${dl.err}"))
+            tgzTmp.writeBytes(dl.bytes)
+            onProgress("extract", 0.68f, "Extracting Claude Code musl arm64 binary…")
+            val got = extractTarGzMembers(tgzTmp, mapOf("claude" to binTmp))
+            if (got.isEmpty() || !binTmp.isFile || binTmp.length() < 1_000_000L) {
+                return Result.failure(IllegalStateException("Claude Code binary missing in archive"))
+            }
+            onProgress("stage", 0.85f, "Staging Claude Code binary…")
+            val (ok, detail) = stageBinaryAcrossRunners(CLAUDE_BIN_REL, binTmp)
+            if (!ok) return Result.failure(IllegalStateException("Stage failed: $detail"))
+            val stagedPath = "${PhoneUseUserService.BACKEND_ROOT_DIR}/$CLAUDE_BIN_REL"
+            val (rc, vOut) = runCommandAcrossRunners(listOf(stagedPath, "--version"), env = claudeEnv(), timeoutSec = 15)
+            synchronized(lock) {
+                states[OfficialBackendId.CLAUDE_CODE] = stateOf(OfficialBackendId.CLAUDE_CODE).copy(
+                    installed = rc == 0 || stagedPath.isNotBlank(),
+                    version = stripAnsi(vOut).trim().ifBlank { resolvedVer },
+                    binOrPkgPath = stagedPath,
+                    lastError = ""
+                )
+                saveStateLocked()
+            }
+            onProgress("done", 1.0f, "Claude Code ready")
+            Result.success(refreshClaudeAccountAndModels())
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            runCatching { tgzTmp.delete() }
+            runCatching { binTmp.delete() }
+        }
+    }
+
+    fun loginClaudeWithApiKey(apiKey: String): Result<BackendClientState> {
+        val clean = apiKey.trim()
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("Anthropic API Key is required."))
+        val models = fetchAnthropicModelsLive(clean)
+        setSecret("anthropic_api_key", clean)
+        val bin = detectBackendBinPath(OfficialBackendId.CLAUDE_CODE, CLAUDE_BIN_REL, "libclaude_cli.so")
+        val catalog = models.ifEmpty { defaultClaudeCatalog() }
+        val st = synchronized(lock) {
+            val cur = stateOf(OfficialBackendId.CLAUDE_CODE)
+            val updated = cur.copy(
+                installed = bin.isNotBlank() || cur.installed,
+                binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
+                authMode = "api_key",
+                signedIn = true,
+                accountLabel = "Anthropic Key (${maskKey(clean)})",
+                models = catalog,
+                selectedModelId = cur.selectedModelId.takeIf { id -> catalog.any { it.id == id } } ?: catalog.first().id,
+                lastSyncedAt = System.currentTimeMillis(),
+                lastError = ""
+            )
+            states[OfficialBackendId.CLAUDE_CODE] = updated
+            saveStateLocked()
+            updated
+        }
+        return Result.success(st)
+    }
+
+    fun refreshClaudeAccountAndModels(): BackendClientState {
+        val bin = detectBackendBinPath(OfficialBackendId.CLAUDE_CODE, CLAUDE_BIN_REL, "libclaude_cli.so", true)
+        val key = getSecret("anthropic_api_key")
+        val models = if (key.isNotBlank()) fetchAnthropicModelsLive(key).ifEmpty { defaultClaudeCatalog() } else emptyList()
+        return synchronized(lock) {
+            val cur = stateOf(OfficialBackendId.CLAUDE_CODE)
+            val signedIn = key.isNotBlank() || cur.authMode == "desktop_host"
+            val merged = models.ifEmpty { cur.models }
+            val updated = cur.copy(
+                installed = bin.isNotBlank() || cur.authMode == "desktop_host",
+                binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
+                packagedBuiltin = bin.contains("/lib/") || bin.endsWith(".so"),
+                authMode = if (key.isNotBlank()) "api_key" else cur.authMode,
+                signedIn = signedIn,
+                accountLabel = if (key.isNotBlank()) "Anthropic Key (${maskKey(key)})" else cur.accountLabel,
+                models = merged,
+                selectedModelId = cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty(),
+                lastSyncedAt = System.currentTimeMillis()
+            )
+            states[OfficialBackendId.CLAUDE_CODE] = updated
+            saveStateLocked()
+            updated
+        }
+    }
+
+    private fun defaultClaudeCatalog(): List<BackendModelInfo> = listOf(
+        BackendModelInfo("claude-sonnet-4-6", "Claude Sonnet 4.6", 200_000, true, "official_catalog"),
+        BackendModelInfo("claude-opus-4-6", "Claude Opus 4.6", 200_000, true, "official_catalog"),
+        BackendModelInfo("claude-haiku-4-5", "Claude Haiku 4.5", 200_000, false, "official_catalog")
+    )
+
+    private fun fetchAnthropicModelsLive(apiKey: String): List<BackendModelInfo> {
+        val resp = PhoneHttp.call(
+            rawUrl = "https://api.anthropic.com/v1/models",
+            extraHeaders = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01"),
+            maxBytes = 512_000L,
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 15_000
+        )
+        if (!resp.ok) return emptyList()
+        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return emptyList()
+        val arr = doc["data"] as? List<*> ?: return emptyList()
+        return arr.mapNotNull { raw ->
+            val m = raw as? Map<*, *> ?: return@mapNotNull null
+            val id = HarnessCore.mapStr(m, "id")
+            if (id.isBlank()) return@mapNotNull null
+            val dn = HarnessCore.mapStr(m, "display_name").ifBlank { id }
+            BackendModelInfo(id, dn, 200_000, true, "account_live")
+        }.distinctBy { it.id }
+    }
+
+    fun connectBackendDesktopBridge(id: OfficialBackendId, hostUrl: String, token: String): Result<BackendClientState> {
+        if (id == OfficialBackendId.DSH) return connectDshDesktopHost(hostUrl, token)
+        val base = hostUrl.trim().trimEnd('/')
+        if (!base.startsWith("http://") && !base.startsWith("https://")) {
+            return Result.failure(IllegalArgumentException("Host URL must start with http:// or https://"))
+        }
+        val headers = if (token.isNotBlank()) mapOf("Authorization" to "Bearer ${token.trim()}") else emptyMap()
+        val resp = PhoneHttp.call(
+            rawUrl = "$base/health",
+            extraHeaders = headers,
+            maxBytes = 256_000L,
+            connectTimeoutMs = 6_000,
+            readTimeoutMs = 8_000
+        )
+        if (!resp.ok) {
+            return Result.failure(IllegalStateException("Cannot reach ${id.titleEn} Bridge at $base: HTTP ${resp.code} ${resp.err}"))
+        }
+        if (token.isNotBlank()) setSecret("bridge_token_${id.wireId}", token.trim())
+        val defaultModels = when (id) {
+            OfficialBackendId.ANTIGRAVITY -> defaultAntigravityCatalog()
+            OfficialBackendId.CLAUDE_CODE -> defaultClaudeCatalog()
+            OfficialBackendId.CODEX -> listOf(
+                BackendModelInfo("gpt-5.4", "GPT-5.4 (Bridge)", 400_000, true, "official_catalog"),
+                BackendModelInfo("gpt-5.3-codex", "GPT-5.3 Codex (Bridge)", 256_000, true, "official_catalog")
+            )
+            else -> emptyList()
+        }
+        val st = synchronized(lock) {
+            val cur = stateOf(id)
+            val models = cur.models.ifEmpty { defaultModels }
+            val updated = cur.copy(
+                installed = true,
+                authMode = "desktop_host",
+                signedIn = true,
+                accountLabel = "PC Bridge (${base.removePrefix("http://").removePrefix("https://")})",
+                quotaSummary = "Official Software Bridge Connected",
+                models = models,
+                selectedModelId = cur.selectedModelId.takeIf { sel -> models.any { it.id == sel } } ?: models.firstOrNull()?.id.orEmpty(),
+                desktopHostUrl = base,
+                lastSyncedAt = System.currentTimeMillis(),
+                lastError = ""
+            )
+            states[id] = updated
+            saveStateLocked()
+            updated
+        }
+        return Result.success(st)
+    }
+
     fun signOut(id: OfficialBackendId) = synchronized(lock) {
         when (id) {
             OfficialBackendId.CODEX -> {
                 setSecret("openai_api_key", "")
-                val vd = virtualDisplay
+                setSecret("bridge_token_${id.wireId}", "")
                 val bin = stateOf(id).binOrPkgPath
-                if (vd != null && bin.isNotBlank() && vd.isShizukuBinderAlive() && vd.hasShizukuPermission()) {
-                    runCatching { vd.runBackendCommand(listOf(bin, "logout"), env = codexEnv(), timeoutSec = 10) }
+                if (bin.isNotBlank() && isAnyShellRunnerReady()) {
+                    runCatching { runCommandAcrossRunners(listOf(bin, "logout"), env = codexEnv(), timeoutSec = 10) }
                 }
             }
             OfficialBackendId.DSH -> {
                 setSecret("deepseek_api_key", "")
                 setSecret("dsh_desktop_token", "")
+            }
+            OfficialBackendId.ANTIGRAVITY -> {
+                setSecret("gemini_api_key", "")
+                setSecret("bridge_token_${id.wireId}", "")
+                val bin = stateOf(id).binOrPkgPath
+                if (bin.isNotBlank()) {
+                    runCatching { runCommandAcrossRunners(listOf(bin, "logout"), env = agyEnv(), timeoutSec = 10) }
+                }
+            }
+            OfficialBackendId.CLAUDE_CODE -> {
+                setSecret("anthropic_api_key", "")
+                setSecret("bridge_token_${id.wireId}", "")
             }
             else -> Unit
         }
@@ -1009,6 +1757,7 @@ class OfficialBackendEngine internal constructor(
             selectedModelId = "",
             desktopHostUrl = "",
             deviceAuthCode = "",
+            deviceAuthUrl = "",
             lastError = ""
         )
         saveStateLocked()
@@ -1038,9 +1787,220 @@ class OfficialBackendEngine internal constructor(
             reason = "Official backend dispatch (${sandboxMode.wireId})"
         )
         return when (backendId) {
-            OfficialBackendId.CODEX -> runCodexTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onReasoningDelta, onStep)
+            OfficialBackendId.CODEX -> if (stateOf(backendId).authMode == "desktop_host") {
+                runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onStep)
+            } else {
+                runCodexTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onReasoningDelta, onStep)
+            }
             OfficialBackendId.DSH -> runDshTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onReasoningDelta, onStep)
+            OfficialBackendId.ANTIGRAVITY -> if (stateOf(backendId).authMode == "desktop_host") {
+                runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onStep)
+            } else {
+                runAntigravityTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onReasoningDelta, onStep)
+            }
+            OfficialBackendId.CLAUDE_CODE -> if (stateOf(backendId).authMode == "desktop_host") {
+                runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onStep)
+            } else {
+                runClaudeTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, onTextDelta, onReasoningDelta, onStep)
+            }
             else -> BackendTurnResult(false, "", error = "Backend ${backendId.titleEn} uses native Drawork kernel or is not installed yet.")
+        }
+    }
+
+    private fun runDesktopBridgeTurn(
+        backendId: OfficialBackendId,
+        modelId: String,
+        prompt: String,
+        bridge: String,
+        sandboxMode: SandboxMode,
+        turnId: String,
+        onTextDelta: (String) -> Unit,
+        onStep: (ProcessStep) -> Unit
+    ): BackendTurnResult {
+        val t0 = System.currentTimeMillis()
+        val st = stateOf(backendId)
+        val base = st.desktopHostUrl
+        if (base.isBlank()) return BackendTurnResult(false, "", error = "Desktop software bridge URL not set.")
+        val token = getSecret("bridge_token_${backendId.wireId}")
+        val hdrs = if (token.isNotBlank()) mapOf("Authorization" to "Bearer $token") else emptyMap()
+        val effectiveModel = modelId.ifBlank { st.selectedModelId }
+        onStep(ProcessStep("bridge_${backendId.wireId}_$turnId", "${backendId.titleEn} Bridge", "Forwarding to $base", "backend:${backendId.wireId}", false, true, turnId = turnId))
+        val body = JsonCodec.write(
+            linkedMapOf(
+                "backend" to backendId.wireId,
+                "model" to effectiveModel,
+                "prompt" to (if (bridge.isNotBlank()) "$bridge\n\n$prompt" else prompt),
+                "workDir" to ws.activeDir().absolutePath,
+                "permissionMode" to sandboxMode.wireId
+            )
+        )
+        val resp = PhoneHttp.call(
+            rawUrl = "$base/send",
+            method = "POST",
+            body = body.toByteArray(Charsets.UTF_8),
+            extraHeaders = hdrs,
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 240_000
+        )
+        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+        if (!resp.ok) {
+            onStep(ProcessStep("bridge_${backendId.wireId}_$turnId", "${backendId.titleEn} Bridge", "HTTP ${resp.code} ${resp.err}", "backend:${backendId.wireId}", true, false, turnId = turnId))
+            return BackendTurnResult(false, "", error = "PC Bridge error: HTTP ${resp.code} ${resp.err}", elapsedMs = elapsed)
+        }
+        val parsed = JsonCodec.parseOrNull(resp.text) as? Map<*, *>
+        val reply = HarnessCore.mapStr(parsed, "reply").ifBlank { HarnessCore.mapStr(parsed, "text").ifBlank { resp.text } }
+        onTextDelta(reply)
+        onStep(ProcessStep("bridge_${backendId.wireId}_$turnId", "${backendId.titleEn} Bridge", "Done (${elapsed}ms)", "backend:${backendId.wireId}", true, true, turnId = turnId))
+        return BackendTurnResult(true, reply, elapsedMs = elapsed)
+    }
+
+    private fun runAntigravityTurn(
+        modelId: String,
+        prompt: String,
+        bridge: String,
+        sandboxMode: SandboxMode,
+        turnId: String,
+        onTextDelta: (String) -> Unit,
+        onReasoningDelta: (String) -> Unit,
+        onStep: (ProcessStep) -> Unit
+    ): BackendTurnResult {
+        val t0 = System.currentTimeMillis()
+        val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", true)
+        if (bin.isBlank()) return BackendTurnResult(false, "", error = "Antigravity CLI (agy) is not installed.")
+        val st = stateOf(OfficialBackendId.ANTIGRAVITY)
+        if (!st.signedIn) return BackendTurnResult(false, "", error = "Sign in to Antigravity (agy) with Google or Gemini API Key first.")
+
+        val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
+        val useAppOwned = bin.contains("/lib/") || bin.endsWith(".so")
+        val targetCwd = if (useAppOwned || wsDir.absolutePath.startsWith("/storage/")) wsDir
+        else (ws.publicMirrorFile(".", ws.activeWorkspaceId()) ?: File("/storage/emulated/0/Download/Drawork/${ws.publicWorkspaceFolderName()}").apply { mkdirs() }).also { syncLocalDirLightweight(wsDir, it) }
+
+        val effectiveModel = modelId.ifBlank { st.selectedModelId }
+        val cmd = ArrayList<String>().apply {
+            add(bin)
+            add("-p")
+            add("-")
+            add("--output-format")
+            add("stream-json")
+            add("--add-dir")
+            add(targetCwd.absolutePath)
+            if (effectiveModel.isNotBlank()) {
+                add("--model")
+                add(effectiveModel)
+            }
+            when (sandboxMode) {
+                SandboxMode.READ_ONLY -> add("--sandbox")
+                SandboxMode.WORKSPACE_WRITE -> { add("--mode"); add("accept-edits") }
+                SandboxMode.FULL_ACCESS -> { add("--mode"); add("auto"); add("--dangerously-skip-permissions") }
+            }
+        }
+        val fullPrompt = buildString {
+            if (bridge.isNotBlank()) append(bridge).append("\n\n")
+            append("[Drawork Workspace: ").append(targetCwd.absolutePath).append("]\n").append(prompt)
+        }
+        onStep(ProcessStep("agy_boot_$turnId", "Antigravity (${effectiveModel.ifBlank { "auto" }})", "agy -p --output-format stream-json", "backend:agy", false, true, turnId = turnId))
+
+        val textSb = StringBuilder()
+        val reasonSb = StringBuilder()
+        val steps = ArrayList<ProcessStep>()
+        val (rc, rawOut) = runCommandAcrossRunners(
+            cmd = cmd,
+            cwd = targetCwd.absolutePath,
+            env = agyEnv(),
+            stdinText = fullPrompt,
+            timeoutSec = 240,
+            onLine = { ln ->
+                val chunk = parseUnifiedStreamJsonLine(ln, textSb, reasonSb, steps, turnId, "agy")
+                steps.forEach(onStep)
+                if (chunk != null) onTextDelta(chunk)
+                if (reasonSb.isNotEmpty()) onReasoningDelta(reasonSb.toString())
+            }
+        )
+        val changedPublic = ArrayList<String>()
+        if (targetCwd != wsDir && targetCwd.isDirectory) syncBackChangesAfterTurn(targetCwd, wsDir, t0, changedPublic)
+        else changedPublic += ws.syncDeliverablesToPublicSince(t0)
+
+        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+        onStep(ProcessStep("agy_boot_$turnId", "Antigravity (${effectiveModel.ifBlank { "auto" }})", if (rc == 0) "Completed (${elapsed}ms)" else "Exit $rc", "backend:agy", true, rc == 0, turnId = turnId))
+        val finalTxt = textSb.toString().ifBlank { stripAnsi(rawOut).trim() }
+        return if (rc == 0 || finalTxt.isNotBlank()) {
+            BackendTurnResult(rc == 0, finalTxt, reasonSb.toString(), steps, if (rc == 0) "" else "agy exit $rc", changedPublicPaths = changedPublic, elapsedMs = elapsed)
+        } else {
+            BackendTurnResult(false, "", error = "Antigravity failed (rc=$rc): ${stripAnsi(rawOut).take(260)}", elapsedMs = elapsed)
+        }
+    }
+
+    private fun runClaudeTurn(
+        modelId: String,
+        prompt: String,
+        bridge: String,
+        sandboxMode: SandboxMode,
+        turnId: String,
+        onTextDelta: (String) -> Unit,
+        onReasoningDelta: (String) -> Unit,
+        onStep: (ProcessStep) -> Unit
+    ): BackendTurnResult {
+        val t0 = System.currentTimeMillis()
+        val bin = detectBackendBinPath(OfficialBackendId.CLAUDE_CODE, CLAUDE_BIN_REL, "libclaude_cli.so", true)
+        if (bin.isBlank()) return BackendTurnResult(false, "", error = "Claude Code CLI is not installed.")
+        val st = stateOf(OfficialBackendId.CLAUDE_CODE)
+        if (!st.signedIn) return BackendTurnResult(false, "", error = "Enter your Anthropic API Key or connect PC Bridge first.")
+
+        val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
+        val useAppOwned = bin.contains("/lib/") || bin.endsWith(".so")
+        val targetCwd = if (useAppOwned || wsDir.absolutePath.startsWith("/storage/")) wsDir
+        else (ws.publicMirrorFile(".", ws.activeWorkspaceId()) ?: File("/storage/emulated/0/Download/Drawork/${ws.publicWorkspaceFolderName()}").apply { mkdirs() }).also { syncLocalDirLightweight(wsDir, it) }
+
+        val effectiveModel = modelId.ifBlank { st.selectedModelId }
+        val cmd = ArrayList<String>().apply {
+            add(bin)
+            add("-p")
+            add("-")
+            add("--output-format")
+            add("stream-json")
+            add("--verbose")
+            if (effectiveModel.isNotBlank()) {
+                add("--model")
+                add(effectiveModel)
+            }
+            if (sandboxMode == SandboxMode.FULL_ACCESS) {
+                add("--permission-mode")
+                add("bypassPermissions")
+            }
+        }
+        val fullPrompt = buildString {
+            if (bridge.isNotBlank()) append(bridge).append("\n\n")
+            append("[Drawork Workspace: ").append(targetCwd.absolutePath).append("]\n").append(prompt)
+        }
+        onStep(ProcessStep("claude_boot_$turnId", "Claude Code (${effectiveModel.ifBlank { "default" }})", "claude -p --output-format stream-json", "backend:claude", false, true, turnId = turnId))
+
+        val textSb = StringBuilder()
+        val reasonSb = StringBuilder()
+        val steps = ArrayList<ProcessStep>()
+        val (rc, rawOut) = runCommandAcrossRunners(
+            cmd = cmd,
+            cwd = targetCwd.absolutePath,
+            env = claudeEnv(),
+            stdinText = fullPrompt,
+            timeoutSec = 240,
+            onLine = { ln ->
+                val chunk = parseUnifiedStreamJsonLine(ln, textSb, reasonSb, steps, turnId, "claude")
+                steps.forEach(onStep)
+                if (chunk != null) onTextDelta(chunk)
+                if (reasonSb.isNotEmpty()) onReasoningDelta(reasonSb.toString())
+            }
+        )
+        val changedPublic = ArrayList<String>()
+        if (targetCwd != wsDir && targetCwd.isDirectory) syncBackChangesAfterTurn(targetCwd, wsDir, t0, changedPublic)
+        else changedPublic += ws.syncDeliverablesToPublicSince(t0)
+
+        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+        onStep(ProcessStep("claude_boot_$turnId", "Claude Code (${effectiveModel.ifBlank { "default" }})", if (rc == 0) "Completed (${elapsed}ms)" else "Exit $rc", "backend:claude", true, rc == 0, turnId = turnId))
+        val finalTxt = textSb.toString().ifBlank { stripAnsi(rawOut).trim() }
+        return if (rc == 0 || finalTxt.isNotBlank()) {
+            BackendTurnResult(rc == 0, finalTxt, reasonSb.toString(), steps, if (rc == 0) "" else "claude exit $rc", changedPublicPaths = changedPublic, elapsedMs = elapsed)
+        } else {
+            BackendTurnResult(false, "", error = "Claude Code failed (rc=$rc): ${stripAnsi(rawOut).take(260)}", elapsedMs = elapsed)
         }
     }
 
@@ -1055,10 +2015,9 @@ class OfficialBackendEngine internal constructor(
         onStep: (ProcessStep) -> Unit
     ): BackendTurnResult {
         val t0 = System.currentTimeMillis()
-        val vd = virtualDisplay ?: return BackendTurnResult(false, "", error = "Shizuku engine unavailable")
         val bin = detectCodexBinPath(true)
         if (bin.isBlank()) {
-            return BackendTurnResult(false, "", error = "Official Codex CLI not installed. Open Settings -> Agent Backends to install.")
+            return BackendTurnResult(false, "", error = "Official Codex CLI not installed. Tap Codex in Profile tab to install.")
         }
         val st = stateOf(OfficialBackendId.CODEX)
         if (!st.signedIn) {
@@ -1066,11 +2025,13 @@ class OfficialBackendEngine internal constructor(
         }
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
-        // Mirror active workspace into accessible public /sdcard/Download/Drawork/<ws>/ for UID 2000 shell access
-        val pubWsDir = ws.publicMirrorFile(".", ws.activeWorkspaceId())
-            ?: File("/storage/emulated/0/Download/Drawork/${ws.publicWorkspaceFolderName()}").apply { mkdirs() }
-        val targetCwd = if (wsDir.absolutePath.startsWith("/storage/")) wsDir else pubWsDir
-        syncLocalDirLightweight(wsDir, targetCwd)
+        val useAppOwned = bin.contains("/lib/") || bin.endsWith(".so")
+        val targetCwd = if (useAppOwned || wsDir.absolutePath.startsWith("/storage/")) wsDir else {
+            val pubWsDir = ws.publicMirrorFile(".", ws.activeWorkspaceId())
+                ?: File("/storage/emulated/0/Download/Drawork/${ws.publicWorkspaceFolderName()}").apply { mkdirs() }
+            syncLocalDirLightweight(wsDir, pubWsDir)
+            pubWsDir
+        }
 
         val sandboxFlag = when (sandboxMode) {
             SandboxMode.READ_ONLY -> "read-only"
@@ -1117,7 +2078,7 @@ class OfficialBackendEngine internal constructor(
         val steps = ArrayList<ProcessStep>()
         val sidBox = AtomicStringBox()
 
-        val (rc, rawOut) = vd.runBackendCommand(
+        val (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
             cwd = targetCwd.absolutePath,
             env = codexEnv(),
@@ -1346,7 +2307,12 @@ class OfficialBackendEngine internal constructor(
         val raw = runCatching { if (stateFile.isFile) stateFile.readText(Charsets.UTF_8) else "" }.getOrDefault("")
         if (raw.isBlank()) return
         val m = JsonCodec.parseMap(raw)
-        for (id in listOf(OfficialBackendId.CODEX, OfficialBackendId.DSH)) {
+        for (id in listOf(
+            OfficialBackendId.CODEX,
+            OfficialBackendId.DSH,
+            OfficialBackendId.ANTIGRAVITY,
+            OfficialBackendId.CLAUDE_CODE
+        )) {
             val bm = m[id.wireId] as? Map<*, *> ?: continue
             val models = (bm["models"] as? List<*>)?.mapNotNull { rm ->
                 val mm = rm as? Map<*, *> ?: return@mapNotNull null
@@ -1365,6 +2331,7 @@ class OfficialBackendEngine internal constructor(
                 installed = HarnessCore.mapBool(bm, "installed", false),
                 version = HarnessCore.mapStr(bm, "version"),
                 binOrPkgPath = HarnessCore.mapStr(bm, "binOrPkgPath"),
+                packagedBuiltin = HarnessCore.mapBool(bm, "packagedBuiltin", false),
                 authMode = HarnessCore.mapStr(bm, "authMode", "none"),
                 signedIn = HarnessCore.mapBool(bm, "signedIn", false),
                 accountLabel = HarnessCore.mapStr(bm, "accountLabel"),
@@ -1388,6 +2355,7 @@ class OfficialBackendEngine internal constructor(
                     "installed" to st.installed,
                     "version" to st.version,
                     "binOrPkgPath" to st.binOrPkgPath,
+                    "packagedBuiltin" to st.packagedBuiltin,
                     "authMode" to st.authMode,
                     "signedIn" to st.signedIn,
                     "accountLabel" to st.accountLabel,

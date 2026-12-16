@@ -2,6 +2,24 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
 
+## [0.3.1] - 2026-12-16
+
+### Added & Improved
+- **Dual Edition Packages (`Lite` vs `Full All-in-One`)**:
+  - **`Drawork-0.3.1-lite-arm64-stable.apk` (`Lite`)**: Lightweight (~68 MB) APK with built-in CPython 3.13, Node.js 26, JGit, Sherpa-ONNX, **DeepSeek DSH (`assets/node/dsh_minimal.zip`)**, and Dual-Engine Phone-use; installs `Codex`, `Antigravity (agy)`, and `Claude Code` on demand cleanly.
+  - **`Drawork-0.3.1-full-arm64-stable.apk` (`Full All-in-One`)**: Dedicated `arm64-v8a` all-inclusive build staging official unmodified `OpenAI Codex CLI`, `Google Antigravity CLI (android_arm64)`, and `Claude Code CLI (linux-arm64-musl)` directly inside `jniLibs` + `assets/node/dsh_minimal.zip` for immediate offline availability.
+  - **`Lite x86_64` & `Lite Universal`**: Maintained for PC Android Emulators / WSA and legacy fallback.
+- **Profile (`Me`) Redesign, Official Brand Logo Matrix & Minimal Opening Home (`ProfileAndAboutScreens.kt`, `BackendBrandLogos.kt`, `BackendsScreen.kt`, `ThreadUsageAndDialogs.kt`)**:
+  - Exposed **Models & API Keys** (quick one-tap DeepSeek/OpenAI/Claude/Gemini/Ollama key dialog + live active model switcher) directly on the top card of `Me` without Settings detours.
+  - Exposed zero-prose **5-Brand Vector Logo Matrix** (`Drawork`, `Codex`, `DSH`, `agy`, `Claude`) with tap-to-open `BackendActionSheet` (OAuth Web / Device-Code / API Key / PC Companion Bridge / Model Selection).
+  - Replaced bloated opening Home onboarding/demo cards with an airy minimal logo + tagline + 3 compact quick-start pills.
+- **Full `Antigravity (agy 1.5.32)` + `Claude Code CLI` + Bundled `DSH` (`OfficialBackendEngine.kt`)**:
+  - Added native Android Bionic ARM64 `agy` (`agy login --no-browser`, `agy models`, `agy usage`, `--output-format stream-json`), `claude-code-linux-arm64-musl`, auto-extracted `dsh_minimal.zip`, `nativeLibraryDir` runner + Desktop Official Software Bridge.
+- **Built-in Wireless ADB & Dual-Engine Phone-use (`WirelessAdbEngine.kt`, `IntentActionHub`, `PhoneUseScreen.kt`)**:
+  - Added pure-Kotlin ADB loopback + `NsdManager` Wireless Debugging discovery, removed the 0/5 lock, and shipped **42 zero-permission Android Intent / DeepLink shortcuts** + Stealth WebView operating independently of Accessibility/Shizuku.
+
+---
+
 ## [0.3.0] - 2026-12-16
 
 ### Added & Improved
@@ -28,17 +46,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
 
 ### Fixed & Verified
 - **Automated Test & Coverage Expansion**: Added `BudgetAndBenchmarksTest` and `DraworkSmokeAndroidTest.standardBenchmarks_runAllPassOnRealDevice`; verified **`81 / 81`** unit tests across `9` suites in both `zh-CN` and `en-US` locales (`16.08%` overall bytecode line coverage / `31.5%` `harness/` line coverage via JaCoCo `0.8.12`) and **`134 / 134`** verified prebuilt binaries.
-
----
-
-## [0.2.6] - 2026-12-14
-
-### Added & Improved
-- **System-First Multi-Layer Android Auto-Proxy (`PhoneHttp.kt`, `DraApp.kt`)**: Automatically resolves Android `ConnectivityManager` / Wi-Fi `ProxyInfo`, `JVM ProxySelector`, active VPN `TUN` routes, and local HTTP/SOCKS ports with direct auto-fallback and live `NetworkCallback` cache invalidation across GitHub, HuggingFace, BYOK model gateways, web search, and overseas video extractors.
-- **Accurate Multi-Round & Subagent Telemetry (`ModelCapabilities.kt`, `ModelByokGateway.kt`, `AgentLoop.kt`, `AccessTier.kt`)**: Properly merges streaming usage chunks across retries and concurrent `/multi` subagent calls, separates real `TTFT` latency from single-burst decode rates (`computeGenTps`), and drives `TurnsLedger` 7-day activity trends with genuine token weights.
-- **GitHub Release + In-App Changelog Loop (`.github/workflows/release-apk.yml`, `AppUpdateEngine.kt`, `ProfileAndAboutScreens.kt`)**: Release CI automatically extracts matching EN/ZH sections from `CHANGELOG.md` and `CHANGELOG_ZH.md` into `dist/update.json` and Release notes; in-app updater adds proxy-aware `update.json` fallback against GitHub API rate limits and renders localized changelog history even when offline.
-- **1080p Showcase Media**: Added [docs/media/drawork_showcase_landscape.mp4](docs/media/drawork_showcase_landscape.mp4) (`1920×1080`, `5.88 MB`) to `README.md` / `README_ZH.md` alongside a synchronized vertical `1080×1920` promo cut.
-
-### Fixed & Verified on Device
-- **Complete English Mode Parity & AST Regression Guard**: Eliminated remaining untranslated Chinese strings across floating browser, local service, crash reporter, voice controls, and extensions (`S.isZh()`), enforced by `UiComponentsAndRoutesTest.uiAndVmFiles_haveNoUngatedChineseToastOrTitleLeaks`.
-- **Live Physical Hardware Verification (`Xiaomi M2012K11AC · Android 13`)**: Ran `DraworkSmokeAndroidTest` (`3 / 3` passed), verified live cold startup (`414 ms`), verified live GitHub Release changelog extraction in both Chinese and English, and audited all 6 top-level screens/dialogs (`173` nodes, `0` CJK leaks in English mode).

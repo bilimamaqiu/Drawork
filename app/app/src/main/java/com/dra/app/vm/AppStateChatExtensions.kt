@@ -89,18 +89,24 @@ fun AppState.sendMessage(
     val isMuseTarget = sessCur?.mode == "muse"
     val isMultiTurn = multiModels.size >= 2
 
-    // Resolve session backend client (supports slash /codex or /dsh or session-pinned client)
+    // Resolve session backend client (supports slash /codex, /dsh, /agy, /claude or session-pinned client)
     val slashCodex = displayBody.startsWith("/codex ", true) || displayBody.equals("/codex", true)
     val slashDsh = displayBody.startsWith("/dsh ", true) || displayBody.equals("/dsh", true)
+    val slashAgy = displayBody.startsWith("/agy ", true) || displayBody.equals("/agy", true)
+    val slashClaude = displayBody.startsWith("/claude ", true) || displayBody.equals("/claude", true)
     val effectiveBackend = when {
         slashCodex -> OfficialBackendId.CODEX
         slashDsh -> OfficialBackendId.DSH
+        slashAgy -> OfficialBackendId.ANTIGRAVITY
+        slashClaude -> OfficialBackendId.CLAUDE_CODE
         else -> activeBackendForSession(sid)
     }
     val effectiveBackendModel = activeBackendModelForSession(sid)
     val cleanUserPrompt = when {
         slashCodex -> displayBody.removePrefix("/codex").trim().ifBlank { displayBody }
         slashDsh -> displayBody.removePrefix("/dsh").trim().ifBlank { displayBody }
+        slashAgy -> displayBody.removePrefix("/agy").trim().ifBlank { displayBody }
+        slashClaude -> displayBody.removePrefix("/claude").trim().ifBlank { displayBody }
         else -> finalPrompt
     }
 
@@ -116,6 +122,8 @@ fun AppState.sendMessage(
 
     val useDirectExternalCli = !isMultiTurn && (
         effectiveBackend == OfficialBackendId.CODEX ||
+            effectiveBackend == OfficialBackendId.ANTIGRAVITY ||
+            effectiveBackend == OfficialBackendId.CLAUDE_CODE ||
             (effectiveBackend == OfficialBackendId.DSH && !app.backends.isDshOnDeviceApiMode())
         )
     val useDshOnDeviceHarness = !isMultiTurn && effectiveBackend == OfficialBackendId.DSH && app.backends.isDshOnDeviceApiMode()

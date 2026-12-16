@@ -2,6 +2,24 @@
 
 本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版）。
 
+## [0.3.1] - 2026-12-16
+
+### 新增与升级
+- **重点推出双版本安装包（`Lite 轻量版` vs `Full 全内置版`）**：
+  - **`Drawork-0.3.1-lite-arm64-stable.apk`（`Lite 轻量版`）**：保持轻巧体积（约 68 MB），开箱内置 CPython 3.13 + Node.js 26 + JGit + **DeepSeek DSH (`assets/node/dsh_minimal.zip`)** + 双擎 Phone-use，适合日常装机、`Codex` / `Antigravity` / `Claude Code` 在「个人」页点击品牌图标按需拉取或连电脑端官方桥。
+  - **`Drawork-0.3.1-full-arm64-stable.apk`（`Full 全内置版 · arm64-v8a`）**：一次安装全量内置未经修改的官方 **`OpenAI Codex CLI`** + **`Antigravity (agy android_arm64)`** + **`Claude Code CLI (arm64-musl)`** + **`DeepSeek DSH`**，彻底省去大包在线等待。
+  - 另同步产出 **`Lite x86_64`（模拟器/WSA）** 与 **`Lite Universal`（双架构兜底）** 安装包。
+- **「个人」主页大改 + 裸露官方品牌图标矩阵 + 极简开屏首页（`ProfileAndAboutScreens.kt`、`BackendBrandLogos.kt`、`BackendsScreen.kt`、`ThreadUsageAndDialogs.kt`）**：
+  - 将「多模型切换 & 快速导入 Key」卡片直接提到「个人」页首屏（内置 DeepSeek / OpenAI / Claude / Gemini / Ollama 一键快填与模型切换胶囊），无需再钻进「设置」。
+  - 去掉大段探测文字，直接在「个人」主页平铺 **5 枚专属官方矢量品牌图标**（**Drawork · Codex · DSH · Antigravity `agy` · Claude**）与简洁状态小圆点，点击任意图标原地弹出授权/填 Key/连接电脑官方软件桥/切模型弹窗。
+  - 重做开屏会话首页为居中 Logo + 一句标语 + 3 枚轻量快捷胶囊，彻底清理冗杂四步大卡片。
+- **完整接入 `Antigravity (agy 1.5.32)` + `Claude Code CLI` + APK 内置 `DSH`（`OfficialBackendEngine.kt`）**：
+  - 真机验证 Google Antigravity 原生 `android_arm64` 构建（支持 `agy login --no-browser`、`agy models`、`--output-format stream-json`），新增 `@anthropic-ai/claude-code-linux-arm64-musl`，全 4 家均支持 `Desktop Bridge` 直连电脑真实官方软件。
+- **免外部 Shizuku 本机无线调试 + 双擎 Phone-use（`WirelessAdbEngine.kt`、`IntentActionHub`、`PhoneUseScreen.kt`）**：
+  - 移除 `0/5` 新手锁定；零系统权限直接内置 **42 项系统/主流应用 Intent/DeepLink 直达** + **隐形 Web 视觉小窗**，连接内置本机无线调试（或 Shizuku）后无感解锁后台虚拟屏。
+
+---
+
 ## [0.3.0] - 2026-12-16
 
 ### 新增与升级
@@ -28,17 +46,3 @@
 
 ### 修复与验证
 - **单测与覆盖率扩容**：新增 `BudgetAndBenchmarksTest` 与 `DraworkSmokeAndroidTest.standardBenchmarks_runAllPassOnRealDevice`；实测 **`81 / 81`** 项单元测试（9 组套件）在 `zh-CN` / `en-US` 双语环境全部通过（JaCoCo `0.8.12` 全包行覆盖率 `16.08%`，`harness` 内核包 `31.5%`），`134 / 134` 项二进制校验一致。
-
----
-
-## [0.2.6] - 2026-12-14
-
-### 新增与优化
-- **多层安卓系统代理自动探测（`PhoneHttp.kt`、`DraApp.kt`）**：按 `系统 / Wi-Fi ProxyInfo -> JVM ProxySelector -> 本机 HTTP/SOCKS 端口 -> 直连自动回退` 联动 VPN TUN 路由与 `NetworkCallback` 热刷新，全面支持 GitHub、HuggingFace、BYOK 模型网关、联网搜索与海外视频解析自动走本机代理。
-- **多轮 / 子智能体 Token 与生成速度精准统计（`ModelCapabilities.kt`、`ModelByokGateway.kt`、`AgentLoop.kt`、`AccessTier.kt`）**：准确累加多步工具调用与 `/multi` 并发子代理的 Prompt/Output/Cache Token；隔离 `TTFT` 首字延迟与流式单帧突发耗时失真（`computeGenTps`）；7 日活跃柱状图接入真实 Token 权重 (`TurnsLedger`)。
-- **GitHub Release 与应用内更新日志闭环（`.github/workflows/release-apk.yml`、`AppUpdateEngine.kt`、`ProfileAndAboutScreens.kt`）**：CI 发版自动从 `CHANGELOG.md` 与 `CHANGELOG_ZH.md` 提取对应版本变更写入 `dist/update.json` 与 Release 描述；应用内更新新增代理优先 + `update.json` 兜底抗限流，并按当前语言智能萃取清晰更新日志（离线时仍展示最近 3 版内嵌日志）。
-- **开源版 1080p 横屏宣传片**：新增 [docs/media/drawork_showcase_landscape.mp4](docs/media/drawork_showcase_landscape.mp4)（`1920×1080`，`5.88 MB`）并嵌入双语 `README`，同步产出口径统一的 `1080×1920` 竖屏短视频用于小红书/抖音分发。
-
-### 修复与真机验证
-- **英文模式全量无泄漏对齐与 AST 单测门禁**：彻底清理悬浮小窗、后台服务、崩溃导出、语音控制与扩展中的中文硬编码（`S.isZh()`），并在 `UiComponentsAndRoutesTest` 固化静态回归检查。
-- **实体机实测验证（`Xiaomi M2012K11AC · Android 13`）**：真机跑通 `DraworkSmokeAndroidTest`（`3 / 3` 全绿）及冷启动（`414 ms`）、中英文实时更新日志拉取、全界面 173 节点英文遍历（**0 中文残留**、零崩溃）。

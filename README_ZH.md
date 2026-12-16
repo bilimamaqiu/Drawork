@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.3.0-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.3.0 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.3.1-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.3.1 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-0284c7?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -25,7 +25,7 @@
 <p><sub><b>Darwork</b> 开源推出的手机原生 AI 工作台（<code>Apache-2.0</code> · 唯一官方发布入口为 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
-  <a href="#下载安装与签名校验v030"><b>下载 v0.3.0 APK</b></a> &nbsp;·&nbsp;
+  <a href="#下载安装与签名校验v031"><b>下载 v0.3.1 APK（Lite 轻量 / Full 全内置）</b></a> &nbsp;·&nbsp;
   <a href="docs/media/drawork_showcase_landscape.mp4"><b>观看 60 秒演示 (MP4)</b></a> &nbsp;·&nbsp;
   <a href="docs/evidence/README.md"><b>实测证据与测试矩阵</b></a> &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE_ZH.md"><b>Dra Kernel 内核架构</b></a>
@@ -35,11 +35,11 @@
 
 ---
 
-- **官方多后端客户端热切换（v0.3.0 新增）**：在手机端统一接入 **OpenAI Codex CLI (`@openai/codex@0.178.0`)** 与 **DeepSeek Harness (`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`)** 官方客户端；支持 **网页 Device-Code OAuth / 官方 API Key** 登录自动拉取账户可用模型与余额，并在聊天输入栏 **1 秒热切换**（`Drawork 核` / `Codex CLI` / `DSH`），保留会话级上下文桥接。
-- **端侧原生执行与零拦截全权**：真机直接内嵌 **CPython 3.13.9**、**Node.js 26.10.0（Javet V8）**、**Eclipse JGit** 与 **52 项本地工具 + MCP**；开启「全权模式（`FULL_ACCESS`）」后仅保护私钥/数据库不外泄与不清空，不再误拦正常文件写入与 Shell 执行。
-- **公开导出可查找**：工作区写出的代码、Excel、脚本与 Agent 产物自动双写镜像至系统 **`/sdcard/Download/Drawork/<workspace>/`**，文件卡片可直接点开系统文件管理器定位，零额外存储权限（`MediaStore.Downloads` 兼容 Android 10–17）。
-- **`/multi` 并发协作与 Phone-use v2**：支持同屏并发调度命名 `@子智能体` 或多家模型赛马对比；Phone-use v2 实现 Shizuku Binder `ParcelFileDescriptor` 虚拟屏截图与 UI XML 解析、Planner→Safety→Executor→Auditor 四阶段流水线、14 款应用能力画像与 30 项自动化基准（`30/30` 通过）。
-- **纯净 BYOK 密钥库与可恢复状态机**：零账号墙、零云端中转与埋点，API Key 与后端凭据仅由硬件级 **AndroidKeyStore**（`AES/GCM/NoPadding`）本机加密保存；`KernelTaskStore` 与 `TurnCheckpointStore` 支持断点续跑与一键回滚。
+- **「个人」主页大改 & 5 大官方品牌图标裸露直达（v0.3.1 重磅重构）**：多模型管理、一键快速填 Key 与切换模型直接放置在「个人」页首屏；5 枚定制官方矢量品牌图标（**Drawork 核 · OpenAI Codex · DeepSeek DSH · Google Antigravity `agy` · Claude Code**）零文字冗述直排裸露，点图标原地弹出登录 / 拉取 / 电脑官方软件桥接窗，同时大幅简化开屏会话首页。
+- **双安装包架构（重点标注 `Lite 轻量版` vs `Full 全内置版`）**：**`Lite` 版（约 68 MB）** 内置 **CPython 3.13 + Node 26 + JGit + DeepSeek DSH (`30 KB`)** 并支持按需拉取原生 CLI；**`Full` 全内置版（`arm64-v8a`）** 直接将官方 **`OpenAI Codex CLI` + `Antigravity (agy android_arm64)` + `Claude Code CLI` + `DSH`** 全套打入 APK，一装即全。
+- **免外部 Shizuku + 双擎 Phone-use**：零系统权限即可开箱直用 **42 项 Android Intent / DeepLink 快捷直达 + 隐形 Web 视觉小窗**，内置本机无线调试内核（或 Shizuku）配对后自动升为真后台虚拟屏。
+- **公开导出可查找与全权零拦截**：工作区文件与各后端产物自动镜像至 **`/sdcard/Download/Drawork/<workspace>/`**（Android 10–17 零权限 `MediaStore.Downloads` 兜底）；「全权（`FULL_ACCESS`）」仅严守私钥与数据库不泄漏不清空，其余路径与终端零误拦。
+- **纯净 BYOK 密钥库与可恢复状态机**：零云端埋点与账号墙，API Key 与各家客户端凭据均由硬件 **AndroidKeyStore**（`AES/GCM/NoPadding`）本地加密，搭配 `TurnCheckpointStore` 一键代码回滚。
 
 ---
 
@@ -94,18 +94,24 @@
 
 ---
 
-## 下载安装与签名校验（`v0.3.0`）
+## 下载安装与签名校验（`v0.3.1`）
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.3.0`、`v0.2.7`、`v0.2.6`；应用内 **个人 -> 检查更新** 亦可直接检出新版、阅读双语日志并跳转下载）：
+> [!IMPORTANT]
+> **v0.3.1 起重点提供两种版本包，请按需求选用**：
+> - **日常轻装首选 — `Lite 轻量版`（约 68 MB）**：内置完整 **Python 3.13 + Node 26 + JGit + Sherpa 离线语音 + DeepSeek DSH (`assets/node/dsh_minimal.zip`) + 双擎 Phone-use**；其余官方 CLI 可在「个人」页点击图标按需在线拉取或连接电脑桥。
+> - **一装全配离线版 — `Full 全内置版`（`arm64-v8a`）**：安装包内直接打入官方原版 **`OpenAI Codex CLI` + `Antigravity (agy android_arm64)` + `Claude Code CLI` + `DeepSeek DSH`**，适合免折腾一步到位真机使用。
 
-| 安装包 | 适用设备 | 体积 | 一键直链 |
-| :--- | :--- | ---: | :--- |
-| **`Drawork-0.3.0-arm64-stable.apk`** | 所有主流 64 位 Android 8.0–17 手机 / 平板（`arm64-v8a`） | 65.1 MB | [**推荐直接下载**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-arm64-stable.apk) |
-| **`Drawork-0.3.0-x86_64-stable.apk`** | PC Android 模拟器 / WSA（`x86_64`） | 67.8 MB | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-x86_64-stable.apk) |
-| **`Drawork-0.3.0-universal-stable.apk`** | 双架构通用回退包 | 153.5 MB | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/Drawork-0.3.0-universal-stable.apk) |
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.3.1`、`v0.3.0`、`v0.2.7`；应用内 **个人 -> 检查更新** 亦可自动识别当前已装的是 `Lite` 还是 `Full` 包并匹配更新）：
+
+| 安装包 | 版本定位与内置后端 | 适用设备 | 一键直链 |
+| :--- | :--- | :--- | :--- |
+| **`Drawork-0.3.1-lite-arm64-stable.apk`** | **Lite 轻量版（约 68 MB）** — Python/Node/JGit/**DSH** | 所有主流 64 位 Android 8.0–17 手机 | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-lite-arm64-stable.apk) |
+| **`Drawork-0.3.1-full-arm64-stable.apk`** | **Full 全内置版** — Lite 全套 + **Codex + `agy` + Claude** | 希望一键全内置官方二进制的 `arm64-v8a` 真机 | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-full-arm64-stable.apk) |
+| **`Drawork-0.3.1-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-lite-x86_64-stable.apk) |
+| **`Drawork-0.3.1-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定手机架构时通用回退 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-lite-universal-stable.apk) |
 
 > [!NOTE]
-> 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.0/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 134 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 

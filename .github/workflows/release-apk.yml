@@ -50,7 +50,7 @@ jobs:
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+          ./gradlew :app:testLiteDebugUnitTest :app:lintLiteDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Materialize release keystore (fail-closed for public releases)
         id: sign
@@ -80,17 +80,22 @@ jobs:
           echo "pass_file=$PASS_PATH" >> "$GITHUB_OUTPUT"
           echo "alias=${KEYSTORE_ALIAS:-drawork}" >> "$GITHUB_OUTPUT"
 
-      - name: Build ABI-Split Signed Release APKs
+      - name: Stage official ARM64 backend binaries for Full Edition
+        run: bash scripts/stage-full-backends.sh
+
+      - name: Build Lite & Full Signed Release APKs
         working-directory: app
         env:
           DW_APK_STORE: ${{ steps.sign.outputs.store }}
           DW_APK_PASS_FILE: ${{ steps.sign.outputs.pass_file }}
           DW_APK_ALIAS: ${{ steps.sign.outputs.alias }}
-        run: ./gradlew :app:assembleRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+        run: |
+          ./gradlew :app:assembleLiteRelease --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+          ./gradlew :app:assembleFullRelease -PabiArm64Only=true --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Remove temporary keystore files
         if: always()
-        run: rm -f "$RUNNER_TEMP/drawork-release.jks" "$RUNNER_TEMP/drawork-release.pass"
+        run: rm -f "$RUNNER_TEMP/drawork-release.jks" "$RUNNER_TEMP/drawork-release.pass" app/app/src/full/jniLibs/arm64-v8a/*.so
 
       - name: Verify signatures, package split APKs, SHA256SUMS & update.json
         id: dist
@@ -102,27 +107,30 @@ jobs:
           set -euo pipefail
           VER="${RAW_VERSION#v}"
           mkdir -p dist
-          REL_DIR="app/app/build/outputs/apk/release"
-          ARM_APK="Drawork-${VER}-arm64-stable.apk"
-          X86_APK="Drawork-${VER}-x86_64-stable.apk"
-          UNI_APK="Drawork-${VER}-universal-stable.apk"
+          LITE_DIR="app/app/build/outputs/apk/lite/release"
+          FULL_DIR="app/app/build/outputs/apk/full/release"
+          ARM_APK="Drawork-${VER}-lite-arm64-stable.apk"
+          FULL_APK="Drawork-${VER}-full-arm64-stable.apk"
+          X86_APK="Drawork-${VER}-lite-x86_64-stable.apk"
+          UNI_APK="Drawork-${VER}-lite-universal-stable.apk"
 
-          cp "$REL_DIR/app-arm64-v8a-release.apk" "dist/$ARM_APK"
-          cp "$REL_DIR/app-x86_64-release.apk" "dist/$X86_APK"
-          cp "$REL_DIR/app-universal-release.apk" "dist/$UNI_APK"
+          cp "$LITE_DIR/app-lite-arm64-v8a-release.apk" "dist/$ARM_APK"
+          cp "$LITE_DIR/app-lite-x86_64-release.apk" "dist/$X86_APK"
+          cp "$LITE_DIR/app-lite-universal-release.apk" "dist/$UNI_APK"
+          cp "$FULL_DIR/app-full-arm64-v8a-release.apk" "dist/$FULL_APK"
 
           CERT_SHA256=""
           APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1 || true)"
           if [ "$SIGNED" = "true" ] && [ -n "${APKSIGNER:-}" ]; then
-            for f in "dist/$ARM_APK" "dist/$X86_APK" "dist/$UNI_APK"; do
+            for f in "dist/$ARM_APK" "dist/$FULL_APK" "dist/$X86_APK" "dist/$UNI_APK"; do
               "$APKSIGNER" verify -v --min-sdk-version 26 --print-certs "$f"
             done
             CERT_SHA256="$("$APKSIGNER" verify --print-certs "dist/$ARM_APK" | sed -n 's/.*SHA-256 digest: //p' | head -n1)"
           fi
 
-          (cd dist && sha256sum "$ARM_APK" "$X86_APK" "$UNI_APK" > SHA256SUMS)
+          (cd dist && sha256sum "$ARM_APK" "$FULL_APK" "$X86_APK" "$UNI_APK" > SHA256SUMS)
 
-          export VER ARM_APK X86_APK UNI_APK CERT_SHA256 REPO
+          export VER ARM_APK FULL_APK X86_APK UNI_APK CERT_SHA256 REPO
           python3 - <<'PY'
           import datetime, hashlib, json, os, re
 
@@ -178,6 +186,7 @@ jobs:
 
           entries = [
               ("arm64-v8a", os.environ["ARM_APK"], ["arm64-v8a"]),
+              ("full-arm64-v8a", os.environ["FULL_APK"], ["arm64-v8a"]),
               ("x86_64", os.environ["X86_APK"], ["x86_64"]),
               ("universal", os.environ["UNI_APK"], ["arm64-v8a", "x86_64"]),
           ]
@@ -186,6 +195,7 @@ jobs:
               p = os.path.join("dist", name)
               assets[key] = {
                   "name": name,
+                  "edition": "full" if key.startswith("full") else "lite",
                   "abis": abis,
                   "size": os.path.getsize(p),
                   "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(),
@@ -208,6 +218,7 @@ jobs:
           PY
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "arm_apk=$ARM_APK" >> "$GITHUB_OUTPUT"
+          echo "full_apk=$FULL_APK" >> "$GITHUB_OUTPUT"
           echo "x86_apk=$X86_APK" >> "$GITHUB_OUTPUT"
           echo "uni_apk=$UNI_APK" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
@@ -226,6 +237,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER: ${{ steps.dist.outputs.version }}
           ARM_APK: ${{ steps.dist.outputs.arm_apk }}
+          FULL_APK: ${{ steps.dist.outputs.full_apk }}
           X86_APK: ${{ steps.dist.outputs.x86_apk }}
           UNI_APK: ${{ steps.dist.outputs.uni_apk }}
           CERT: ${{ steps.dist.outputs.cert_sha256 }}
@@ -238,21 +250,27 @@ jobs:
           m = json.load(open("dist/update.json", "r", encoding="utf-8"))
           ver = os.environ["VER"]
           arm = os.environ["ARM_APK"]
+          full_apk = os.environ["FULL_APK"]
           x86 = os.environ["X86_APK"]
           uni = os.environ["UNI_APK"]
           cert = os.environ.get("CERT", "")
           notes_en = m.get("notesEn", "").strip()
           notes_zh = m.get("notesZh", "").strip()
-          print(f"## Drawork v{ver}\n")
+          print(f"## Drawork v{ver} — Dual Edition Packages (Lite vs Full All-in-One)\n")
+          print("### Package Editions / 安装包版本说明")
+          print(f"| Edition | File | Built-in Backends & Runtime | Recommended For |")
+          print(f"| :--- | :--- | :--- | :--- |")
+          print(f"| **Lite 轻量版 (arm64)** | `{arm}` | CPython 3.13 + Node 26 + JGit + Sherpa + **DeepSeek DSH (`30 KB`)** (Codex / `agy` / Claude downloaded on demand) | Most Android 8–17 phones (~65 MB) |")
+          print(f"| **Full 全内置版 (arm64)** | `{full_apk}` | All of Lite **+ bundled official `OpenAI Codex CLI` + `Antigravity (agy)` + `Claude Code CLI`** in APK `jniLibs` | Offline / one-install all-backends phones |")
+          print(f"| **Lite 模拟器版 (`x86_64`)** | `{x86}` | Emulators / WSA (`x86_64`) | PC Android Emulators / WSA |")
+          print(f"| **Lite 通用版 (`universal`)** | `{uni}` | Dual-ABI (`arm64` + `x86_64`) | Unknown ABI fallback |\n")
           print("### English Changelog")
           print(notes_en)
           print("\n### 中文更新日志")
           print(notes_zh)
-          print("\n### Downloads & Integrity")
-          print(f"- **Recommended Phone (`arm64-v8a`)**: `{arm}` (CPython 3.13 + Node.js 26 + Eclipse JGit + Sherpa-ONNX)")
-          print(f"- **Emulator / WSA (`x86_64`)**: `{x86}` or `{uni}` (universal)")
+          print("\n### Verification")
           print(f"- **Signing Cert SHA-256**: `{cert}`")
-          print("- **Verification**: Verify against `SHA256SUMS` or `BINARY_PROVENANCE.md` before installing.")
+          print("- **Checksums**: Verify against `SHA256SUMS` or `BINARY_PROVENANCE.md` before installing.")
           PY
 
           IS_PRE=""

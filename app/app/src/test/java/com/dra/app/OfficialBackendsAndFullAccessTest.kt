@@ -131,12 +131,50 @@ class OfficialBackendsAndFullAccessTest {
 
             // Shizuku backend executable allowlist validation
             assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/codex/bin/codex"))
+            assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/agy/bin/agy"))
+            assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/claude/bin/claude"))
             assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/codex_test"))
             assertFalse(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/../bin/sh"))
             assertFalse(PhoneUseUserService.isBackendExecutableAllowed("/sdcard/evil.sh"))
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun antigravityClaudeWirelessAdbAndIntentHubWork() {
+        // 1. OfficialBackendId 5-brand coverage
+        assertEquals(OfficialBackendId.ANTIGRAVITY, OfficialBackendId.fromWireId("agy"))
+        assertEquals(OfficialBackendId.CLAUDE_CODE, OfficialBackendId.fromWireId("claude"))
+        assertTrue(OfficialBackendId.entries.all { it.implemented })
+
+        // 2. Antigravity login --no-browser URL & models output parsing
+        val authOut = "\u001B[36mVisit URL:\u001B[0m https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&scope=openid\n"
+        assertTrue(OfficialBackendEngine.parseAntigravityAuthUrl(authOut).startsWith("https://accounts.google.com/"))
+        val agyModels = OfficialBackendEngine.parseAntigravityModelsOutput(
+            "Available models:\n  - gemini-4-neon  (Reasoning)\n  - gemini-4-carbon\n  - orchestrator\n"
+        )
+        assertEquals(3, agyModels.size)
+
+        // 3. Unified stream-json NDJSON parser (Antigravity + Claude Code)
+        val txt = StringBuilder()
+        val rsn = StringBuilder()
+        val steps = ArrayList<ProcessStep>()
+        listOf(
+            """{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Inspecting workspace."},{"type":"tool_use","id":"tu1","name":"read_file","input":{"path":"a.txt"}},{"type":"text","text":"File ready."}]}}""",
+            """{"type":"result","is_error":false,"result":"File ready."}"""
+        ).forEach { ln ->
+            OfficialBackendEngine.parseUnifiedStreamJsonLine(ln, txt, rsn, steps, "turn_z", "agy")
+        }
+        assertTrue(txt.toString().contains("File ready."))
+        assertTrue(rsn.toString().contains("Inspecting workspace."))
+        assertEquals(1, steps.size)
+        assertTrue(steps.first().done && steps.first().ok)
+
+        // 4. Wireless ADB packet builder & IntentActionHub catalog
+        val pkt = WirelessAdbEngine.buildPacket(0x4e584e43, 1, 262144, "host::\u0000".toByteArray())
+        assertEquals(31, pkt.size)
+        assertTrue(IntentActionHub.CATALOG.size >= 40)
     }
 
     private fun writeSingleEntryTarGz(destTgz: File, entryName: String, data: ByteArray) {

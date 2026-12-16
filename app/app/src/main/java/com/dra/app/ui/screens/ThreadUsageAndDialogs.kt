@@ -496,156 +496,63 @@ internal fun ThreadDialogsHost(
 @Composable
 internal fun ThreadWelcomeCard(st: AppState, sessionId: String, zh: Boolean) {
     val skin = LocalSkin.current
-    var demoTab by remember { mutableStateOf(-1) }
+    val hasAnyReady = st.hasReadyByokProvider() ||
+        st.backendStates.values.any { it.signedIn }
     val starters = if (zh) listOf(
-        "用 Python 生成一份月度开支分析 Excel 表（带公式与汇总表）",
-        "/multi 对比分析：端侧本地 Agent 与云端套壳助手各自的边界",
-        "拆解我贴的这条视频链接并提炼核心结论与时间轴"
+        "生成月度开支 Excel 表" to "用 Python 生成一份月度开支分析 Excel 表（带公式与汇总表）",
+        "/multi 多模型对比" to "/multi 对比分析：端侧本地 Agent 与云端助手的边界",
+        "打开网页或整理工作区" to "检查当前工作区文件并生成项目概览"
     ) else listOf(
-        "Generate a monthly expense analysis Excel sheet via Python",
-        "/multi Compare on-device Agent kernels vs cloud chat wrappers",
-        "Break down this video link into key takeaways and timeline"
+        "Excel Report" to "Generate a monthly expense analysis Excel sheet via Python",
+        "/multi Compare" to "/multi Compare on-device Agents vs cloud wrappers",
+        "Workspace Check" to "Inspect workspace files and summarize structure"
     )
-    if (!st.hasReadyByokProvider()) {
-        WarmCard(accentBorder = true) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { st.navigate(Route.Models) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SoftIconBadge(Lu.Brain, tint = skin.accent, bg = skin.accentSoft)
-                Column(Modifier.weight(1f)) {
-                    Txt(
-                        value = if (zh) "欢迎使用 Drawork" else "Welcome to Drawork",
-                        style = T.bodyBold,
-                        color = skin.ink
-                    )
-                    Txt(
-                        value = if (zh) "自带个人 API Key · 预置 DeepSeek / OpenAI / Anthropic / Gemini / Ollama 模板，填 Key 即用"
-                        else "BYOK only · Pre-configured DeepSeek, OpenAI, Anthropic, Gemini & Ollama templates",
-                        style = T.micro,
-                        color = skin.sub
-                    )
-                }
-                Pill(if (zh) "去配 Key →" else "Add Key →", skin.accent, skin.on)
-            }
-            Spacer(Modifier.height(8.dp))
-            val netOk = st.connHealthReport?.allPassed == true
-            val keyOk = st.hasReadyByokProvider()
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Pill(
-                    text = if (zh) "1.本机内核✓" else "1.Kernel ✓",
-                    bg = skin.ok.copy(alpha = 0.14f),
-                    fg = skin.ok
-                ) { st.navigate(Route.Diag) }
-                Pill(
-                    text = when {
-                        st.connHealthBusy -> if (zh) "2.体检中…" else "2.Check…"
-                        netOk -> if (zh) "2.连接✓" else "2.Net ✓"
-                        st.connHealthReport != null -> if (zh) "2.连接!" else "2.Net !"
-                        else -> if (zh) "2.连接体检" else "2.Net Check"
-                    },
-                    bg = if (netOk) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                    fg = if (netOk) skin.ok else skin.ink2
-                ) {
-                    st.runConnectionHealthCheck { rep ->
-                        st.showToast(
-                            if (zh) "连接体检：${rep.okCount}/${rep.items.size} 项通过"
-                            else "Connection health: ${rep.okCount}/${rep.items.size} OK"
-                        )
-                    }
-                }
-                Pill(
-                    text = if (keyOk) (if (zh) "3.Key✓" else "3.Key ✓") else (if (zh) "3.填 Key" else "3.Add Key"),
-                    bg = if (keyOk) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                    fg = if (keyOk) skin.ok else skin.accent
-                ) { st.navigate(Route.Models) }
-                Pill(
-                    text = if (zh) "4.首任务" else "4.1st Task",
-                    bg = skin.card2,
-                    fg = skin.ink2
-                ) { st.composerDraftOverride = starters.first() }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Txt(
-                    value = if (zh) "暂无 Key？先看演示结果：" else "No key yet? Preview demos:",
-                    style = T.microBold,
-                    color = skin.sub
-                )
-                listOf(
-                    (if (zh) "Excel" else "Excel"),
-                    "/multi",
-                    (if (zh) "视频拆解" else "Video")
-                ).forEachIndexed { dIdx, lbl ->
-                    val active = demoTab == dIdx
-                    Pill(
-                        text = lbl,
-                        bg = if (active) skin.btn else skin.card2,
-                        fg = if (active) skin.on else skin.ink2
-                    ) { demoTab = if (active) -1 else dIdx }
-                }
-            }
-            if (demoTab in 0..2) {
-                Spacer(Modifier.height(8.dp))
-                val demoBody = when (demoTab) {
-                    0 -> if (zh) "▶ 本地 CPython 3.13 执行 `openpyxl` 生成 `expense_report.xlsx`（3 个 Sheet + `=SUM()` 公式）并自动校验单元格非空。\n✓ 输出已存入工作区：expense_report.xlsx (18.4 KB)"
-                    else "▶ Local CPython 3.13 ran `openpyxl`, generated `expense_report.xlsx` (3 sheets + `=SUM()` formulas), and verified cells.\n✓ Saved to workspace: expense_report.xlsx (18.4 KB)"
-                    1 -> if (zh) "⚡ `/multi` 并发调度：DeepSeek-Flash vs GPT-6.2-Sol vs Claude-Sonnet-5.5 同屏流式返回，4.2s 完成三路对比与差异高亮。"
-                    else "⚡ `/multi` concurrent lanes: DeepSeek-Flash vs GPT-6.2-Sol vs Claude-Sonnet-5.5 streamed side-by-side in 4.2s."
-                    else -> if (zh) "🎬 `video_analyze` 本机抓取字幕 + 原生关键帧抽帧：`00:00 架构拆解 -> 02:18 沙盒安全 -> 05:10 实测总结`。"
-                    else "🎬 `video_analyze` extracted captions + native video frames locally: `00:00 Architecture -> 02:18 Safety -> 05:10 Benchmark`."
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(skin.card2)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Txt(value = demoBody, style = T.micro, color = skin.ink2)
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-    }
-    WarmCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt(value = tr("app_name"), style = T.h3, color = skin.ink, modifier = Modifier.weight(1f))
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 56.dp, bottom = 18.dp, start = 12.dp, end = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        BackendBrandLogo(id = st.activeBackendForSession(sessionId), size = 50.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Txt(value = "Drawork", style = T.h2, color = skin.ink)
             Pill(
-                text = if (st.devicePerms.accessibilityReady) tr("acc_enabled") else tr("perm_tier"),
-                bg = if (st.devicePerms.accessibilityReady) skin.ok.copy(0.14f) else skin.card2,
-                fg = if (st.devicePerms.accessibilityReady) skin.ok else skin.sub
-            ) { st.navigate(Route.Tier) }
+                text = if (st.isFullEdition()) "Full" else "Lite",
+                bg = skin.card2,
+                fg = skin.sub
+            )
         }
-        Spacer(Modifier.height(4.dp))
         Txt(
-            value = "${tr("harness_ready_desc")} (${st.activeWorkspace.name})",
+            value = if (zh) "手机本地执行引擎 · 多后端可用" else "On-Device Agent · Multi-Backend Ready",
             style = T.cap,
             color = skin.sub
         )
-        Spacer(Modifier.height(10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            starters.forEach { sample ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(skin.card2)
-                        .clickable { st.sendMessage(sessionId, sample) }
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Txt(value = sample, style = T.capBold, color = skin.ink2, modifier = Modifier.weight(1f))
-                    Icon(Lu.ChevronRight, contentDescription = null, tint = skin.accent, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                starters.forEach { (shortLbl, prompt) ->
+                    Pill(
+                        text = shortLbl,
+                        bg = skin.card2,
+                        fg = skin.ink2,
+                        border = skin.hair
+                    ) {
+                        st.sendMessage(sessionId, prompt)
+                    }
                 }
             }
+        }
+        if (!hasAnyReady) {
+            Pill(
+                text = if (zh) "前往「个人」配 Key / 连官方后端 →" else "Open Me to Add Key / Backends →",
+                bg = skin.accentSoft,
+                fg = skin.accent
+            ) { st.navigate(Route.Home(3)) }
         }
     }
 }

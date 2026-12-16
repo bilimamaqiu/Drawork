@@ -2,13 +2,20 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `0.3.0` (`versionCode = 300`, `applicationId = com.dra.app.open`)
+- **Current Version**: `0.3.1` (`versionCode = 301`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`)
 - **Last Updated**: `2026-12-16`
-- **Maintained Release Window**: Latest **3** signed releases (`v0.3.0`, `v0.2.7`, `v0.2.6`)
+- **Maintained Release Window**: Latest **3** signed releases (`v0.3.1`, `v0.3.0`, `v0.2.7`)
 
 ---
 
 ## 1. Completed Milestones
+
+### `v0.3.1` (2026-12-16) — Dual `Lite`/`Full` Editions, Profile Overhaul, Brand Logos, `agy` & `Claude`, Built-in Wireless ADB & Dual Phone-use
+- **Dual Flavor Release (`lite` vs `full`)**:
+  - **`Lite` (`~68 MB`)**: Bundles CPython 3.13 + Node 26 + JGit + Sherpa-ONNX + **`DeepSeek DSH` (`assets/node/dsh_minimal.zip`, 3.26 MB)** out of the box.
+  - **`Full All-in-One` (`arm64-v8a`)**: CI `scripts/stage-full-backends.sh` packages unmodified official `OpenAI Codex CLI` (`libcodex_cli.so`), `Google Antigravity agy 1.5.32 android_arm64` (`libagy_cli.so`), and `Claude Code CLI arm64-musl` (`libclaude_cli.so`) + `DSH` inside `full` `jniLibs` (`extractNativeLibs = true`).
+- **Profile (`Me`) Overhaul, Official Brand Logos & Minimal Home (`ProfileAndAboutScreens.kt`, `BackendBrandLogos.kt`, `BackendsScreen.kt`, `ThreadUsageAndDialogs.kt`)**: Direct BYOK quick-key pills & model switcher on `Me`, zero-prose 5-brand vector logo strip (`Drawork`, `Codex`, `DSH`, `agy`, `Claude`), compact action bottom sheets, and clean minimal opening Home.
+- **Antigravity (`agy`) + Claude Code + Wireless ADB + Dual-Engine Phone-use (`OfficialBackendEngine.kt`, `WirelessAdbEngine.kt`, `PhoneUseEngine.kt`, `PhoneUseScreen.kt`)**: Added `agy login --no-browser` & `stream-json`, `claude -p --output-format stream-json`, universal `Desktop Bridge`, pure-Kotlin ADB loopback + `NsdManager` discovery, removed `0/5` lock, and shipped 42 zero-permission Intent/DeepLink shortcuts.
 
 ### `v0.3.0` (2026-12-16) — Official Multi-Backend Clients, Zero-Block Full Access, Public Download Mirror & Phone-use v2
 - **Official Multi-Backend Agent Clients (`OfficialBackendEngine.kt`, `BackendsScreen.kt`, `ComposerBar.kt`, `AppStateBackendsExtensions.kt`)**:

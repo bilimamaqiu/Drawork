@@ -10,12 +10,30 @@ import kotlinx.coroutines.withContext
 fun AppState.refreshBackendsProbe() {
     scope.launch(Dispatchers.IO) {
         val probe = app.backends.probeEnvironment()
+        val adbSt = app.wirelessAdb.status()
         app.backends.refreshCodexAccountAndModels()
         app.backends.refreshDshAccountAndModels()
+        app.backends.refreshAntigravityAccountAndModels()
+        app.backends.refreshClaudeAccountAndModels()
         val snap = app.backends.snapshotAll()
         withContext(Dispatchers.Main) {
             backendProbe = probe
+            wirelessAdbStatus = adbSt
             backendStates = snap
+        }
+    }
+}
+
+fun AppState.probeWirelessAdbLoopback(customPort: Int = 0, onDone: ((com.dra.app.harness.WirelessAdbEngine.WirelessAdbStatus) -> Unit)? = null) {
+    scope.launch(Dispatchers.IO) {
+        val st = app.wirelessAdb.probeLocalLoopback(customPort)
+        val probe = app.backends.probeEnvironment()
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            wirelessAdbStatus = st
+            backendProbe = probe
+            backendStates = snap
+            onDone?.invoke(st)
         }
     }
 }
@@ -60,6 +78,8 @@ fun AppState.activeComposerBadgeLabel(sessionId: String?): String {
     val tag = when (backend) {
         OfficialBackendId.CODEX -> "Codex"
         OfficialBackendId.DSH -> "DSH"
+        OfficialBackendId.ANTIGRAVITY -> "agy"
+        OfficialBackendId.CLAUDE_CODE -> "Claude"
         else -> backend.wireId
     }
     return if (model.isNotBlank()) "$tag · $model" else tag
@@ -165,9 +185,116 @@ fun AppState.connectDshApiKey(apiKey: String, onDone: (Result<BackendClientState
 }
 
 fun AppState.connectDshDesktopHost(hostUrl: String, token: String, onDone: (Result<BackendClientState>) -> Unit) {
-    backendBusyId = "dsh_auth"
+    connectBackendDesktopBridge(OfficialBackendId.DSH, hostUrl, token, onDone)
+}
+
+fun AppState.connectBackendDesktopBridge(
+    id: OfficialBackendId,
+    hostUrl: String,
+    token: String,
+    onDone: (Result<BackendClientState>) -> Unit
+) {
+    backendBusyId = "${id.wireId}_auth"
     scope.launch(Dispatchers.IO) {
-        val res = app.backends.connectDshDesktopHost(hostUrl, token)
+        val res = app.backends.connectBackendDesktopBridge(id, hostUrl, token)
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            backendStates = snap
+            backendBusyId = null
+            onDone(res)
+        }
+    }
+}
+
+fun AppState.installAntigravityBackend() {
+    if (backendBusyId != null) return
+    backendBusyId = OfficialBackendId.ANTIGRAVITY.wireId
+    backendProgressText = if (isZh()) "正在下载 Antigravity (android_arm64)…" else "Downloading Antigravity…"
+    scope.launch(Dispatchers.IO) {
+        val res = app.backends.installOfficialAntigravity { _, frac, msg ->
+            scope.launch(Dispatchers.Main) { backendProgressText = "${(frac * 100).toInt()}% · $msg" }
+        }
+        val probe = app.backends.probeEnvironment()
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            backendProbe = probe
+            backendStates = snap
+            backendBusyId = null
+            backendProgressText = ""
+            res.fold(
+                onSuccess = { showToast(if (isZh()) "Antigravity (${it.version}) 已就绪" else "Antigravity ready") },
+                onFailure = { e -> showToast(e.message ?: "Antigravity install failed") }
+            )
+        }
+    }
+}
+
+fun AppState.startAntigravityWebLogin(onUrl: (Result<String>) -> Unit) {
+    backendBusyId = "agy_auth"
+    scope.launch(Dispatchers.IO) {
+        val res = app.backends.startAntigravityWebLogin()
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            backendStates = snap
+            backendBusyId = null
+            onUrl(res)
+        }
+    }
+}
+
+fun AppState.completeAntigravityWebCode(codeOrUrl: String, onDone: (Result<BackendClientState>) -> Unit) {
+    backendBusyId = "agy_auth"
+    scope.launch(Dispatchers.IO) {
+        val res = app.backends.completeAntigravityWebCode(codeOrUrl)
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            backendStates = snap
+            backendBusyId = null
+            onDone(res)
+        }
+    }
+}
+
+fun AppState.loginAntigravityApiKey(apiKey: String, onDone: (Result<BackendClientState>) -> Unit) {
+    backendBusyId = "agy_auth"
+    scope.launch(Dispatchers.IO) {
+        val res = app.backends.loginAntigravityWithApiKey(apiKey)
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            backendStates = snap
+            backendBusyId = null
+            onDone(res)
+        }
+    }
+}
+
+fun AppState.installClaudeBackend() {
+    if (backendBusyId != null) return
+    backendBusyId = OfficialBackendId.CLAUDE_CODE.wireId
+    backendProgressText = if (isZh()) "正在下载 Claude Code (arm64-musl)…" else "Downloading Claude Code…"
+    scope.launch(Dispatchers.IO) {
+        val res = app.backends.installOfficialClaude { _, frac, msg ->
+            scope.launch(Dispatchers.Main) { backendProgressText = "${(frac * 100).toInt()}% · $msg" }
+        }
+        val probe = app.backends.probeEnvironment()
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            backendProbe = probe
+            backendStates = snap
+            backendBusyId = null
+            backendProgressText = ""
+            res.fold(
+                onSuccess = { showToast(if (isZh()) "Claude Code (${it.version}) 已就绪" else "Claude Code ready") },
+                onFailure = { e -> showToast(e.message ?: "Claude install failed") }
+            )
+        }
+    }
+}
+
+fun AppState.loginClaudeApiKey(apiKey: String, onDone: (Result<BackendClientState>) -> Unit) {
+    backendBusyId = "claude_auth"
+    scope.launch(Dispatchers.IO) {
+        val res = app.backends.loginClaudeWithApiKey(apiKey)
         val snap = app.backends.snapshotAll()
         withContext(Dispatchers.Main) {
             backendStates = snap

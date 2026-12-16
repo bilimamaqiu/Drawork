@@ -2,9 +2,123 @@ package com.dra.app.harness
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.Settings
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Zero-permission Intent / DeepLink Action Hub (works on any Android 8-17 device
+ * without Accessibility, Shizuku, or PC ADB). Covers 42 system & ecosystem shortcuts.
+ */
+object IntentActionHub {
+    data class IntentActionSpec(val id: String, val labelZh: String, val labelEn: String, val category: String)
+
+    val CATALOG: List<IntentActionSpec> = listOf(
+        IntentActionSpec("wifi_settings", "Wi-Fi 设置", "Wi-Fi Settings", "System"),
+        IntentActionSpec("bluetooth_settings", "蓝牙设置", "Bluetooth Settings", "System"),
+        IntentActionSpec("wireless_debug", "无线调试设置", "Wireless Debugging", "System"),
+        IntentActionSpec("dev_settings", "开发者选项", "Developer Options", "System"),
+        IntentActionSpec("app_settings", "Drawork 应用详情", "App Info", "System"),
+        IntentActionSpec("accessibility_settings", "无障碍设置", "Accessibility Settings", "System"),
+        IntentActionSpec("overlay_settings", "悬浮窗权限", "Overlay Permission", "System"),
+        IntentActionSpec("all_files_settings", "全部文件权限", "All Files Permission", "System"),
+        IntentActionSpec("battery_settings", "电池优化设置", "Battery Settings", "System"),
+        IntentActionSpec("display_settings", "显示设置", "Display Settings", "System"),
+        IntentActionSpec("sound_settings", "声音与振动", "Sound Settings", "System"),
+        IntentActionSpec("storage_settings", "存储空间", "Storage Settings", "System"),
+        IntentActionSpec("notification_settings", "通知管理", "Notification Settings", "System"),
+        IntentActionSpec("locale_settings", "语言与输入法", "Language Settings", "System"),
+        IntentActionSpec("date_settings", "日期与时间", "Date & Time", "System"),
+        IntentActionSpec("security_settings", "安全与隐私", "Security Settings", "System"),
+        IntentActionSpec("downloads_folder", "打开 Download/Drawork", "Open Downloads Folder", "Files"),
+        IntentActionSpec("alarm_set", "设置闹钟", "Set Alarm", "Clock"),
+        IntentActionSpec("timer_set", "开启倒计时", "Set Timer", "Clock"),
+        IntentActionSpec("calendar_insert", "新建日程事件", "Add Calendar Event", "Clock"),
+        IntentActionSpec("browser_url", "浏览器打开网址", "Open URL in Browser", "Web"),
+        IntentActionSpec("stealth_web", "后台小窗打开网页", "Open in Stealth WebView", "Web"),
+        IntentActionSpec("share_text", "系统分享文本", "System Share Text", "Share"),
+        IntentActionSpec("dial", "打开拨号盘", "Open Dialer", "Comms"),
+        IntentActionSpec("sms", "草拟短信", "Compose SMS", "Comms"),
+        IntentActionSpec("email", "草拟邮件", "Compose Email", "Comms"),
+        IntentActionSpec("wechat_launch", "打开微信", "Open WeChat", "App"),
+        IntentActionSpec("wechat_scan", "微信扫一扫", "WeChat Scan", "App"),
+        IntentActionSpec("alipay_scan", "支付宝扫一扫", "Alipay Scan", "App"),
+        IntentActionSpec("alipay_pay", "支付宝付款码", "Alipay Pay Code", "App"),
+        IntentActionSpec("alipay_transit", "支付宝乘车码", "Alipay Transit", "App"),
+        IntentActionSpec("bilibili_search", "B 站搜索", "Bilibili Search", "Media"),
+        IntentActionSpec("bilibili_video", "打开 B 站视频", "Bilibili Video", "Media"),
+        IntentActionSpec("douyin_search", "抖音搜索", "Douyin Search", "Media"),
+        IntentActionSpec("xhs_search", "小红书搜索", "Xiaohongshu Search", "Media"),
+        IntentActionSpec("zhihu_search", "知乎搜索", "Zhihu Search", "Media"),
+        IntentActionSpec("amap_search", "高德地图搜索", "Amap Search", "Map"),
+        IntentActionSpec("amap_nav", "高德导航终点", "Amap Navigation", "Map"),
+        IntentActionSpec("baidu_map", "百度地图搜索", "Baidu Map Search", "Map"),
+        IntentActionSpec("taobao_search", "淘宝搜好物", "Taobao Search", "Shop"),
+        IntentActionSpec("jd_search", "京东搜索", "JD Search", "Shop"),
+        IntentActionSpec("meituan_search", "美团搜索", "Meituan Search", "Shop")
+    )
+
+    fun dispatch(ctx: Context, actionId: String, arg: String = ""): Pair<Boolean, String> {
+        val id = actionId.trim().lowercase()
+        val enc = Uri.encode(arg.trim())
+        val intent: Intent? = when (id) {
+            "wifi_settings" -> Intent(Settings.ACTION_WIFI_SETTINGS)
+            "bluetooth_settings" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            "wireless_debug", "dev_settings" -> Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            "app_settings" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+            "accessibility_settings" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            "overlay_settings" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+            "all_files_settings" -> Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", Uri.parse("package:${ctx.packageName}"))
+            "battery_settings" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            "display_settings" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+            "sound_settings" -> Intent(Settings.ACTION_SOUND_SETTINGS)
+            "storage_settings" -> Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+            "notification_settings" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            "locale_settings" -> Intent(Settings.ACTION_LOCALE_SETTINGS)
+            "date_settings" -> Intent(Settings.ACTION_DATE_SETTINGS)
+            "security_settings" -> Intent(Settings.ACTION_SECURITY_SETTINGS)
+            "downloads_folder" -> Intent("android.intent.action.VIEW_DOWNLOADS")
+            "alarm_set" -> Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_MESSAGE, arg.ifBlank { "Drawork Reminder" })
+            "timer_set" -> Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, arg.toIntOrNull() ?: 60)
+            "calendar_insert" -> Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, arg.ifBlank { "Drawork Task" })
+            "browser_url" -> Intent(Intent.ACTION_VIEW, Uri.parse(arg.ifBlank { "https://github.com/bilimamaqiu/Drawork" }))
+            "share_text" -> Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, arg) }, "Share")
+            "dial" -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:$enc"))
+            "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", arg)
+            "email" -> Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).putExtra(Intent.EXTRA_SUBJECT, arg)
+            "wechat_launch" -> ctx.packageManager.getLaunchIntentForPackage("com.tencent.mm")
+            "wechat_scan" -> Intent(Intent.ACTION_VIEW, Uri.parse("weixin://dl/scan"))
+            "alipay_scan" -> Intent(Intent.ACTION_VIEW, Uri.parse("alipays://platformapi/startapp?saId=10000007"))
+            "alipay_pay" -> Intent(Intent.ACTION_VIEW, Uri.parse("alipays://platformapi/startapp?saId=20000056"))
+            "alipay_transit" -> Intent(Intent.ACTION_VIEW, Uri.parse("alipays://platformapi/startapp?saId=200011235"))
+            "bilibili_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("bilibili://search?keyword=$enc"))
+            "bilibili_video" -> Intent(Intent.ACTION_VIEW, Uri.parse("bilibili://video/${arg.trim()}"))
+            "douyin_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("snssdk1128://search/tabs?keyword=$enc"))
+            "xhs_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("xhsdiscover://search/result?keyword=$enc"))
+            "zhihu_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("zhihu://search?q=$enc"))
+            "amap_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("androidamap://poi?sourceApplication=Drawork&keywords=$enc"))
+            "amap_nav" -> Intent(Intent.ACTION_VIEW, Uri.parse("androidamap://route?sourceApplication=Drawork&dname=$enc&dev=0&t=0"))
+            "baidu_map" -> Intent(Intent.ACTION_VIEW, Uri.parse("baidumap://map/place/search?query=$enc&src=Drawork"))
+            "taobao_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("taobao://s.taobao.com/search?q=$enc"))
+            "jd_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("openapp.jdmobile://virtual?params=%7B%22category%22:%22jump%22,%22des%22:%22search%22,%22keyWord%22:%22$enc%22%7D"))
+            "meituan_search" -> Intent(Intent.ACTION_VIEW, Uri.parse("imeituan://www.meituan.com/search?q=$enc"))
+            else -> if (arg.contains("://")) Intent(Intent.ACTION_VIEW, Uri.parse(arg.trim())) else null
+        }
+        val safeIntent = intent ?: return false to "Target intent/app unavailable for action '$id'"
+        return runCatching {
+            safeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(safeIntent)
+            true to "Dispatched $id (${arg.take(32)})"
+        }.getOrElse { e ->
+            false to (e.message ?: "Failed launching intent '$id'")
+        }
+    }
+}
 
 data class PhoneUseTraceEntry(
     val seq: Int,
@@ -334,6 +448,11 @@ class PhoneUseEngine(
             "handoff" -> {
                 triggerHandoff(act.reason.ifBlank { "Model requested user handoff" })
                 false to "Handoff requested: ${act.reason}"
+            }
+            "intent", "deeplink" -> {
+                val targetId = act.app.ifBlank { act.reason }.ifBlank { "browser_url" }
+                val arg = act.text
+                IntentActionHub.dispatch(ctx, targetId, arg)
             }
             "open_app" -> {
                 val target = act.app.ifBlank { act.text }.trim()
