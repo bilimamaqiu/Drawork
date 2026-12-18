@@ -222,15 +222,26 @@ object PhoneHttp {
 
     fun hasOverseasRouting(): Boolean = resolveProxyConfig() != null || isVpnActive()
 
+    private fun isPrivateIpLiteral(host: String): Boolean {
+        val h = host.trim('[', ']').lowercase()
+        if (h == "localhost" || h == "::1" || h == "::") return true
+        if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("::ffff:")) return true
+        val v4 = h.split('.')
+        if (v4.size == 4 && v4.all { it.toIntOrNull() in 0..255 }) {
+            val a = v4[0].toInt()
+            val b = v4[1].toInt()
+            return a == 10 || a == 127 || a == 0 ||
+                (a == 192 && b == 168) ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31)
+        }
+        return false
+    }
+
     fun isOverseasUrl(url: String): Boolean {
         val host = try { URI(url).host?.lowercase().orEmpty() } catch (_: Exception) { "" }
         if (host.isBlank()) return false
-        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return false
-        val isPrivateIp = runCatching {
-            val addr = InetAddress.getByName(host)
-            addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
-        }.getOrDefault(false)
-        if (isPrivateIp) return false
+        if (isPrivateIpLiteral(host)) return false
         if (DOMESTIC_DIRECT_RX.containsMatchIn(host)) return false
         return OVERSEAS_HOST_RX.containsMatchIn(host)
     }
