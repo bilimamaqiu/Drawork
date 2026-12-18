@@ -136,10 +136,10 @@ flowchart TB
 | :--- | :--- |
 | **Cold Start (`am start -W`, `v0.2.7` release)** | **`292 ms`** (`LaunchState: COLD`; `265 ms` on `v0.2.6`) |
 | **Rendered Memory (`dumpsys meminfo`, `v0.2.7`)** | **`94,171 KB` (~`92.0 MB`) TOTAL PSS** (`88,548 KB` RSS) |
-| **Unit Tests (`:app:testLiteDebugUnitTest`, `v0.3.2`)** | **`88 / 88` passing** across 11 suites (`zh-CN` & `en-US` locales) |
-| **Isolated Official Multi-Backends (`Xiaomi M2012K11AC`)** | **`Debian 12.15` + `Node v26.15.0` + `DSH 0.3.0-rc.3` + `Codex 0.178.0` + `agy 1.5.32` + `Claude 2.1.351`** verified offline in App UID with live Mini-Browser DSH rendering |
+| **Unit Tests (`:app:testLiteDebugUnitTest`, `v0.3.2`)** | **`98 / 98` passing** across 12 suites (`zh-CN` & `en-US` locales, including `AuditSecurityAndStabilityTest`) |
+| **Isolated Official Multi-Backends (`Xiaomi M2012K11AC`)** | **`Debian 12.15` + `Node v26.15.0` + `DSH` + `Codex 0.178.0` + `agy 1.6.0` + `Claude 2.1.352`** pinned in `scripts/full-backends-lock.json` & live-verified on device (real DSH account login + `deepseek-flash` reply) |
 | **On-Device Smoke (`androidTest`, `v0.2.6`)** | **`3 / 3` passing** in `7.247s` (`DraworkSmokeAndroidTest`) |
-| **Binary Audit (`verify-binaries`)** | **`138 / 138` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
+| **Binary Audit (`verify-binaries`)** | **`138 / 138` exact-set verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
 
 <details>
 <summary><strong>Compare Drawork vs. Cloud Chat Apps &amp; Explore All 52 Built-in Tools</strong></summary>

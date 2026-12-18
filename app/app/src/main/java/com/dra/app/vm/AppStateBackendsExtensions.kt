@@ -146,8 +146,32 @@ fun AppState.startHeadlessBackendLogin(
         showToast(if (isZh()) "环境初始化中，完成后将自动拉起 ${id.titleZh} 登录…" else "Initializing Linux; will auto-launch ${id.titleEn} login…")
         return
     }
-    if (backendBusyId != null) {
-        showToast(if (isZh()) "当前有环境任务正在进行中，请稍候…" else "Another setup task is running…")
+    // Cancel any previous backend's in-flight login or stale card so switching backends ALWAYS shows the right backend!
+    val prevAuth = activeHeadlessAuth
+    if (prevAuth != null && prevAuth.backendId != id) {
+        headlessAuthPollJob?.cancel()
+        activeHeadlessAuth = null
+        if (miniBrowserOpen && miniBrowserTarget == prevAuth.authUrl) closeMiniBrowser()
+    }
+    if (backendBusyId != null && backendBusyId != id.wireId) {
+        headlessAuthLaunchJob?.cancel()
+        headlessAuthLaunchJob = null
+        backendBusyId = null
+        backendProgressFraction = 0f
+        backendProgressText = ""
+    }
+    if (backendBusyId == id.wireId && headlessAuthLaunchJob?.isActive == true) {
+        headlessAuthTargetSessionId = targetSid
+        if (postAuthLinkInChat) {
+            updateLive(targetSid) {
+                it.copy(
+                    running = true,
+                    runStartedAt = System.currentTimeMillis(),
+                    streamingText = if (isZh()) "正在独立隔离环境中启动 **${id.titleZh}** 并生成官方登录链接…"
+                    else "Starting **${id.titleEn}** in an isolated slot to obtain the official sign-in link…"
+                )
+            }
+        }
         return
     }
 
@@ -166,7 +190,7 @@ fun AppState.startHeadlessBackendLogin(
         }
     }
 
-    scope.launch(Dispatchers.IO) {
+    headlessAuthLaunchJob = scope.launch(Dispatchers.IO) {
         val lxReady = app.linux.isRootfsReady()
         val toolReady = lxReady && (app.linux.quickStatus().installedTools[id.wireId] == true)
         if (!toolReady) {
@@ -215,6 +239,7 @@ fun AppState.startHeadlessBackendLogin(
         val snap = app.backends.snapshotAll()
 
         withContext(Dispatchers.Main) {
+            if (backendBusyId != id.wireId) return@withContext
             linuxStatus = lxSt
             backendStates = snap
             backendBusyId = null
@@ -285,18 +310,23 @@ fun AppState.startHeadlessBackendLogin(
                             app.sessions.update(targetSid) { it.copy(messages = it.messages + linkMsg) }
                             refreshSessions()
                         }
+                        // When triggered from Chat (postAuthLinkInChat=true), keep the user on the live InlineBackendAuthCard
+                        // instead of force-yanking them out to external System Browser; only auto-open Mini-Browser for local DSH.
                         if (auth.preferMiniBrowser) {
                             openMiniBrowser(auth.authUrl, "${id.titleEn} · ${if (isZh()) "官方登录" else "Sign In"}")
-                        } else {
+                        } else if (!postAuthLinkInChat) {
                             openExternalUrl(auth.authUrl)
                         }
                         showToast(
                             if (auth.deviceCode.isNotBlank()) {
-                                if (isZh()) "设备码 ${auth.deviceCode} 已复制，请在浏览器粘贴授权"
-                                else "Code ${auth.deviceCode} copied — authorize in browser"
+                                if (isZh()) "设备码 ${auth.deviceCode} 已复制，请点击卡片中链接授权"
+                                else "Code ${auth.deviceCode} copied — tap link in card to authorize"
                             } else if (auth.preferMiniBrowser) {
                                 if (isZh()) "已在小窗打开 ${id.titleZh} 登录页（右上角可切系统浏览器）"
                                 else "Opened ${id.titleEn} in Mini-Browser"
+                            } else if (postAuthLinkInChat) {
+                                if (isZh()) "已生成 ${id.titleZh} 官方登录卡片，点击卡片按钮打开登录"
+                                else "${id.titleEn} sign-in card ready — tap button in card"
                             } else {
                                 if (isZh()) "已拉起系统浏览器登录 ${id.titleZh}，完成后切回 Drawork 自动识别"
                                 else "Opened browser for ${id.titleEn} sign-in"
@@ -342,6 +372,10 @@ internal fun AppState.startHeadlessAuthPolling(id: OfficialBackendId, targetSid:
                     backendStates = snap
                     activeHeadlessAuth = null
                     if (miniBrowserOpen && miniBrowserTarget == authUrl) closeMiniBrowser()
+                    app.sessions.update(targetSid) { cur ->
+                        cur.copy(messages = cur.messages.filterNot { isTransientAuthOrNoticeMessage(it) })
+                    }
+                    refreshSessions()
                     setSessionBackendAndModel(targetSid, id, refreshed.selectedModelId)
                     showToast(
                         if (isZh()) "✓ 已登录 ${id.titleZh} · 已自动拉取 ${refreshed.models.size} 个账号模型"
@@ -369,6 +403,10 @@ fun AppState.submitHeadlessBackendAuthCode(codeOrUrl: String) {
                 onSuccess = { st ->
                     headlessAuthPollJob?.cancel()
                     activeHeadlessAuth = null
+                    app.sessions.update(targetSid) { cur ->
+                        cur.copy(messages = cur.messages.filterNot { isTransientAuthOrNoticeMessage(it) })
+                    }
+                    refreshSessions()
                     setSessionBackendAndModel(targetSid, auth.backendId, st.selectedModelId)
                     showToast(
                         if (isZh()) "✓ 已登录 ${auth.backendId.titleZh} · ${st.models.size} 个模型可用"
@@ -395,6 +433,10 @@ fun AppState.recheckHeadlessAuthNow() {
                 headlessAuthPollJob?.cancel()
                 activeHeadlessAuth = null
                 if (miniBrowserOpen && miniBrowserTarget == auth.authUrl) closeMiniBrowser()
+                app.sessions.update(targetSid) { cur ->
+                    cur.copy(messages = cur.messages.filterNot { isTransientAuthOrNoticeMessage(it) })
+                }
+                refreshSessions()
                 setSessionBackendAndModel(targetSid, auth.backendId, refreshed.selectedModelId)
                 showToast(
                     if (isZh()) "✓ 已检测到 ${auth.backendId.titleZh} 登录成功 · ${refreshed.models.size} 个模型"
@@ -469,7 +511,24 @@ fun AppState.setSessionBackendAndModel(
         if (backendId == OfficialBackendId.DRAWORK) ""
         else backendStates[backendId]?.selectedModelId.orEmpty()
     }
+    val prevBackend = activeBackendForSession(sid)
     sessionBackendOverrides[sid] = backendId to chosenModel
+    if (prevBackend != backendId) {
+        val oldAuth = activeHeadlessAuth
+        if (oldAuth != null && oldAuth.backendId != backendId) {
+            headlessAuthPollJob?.cancel()
+            activeHeadlessAuth = null
+            if (miniBrowserOpen && miniBrowserTarget == oldAuth.authUrl) closeMiniBrowser()
+        }
+        if (backendBusyId != null && backendBusyId != backendId.wireId) {
+            headlessAuthLaunchJob?.cancel()
+            headlessAuthLaunchJob = null
+            backendBusyId = null
+            backendProgressFraction = 0f
+            backendProgressText = ""
+            updateLive(sid) { if (it.running) it.copy(running = false, streamingText = "") else it }
+        }
+    }
     if (backendId != OfficialBackendId.DRAWORK && chosenModel.isNotBlank()) {
         val cur = backendStates[backendId]
         if (cur != null) {

@@ -595,7 +595,7 @@ fun AppState.importSdkPackageFromManifestOrUri(inputRaw: String) {
 }
 
 fun AppState.toggleSdkSkill(skillId: String, enabled: Boolean, markReviewed: Boolean = false) {
-    app.skillSdk.setPackageEnabled(skillId, enabled, reviewed = true)
+    app.skillSdk.setPackageEnabled(skillId, enabled, reviewed = if (markReviewed) true else null)
     refreshSdkSkills()
     if (markReviewed) {
         showToast(if (isZh()) "权限已确认并启用该 Skill SDK 包" else "Permissions approved & Skill SDK enabled")

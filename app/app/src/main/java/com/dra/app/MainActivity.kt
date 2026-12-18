@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
             val subj = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
             val txt = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
             val combinedText = listOf(subj, txt).filter { it.isNotBlank() }.distinct().joinToString("\n")
-            val uris = ArrayList<android.net.Uri>()
+            val rawUris = LinkedHashSet<android.net.Uri>()
             if (act == Intent.ACTION_SEND) {
                 @Suppress("DEPRECATION")
                 val u = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
-                if (u != null) uris.add(u)
+                if (u != null) rawUris.add(u)
             } else {
                 @Suppress("DEPRECATION")
                 val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -140,11 +140,19 @@ class MainActivity : ComponentActivity() {
                 } else {
                     intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
                 }
-                if (list != null) uris.addAll(list)
+                if (list != null) rawUris.addAll(list)
             }
-            if (combinedText.isNotBlank() || uris.isNotEmpty()) {
+            // C-20: also inspect ClipData (some Android apps/shares deliver URIs via ClipData only)
+            intent.clipData?.let { cd ->
+                for (i in 0 until cd.itemCount) {
+                    cd.getItemAt(i)?.uri?.let { rawUris.add(it) }
+                }
+            }
+            // Persistable grant if offered; otherwise stage content:// URIs immediately into private cache before grant expires.
+            val stagedUris = stageIncomingShareUris(intent, rawUris.toList().take(6))
+            if (combinedText.isNotBlank() || stagedUris.isNotEmpty()) {
                 pendingShareText = combinedText
-                pendingShareUris = uris
+                pendingShareUris = stagedUris
                 pendingShareNonce++
                 return
             }
@@ -158,6 +166,82 @@ class MainActivity : ComponentActivity() {
         } else if (!sid.isNullOrBlank()) {
             pendingTargetSession = sid
         }
+    }
+
+    /**
+     * C-20: Secures incoming share URIs before transient Intent read permissions expire.
+     * Takes persistable URI permission when available; otherwise copies non-persistable `content://`
+     * streams (up to 25 MB) immediately into private `cache/share_staging/`.
+     */
+    private fun stageIncomingShareUris(intent: Intent, uris: List<android.net.Uri>): List<android.net.Uri> {
+        if (uris.isEmpty()) return emptyList()
+        val takeFlags = intent.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val persistable = (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0
+        val stageDir = java.io.File(cacheDir, "share_staging").apply { mkdirs() }
+        // Prune stale staged files older than 24 hours
+        val cutoff = System.currentTimeMillis() - 24L * 3600L * 1000L
+        runCatching { stageDir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() } }
+
+        val out = ArrayList<android.net.Uri>(uris.size)
+        for (uri in uris) {
+            if (uri.scheme != "content") {
+                out.add(uri)
+                continue
+            }
+            if (persistable && takeFlags != 0) {
+                val took = runCatching {
+                    contentResolver.takePersistableUriPermission(uri, takeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    true
+                }.getOrDefault(false)
+                if (took) {
+                    out.add(uri)
+                    continue
+                }
+            }
+            // Check MIME & size; skip eager copy for very large videos (> 25 MB) so UI thread never stalls
+            val mime = runCatching { contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
+            val maxEagerBytes = 25L * 1024L * 1024L
+            val declaredSize = runCatching {
+                contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            }.getOrDefault(-1L)
+            if (mime.startsWith("video/") && (declaredSize < 0L || declaredSize > maxEagerBytes)) {
+                out.add(uri)
+                continue
+            }
+            if (declaredSize > maxEagerBytes) {
+                out.add(uri)
+                continue
+            }
+            val displayName = runCatching {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "shared_${System.currentTimeMillis()}"
+            val safeName = com.dra.app.harness.HarnessCore.safeName(displayName, "shared_${System.currentTimeMillis()}")
+            val stagedFile = java.io.File(stageDir, "${System.currentTimeMillis()}_${safeName}")
+            val copied = runCatching {
+                var total = 0L
+                contentResolver.openInputStream(uri)?.use { inp ->
+                    java.io.FileOutputStream(stagedFile).use { fos ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > maxEagerBytes) throw IllegalStateException("exceeds eager staging cap")
+                            fos.write(buf, 0, n)
+                        }
+                    }
+                } != null && total > 0L
+            }.getOrDefault(false)
+            if (copied) {
+                out.add(android.net.Uri.fromFile(stagedFile))
+            } else {
+                runCatching { stagedFile.delete() }
+                out.add(uri)
+            }
+        }
+        return out
     }
 }
 

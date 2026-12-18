@@ -104,11 +104,46 @@ class LinuxInteractiveSession(
     fun close() {
         if (closed.compareAndSet(false, true)) {
             runCatching { process.outputStream.close() }
+            killProcessTree(process)
             runCatching { process.destroy() }
             runCatching {
-                if (!process.waitFor(600, TimeUnit.MILLISECONDS)) {
+                if (!process.waitFor(450, TimeUnit.MILLISECONDS)) {
                     process.destroyForcibly()
                 }
+            }
+        }
+    }
+
+    private fun killProcessTree(proc: Process) {
+        val rootPid = runCatching {
+            val f = proc.javaClass.getDeclaredField("pid").apply { isAccessible = true }
+            (f.get(proc) as? Number)?.toInt() ?: -1
+        }.getOrDefault(-1)
+        if (rootPid <= 1) return
+        // Collect all descendant PIDs of this PRoot launcher inside our own app UID and SIGKILL them
+        runCatching {
+            val childrenByParent = HashMap<Int, MutableList<Int>>()
+            File("/proc").listFiles()?.forEach { dir ->
+                val pid = dir.name.toIntOrNull() ?: return@forEach
+                val stat = runCatching { File(dir, "stat").readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
+                val rp = stat.lastIndexOf(')')
+                if (rp <= 0 || rp + 2 >= stat.length) return@forEach
+                val parts = stat.substring(rp + 2).trim().split(' ')
+                val ppid = parts.getOrNull(1)?.toIntOrNull() ?: return@forEach
+                childrenByParent.getOrPut(ppid) { ArrayList() }.add(pid)
+            }
+            val toKill = ArrayList<Int>()
+            val queue = ArrayDeque<Int>()
+            queue.add(rootPid)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                childrenByParent[cur]?.forEach { child ->
+                    toKill.add(child)
+                    queue.add(child)
+                }
+            }
+            toKill.asReversed().forEach { pid ->
+                runCatching { android.os.Process.killProcess(pid) }
             }
         }
     }
@@ -1366,6 +1401,34 @@ private const val DSH_ES2024_COMPAT_JS = """
   if (!Array.prototype.findLastIndex) { Array.prototype.findLastIndex = function(fn, t) { for (var i = this.length - 1; i >= 0; i--) { if (fn.call(t, this[i], i, this)) return i; } return -1; }; }
   if (typeof Set !== 'undefined' && !Set.prototype.union) {
     Set.prototype.union = function(o) { var r = new Set(this); o.forEach(function(v){ r.add(v); }); return r; };
+  }
+  if (typeof window !== 'undefined' && window.DraBridge && typeof window.DraBridge.openPopupUrl === 'function') {
+    var __draOrigOpen = window.open ? window.open.bind(window) : null;
+    var __draDispatchPopup = function(u) {
+      var s = u == null ? '' : String(u).trim();
+      if (!s || s === 'about:blank') return;
+      try { window.DraBridge.openPopupUrl(s); } catch (e) { if (__draOrigOpen) __draOrigOpen(s, '_blank'); }
+    };
+    window.open = function(url, target, features) {
+      var u = url == null ? '' : String(url).trim();
+      var proxy = {
+        closed: false,
+        opener: null,
+        focus: function() {},
+        close: function() { this.closed = true; },
+        location: {
+          _href: u,
+          get href() { return this._href; },
+          set href(v) { this._href = String(v || ''); __draDispatchPopup(this._href); },
+          replace: function(v) { this._href = String(v || ''); __draDispatchPopup(this._href); },
+          assign: function(v) { this._href = String(v || ''); __draDispatchPopup(this._href); }
+        }
+      };
+      if (u && u !== 'about:blank') {
+        __draDispatchPopup(u);
+      }
+      return proxy;
+    };
   }
 })();
 """

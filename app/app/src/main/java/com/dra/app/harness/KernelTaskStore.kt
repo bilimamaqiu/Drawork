@@ -76,12 +76,27 @@ class KernelTaskStore internal constructor(private val dir: File) {
 
     private fun loadAllFromDisk() = synchronized(lock) {
         cache.clear()
-        dir.listFiles()
-            ?.filter { it.isFile && it.name.startsWith("task_") && it.name.endsWith(".json") }
-            ?.forEach { f ->
-                val raw = runCatching { f.readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
-                parseTask(JsonCodec.parseMap(raw))?.let { cache[it.id] = it }
+        val files = dir.listFiles().orEmpty()
+        val candidates = LinkedHashSet<String>()
+        files.forEach { f ->
+            if (!f.isFile || !f.name.startsWith("task_")) return@forEach
+            when {
+                f.name.endsWith(".json") -> candidates.add(f.name)
+                f.name.endsWith(".json.bak") -> candidates.add(f.name.removeSuffix(".bak"))
             }
+        }
+        candidates.forEach { baseName ->
+            val primary = File(dir, baseName)
+            val raw = HarnessCore.readTextWithBackup(primary)
+            if (raw.isBlank()) return@forEach
+            val parsed = parseTask(JsonCodec.parseMap(raw))
+                ?: run {
+                    val bak = File(dir, "$baseName.bak")
+                    val bakRaw = runCatching { if (bak.isFile) bak.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+                    if (bakRaw.isNotBlank()) parseTask(JsonCodec.parseMap(bakRaw)) else null
+                }
+            parsed?.let { cache[it.id] = it }
+        }
     }
 
     fun createTask(
@@ -300,13 +315,7 @@ class KernelTaskStore internal constructor(private val dir: File) {
                 "spentUsd" to task.spentUsd
             )
             val dst = fileFor(task.id)
-            val tmp = File(dir, "${dst.name}.tmp")
-            tmp.writeText(JsonCodec.write(payload), Charsets.UTF_8)
-            if (dst.exists()) dst.delete()
-            if (!tmp.renameTo(dst)) {
-                dst.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
-                tmp.delete()
-            }
+            HarnessCore.writeTextAtomic(dst, JsonCodec.write(payload))
         }
     }
 

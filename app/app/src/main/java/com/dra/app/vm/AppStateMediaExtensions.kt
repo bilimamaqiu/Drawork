@@ -197,7 +197,32 @@ fun AppState.attachLocalVideoUri(uri: Uri) {
     }
 }
 
-internal fun AppState.buildMultimodalHistory(messages: List<ChatMessage>, targetWsId: String? = null): List<Map<String, Any?>> {
+internal fun isTransientAuthOrNoticeMessage(msg: ChatMessage): Boolean {
+    if (msg.role != "assistant") return false
+    if (msg.id.startsWith("auth_") || msg.id.startsWith("e_")) return true
+    val c = msg.content
+    return c.contains("尚未登录账号") ||
+        c.contains("尚未登录，请点击") ||
+        c.contains("is not signed in yet", ignoreCase = true) ||
+        c.contains("后端仍未登录") ||
+        (c.contains("未能获取") && c.contains("官方登录链接")) ||
+        c.contains("请先在「设置 -> 模型与 API")
+}
+
+internal fun AppState.buildMultimodalHistory(rawMessages: List<ChatMessage>, targetWsId: String? = null): List<Map<String, Any?>> {
+    // Strip transient UI-only auth/error notices (and the orphan user retry right before them)
+    // so the LLM never gets poisoned into thinking the backend is still unsigned!
+    val messages = ArrayList<ChatMessage>(rawMessages.size)
+    for (idx in rawMessages.indices) {
+        val m = rawMessages[idx]
+        if (isTransientAuthOrNoticeMessage(m)) continue
+        val next = rawMessages.getOrNull(idx + 1)
+        if (m.role == "user" && idx < rawMessages.lastIndex && next != null && isTransientAuthOrNoticeMessage(next)) {
+            continue
+        }
+        messages.add(m)
+    }
+    if (messages.isEmpty() && rawMessages.isNotEmpty()) messages.add(rawMessages.last())
     val maxImagesTotal = 4
     var budget = maxImagesTotal
     val msgImages = Array<List<String>>(messages.size) { emptyList() }

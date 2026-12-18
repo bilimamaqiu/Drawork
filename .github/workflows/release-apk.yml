@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version name matching build.gradle.kts (e.g. 0.2.2)"
+        description: "Version name matching build.gradle.kts (e.g. 0.3.2)"
         required: true
         type: string
       upload_release:
@@ -28,6 +28,23 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify release version matches build.gradle.kts (fail-closed)
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VER="${RAW_VERSION#v}"
+          GRADLE_VER="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/app/build.gradle.kts | head -n1)"
+          if [ -z "$GRADLE_VER" ]; then
+            echo "ERROR: Could not extract versionName from app/app/build.gradle.kts" >&2
+            exit 1
+          fi
+          if [ "$VER" != "$GRADLE_VER" ]; then
+            echo "ERROR: Workflow input version '$VER' does not match build.gradle.kts versionName '$GRADLE_VER'" >&2
+            exit 1
+          fi
+          echo "OK: Release version matches build.gradle.kts ($GRADLE_VER)"
 
       - name: Verify binary provenance
         run: bash scripts/verify-binaries.sh
@@ -125,10 +142,20 @@ jobs:
           cp "$FULL_DIR/app-full-arm64-v8a-release.apk" "dist/$FULL_APK"
 
           CERT_SHA256=""
+          EXPECTED_CERT_SHA256="837f61e2c02ca21a429992218339859a9f7858934fc42a2fcde4b538d2c34124"
           APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1 || true)"
-          if [ "$SIGNED" = "true" ] && [ -n "${APKSIGNER:-}" ]; then
+          if [ "$SIGNED" = "true" ]; then
+            if [ -z "${APKSIGNER:-}" ] || [ ! -x "$APKSIGNER" ]; then
+              echo "ERROR: apksigner is required to verify signed release APKs (fail-closed)." >&2
+              exit 1
+            fi
             for f in "dist/$ARM_APK" "dist/$FULL_APK" "dist/$X86_APK" "dist/$UNI_APK"; do
               "$APKSIGNER" verify -v --min-sdk-version 26 --print-certs "$f"
+              FILE_CERT="$("$APKSIGNER" verify --print-certs "$f" | sed -n 's/.*SHA-256 digest: //p' | head -n1 | tr -d ':' | tr 'A-F' 'a-f')"
+              if [ "$FILE_CERT" != "$EXPECTED_CERT_SHA256" ]; then
+                echo "ERROR: Certificate SHA-256 mismatch on $f (got '$FILE_CERT', expected '$EXPECTED_CERT_SHA256')" >&2
+                exit 1
+              fi
             done
             CERT_SHA256="$("$APKSIGNER" verify --print-certs "dist/$ARM_APK" | sed -n 's/.*SHA-256 digest: //p' | head -n1)"
           fi

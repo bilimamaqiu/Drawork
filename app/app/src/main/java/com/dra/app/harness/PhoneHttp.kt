@@ -310,7 +310,14 @@ object PhoneHttp {
         var curHeaders = extraHeaders
         var curBody = body
         var curMethod = if (body == null) m else if (m == "GET") "POST" else m
-        val sensitiveHdrs = setOf("authorization", "x-api-key", "cookie", "proxy-authorization")
+        val sensitiveHdrs = setOf(
+            "authorization",
+            "x-api-key",
+            "x-dsh-auth-token",
+            "x-goog-api-key",
+            "cookie",
+            "proxy-authorization"
+        )
 
         var bypassProxyNext = false
         while (true) {
@@ -349,10 +356,17 @@ object PhoneHttp {
                         if (isAvoided(nextUrl, avoidHosts)) return Resp(code, ByteArray(0), hs, nextUrl, "redirect to avoided host")
                         if (!hopped.add(nextUrl)) return Resp(code, ByteArray(0), hs, nextUrl, "redirect loop detected")
                         val nextUri = runCatching { URI(nextUrl) }.getOrNull()
+                        fun effectivePort(u: URI?): Int = when {
+                            u == null -> -1
+                            u.port > 0 -> u.port
+                            u.scheme.equals("https", true) -> 443
+                            u.scheme.equals("http", true) -> 80
+                            else -> -1
+                        }
                         val crossOrigin = origUri == null || nextUri == null ||
                             !origUri.host.equals(nextUri.host, ignoreCase = true) ||
-                            origUri.port != nextUri.port ||
-                            (origUri.scheme.equals("https", true) && !nextUri.scheme.equals("https", true))
+                            effectivePort(origUri) != effectivePort(nextUri) ||
+                            !origUri.scheme.equals(nextUri.scheme, ignoreCase = true)
                         if (crossOrigin) {
                             curHeaders = curHeaders.filterKeys { it.lowercase() !in sensitiveHdrs }
                         }

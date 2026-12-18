@@ -263,7 +263,7 @@ class PhoneUseEngine(
                     )
                 )
                 latestObservation = obs
-                virtualDisplay.latestFrameBitmap?.let { bmp ->
+                virtualDisplay.copyLatestFrameBitmap()?.let { bmp ->
                     VirtualScreenOverlay.show(ctx, "Virtual #$did · ${obs.app.pkg}", bmp)
                 }
                 appendTrace(obs, "Observed VirtualDisplay #$did (${obs.app.pkg})", true)

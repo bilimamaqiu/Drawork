@@ -557,6 +557,8 @@ fun AppState.removeQueuedPrompt(sessionId: String, idx: Int) {
 
 
 fun AppState.stopTurn(sessionId: String = currentSessionId) {
+    // C-14: bump per-session turn generation so any late callbacks from the cancelled turn cannot corrupt UI/state.
+    nextTurnGeneration(sessionId)
     updateLive(sessionId) { cur ->
         val vp = cur.videoProgress
         val nextVp = if (vp?.state == "running") {

@@ -349,11 +349,33 @@ class EngineFs(private val ws: WorkspaceManager) {
 
         fun parseXlsxRows(bytes: ByteArray, sheetFilter: String): List<List<String>> {
             val entries = HashMap<String, ByteArray>()
+            val maxEntries = 64
+            val maxEntryBytes = 8 * 1024 * 1024
+            val maxTotalBytes = 16 * 1024 * 1024
+            val maxRows = 10_000
+            val maxCols = 512
+            var totalBytes = 0
             try {
                 ZipInputStream(ByteArrayInputStream(bytes)).use { zin ->
-                    while (true) {
+                    val buf = ByteArray(8192)
+                    while (entries.size < maxEntries && totalBytes < maxTotalBytes) {
                         val e = zin.nextEntry ?: break
-                        if (!e.isDirectory) entries[e.name] = zin.readBytes()
+                        val nm = e.name.orEmpty().replace('\\', '/')
+                        if (!e.isDirectory && !nm.contains("..") && nm.endsWith(".xml", ignoreCase = true)) {
+                            val bos = ByteArrayOutputStream()
+                            var entryRead = 0
+                            while (true) {
+                                val n = zin.read(buf)
+                                if (n <= 0) break
+                                entryRead += n
+                                totalBytes += n
+                                if (entryRead > maxEntryBytes || totalBytes > maxTotalBytes) break
+                                bos.write(buf, 0, n)
+                            }
+                            if (entryRead <= maxEntryBytes && totalBytes <= maxTotalBytes) {
+                                entries[nm] = bos.toByteArray()
+                            }
+                        }
                         zin.closeEntry()
                     }
                 }
@@ -378,7 +400,7 @@ class EngineFs(private val ws: WorkspaceManager) {
                 var inT = false
                 val valBuf = StringBuilder()
                 var ev = parser.eventType
-                while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && out.size < maxRows) {
                     when (ev) {
                         org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name) {
                             "row" -> curRow = ArrayList()
@@ -394,11 +416,11 @@ class EngineFs(private val ws: WorkspaceManager) {
                                 val text = if (cellType == "s") {
                                     rawV.toIntOrNull()?.let { idx -> shared.getOrNull(idx) } ?: rawV
                                 } else rawV
-                                curRow.add(text)
+                                if (curRow.size < maxCols) curRow.add(text)
                             }
                             "t" -> {
                                 inT = false
-                                if (cellType == "inlineStr") curRow.add(valBuf.toString())
+                                if (cellType == "inlineStr" && curRow.size < maxCols) curRow.add(valBuf.toString())
                             }
                             "row" -> if (curRow.isNotEmpty()) out.add(curRow)
                         }
@@ -414,10 +436,39 @@ class EngineFs(private val ws: WorkspaceManager) {
         fun extractPdfText(bytes: ByteArray): String =
             DocParserEngine.parsePdfTextStructured(bytes)
 
+        private fun stripIllegalXmlControlChars(raw: String): String {
+            val sb = StringBuilder(raw.length)
+            for (ch in raw) {
+                val code = ch.code
+                if (code == 0x09 || code == 0x0A || code == 0x0D || (code >= 0x20 && code != 0xFFFE && code != 0xFFFF)) {
+                    sb.append(ch)
+                }
+            }
+            return sb.toString()
+        }
+
+        private fun xmlSafeEscape(raw: String): String =
+            stripIllegalXmlControlChars(raw)
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&apos;")
+
+        internal fun excelColName(zeroBasedIndex: Int): String {
+            var n = zeroBasedIndex.coerceAtLeast(0)
+            val sb = StringBuilder()
+            while (true) {
+                sb.append(('A'.code + (n % 26)).toChar())
+                n = (n / 26) - 1
+                if (n < 0) break
+            }
+            return sb.reverse().toString()
+        }
+
         fun writeDocxBytes(text: String): ByteArray {
             val out = ByteArrayOutputStream()
-            fun xmlEsc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            val paras = text.lines().joinToString("") { line -> "<w:p><w:r><w:t>${xmlEsc(line)}</w:t></w:r></w:p>" }
+            val paras = text.lines().joinToString("") { line -> "<w:p><w:r><w:t>${xmlSafeEscape(line)}</w:t></w:r></w:p>" }
             val docXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>$paras<w:sectPr/></w:body></w:document>"""
             val typesXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -434,14 +485,20 @@ class EngineFs(private val ws: WorkspaceManager) {
 
         fun writeXlsxBytes(rows: List<List<String>>): ByteArray {
             val out = ByteArrayOutputStream()
-            fun xmlEsc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             val rowsXml = rows.mapIndexed { rIdx, r ->
-                val cells = r.map { c ->
-                    val n = c.toDoubleOrNull()
-                    if (n != null && c.isNotBlank()) "<c><v>$c</v></c>"
-                    else "<c t=\"inlineStr\"><is><t>${xmlEsc(c)}</t></is></c>"
+                val rowNum = rIdx + 1
+                val cells = r.mapIndexed { cIdx, c ->
+                    val ref = "${excelColName(cIdx)}$rowNum"
+                    val trimmed = c.trim()
+                    val n = trimmed.toDoubleOrNull()
+                    val isLeadingZeroCode = trimmed.length > 1 && trimmed.startsWith("0") && !trimmed.startsWith("0.")
+                    if (n != null && n.isFinite() && trimmed.isNotBlank() && !isLeadingZeroCode) {
+                        "<c r=\"$ref\"><v>$trimmed</v></c>"
+                    } else {
+                        "<c r=\"$ref\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${xmlSafeEscape(c)}</t></is></c>"
+                    }
                 }.joinToString("")
-                "<row r=\"${rIdx + 1}\">$cells</row>"
+                "<row r=\"$rowNum\">$cells</row>"
             }.joinToString("")
             val sheetXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>$rowsXml</sheetData></worksheet>"""
             val wbXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"""

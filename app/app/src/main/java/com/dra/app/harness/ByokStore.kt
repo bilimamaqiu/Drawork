@@ -15,10 +15,23 @@ class ByokStore(ctx: Context) {
     private val vaultPrefs: SharedPreferences = ctx.getSharedPreferences("dra_byok_v2", Context.MODE_PRIVATE)
     private val fallbackPrefs: SharedPreferences = ctx.getSharedPreferences("dra_byok_fallback", Context.MODE_PRIVATE)
     private val keystoreKey: SecretKey? = runCatching { getOrCreateAesKey() }.getOrNull()
+    private val ephemeralKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
     val usingHardwareKeystore: Boolean get() = keystoreKey != null
 
     init {
         migrateLegacyFallbackIfNeeded()
+        // Fail closed when hardware AndroidKeyStore is unavailable: never retain plaintext API keys on disk.
+        if (keystoreKey == null) {
+            val ed = fallbackPrefs.edit()
+            var removedAny = false
+            fallbackPrefs.all.keys.forEach { k ->
+                if (k.startsWith("key_")) {
+                    ed.remove(k)
+                    removedAny = true
+                }
+            }
+            if (removedAny) ed.apply()
+        }
     }
 
     private fun getOrCreateAesKey(): SecretKey {
@@ -309,7 +322,7 @@ class ByokStore(ctx: Context) {
 
     private fun readProviderKey(id: String): String {
         val key = keystoreKey
-        if (key == null) return fallbackPrefs.getString("key_$id", "") ?: ""
+        if (key == null) return ephemeralKeys[id].orEmpty()
         val enc = vaultPrefs.getString("key_enc_$id", "").orEmpty()
         return if (enc.isNotBlank()) ByokVaultCrypto.decrypt(key, enc).orEmpty() else ""
     }
@@ -319,7 +332,9 @@ class ByokStore(ctx: Context) {
         if (key != null) {
             vaultPrefs.edit().putString("key_enc_$id", ByokVaultCrypto.encrypt(key, apiKey)).apply()
         } else {
-            fallbackPrefs.edit().putString("key_$id", apiKey).apply()
+            // Hardware KeyStore unavailable -> keep API key in process memory only (never persist plaintext to SharedPreferences).
+            if (apiKey.isBlank()) ephemeralKeys.remove(id) else ephemeralKeys[id] = apiKey
+            fallbackPrefs.edit().remove("key_$id").apply()
         }
     }
 
@@ -335,6 +350,7 @@ class ByokStore(ctx: Context) {
     fun deleteProvider(id: String) {
         val remain = listProviders().filter { it.id != id }.map { serializeProvider(it) }
         writeProvidersJson(JsonCodec.write(remain))
+        ephemeralKeys.remove(id)
         vaultPrefs.edit().remove("key_enc_$id").apply()
         fallbackPrefs.edit().remove("key_$id").apply()
     }

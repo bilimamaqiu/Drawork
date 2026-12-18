@@ -1222,9 +1222,9 @@ class AgentHarness(
                 ToolOutput(true, "subagent_list (${list.size})", txt)
             }
             "job_start" -> runtimes.startJob(args, sessionId)
-            "job_list" -> runtimes.jobListTool()
-            "job_output" -> runtimes.jobOutputTool(args)
-            "job_kill" -> runtimes.jobKillTool(args)
+            "job_list" -> runtimes.jobListTool(sessionId)
+            "job_output" -> runtimes.jobOutputTool(args, sessionId)
+            "job_kill" -> runtimes.jobKillTool(args, sessionId)
             "schedule_task" -> {
                 val sc = scheduler
                 if (sc == null) {

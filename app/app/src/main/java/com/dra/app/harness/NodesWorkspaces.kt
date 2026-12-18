@@ -728,7 +728,7 @@ class WorkspaceManager(private val ctx: Context) {
         val wsFolder = publicWorkspaceFolderName(wsId)
         val subDir = cleanRel.substringBeforeLast('/', "")
         val fileName = cleanRel.substringAfterLast('/')
-        if (fileName.isBlank()) return null
+        if (fileName.isBlank() || isSensitiveMirrorFileName(fileName)) return null
 
         // If target already IS in public external storage (e.g. /sdcard/Download/...), don't duplicate
         val rawNorm = pathOrRel.trim().lowercase().replace('\\', '/')
@@ -977,6 +977,16 @@ class WorkspaceManager(private val ctx: Context) {
             while (i < n) { out.append("-").append(a[i]).append('\n'); dels++; i++ }
             while (j < m) { out.append("+").append(b[j]).append('\n'); adds++; j++ }
             return Triple(adds, dels, out.toString().trimEnd())
+        }
+
+        internal fun isSensitiveMirrorFileName(pathOrName: String): Boolean {
+            val lo = pathOrName.trim().replace('\\', '/').substringAfterLast('/').lowercase()
+            if (lo.isBlank()) return true
+            if (lo.startsWith(".env") || lo == "id_rsa" || lo == "id_ed25519") return true
+            val ext = lo.substringAfterLast('.', "")
+            if (ext in setOf("pem", "key", "jks", "keystore", "p12", "pfx", "kdbx", "env")) return true
+            if (lo.contains("credentials") || lo.contains("secret") || lo.contains("keystore") || lo.contains("dra_byok")) return true
+            return false
         }
     }
 }

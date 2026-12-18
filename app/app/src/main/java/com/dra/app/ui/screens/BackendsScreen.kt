@@ -62,7 +62,6 @@ fun BackendBrandStrip(
             }
             val dotColor = when {
                 ready -> skin.ok
-                installed -> skin.accent
                 else -> skin.faint.copy(alpha = 0.45f)
             }
             val shortName = when (bid) {
@@ -261,7 +260,8 @@ fun BackendActionSheet(
                         height = 44.dp,
                         enabled = st.backendBusyId == null
                     ) {
-                        st.startHeadlessBackendLogin(backendId, sessionId)
+                        st.setSessionBackendAndModel(sessionId, backendId, "")
+                        st.startHeadlessBackendLogin(backendId, sessionId, postAuthLinkInChat = true)
                         onDismiss()
                     }
                     Txt(
@@ -607,14 +607,14 @@ fun InlineBackendAuthCard(
                     )
                 }
                 val badgeText = when {
-                    signedIn -> if (zh) "已登录 ✓" else "Ready ✓"
-                    hasUrl -> if (zh) "待授权" else "Authorize"
+                    signedIn -> if (zh) "已登录 ✓" else "Signed in ✓"
+                    hasUrl -> if (zh) "未登录 · 待授权" else "Not signed in"
                     else -> "${(progFrac * 100).toInt()}%"
                 }
                 Pill(
                     text = badgeText,
-                    bg = if (signedIn) skin.ok.copy(alpha = 0.16f) else skin.accentSoft,
-                    fg = if (signedIn) skin.ok else skin.accent
+                    bg = if (signedIn) skin.ok.copy(alpha = 0.16f) else if (hasUrl) skin.warn.copy(alpha = 0.14f) else skin.accentSoft,
+                    fg = if (signedIn) skin.ok else if (hasUrl) skin.warn else skin.accent
                 )
             }
 
@@ -776,9 +776,10 @@ fun InlineBackendAuthCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Pill(
-                        text = if (zh) "已完成登录 · 立即同步模型" else "Done · Sync Models",
-                        bg = skin.ok.copy(alpha = 0.16f),
-                        fg = skin.ok
+                        text = if (zh) "我已授权 · 刷新同步模型" else "Refresh & Sync Models",
+                        bg = skin.card2,
+                        fg = skin.ink,
+                        border = skin.hair
                     ) { st.recheckHeadlessAuthNow() }
                     Pill(
                         text = if (zh) "取消" else "Cancel",
@@ -955,7 +956,7 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
                         st.openExternalUrl(auth.authUrl)
                     }
                     Pill(
-                        text = if (zh) "已登录·刷新" else "Check Now",
+                        text = if (zh) "刷新登录态" else "Check Now",
                         bg = skin.ok.copy(alpha = 0.16f),
                         fg = skin.ok
                     ) {

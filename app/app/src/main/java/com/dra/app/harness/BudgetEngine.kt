@@ -247,9 +247,14 @@ class BudgetLedgerStore internal constructor(private val ledgerFile: File) {
     }
 
     private fun loadLocked() {
-        val raw = runCatching { if (ledgerFile.isFile) ledgerFile.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+        val raw = HarnessCore.readTextWithBackup(ledgerFile)
         if (raw.isBlank()) return
-        val m = JsonCodec.parseMap(raw)
+        val m = JsonCodec.parseMap(raw).ifEmpty {
+            val bak = File(ledgerFile.parentFile ?: File("."), "${ledgerFile.name}.bak")
+            val bakRaw = runCatching { if (bak.isFile) bak.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+            if (bakRaw.isNotBlank()) JsonCodec.parseMap(bakRaw) else emptyMap()
+        }
+        if (m.isEmpty()) return
         monthKey = HarnessCore.mapStr(m, "monthKey", currentMonthKey())
         monthlySpentUsd = (m["monthlySpentUsd"] as? Number)?.toDouble() ?: 0.0
         perTaskBudgetUsd = (m["perTaskBudgetUsd"] as? Number)?.toDouble() ?: 0.0
@@ -300,13 +305,7 @@ class BudgetLedgerStore internal constructor(private val ledgerFile: File) {
                 "workspaceSpent" to workspaceSpentMap.toMap(),
                 "customRates" to ratesJson
             )
-            val tmp = File(ledgerFile.parentFile, "${ledgerFile.name}.tmp")
-            tmp.writeText(JsonCodec.write(payload), Charsets.UTF_8)
-            if (ledgerFile.exists()) ledgerFile.delete()
-            if (!tmp.renameTo(ledgerFile)) {
-                ledgerFile.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
-                tmp.delete()
-            }
+            HarnessCore.writeTextAtomic(ledgerFile, JsonCodec.write(payload))
         }
     }
 }

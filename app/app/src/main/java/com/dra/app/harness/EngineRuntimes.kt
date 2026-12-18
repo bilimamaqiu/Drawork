@@ -297,6 +297,7 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 fut.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
                 fut.cancel(true)
+                pyStuck.set(true)
                 return ToolOutput(false, "run_python timeout (${timeoutMs / 1000}s)", "Python execution timed out after ${timeoutMs / 1000}s.")
             }
             ws.syncMirrorToSafSince(t0)
@@ -425,6 +426,7 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 val pb = ProcessBuilder("/system/bin/sh", "-c", cmd).apply {
                     directory(workDir)
                     redirectErrorStream(true)
+                    SandboxPolicy.sanitizeEnv(environment())
                 }
                 val p = pb.start()
                 runCatching { p.outputStream.close() }
@@ -461,25 +463,33 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
         return ToolOutput(true, "started background job $id", JsonCodec.write(mapOf("id" to id, "cmd" to cmd, "status" to "running")))
     }
 
-    fun listJobs(): List<BgJob> = jobs.values.sortedByDescending { it.startedAt }
+    fun listJobs(sessionId: String = ""): List<BgJob> = jobs.values
+        .filter { sessionId.isBlank() || it.sessionId == sessionId }
+        .sortedByDescending { it.startedAt }
 
-    fun jobListTool(): ToolOutput {
-        val list = listJobs()
+    fun jobListTool(sessionId: String = ""): ToolOutput {
+        val list = listJobs(sessionId)
         if (list.isEmpty()) return ToolOutput(true, "job_list (none)", "No background jobs in this session.")
         val text = list.joinToString("\n") { "${it.id} [${it.status}] exit=${it.exitCode ?: "-"} | ${it.cmd}" }
         return ToolOutput(true, "job_list (${list.size})", text)
     }
 
-    fun jobOutputTool(args: Map<String, Any?>): ToolOutput {
+    fun jobOutputTool(args: Map<String, Any?>, sessionId: String = ""): ToolOutput {
         val id = HarnessCore.mapStr(args, "id")
         val job = jobs[id] ?: return ToolOutput(false, "job_output missing", "Job not found: $id")
+        if (sessionId.isNotBlank() && job.sessionId != sessionId) {
+            return ToolOutput(false, "job_output denied", "DENY: Job '$id' belongs to another session.")
+        }
         val text = synchronized(job.output) { job.output.toString() }
         return ToolOutput(true, "job_output $id (${job.status})", "status=${job.status} exit=${job.exitCode}\n$text")
     }
 
-    fun jobKillTool(args: Map<String, Any?>): ToolOutput {
+    fun jobKillTool(args: Map<String, Any?>, sessionId: String = ""): ToolOutput {
         val id = HarnessCore.mapStr(args, "id")
         val job = jobs[id] ?: return ToolOutput(false, "job_kill missing", "Job not found: $id")
+        if (sessionId.isNotBlank() && job.sessionId != sessionId) {
+            return ToolOutput(false, "job_kill denied", "DENY: Job '$id' belongs to another session.")
+        }
         job.status = "killed"
         job.finishedAt = System.currentTimeMillis()
         runCatching { job.proc?.destroyForcibly() }

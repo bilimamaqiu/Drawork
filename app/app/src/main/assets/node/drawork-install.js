@@ -214,17 +214,22 @@ function install(job) {
     }
     const scripts = Object.keys(pkg.scripts || {}).filter((k) => /^(pre)?install$|^postinstall$/.test(k))
 
-    // 真 require 一次：顶层包必须能加载（中间子依赖可在依赖树全部落盘后再统一加载）
-    let reqType = '', keys = [], loadErr = ''
+    // 静态入口校验：安装阶段绝不执行第三方顶层代码（避免 require() 在宿主 Node isolate 中提前跑不可信代码）
+    let reqType = 'static-verified', keys = [], loadErr = ''
     if (job.verifyRequire !== false) {
       try {
-        const m = require(r.file)
-        reqType = typeof m
-        keys = Object.keys(m || {}).slice(0, 24)
+        const st = fs.statSync(r.file)
+        if (!st.isFile() || st.size <= 0) {
+          loadErr = 'entry file missing or empty'
+        } else {
+          const src = fs.readFileSync(r.file, 'utf8').slice(0, 65536)
+          const expMatches = src.match(/(?:exports\.([A-Za-z0-9_$]+)|export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z0-9_$]+))/g) || []
+          keys = Array.from(new Set(expMatches.map((m) => m.split(/[\s.]+/).pop()).filter(Boolean))).slice(0, 24)
+        }
       } catch (e) {
         loadErr = String((e && e.message) || e).slice(0, 300)
       }
-      if (loadErr) return bad('REQUIRE_FAIL', '解出来了但这段 JS 在这台手机上加载不起来：' + loadErr,
+      if (loadErr) return bad('REQUIRE_FAIL', '入口文件静态校验失败：' + loadErr,
         { files: wrote, bytes: bytes, dir: dir, entry: path.relative(dir, r.file).split(path.sep).join('/'), bin: bin })
     }
 

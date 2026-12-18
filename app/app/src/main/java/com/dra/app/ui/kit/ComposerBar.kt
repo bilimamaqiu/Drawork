@@ -898,7 +898,8 @@ private fun MobileModelEffortSheet(
                         item("ext_client_signin") {
                             WarmCard(onClick = {
                                 onDismiss()
-                                st.startHeadlessBackendLogin(activeTab, sessionId)
+                                st.setSessionBackendAndModel(sessionId, activeTab, "")
+                                st.startHeadlessBackendLogin(activeTab, sessionId, postAuthLinkInChat = true)
                             }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     BackendBrandLogo(id = activeTab, size = 34.dp)

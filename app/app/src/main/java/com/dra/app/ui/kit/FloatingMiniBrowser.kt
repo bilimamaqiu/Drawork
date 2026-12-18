@@ -88,6 +88,8 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
     var reloadNonce by remember { mutableIntStateOf(0) }
     var pageTitle by remember(st.miniBrowserTarget) { mutableStateOf(st.miniBrowserTitle.ifBlank { "Browser" }) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var popupUrl by remember(st.miniBrowserTarget, st.miniBrowserNonce) { mutableStateOf<String?>(null) }
+    var popupCurrentUrl by remember { mutableStateOf("") }
     val consoleLogs = remember { mutableStateListOf<String>() }
 
     // Mode: "browse" | "click" | "box"
@@ -319,6 +321,8 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                         webViewRef = this
                                         FloatingBrowserBridge.register(this)
                                         settings.javaScriptEnabled = true
+                                        settings.javaScriptCanOpenWindowsAutomatically = true
+                                        settings.setSupportMultipleWindows(true)
                                         settings.domStorageEnabled = true
                                         settings.databaseEnabled = true
                                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -348,10 +352,60 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                     st.previewPickedElement = info.take(240)
                                                 }
                                             }
+
+                                            @JavascriptInterface
+                                            fun openPopupUrl(rawUrl: String) {
+                                                val u = rawUrl.trim()
+                                                if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) return
+                                                mainHandler.post {
+                                                    popupUrl = u
+                                                    popupCurrentUrl = u
+                                                }
+                                            }
                                         }, "DraBridge")
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onReceivedTitle(view: WebView?, title: String?) {
                                                 if (!title.isNullOrBlank()) pageTitle = title
+                                            }
+
+                                            override fun onCreateWindow(
+                                                view: WebView?,
+                                                isDialog: Boolean,
+                                                isUserGesture: Boolean,
+                                                resultMsg: android.os.Message?
+                                            ): Boolean {
+                                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                                val child = WebView(ctx).apply {
+                                                    settings.javaScriptEnabled = true
+                                                    webViewClient = object : WebViewClient() {
+                                                        override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                                                            val u = req?.url?.toString().orEmpty()
+                                                            if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                                                                mainHandler.post {
+                                                                    popupUrl = u
+                                                                    popupCurrentUrl = u
+                                                                }
+                                                                runCatching { v?.destroy() }
+                                                                return true
+                                                            }
+                                                            return false
+                                                        }
+
+                                                        override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                                            val u = url.orEmpty()
+                                                            if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                                                                mainHandler.post {
+                                                                    popupUrl = u
+                                                                    popupCurrentUrl = u
+                                                                }
+                                                                runCatching { v?.stopLoading(); v?.destroy() }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                transport.webView = child
+                                                resultMsg.sendToTarget()
+                                                return true
                                             }
 
                                             override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
@@ -423,6 +477,183 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                     if (webViewRef === wv) webViewRef = null
                                 }
                             )
+
+                            // Stacked OAuth / Popup WebView (keeps parent SPA such as DSH 100% alive underneath!)
+                            val activePopup = popupUrl
+                            if (!activePopup.isNullOrBlank()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(skin.card)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(skin.card2)
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            onClick = {
+                                                popupUrl = null
+                                                st.recheckHeadlessAuthNow()
+                                            },
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = skin.card,
+                                            border = BorderStroke(0.7.dp, skin.hair)
+                                        ) {
+                                            Txt(
+                                                value = if (zh) "← 返回" else "← Back",
+                                                style = T.microBold,
+                                                color = skin.ink,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        Txt(
+                                            value = popupCurrentUrl.removePrefix("https://").removePrefix("http://").take(42),
+                                            style = T.mono,
+                                            color = skin.sub,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            onClick = {
+                                                val ext = popupCurrentUrl.ifBlank { activePopup }
+                                                st.openExternalUrl(ext)
+                                            },
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = skin.accentSoft,
+                                            border = BorderStroke(0.7.dp, skin.accent.copy(alpha = 0.35f))
+                                        ) {
+                                            Txt(
+                                                value = if (zh) "系统浏览器" else "Browser",
+                                                style = T.microBold,
+                                                color = skin.accent,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                popupUrl = null
+                                                st.recheckHeadlessAuthNow()
+                                            },
+                                            shape = CircleShape,
+                                            color = skin.card
+                                        ) {
+                                            Txt(
+                                                value = "✕",
+                                                style = T.microBold,
+                                                color = skin.sub,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    AndroidView(
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        factory = { pCtx ->
+                                            WebView(pCtx).apply {
+                                                tag = activePopup
+                                                isFocusable = true
+                                                isFocusableInTouchMode = true
+                                                settings.javaScriptEnabled = true
+                                                settings.domStorageEnabled = true
+                                                settings.databaseEnabled = true
+                                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                                settings.allowFileAccess = false
+                                                settings.builtInZoomControls = true
+                                                settings.displayZoomControls = false
+                                                runCatching {
+                                                    CookieManager.getInstance().setAcceptCookie(true)
+                                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                                }
+                                                setOnTouchListener { v, _ ->
+                                                    if (!v.hasFocus()) v.requestFocus()
+                                                    false
+                                                }
+                                                webChromeClient = object : WebChromeClient() {
+                                                    override fun onCloseWindow(window: WebView?) {
+                                                        mainHandler.post {
+                                                            popupUrl = null
+                                                            st.recheckHeadlessAuthNow()
+                                                        }
+                                                    }
+                                                }
+                                                webViewClient = object : WebViewClient() {
+                                                    override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                                                        val u = req?.url?.toString().orEmpty()
+                                                        if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                                                            mainHandler.post { popupCurrentUrl = u }
+                                                            return false
+                                                        }
+                                                        return true
+                                                    }
+
+                                                    override fun onPageFinished(v: WebView?, url: String?) {
+                                                        val u = url.orEmpty()
+                                                        if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                                                            mainHandler.post { popupCurrentUrl = u }
+                                                            // Fix Android WebView + Chinese IME caret jumping back to index 0 on React controlled inputs
+                                                            v?.evaluateJavascript(
+                                                                """
+                                                                (function(){
+                                                                  if (window.__draCaretFixInstalled) return;
+                                                                  window.__draCaretFixInstalled = true;
+                                                                  var lastLenMap = new WeakMap();
+                                                                  document.addEventListener('input', function(e){
+                                                                    var el = e.target;
+                                                                    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+                                                                    var val = el.value || '';
+                                                                    var prev = lastLenMap.get(el) || 0;
+                                                                    lastLenMap.set(el, val.length);
+                                                                    if (val.length > prev) {
+                                                                      var fix = function(){
+                                                                        try {
+                                                                          if (document.activeElement === el && el.selectionStart === 0 && el.selectionEnd === 0 && (el.value || '').length > 0) {
+                                                                            var end = el.value.length;
+                                                                            el.setSelectionRange(end, end);
+                                                                          }
+                                                                        } catch(_) {}
+                                                                      };
+                                                                      Promise.resolve().then(fix);
+                                                                      setTimeout(fix, 0);
+                                                                      requestAnimationFrame(fix);
+                                                                    }
+                                                                  }, true);
+                                                                })();
+                                                                """.trimIndent(),
+                                                                null
+                                                            )
+                                                            if (u.contains("127.0.0.1:${com.dra.app.harness.LinuxContainerEngine.DSH_LOCAL_PORT}") ||
+                                                                u.contains("localhost:${com.dra.app.harness.LinuxContainerEngine.DSH_LOCAL_PORT}")
+                                                            ) {
+                                                                mainHandler.postDelayed({
+                                                                    st.recheckHeadlessAuthNow()
+                                                                }, 700L)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                loadUrl(activePopup)
+                                            }
+                                        },
+                                        update = { pwv ->
+                                            if (pwv.tag != activePopup) {
+                                                pwv.tag = activePopup
+                                                pwv.loadUrl(activePopup)
+                                            }
+                                        },
+                                        onRelease = { pwv ->
+                                            runCatching {
+                                                pwv.stopLoading()
+                                                pwv.loadUrl("about:blank")
+                                                pwv.destroy()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
 
                             if (interactMode == "box") {
                                 Box(

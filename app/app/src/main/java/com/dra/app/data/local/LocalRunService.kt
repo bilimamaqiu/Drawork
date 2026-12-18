@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
+import com.dra.app.harness.DraLog
 import com.dra.app.harness.DynamicIslandBridge
 import com.dra.app.harness.IslandStepSummary
 
@@ -58,6 +59,8 @@ class LocalRunService : Service() {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
                 else ctx.startService(i)
+            }.onFailure { e ->
+                DraLog.w("LocalRunService", "startForegroundService failed (background FGS restriction or system policy)", e)
             }
         }
 
@@ -95,8 +98,13 @@ class LocalRunService : Service() {
         fun stop(ctx: Context) {
             latestSteps = emptyList()
             latestSessionId = ""
+            activeInstance?.releaseRunLocks()
             runCatching { ctx.stopService(Intent(ctx, LocalRunService::class.java)) }
+                .onFailure { e -> DraLog.w("LocalRunService", "stopService failed", e) }
         }
+
+        @Volatile
+        private var activeInstance: LocalRunService? = null
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -134,8 +142,10 @@ class LocalRunService : Service() {
 
     private fun releaseRunLocks() {
         runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
+            .onFailure { e -> DraLog.w("LocalRunService", "release wakeLock failed", e) }
         wakeLock = null
         runCatching { wifiLock?.let { if (it.isHeld) it.release() } }
+            .onFailure { e -> DraLog.w("LocalRunService", "release wifiLock failed", e) }
         wifiLock = null
     }
 
@@ -145,10 +155,13 @@ class LocalRunService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             } else 0
             ServiceCompat.startForeground(this, DynamicIslandBridge.NOTIF_LIVE_ID, notif, type)
+        }.onFailure { e ->
+            DraLog.w("LocalRunService", "startForeground failed", e)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        activeInstance = this
         val zh = com.dra.app.ui.S.isZh(this)
         if (intent?.action == DynamicIslandBridge.ACTION_STOP_FROM_ISLAND) {
             // Android 8+ requires startForeground before stopSelf to avoid ForegroundServiceDidNotStartInTimeException.
@@ -197,6 +210,7 @@ class LocalRunService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         releaseRunLocks()
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)

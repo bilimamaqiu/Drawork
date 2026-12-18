@@ -124,13 +124,19 @@ object CrashGuard {
             .reversed()
     }
 
-    private val SECRET_KEY_RX = Regex("""\b(sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,})\b""")
-    private val BEARER_RX = Regex("""(?i)Bearer\s+[A-Za-z0-9._-]{12,}""")
-    private val PRIVATE_DATA_PATH_RX = Regex("""/data/user/\d+/[^\s:)\]]+""")
+    private val SECRET_KEY_RX = Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|gh[pou]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})\b""")
+    private val JWT_RX = Regex("""\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b""")
+    private val BEARER_RX = Regex("""(?i)(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{10,}""")
+    private val HEADER_SECRET_RX = Regex("""(?i)(x-dsh-auth-token|x-api-key|api[_-]?key|authorization|cookie)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{8,}['"]?""")
+    private val QUERY_SECRET_RX = Regex("""(?i)([?&](?:token|key|api_key|access_token|secret|auth)=)[^&\s"'<>]+""")
+    private val PRIVATE_DATA_PATH_RX = Regex("""/data/(?:user/\d+|data)/[^\s:)\]]+""")
 
     fun sanitizeDiagnosticText(raw: String): String = raw
         .replace(SECRET_KEY_RX, "[REDACTED_KEY]")
-        .replace(BEARER_RX, "Bearer [REDACTED]")
+        .replace(JWT_RX, "[REDACTED_JWT]")
+        .replace(BEARER_RX, "$1 [REDACTED]")
+        .replace(HEADER_SECRET_RX, "$1=[REDACTED]")
+        .replace(QUERY_SECRET_RX, "$1[REDACTED]")
         .replace(PRIVATE_DATA_PATH_RX, "<app-data>")
 
     fun buildDiagnosticBundle(ctx: Context, snap: CrashSnapshot? = null): String {

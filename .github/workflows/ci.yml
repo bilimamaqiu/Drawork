@@ -54,7 +54,6 @@ jobs:
 
       - name: Generate JaCoCo unit test coverage report
         working-directory: app
-        continue-on-error: true
         run: ./gradlew :app:jacocoUnitTestReport --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Verify APK & androidTest instrumentation builds

@@ -1,6 +1,7 @@
 package com.dra.app.harness
 
 import java.io.File
+import java.io.FileOutputStream
 import java.net.InetAddress
 import java.net.URI
 import java.security.MessageDigest
@@ -255,23 +256,124 @@ object HarnessCore {
         }
     }
 
+    /**
+     * Crash-safe atomic UTF-8 file writer (C-13):
+     * writes to a unique sibling temp file, flushes & fsyncs the descriptor, and replaces the target
+     * without ever deleting the existing destination before a backup copy is safe.
+     */
+    fun writeTextAtomic(dst: File, text: String): Boolean {
+        val parent = dst.parentFile ?: File(".")
+        if (!parent.exists()) parent.mkdirs()
+        val tmp = File(parent, "${dst.name}.${System.nanoTime()}.tmp")
+        val bak = File(parent, "${dst.name}.bak")
+        return try {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            FileOutputStream(tmp).use { fos ->
+                fos.write(bytes)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+            // Keep a fresh backup copy before replacing (so Windows / non-POSIX rename never loses dst)
+            if (dst.isFile) {
+                runCatching {
+                    val bakTmp = File(parent, "${dst.name}.${System.nanoTime()}.bak.tmp")
+                    dst.copyTo(bakTmp, overwrite = true)
+                    if (!bakTmp.renameTo(bak)) {
+                        bak.delete()
+                        bakTmp.renameTo(bak)
+                    }
+                }
+            }
+            if (tmp.renameTo(dst)) {
+                true
+            } else {
+                // On filesystems where renameTo refuses to overwrite an existing destination (e.g., Windows):
+                // move dst aside (recoverable via bak) instead of deleting it permanently before promotion.
+                val displaced = File(parent, "${dst.name}.${System.nanoTime()}.old")
+                val movedAside = !dst.exists() || dst.renameTo(displaced)
+                val promoted = movedAside && tmp.renameTo(dst)
+                if (promoted) {
+                    runCatching { displaced.delete() }
+                    true
+                } else {
+                    if (movedAside && displaced.exists() && !dst.exists()) {
+                        runCatching { displaced.renameTo(dst) }
+                    }
+                    runCatching { tmp.delete() }
+                    false
+                }
+            }
+        } catch (_: Throwable) {
+            runCatching { tmp.delete() }
+            false
+        }
+    }
+
+    /**
+     * Reads UTF-8 text from [dst], automatically falling back to `${dst.name}.bak` if [dst] is missing or empty.
+     */
+    fun readTextWithBackup(dst: File): String {
+        val primary = runCatching { if (dst.isFile) dst.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+        if (primary.isNotBlank()) return primary
+        val bak = File(dst.parentFile ?: File("."), "${dst.name}.bak")
+        return runCatching { if (bak.isFile) bak.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+    }
+
     fun isBlockedHost(host: String): Boolean {
         val h = host.lowercase().trim('[', ']')
         if (h.isBlank() || h == "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true
+        // Fast literal check for IPv4-mapped IPv6 or loopback/private literals even before DNS
+        if (h.startsWith("::ffff:") || h.startsWith("0:0:0:0:0:ffff:")) {
+            val tail = h.substringAfterLast(':')
+            if (tail.contains('.')) {
+                val parts = tail.split('.').mapNotNull { it.toIntOrNull() }
+                if (parts.size == 4 && isBlockedIpv4Bytes(parts[0], parts[1], parts[2], parts[3])) return true
+            }
+        }
         return try {
             val addrs = InetAddress.getAllByName(h)
             if (addrs.isEmpty()) return true
-            addrs.any { addr ->
-                val b = addr.address
-                val isCgnat = b.size == 4 && (b[0].toInt() and 0xFF) == 100 && ((b[1].toInt() and 0xC0) == 64)
-                val isUla = b.size == 16 && ((b[0].toInt() and 0xFE) == 0xFC)
-                addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
-                    addr.isSiteLocalAddress || addr.isMulticastAddress || isCgnat || isUla
-            }
+            addrs.any { addr -> isBlockedAddress(addr) }
         } catch (_: Exception) {
-            // 对疑似内网/纯数字地址 fail-closed，普通公网域名（如离线单测或代理域名）在 DNS 不可达时避免误杀
-            h.all { it.isDigit() || it == '.' || it == ':' } || h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("127.") || h.startsWith("169.254.")
+            // 对疑似内网/纯数字/IPv6 字面量 fail-closed，普通公网域名（如离线单测或代理域名）在 DNS 不可达时避免误杀
+            h.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' } && ('.' in h || ':' in h) ||
+                h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("127.") || h.startsWith("169.254.") ||
+                h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:") || h == "::1" || h == "::"
         }
+    }
+
+    private fun isBlockedAddress(addr: InetAddress): Boolean {
+        val b = addr.address
+        if (b.size == 4) {
+            if (isBlockedIpv4Bytes(b[0].toInt() and 0xFF, b[1].toInt() and 0xFF, b[2].toInt() and 0xFF, b[3].toInt() and 0xFF)) {
+                return true
+            }
+        } else if (b.size == 16) {
+            // Check IPv4-mapped IPv6 (::ffff:a.b.c.d) & IPv4-compatible IPv6 (::a.b.c.d)
+            val zeros0to9 = (0..9).all { b[it].toInt() == 0 }
+            val isV4Mapped = zeros0to9 && (b[10].toInt() and 0xFF) == 0xFF && (b[11].toInt() and 0xFF) == 0xFF
+            val isV4Compat = zeros0to9 && b[10].toInt() == 0 && b[11].toInt() == 0 &&
+                !((b[12].toInt() == 0 && b[13].toInt() == 0 && b[14].toInt() == 0 && (b[15].toInt() == 0 || b[15].toInt() == 1)))
+            if (isV4Mapped || isV4Compat) {
+                if (isBlockedIpv4Bytes(b[12].toInt() and 0xFF, b[13].toInt() and 0xFF, b[14].toInt() and 0xFF, b[15].toInt() and 0xFF)) {
+                    return true
+                }
+            }
+            val isUla = (b[0].toInt() and 0xFE) == 0xFC
+            if (isUla) return true
+        }
+        return addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress || addr.isMulticastAddress
+    }
+
+    private fun isBlockedIpv4Bytes(b0: Int, b1: Int, b2: Int, b3: Int): Boolean {
+        if (b0 == 0 || b0 == 10 || b0 == 127) return true
+        if (b0 == 100 && (b1 and 0xC0) == 64) return true // 100.64.0.0/10 CGNAT
+        if (b0 == 169 && b1 == 254) return true // link-local / cloud metadata
+        if (b0 == 172 && b1 in 16..31) return true // RFC1918
+        if (b0 == 192 && b1 == 168) return true // RFC1918
+        if (b0 >= 224) return true // multicast + reserved
+        return false
     }
 
     fun sha256(bytes: ByteArray): String = try {

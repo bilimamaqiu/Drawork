@@ -136,10 +136,10 @@ flowchart TB
 | :--- | :--- |
 | **冷启动速度 (`am start -W`，`v0.2.7` 签名包)** | **`292 ms`**（`LaunchState: COLD`；`v0.2.6` 为 `265 ms`） |
 | **渲染后内存占用 (`dumpsys meminfo`，`v0.2.7`)** | **`94,171 KB`（约 `92.0 MB`）TOTAL PSS**（`88,548 KB` RSS） |
-| **单元测试（`:app:testLiteDebugUnitTest`，`v0.3.2`）** | **11 组套件共 `88 / 88` 全绿**（`zh-CN` 与 `en-US` 双环境均通过） |
-| **4 路隔离官方多后端实机自检（`Xiaomi M2012K11AC`）** | **`Debian 12.15` + `Node v26.15.0` + `DSH 0.3.0-rc.3` + `Codex 0.178.0` + `agy 1.5.32` + `Claude 2.1.351`** 普通 App UID 全离线验证 + 悬浮小窗完整渲染官方 DSH |
+| **单元测试（`:app:testLiteDebugUnitTest`，`v0.3.2`）** | **12 组套件共 `98 / 98` 全绿**（含安全与稳定性专项 `AuditSecurityAndStabilityTest`） |
+| **4 路隔离官方多后端实机自检（`Xiaomi M2012K11AC`）** | **`Debian 12.15` + `Node v26.15.0` + `DSH` + `Codex 0.178.0` + `agy 1.6.0` + `Claude 2.1.352`**（版本与校验摘要锁入 `scripts/full-backends-lock.json`，真机实测 DSH 官方账号登录与 `deepseek-flash` 回复） |
 | **真机 UI 冒烟（`androidTest`，`v0.2.6`）** | **`DraworkSmokeAndroidTest` `3 / 3` 通过**（`7.247s`） |
-| **二进制校验（`verify-binaries`）** | **`138 / 138` 项全部核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
+| **二进制校验（`verify-binaries`）** | **`138 / 138` 项精确集合核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
 
 <details>
 <summary><strong>点击展开查看对比常见云端 AI 软件及全部 52 项内置本地工具清单</strong></summary>

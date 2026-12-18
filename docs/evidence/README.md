@@ -1,4 +1,4 @@
-# Verified Runtime & Test Evidence (`v0.2.7`)
+# Verified Runtime & Test Evidence (`v0.3.2`)
 
 Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
 
@@ -17,7 +17,9 @@ Every number in this document comes from actual command runs on physical hardwar
 | **UI Routes, English Leak AST Guard & Compose Smoke** | Unit (`UiComponentsAndRoutesTest`) + `androidTest` + live `uiautomator` | `15` unit + `3` instrumentation + `173`-node traversal | **Verified** (`0` CJK leaks) |
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
 | **Workspace Artifact Registry & `.zip` Skill SDK** | Unit (`WorkspaceAndSkillSdkTest`) | `3` unit tests | **Verified** (`0` failures) |
-| **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Integrity Script (`scripts/verify-binaries.sh`) | `134 / 134` SHA-256 matches | **Verified** in CI & local |
+| **Official Multi-Backends & Full Access Boundary** | Unit (`OfficialBackendsAndFullAccessTest`) | `6` unit tests | **Verified** (`0` failures) |
+| **Security, Stability & Parser Hardening (`C-02`–`C-28`)** | Unit (`AuditSecurityAndStabilityTest`) | `9` unit tests | **Verified** (`0` failures) |
+| **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.sh`) | `138 / 138` SHA-256 exact-set matches | **Verified** in CI & local |
 
 ---
 
@@ -94,7 +96,7 @@ Signer #1 key algorithm: RSA (4096 bits)
 ## 4. Reproduce Locally
 
 ```bash
-# 1. Verify all 134 bundled binaries
+# 1. Verify all 138 bundled binaries (exact set)
 bash scripts/verify-binaries.sh
 
 # 2. Run unit tests + JaCoCo coverage report

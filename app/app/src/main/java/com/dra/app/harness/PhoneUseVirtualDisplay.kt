@@ -358,12 +358,33 @@ class PhoneUseVirtualDisplayEngine(
     var activeDisplayId: Int = -1
         private set
 
+    private val frameLock = Any()
+
     @Volatile
     var latestFrameBitmap: Bitmap? = null
         private set
 
     @Volatile
     var onFrameUpdated: ((Bitmap) -> Unit)? = null
+
+    private fun swapLatestFrameBitmap(next: Bitmap?) {
+        val prev = synchronized(frameLock) {
+            val old = latestFrameBitmap
+            if (old === next) return
+            latestFrameBitmap = next
+            old
+        }
+        if (prev != null && !prev.isRecycled) {
+            runCatching { prev.recycle() }
+        }
+    }
+
+    /** Returns an independent copy of the latest frame so UI overlays never touch a recycled bitmap. */
+    fun copyLatestFrameBitmap(): Bitmap? = synchronized(frameLock) {
+        val cur = latestFrameBitmap ?: return@synchronized null
+        if (cur.isRecycled) return@synchronized null
+        runCatching { cur.copy(cur.config ?: Bitmap.Config.ARGB_8888, false) }.getOrNull()
+    }
 
     private val lock = Any()
     private val userServiceArgs by lazy {
@@ -508,8 +529,8 @@ class PhoneUseVirtualDisplayEngine(
                         bmp.recycle()
                         c
                     } else bmp
-                    latestFrameBitmap = cropped
-                    onFrameUpdated?.invoke(cropped)
+                    swapLatestFrameBitmap(cropped)
+                    onFrameUpdated?.let { cb -> copyLatestFrameBitmap()?.let(cb) }
                 }
             }
         }, handler)
@@ -538,7 +559,7 @@ class PhoneUseVirtualDisplayEngine(
         imageReader = null
         renderThread = null
         activeDisplayId = -1
-        latestFrameBitmap = null
+        swapLatestFrameBitmap(null)
     }
 
     fun launchAppOnDisplay(componentOrPkg: String, displayId: Int = activeDisplayId): Pair<Boolean, String> {
@@ -600,8 +621,8 @@ class PhoneUseVirtualDisplayEngine(
                         if (destFile.isFile && destFile.length() > 128L) {
                             runCatching {
                                 android.graphics.BitmapFactory.decodeFile(destFile.absolutePath)?.let { bmp ->
-                                    latestFrameBitmap = bmp
-                                    onFrameUpdated?.invoke(bmp)
+                                    swapLatestFrameBitmap(bmp)
+                                    onFrameUpdated?.let { cb -> copyLatestFrameBitmap()?.let(cb) }
                                 }
                             }
                             true
@@ -617,13 +638,16 @@ class PhoneUseVirtualDisplayEngine(
                 if (pipeOk) return true to "Captured display #$displayId via screencap (${destFile.length()} B)"
             }
         }
-        latestFrameBitmap?.let { bmp ->
-            val ok = runCatching {
-                FileOutputStream(destFile).use { fos -> bmp.compress(Bitmap.CompressFormat.PNG, 90, fos) }
-                destFile.isFile && destFile.length() > 128L
-            }.getOrDefault(false)
-            if (ok) return true to "Captured live ImageReader frame (${destFile.length()} B)"
+        val cachedOk = synchronized(frameLock) {
+            val bmp = latestFrameBitmap
+            if (bmp != null && !bmp.isRecycled) {
+                runCatching {
+                    FileOutputStream(destFile).use { fos -> bmp.compress(Bitmap.CompressFormat.PNG, 90, fos) }
+                    destFile.isFile && destFile.length() > 128L
+                }.getOrDefault(false)
+            } else false
         }
+        if (cachedOk) return true to "Captured live ImageReader frame (${destFile.length()} B)"
         return false to "No frame available from VirtualDisplay #$displayId"
     }
 

@@ -347,7 +347,13 @@ class LlmGateway {
             activeConn.doOutput = true
             activeConn.setRequestProperty("Content-Type", "application/json")
             activeConn.setRequestProperty("Accept", "text/event-stream, application/json")
-            if (bearerOrKey.isNotBlank()) activeConn.setRequestProperty("Authorization", "Bearer ${bearerOrKey.trim()}")
+            if (bearerOrKey.isNotBlank()) {
+                if (protocol == "dsh-account") {
+                    activeConn.setRequestProperty("x-dsh-auth-token", bearerOrKey.trim())
+                } else {
+                    activeConn.setRequestProperty("Authorization", "Bearer ${bearerOrKey.trim()}")
+                }
+            }
             if (deviceId.isNotBlank()) {
                 activeConn.setRequestProperty("x-dw-device", deviceId)
                 if (deviceId.startsWith("and_", ignoreCase = true)) {

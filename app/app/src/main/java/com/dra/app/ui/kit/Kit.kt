@@ -133,10 +133,11 @@ fun CircleBtn(
     icon: ImageVector,
     solid: Boolean = false,
     size: Dp = 36.dp,
-    contentDescription: String? = "Action",
+    contentDescription: String? = null,
     onClick: () -> Unit
 ) {
     val skin = LocalSkin.current
+    val resolvedDesc = contentDescription ?: if (com.dra.app.ui.LocalLang.current != "en") "操作" else "Action"
     val bg = if (solid) skin.btn else skin.card
     val fg = if (solid) skin.on else skin.ink
     val border = if (solid || !skin.dark) BorderStroke(0.6.dp, skin.hair) else BorderStroke(0.8.dp, skin.hair2)
@@ -151,7 +152,7 @@ fun CircleBtn(
         border = if (solid) null else border
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, tint = fg, modifier = Modifier.size(17.dp))
+            Icon(icon, contentDescription = resolvedDesc, tint = fg, modifier = Modifier.size(17.dp))
         }
     }
 }
@@ -479,17 +480,17 @@ fun InputDock(
     val latestHoldCancel by rememberUpdatedState(onVoiceHoldCancel)
 
     var focused by remember { mutableStateOf(false) }
+    var lastEmittedText by remember { mutableStateOf(text) }
     var tfvState by remember {
         val initSel = (selectionIndex ?: text.length).coerceIn(0, text.length)
         mutableStateOf(TextFieldValue(text = text, selection = TextRange(initSel)))
     }
-    LaunchedEffect(text, selectionIndex) {
+    // Only sync externally-driven text mutations (e.g. Send clear, slash/at insert, voice dictation).
+    // Never overwrite tfvState.selection during active user/IME typing, which would yank the cursor to 0 and reverse input!
+    if (text != lastEmittedText) {
+        lastEmittedText = text
         val targetSel = (selectionIndex ?: text.length).coerceIn(0, text.length)
-        if (tfvState.text != text) {
-            tfvState = TextFieldValue(text = text, selection = TextRange(targetSel))
-        } else if (selectionIndex != null && tfvState.selection != TextRange(targetSel)) {
-            tfvState = tfvState.copy(selection = TextRange(targetSel))
-        }
+        tfvState = TextFieldValue(text = text, selection = TextRange(targetSel))
     }
     val borderColor by animateColorAsState(
         targetValue = when {
@@ -678,6 +679,7 @@ fun InputDock(
                                 val textChanged = next.text != tfvState.text
                                 val selChanged = next.selection.end != tfvState.selection.end
                                 tfvState = next
+                                lastEmittedText = next.text
                                 if (selChanged || textChanged) {
                                     onCursorChange?.invoke(next.selection.end)
                                 }

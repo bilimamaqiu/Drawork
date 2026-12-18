@@ -377,8 +377,12 @@ class VideoFrameEngine(
     private fun downloadMediaToTemp(urlStr: String, extraHeaders: Map<String, String>, maxBytes: Long): File? {
         var conn: HttpURLConnection? = null
         var tmp: File? = null
+        var partFile: File? = null
         return try {
             var current = HarnessCore.safeUrl(urlStr) ?: return null
+            val origUri = runCatching { java.net.URI(current) }.getOrNull()
+            var curHeaders = extraHeaders
+            val sensitiveHdrs = setOf("authorization", "x-api-key", "x-dsh-auth-token", "cookie", "proxy-authorization")
             var redirects = 0
             while (redirects < 5) {
                 val u = URL(current)
@@ -388,7 +392,7 @@ class VideoFrameEngine(
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", DEFAULT_MOBILE_UA)
                     setRequestProperty("Accept", "*/*")
-                    for ((k, v) in extraHeaders) setRequestProperty(k, v)
+                    for ((k, v) in curHeaders) setRequestProperty(k, v)
                 }
                 val code = conn.responseCode
                 if (code in 300..399) {
@@ -396,7 +400,15 @@ class VideoFrameEngine(
                     conn.disconnect()
                     if (loc.isBlank()) return null
                     val nextUrl = URL(u, loc).toString()
-                    current = HarnessCore.safeUrl(nextUrl) ?: return null
+                    val safeNext = HarnessCore.safeUrl(nextUrl) ?: return null
+                    val nextUri = runCatching { java.net.URI(safeNext) }.getOrNull()
+                    if (origUri == null || nextUri == null ||
+                        !origUri.host.equals(nextUri.host, ignoreCase = true) ||
+                        !origUri.scheme.equals(nextUri.scheme, ignoreCase = true)
+                    ) {
+                        curHeaders = curHeaders.filterKeys { it.lowercase() !in sensitiveHdrs }
+                    }
+                    current = safeNext
                     redirects++
                     continue
                 }
@@ -409,27 +421,53 @@ class VideoFrameEngine(
                     conn.disconnect()
                     return null
                 }
-                val outTmp = File(ctx.cacheDir, "dra_dl_${System.currentTimeMillis()}.mp4")
+                // C-25: reject oversized remote media before writing to disk
+                val declaredLen = conn.contentLengthLong
+                if (declaredLen > maxBytes) {
+                    DraLog.w("VideoFrameEngine", "Rejected oversized remote media ($declaredLen > $maxBytes bytes)")
+                    conn.disconnect()
+                    return null
+                }
+                val stamp = System.currentTimeMillis()
+                val outPart = File(ctx.cacheDir, "dra_dl_$stamp.mp4.part")
+                val outTmp = File(ctx.cacheDir, "dra_dl_$stamp.mp4")
+                partFile = outPart
                 tmp = outTmp
+                var overflow = false
                 conn.inputStream.use { input ->
-                    FileOutputStream(outTmp).use { output ->
+                    FileOutputStream(outPart).use { output ->
                         val buf = ByteArray(16 * 1024)
                         var total = 0L
                         while (true) {
                             val n = input.read(buf)
                             if (n <= 0) break
+                            if (total + n > maxBytes) {
+                                overflow = true
+                                break
+                            }
                             output.write(buf, 0, n)
                             total += n
-                            if (total >= maxBytes) break
                         }
                     }
                 }
                 conn.disconnect()
+                if (overflow) {
+                    DraLog.w("VideoFrameEngine", "Aborted remote media download exceeding $maxBytes bytes cap")
+                    runCatching { outPart.delete() }
+                    return null
+                }
+                if (!outPart.renameTo(outTmp)) {
+                    runCatching { outPart.copyTo(outTmp, overwrite = true) }
+                    runCatching { outPart.delete() }
+                }
+                partFile = null
                 return outTmp
             }
             null
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            DraLog.w("VideoFrameEngine", "downloadMediaToTemp failed", t)
             runCatching { conn?.disconnect() }
+            runCatching { partFile?.delete() }
             runCatching { tmp?.delete() }
             null
         }

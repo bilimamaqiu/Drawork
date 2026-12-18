@@ -320,8 +320,15 @@ class AppState(context: Context) {
     var sessionWorkspaceScope by mutableStateOf(uiPrefs.getString("sess_ws_scope", "all") ?: "all") // "current" | "all"
     var sessionSortBy by mutableStateOf(uiPrefs.getString("sess_sort", "smart") ?: "smart") // "smart" | "recent" | "title"
     val liveStates = mutableStateMapOf<String, SessionLiveState>()
+    internal val turnGenerations = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
     internal val approvalDeferreds = ConcurrentHashMap<String, CompletableDeferred<ApprovalOutcome>>()
     internal val questionDeferreds = ConcurrentHashMap<String, CompletableDeferred<String>>()
+
+    internal fun nextTurnGeneration(sessionId: String): Long =
+        turnGenerations.computeIfAbsent(sessionId) { java.util.concurrent.atomic.AtomicLong(0L) }.incrementAndGet()
+
+    internal fun currentTurnGeneration(sessionId: String): Long =
+        turnGenerations[sessionId]?.get() ?: 0L
 
     fun liveOf(sessionId: String): SessionLiveState = liveStates[sessionId] ?: SessionLiveState()
     fun isSessionRunning(sessionId: String): Boolean = liveStates[sessionId]?.running == true
@@ -415,6 +422,7 @@ class AppState(context: Context) {
     internal var pendingLinuxBackendLaunch: OfficialBackendId? = null
     var activeHeadlessAuth by mutableStateOf<HeadlessAuthSession?>(null)
     var headlessAuthSubmitting by mutableStateOf(false)
+    internal var headlessAuthLaunchJob: kotlinx.coroutines.Job? = null
     internal var headlessAuthPollJob: kotlinx.coroutines.Job? = null
     var headlessAuthTargetSessionId by mutableStateOf("")
     val sessionBackendOverrides = mutableStateMapOf<String, Pair<OfficialBackendId, String>>()

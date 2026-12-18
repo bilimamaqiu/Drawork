@@ -157,22 +157,20 @@ fun AppState.sendMessage(
         refreshSessions()
         return
     }
-    val endpoint = epRes?.getOrNull() ?: resolveEndpointConfigFor(
-        multiModels.first().first,
-        multiModels.first().second
-    ).getOrElse {
-        LlmEndpointConfig(
-            url = "",
-            fallbackUrl = "",
-            apiKeyOrBearer = "",
-            protocol = "openai-completions",
-            modelId = "",
-            effort = effortLevel,
-            maxTokens = 8192,
-            deviceId = ""
-        )
-    }
+    val endpoint = epRes?.getOrNull() ?: multiModels.firstOrNull()?.let { (pid, mid) ->
+        resolveEndpointConfigFor(pid, mid).getOrNull()
+    } ?: LlmEndpointConfig(
+        url = "",
+        fallbackUrl = "",
+        apiKeyOrBearer = "",
+        protocol = "openai-completions",
+        modelId = effectiveBackendModel,
+        effort = effortLevel,
+        maxTokens = 8192,
+        deviceId = ""
+    )
     val turnId = resumeTask?.turnId?.ifBlank { null } ?: "turn_${System.currentTimeMillis()}_${(Math.random() * 9000 + 1000).toInt()}"
+    val turnGen = nextTurnGeneration(sid)
     val activeKernelTask = if (resumeTask != null) {
         app.kernelTasks.transition(resumeTask.id, KernelTaskState.RUNNING, sandboxMode = tier) ?: resumeTask
     } else {
@@ -606,8 +604,8 @@ fun AppState.sendMessage(
             }
         }
 
-        // 严格校验当前会话仍属于本轮 turnId，避免 stopTurn 后用户立刻发新轮次时旧轮次覆盖状态或抢走文件改动
-        val stillCurrentTurn = liveOf(sid).currentTurnId == turnId
+        // 严格校验当前会话仍属于本轮 turnId + turnGen，避免 stopTurn 后用户立刻发新轮次时旧轮次覆盖状态或抢走文件改动
+        val stillCurrentTurn = liveOf(sid).currentTurnId == turnId && currentTurnGeneration(sid) == turnGen
         if (!stillCurrentTurn) {
             completedNormally = true
             refreshKernelTasks()
@@ -888,7 +886,7 @@ fun AppState.sendMessage(
                 MessageSoundEngine.playChime(ctx, notifSoundStyle)
             }
         } finally {
-            if (!completedNormally || liveOf(sid).currentTurnId == turnId) {
+            if (currentTurnGeneration(sid) == turnGen && (!completedNormally || liveOf(sid).currentTurnId == turnId)) {
                 updateLive(sid) {
                     if (it.currentTurnId == turnId || (!completedNormally && it.running)) {
                         it.copy(running = false, streamingText = "", streamingReasoning = "", currentTurnId = "", currentTurnSteps = emptyList())

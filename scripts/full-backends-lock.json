@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-18",
+  "codex": {
+    "package": "@openai/codex",
+    "version": "0.178.0-linux-arm64",
+    "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.178.0-linux-arm64.tgz",
+    "integrity": "sha512-gWK0bE5DGVbjihSwp/gC60ihEdEx+Sdyth1mR8xojzFkLIjG24qP+5wKHPCm18/yYvudQKiey0z9KxC+ZsY5kQ=="
+  },
+  "agy": {
+    "version": "1.6.0",
+    "tarball": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.0-6289397793030144/linux-arm/cli_linux_arm64.tar.gz",
+    "sha512": "ca6f71b519e4d00c010dc15895c49eddf51cd7701cd2a8c2629b2fa29d5e5f383600988d18f240531cf4318561315e2f133e51cb92d6e7b28043a152de8a4564"
+  },
+  "claude": {
+    "package": "@anthropic-ai/claude-code-linux-arm64-musl",
+    "version": "2.1.352",
+    "tarball": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/-/claude-code-linux-arm64-musl-2.1.352.tgz",
+    "integrity": "sha512-/JaUxi0WRPOk8XikqPzm+pQmWOCDxFvFlilh96K5SUuRvQVg799iWGr0ecqtgqE5zVsCBDEDYuyIhjdEYYYGeg=="
+  },
+  "dsh": {
+    "package": "@deepseek-ai/dsh",
+    "version": "0.3.0-rc.4",
+    "tarball": "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-0.3.0-rc.4.tgz",
+    "integrity": "sha512-oFCpk2UMNSwwVECCq7HIbOD7zwg7z9CXkaDKXhUd00AdsE7fG6WFd4P32AN+qmO+uwvloK5QqHMReu1823p37Q=="
+  },
+  "node": {
+    "version": "v26.15.0",
+    "tarball": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz",
+    "sha256": "7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67"
+  },
+  "debianRootfs": {
+    "baseUrl": "https://images.linuxcontainers.org/images/debian/bookworm/arm64/default/",
+    "verifyUpstreamSha256Sums": true
+  }
+}

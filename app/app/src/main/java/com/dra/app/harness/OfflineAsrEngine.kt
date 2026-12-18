@@ -202,9 +202,15 @@ class VoiceMessageStorage(private val ctx: Context) {
     }
 
     fun resolve(relPath: String): File? {
-        if (relPath.isBlank()) return null
-        val f = if (relPath.startsWith("/")) File(relPath) else File(ctx.filesDir, relPath)
-        return f.takeIf { it.isFile && it.length() > 44L }
+        val clean = relPath.trim().replace('\\', '/')
+        if (clean.isBlank() || clean.startsWith("/") || clean.contains('\u0000') || clean.contains("..")) return null
+        val sub = if (clean.startsWith("voice/")) clean.removePrefix("voice/") else clean
+        if (sub.isBlank() || sub.contains('/')) return null
+        val rootCanon = runCatching { dir.canonicalFile }.getOrNull() ?: return null
+        val cand = File(rootCanon, sub)
+        val candCanon = runCatching { cand.canonicalFile }.getOrNull() ?: return null
+        if (candCanon.parentFile != rootCanon) return null
+        return candCanon.takeIf { it.isFile && it.length() > 44L }
     }
 
     fun readBytes(relPath: String): ByteArray? = resolve(relPath)?.let { runCatching { it.readBytes() }.getOrNull() }

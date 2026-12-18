@@ -386,7 +386,9 @@ class OfficialBackendEngine internal constructor(
                 }
                 "content_block_delta", "delta" -> {
                     val dObj = (doc["delta"] as? Map<*, *>) ?: doc
-                    val txt = HarnessCore.mapStr(dObj, "text").ifBlank { HarnessCore.mapStr(dObj, "partial_json") }
+                    val deltaType = HarnessCore.mapStr(dObj, "type").lowercase()
+                    // C-26: never leak tool input_json_delta / partial_json fragments into visible assistant text.
+                    val txt = if (deltaType == "input_json_delta") "" else HarnessCore.mapStr(dObj, "text")
                     val thought = HarnessCore.mapStr(dObj, "thinking")
                     if (thought.isNotBlank()) reasoningOut.append(thought)
                     if (txt.isNotBlank()) {
@@ -404,6 +406,30 @@ class OfficialBackendEngine internal constructor(
                 }
             }
             return emitted
+        }
+
+        /**
+         * C-26: Detects error payloads even when a bridge or desktop relay returns HTTP 200.
+         * Returns a human-readable error message when `ok == false` or `error` is present, else `null`.
+         */
+        internal fun extractBridgePayloadError(parsed: Map<*, *>?): String? {
+            if (parsed == null) return null
+            val okRaw = parsed["ok"]
+            val explicitlyNotOk = (okRaw is Boolean && !okRaw) ||
+                (okRaw is String && okRaw.equals("false", ignoreCase = true))
+            val errObj = parsed["error"]
+            val errStr = when (errObj) {
+                is String -> errObj.trim()
+                is Map<*, *> -> HarnessCore.mapStr(errObj, "message").ifBlank { JsonCodec.write(errObj) }.trim()
+                null -> ""
+                else -> errObj.toString().trim()
+            }
+            if (errStr.isNotBlank()) return errStr
+            if (explicitlyNotOk) {
+                val msg = HarnessCore.mapStr(parsed, "message").ifBlank { HarnessCore.mapStr(parsed, "detail") }.trim()
+                return msg.ifBlank { "Bridge returned ok=false" }
+            }
+            return null
         }
 
         /** Pure JVM streaming .tar.gz extractor for extracting a specific member without heavy RAM usage. */
@@ -662,7 +688,29 @@ class OfficialBackendEngine internal constructor(
         val lx = linux ?: return Result.failure(IllegalStateException("Linux runtime unavailable"))
         if (!lx.isRootfsReady()) return Result.failure(IllegalStateException("请先启用内置 Debian Linux 容器"))
         lx.linkPackagedFullBackendsIntoLinux()
-        if (id == OfficialBackendId.DSH) lx.ensureDshWebEs2024Compat()
+        if (id == OfficialBackendId.DSH) {
+            lx.ensureDshWebEs2024Compat()
+            val existing = lx.getBackgroundSlot(OfficialBackendId.DSH)
+            if (existing != null && existing.isAlive && existing.detectedUrl.isNotBlank()) {
+                val probe = PhoneHttp.call(
+                    "http://127.0.0.1:${LinuxContainerEngine.DSH_LOCAL_PORT}/",
+                    maxBytes = 4096L,
+                    connectTimeoutMs = 800,
+                    readTimeoutMs = 1000
+                )
+                if (probe.code in 200..499 && probe.code != 0) {
+                    return Result.success(
+                        HeadlessAuthSession(
+                            backendId = OfficialBackendId.DSH,
+                            authUrl = existing.detectedUrl,
+                            preferMiniBrowser = true,
+                            acceptsPasteCode = false,
+                            statusText = "官方 DeepSeek DSH 本地服务已就绪，请在小窗或浏览器中登录账号"
+                        )
+                    )
+                }
+            }
+        }
 
         val cmd = linuxLaunchLoginCommand(id)
         val preferMini = (id == OfficialBackendId.DSH)
@@ -1305,15 +1353,18 @@ class OfficialBackendEngine internal constructor(
 
         return synchronized(lock) {
             val cur = stateOf(OfficialBackendId.CODEX)
-            val mergedModels = models.ifEmpty { cur.models }
-            val nextSel = cur.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } }
-                ?: mergedModels.firstOrNull()?.id.orEmpty()
+            val mergedModels = if (signedIn) models.ifEmpty { cur.models } else emptyList()
+            val nextSel = if (signedIn) {
+                cur.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } }
+                    ?: mergedModels.firstOrNull()?.id.orEmpty()
+            } else ""
             val updated = cur.copy(
                 installed = bin.isNotBlank(),
                 binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
                 authMode = if (signedIn) authMode else "none",
                 signedIn = signedIn,
                 accountLabel = if (signedIn) acctLabel else "",
+                quotaSummary = if (signedIn) cur.quotaSummary else "",
                 models = mergedModels,
                 selectedModelId = nextSel,
                 deviceAuthCode = if (signedIn) "" else cur.deviceAuthCode,
@@ -1470,9 +1521,17 @@ class OfficialBackendEngine internal constructor(
             if (!f.isFile) continue
             val text = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
             if (text.isBlank()) continue
-            val tok = Regex("""(?i)(?:token|auth_token|account_token)\s*:\s*['"]?([A-Za-z0-9._~+/=-]{16,})['"]?""")
+            // Official DSH stores account login under `deepseek-account-platform/default` with `token: <value>`
+            val idx = text.indexOf("deepseek-account-platform/default")
+            if (idx >= 0) {
+                val section = text.substring(idx, minOf(text.length, idx + 800))
+                val tok = Regex("""(?m)^\s*token\s*:\s*['"]?([A-Za-z0-9._~+/=-]{12,})['"]?""")
+                    .find(section)?.groupValues?.getOrNull(1).orEmpty()
+                if (tok.isNotBlank()) return tok
+            }
+            val fallbackTok = Regex("""(?i)(?:auth_token|account_token)\s*:\s*['"]?([A-Za-z0-9._~+/=-]{16,})['"]?""")
                 .find(text)?.groupValues?.getOrNull(1).orEmpty()
-            if (tok.isNotBlank()) return tok
+            if (fallbackTok.isNotBlank()) return fallbackTok
         }
         return ""
     }
@@ -1534,17 +1593,28 @@ class OfficialBackendEngine internal constructor(
             BackendModelInfo("deepseek-reasoner", "DeepSeek R1 (DSH)", 128_000, true, "official_catalog")
         )
         return synchronized(lock) {
-            val effectiveSignedIn = linuxDshSignedIn || cur.authMode == "desktop_host" || cur.signedIn
-            val mergedModels = cur.models.ifEmpty { if (effectiveSignedIn) dshDefaultModels else emptyList() }
+            val effectiveSignedIn = linuxDshSignedIn || (cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank())
+            val mergedModels = if (effectiveSignedIn) cur.models.ifEmpty { dshDefaultModels } else emptyList()
             val updated = cur.copy(
-                installed = pkgDir != null || linuxDshBin.isNotBlank() || cur.authMode == "desktop_host",
+                installed = pkgDir != null || linuxDshBin.isNotBlank() || (cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank()),
                 version = if (pkgDir != null || linuxDshBin.isNotBlank()) DSH_NPM_VER else cur.version,
                 binOrPkgPath = linuxDshBin.ifBlank { pkgDir?.absolutePath ?: cur.binOrPkgPath },
-                authMode = if (linuxDshSignedIn && cur.authMode == "none") "account" else cur.authMode,
+                authMode = when {
+                    linuxDshSignedIn -> "account"
+                    cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank() -> "desktop_host"
+                    else -> "none"
+                },
                 signedIn = effectiveSignedIn,
-                accountLabel = if (linuxDshSignedIn && cur.accountLabel.isBlank()) "DeepSeek Account (Linux DSH)" else cur.accountLabel,
+                accountLabel = when {
+                    linuxDshSignedIn -> cur.accountLabel.ifBlank { "DeepSeek Account (DSH)" }
+                    effectiveSignedIn -> cur.accountLabel
+                    else -> ""
+                },
+                quotaSummary = if (effectiveSignedIn) cur.quotaSummary else "",
                 models = mergedModels,
-                selectedModelId = cur.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } } ?: mergedModels.firstOrNull()?.id.orEmpty(),
+                selectedModelId = if (effectiveSignedIn) {
+                    cur.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } } ?: mergedModels.firstOrNull()?.id.orEmpty()
+                } else "",
                 lastSyncedAt = System.currentTimeMillis()
             )
             states[OfficialBackendId.DSH] = updated
@@ -1608,21 +1678,26 @@ class OfficialBackendEngine internal constructor(
 
     fun isDshOnDeviceApiMode(): Boolean {
         val st = stateOf(OfficialBackendId.DSH)
-        return st.signedIn && st.authMode == "api_key" && getSecret("deepseek_api_key").isNotBlank()
+        if (!st.signedIn) return false
+        if (st.authMode == "api_key" && getSecret("deepseek_api_key").isNotBlank()) return true
+        if (st.authMode == "account" && extractDshAccountTokenFromIsolatedHome().isNotBlank()) return true
+        return false
     }
 
     fun dshEndpointForTurn(modelOverride: String = "", effort: String = ""): LlmEndpointConfig? {
         val apiKey = getSecret("deepseek_api_key")
-        if (apiKey.isBlank()) return null
+        val acctToken = if (apiKey.isBlank()) extractDshAccountTokenFromIsolatedHome() else ""
+        val token = apiKey.ifBlank { acctToken }
+        if (token.isBlank()) return null
         val st = stateOf(OfficialBackendId.DSH)
-        val model = modelOverride.ifBlank { st.selectedModelId }.ifBlank { "deepseek-chat" }
+        val model = modelOverride.ifBlank { st.selectedModelId }.ifBlank { st.models.firstOrNull()?.id ?: "deepseek-chat" }
         val eff = effort.ifBlank { if (model.contains("reasoner", true)) "high" else "" }
         return LlmEndpointConfig(
             url = "https://api.deepseek.com/v1/chat/completions",
             fallbackUrl = "",
-            apiKeyOrBearer = apiKey,
+            apiKeyOrBearer = token,
             modelId = model,
-            protocol = "openai-completions",
+            protocol = if (apiKey.isNotBlank()) "openai-completions" else "dsh-account",
             effort = eff,
             maxTokens = 8192,
             deviceId = ""
@@ -1795,10 +1870,11 @@ class OfficialBackendEngine internal constructor(
 
         if (bin.isNotBlank()) {
             val (rc, stOut) = runCommandAcrossRunners(listOf(bin, "login", "--status"), env = agyEnv(), timeoutSec = 10)
-            if (rc == 0) {
+            val cleanSt = stripAnsi(stOut).trim()
+            if (rc == 0 && cleanSt.isNotBlank() && !cleanSt.contains("not signed in", true) && !cleanSt.contains("not logged in", true) && !cleanSt.contains("logged out", true)) {
                 signedIn = true
                 authMode = "account"
-                acct = stripAnsi(stOut).lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") }?.take(64) ?: "Google Account"
+                acct = cleanSt.lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") }?.take(64) ?: "Google Account"
                 val (mrc, mOut) = runCommandAcrossRunners(listOf(bin, "models"), env = agyEnv(), timeoutSec = 15)
                 if (mrc == 0) models += parseAntigravityModelsOutput(mOut)
                 val (urc, uOut) = runCommandAcrossRunners(listOf(bin, "usage"), env = agyEnv(), timeoutSec = 12)
@@ -1818,17 +1894,21 @@ class OfficialBackendEngine internal constructor(
         if (signedIn && models.isEmpty()) models += defaultAntigravityCatalog()
         return synchronized(lock) {
             val cur = stateOf(OfficialBackendId.ANTIGRAVITY)
-            val merged = models.ifEmpty { cur.models }
+            val desktopOk = cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank()
+            val effectiveSignedIn = signedIn || desktopOk
+            val merged = if (effectiveSignedIn) models.ifEmpty { cur.models } else emptyList()
             val updated = cur.copy(
-                installed = bin.isNotBlank() || cur.authMode == "desktop_host",
+                installed = bin.isNotBlank() || desktopOk,
                 binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
                 packagedBuiltin = bin.contains("/lib/") || bin.endsWith(".so"),
-                authMode = if (signedIn || cur.authMode == "desktop_host") authMode else "none",
-                signedIn = signedIn || cur.authMode == "desktop_host",
-                accountLabel = if (signedIn) acct else cur.accountLabel,
-                quotaSummary = quota,
+                authMode = if (signedIn) authMode else if (desktopOk) "desktop_host" else "none",
+                signedIn = effectiveSignedIn,
+                accountLabel = if (signedIn) acct else if (desktopOk) cur.accountLabel else "",
+                quotaSummary = if (effectiveSignedIn) quota else "",
                 models = merged,
-                selectedModelId = cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty(),
+                selectedModelId = if (effectiveSignedIn) {
+                    cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty()
+                } else "",
                 lastSyncedAt = System.currentTimeMillis()
             )
             states[OfficialBackendId.ANTIGRAVITY] = updated
@@ -1994,25 +2074,31 @@ class OfficialBackendEngine internal constructor(
         }
         return synchronized(lock) {
             val cur = stateOf(OfficialBackendId.CLAUDE_CODE)
-            val signedIn = key.isNotBlank() || linuxOAuthSignedIn || cur.authMode == "desktop_host"
-            val merged = models.ifEmpty { cur.models }
+            val desktopOk = cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank()
+            val signedIn = key.isNotBlank() || linuxOAuthSignedIn || desktopOk
+            val merged = if (signedIn) models.ifEmpty { cur.models } else emptyList()
             val updated = cur.copy(
-                installed = bin.isNotBlank() || cur.authMode == "desktop_host",
+                installed = bin.isNotBlank() || desktopOk,
                 binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
                 packagedBuiltin = bin.contains("/lib/") || bin.endsWith(".so"),
                 authMode = when {
                     linuxOAuthSignedIn -> "account"
                     key.isNotBlank() -> "api_key"
-                    else -> cur.authMode
+                    desktopOk -> "desktop_host"
+                    else -> "none"
                 },
                 signedIn = signedIn,
                 accountLabel = when {
                     linuxOAuthSignedIn -> cliLabel.ifBlank { "Claude Account" }
                     key.isNotBlank() -> "Anthropic Key (${maskKey(key)})"
-                    else -> cur.accountLabel
+                    desktopOk -> cur.accountLabel
+                    else -> ""
                 },
+                quotaSummary = if (signedIn) cur.quotaSummary else "",
                 models = merged,
-                selectedModelId = cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty(),
+                selectedModelId = if (signedIn) {
+                    cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty()
+                } else "",
                 lastSyncedAt = System.currentTimeMillis()
             )
             states[OfficialBackendId.CLAUDE_CODE] = updated
@@ -2238,6 +2324,11 @@ class OfficialBackendEngine internal constructor(
             return BackendTurnResult(false, "", error = "PC Bridge error: HTTP ${resp.code} ${resp.err}", elapsedMs = elapsed)
         }
         val parsed = JsonCodec.parseOrNull(resp.text) as? Map<*, *>
+        val payloadErr = extractBridgePayloadError(parsed)
+        if (payloadErr != null) {
+            onStep(ProcessStep("bridge_${backendId.wireId}_$turnId", "${backendId.titleEn} Bridge", payloadErr.take(96), "backend:${backendId.wireId}", true, false, turnId = turnId))
+            return BackendTurnResult(false, "", error = "PC Bridge error: $payloadErr", elapsedMs = elapsed)
+        }
         val reply = HarnessCore.mapStr(parsed, "reply").ifBlank { HarnessCore.mapStr(parsed, "text").ifBlank { resp.text } }
         onTextDelta(reply)
         onStep(ProcessStep("bridge_${backendId.wireId}_$turnId", "${backendId.titleEn} Bridge", "Done (${elapsed}ms)", "backend:${backendId.wireId}", true, true, turnId = turnId))
@@ -2568,6 +2659,11 @@ class OfficialBackendEngine internal constructor(
                 return BackendTurnResult(false, "", error = "DSH Host error: HTTP ${sResp.code} ${sResp.err}", elapsedMs = elapsed)
             }
             val parsed = JsonCodec.parseOrNull(sResp.text) as? Map<*, *>
+            val payloadErr = extractBridgePayloadError(parsed)
+            if (payloadErr != null) {
+                onStep(ProcessStep("dsh_host_$turnId", "DSH Host ($effectiveModel)", payloadErr.take(96), "backend:dsh", true, false, turnId = turnId))
+                return BackendTurnResult(false, "", error = "DSH Host error: $payloadErr", elapsedMs = elapsed)
+            }
             val reply = HarnessCore.mapStr(parsed, "reply").ifBlank { HarnessCore.mapStr(parsed, "text").ifBlank { sResp.text } }
             onTextDelta(reply)
             onStep(ProcessStep("dsh_host_$turnId", "DSH Host ($effectiveModel)", "Completed in ${elapsed}ms", "backend:dsh", true, true, turnId = turnId))
@@ -2602,7 +2698,7 @@ class OfficialBackendEngine internal constructor(
             fallbackUrl = "",
             apiKeyOrBearer = bearerOrToken,
             modelId = effectiveModel,
-            protocol = "openai-completions",
+            protocol = if (apiKey.isNotBlank()) "openai-completions" else "dsh-account",
             effort = if (effectiveModel.contains("reasoner", true)) "high" else "",
             maxTokens = 8192,
             deviceId = ""
@@ -2696,9 +2792,14 @@ class OfficialBackendEngine internal constructor(
     }
 
     private fun loadStateLocked() {
-        val raw = runCatching { if (stateFile.isFile) stateFile.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+        val raw = HarnessCore.readTextWithBackup(stateFile)
         if (raw.isBlank()) return
-        val m = JsonCodec.parseMap(raw)
+        val m = JsonCodec.parseMap(raw).ifEmpty {
+            val bak = File(stateFile.parentFile ?: File("."), "${stateFile.name}.bak")
+            val bakRaw = runCatching { if (bak.isFile) bak.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+            if (bakRaw.isNotBlank()) JsonCodec.parseMap(bakRaw) else emptyMap()
+        }
+        if (m.isEmpty()) return
         for (id in listOf(
             OfficialBackendId.CODEX,
             OfficialBackendId.DSH,
@@ -2769,13 +2870,7 @@ class OfficialBackendEngine internal constructor(
                     }
                 )
             }
-            val tmp = File(stateFile.parentFile, "${stateFile.name}.tmp")
-            tmp.writeText(JsonCodec.write(payload), Charsets.UTF_8)
-            if (stateFile.exists()) stateFile.delete()
-            if (!tmp.renameTo(stateFile)) {
-                stateFile.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
-                tmp.delete()
-            }
+            HarnessCore.writeTextAtomic(stateFile, JsonCodec.write(payload))
         }
     }
 }

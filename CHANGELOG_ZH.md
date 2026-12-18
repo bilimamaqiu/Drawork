@@ -17,8 +17,14 @@
   - **`Full 全内置版`（`arm64-v8a`）**：一次安装全量离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 `@deepseek-ai/dsh (linux-arm64-gnu)` + `Codex` + `agy` + `Claude Code`**，首次打开全自动离线解压初始化，零手动安装步骤。
 
 ### 修复与真机验证
-- 修复 Android `aapt2` 自动解压剥离 `.gz` 导致离线包丢失与体积虚胖的问题（统一改用 `.tgz` 瘦身并实现真离线解压）；补齐纯 JVM tar 解析器对 POSIX PAX 长路径头（`typeFlag == 'x'`）的支持；内置 Debian Bookworm ARM64 `libatomic.so.1`（66 KB）并修复旧版 Android 13 WebView 缺少 `Promise.withResolvers` / `AbortSignal.any` 导致的 DSH 网页白屏问题。
-- 全量单元测试通过 **`89 / 89`**（11 组套件），二进制来源清单核验 **`138 / 138`**，并在 `Xiaomi M2012K11AC`（Android 13，`arm64-v8a`）真机实测通过冷启动全离线解压（`Debian 12.15` + `Node v26.15.0` + `DSH 0.3.0-rc.3` + `Codex 0.178.0` + `agy 1.5.32` + `Claude 2.1.351`）、全 4 家官方后端实时可视化授权卡片（`DSH` 悬浮小窗真实渲染官方界面、`Codex` `auth.openai.com` PKCE、`agy` `accounts.google.com` PKCE、`Claude` `claude.ai` OAuth）、自检只读隔离日志与零崩溃验证。
+- **多后端实机登录、弹窗 OAuth 与输入法深度修复（`FloatingMiniBrowser.kt`、`Kit.kt`、`OfficialBackendEngine.kt`、`ModelByokGateway.kt`、`AppStateChatExtensions.kt`、`AppStateMediaExtensions.kt`）**：
+  - 为悬浮小窗补齐堆叠 Popup WebView（`onCreateWindow`/`onCloseWindow` + `DraBridge.openPopupUrl`），彻底打通 DeepSeek DSH 官方 `window.open("about:blank")` 授权页渲染；修复 DSH 登录框与聊天气泡输入框中文输入法光标被顶回最左导致倒序输入的问题。
+  - 修复对话内拉起 `Codex`/`agy`/`Claude` 登录时误自动跳出系统浏览器的问题；根治未登录误显示「已登录」状态（改为琥珀色「未登录 · 待授权」+ 中性刷新同步按钮）；增加 PRoot `/proc` 进程树清理与 `17391` 端口活体复用；修复登录后发消息空列表崩溃（`multiModels.firstOrNull()`）、新增 `dsh-account`（`x-dsh-auth-token`）协议直连，并从发给模型的历史中自动剔除瞬态 `auth_*`/`e_*` 提示消息。
+- **全面安全、稳定性与供应链加固（基于 2026-12-18 审计报告全量闭环）**：
+  - **本机安全与隐私**：`job_start` 环境变量脱敏与按会话隔离（`C-02`）；`drawork-install.js` 改为静态导出校验不执行待测代码（`C-03`）；`SkillSdkEngine` 强制 `scriptPath` 规范目录限制与显式审阅门禁（`C-04`）；`ByokStore` 在 KeyStore 不可用时 fail-closed 仅存内存绝不落明文（`C-06`）；公开下载目录镜像自动跳过 `.env`/私钥/证书/凭证敏感文件（`C-10`）；锁定语音目录路径（`C-16`）、扩展 `CrashGuard` 脱敏规则（`C-17`）、`AutomationAlarmReceiver` 改为 `exported="false"`（`C-18`）、修正 `ThreadMessageCards` `.files` 权限串（`C-19`）、`file_paths.xml` 收缩至 `Download/Drawork/`（`C-21`）、补齐夜间启动窗底色（`M-02`）与按钮无障碍双语默认描述（`M-03`）。
+  - **稳定性、解析器与网络**：Skill ZIP 与 XLSX 流式防炸弹上限、XLSX 规范 `r="A1"` 单元格坐标与非法 XML 控制字符剥离（`C-11`/`C-12`）；核心状态文件防先删后写原子持久化 + `.bak` 自动恢复（`C-13`）；每会话 `turnGeneration` 防竞态与 Python 超时标记（`C-14`）；`VirtualDisplay` 帧 Bitmap 安全回收（`C-15`）；外部 Share `ClipData` 收集与即时私有缓存暂存（`C-20`）；前台服务异常记日志与完成即释放 WakeLock/WifiLock（`C-22`）；跨源重定向脱敏头剥离与 IPv4 映射 IPv6 SSRF 拦截（`C-24`）；远程视频下载先检 `Content-Length`/预检上限与 `.part` 清理（`C-25`）；流式解析剥离 `partial_json` 且识别 HTTP 200 `{error:...}` 报错（`C-26`）。
+  - **供应链与发布门禁**：新增 `scripts/full-backends-lock.json` 锁定 Full 版官方 CLI 版本与 SRI/SHA 摘要（`C-08`）；为 `gradle-wrapper.properties` 加上 `distributionSha256Sum`、`verify-binaries` 升级为精确集合扫描、移除 CI JaCoCo `continue-on-error`（`C-28`）；`release-apk.yml` 强制 fail-closed 校验版本号一致与正式签名证书指纹（`C-09`）。
+- **验证结论**：全量单元测试通过 **`98 / 98`**（12 组套件，含 `AuditSecurityAndStabilityTest`），二进制来源精确集合核验 **`138 / 138`**（`BINARY_PROVENANCE.md`），并在 `Xiaomi M2012K11AC`（Android 13，`arm64-v8a`）真机实测通过官方 DSH 账号真人登录、余额模型同步、`deepseek-flash` 首句正常回复（`398 ms`）及全 4 路后端授权与零崩溃验证。
 
 ---
 

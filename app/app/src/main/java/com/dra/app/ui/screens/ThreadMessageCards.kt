@@ -138,7 +138,7 @@ internal fun ThreadUserMessageBubble(
                                                         } else {
                                                             val f = com.dra.app.harness.HarnessCore.inside(st.app.workspaces.activeDir(), vidPath)
                                                                 ?: throw IllegalStateException("File not found")
-                                                            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                                                            FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
                                                         }
                                                         val intent = Intent(Intent.ACTION_VIEW).apply {
                                                             setDataAndType(playUri, "video/*")
