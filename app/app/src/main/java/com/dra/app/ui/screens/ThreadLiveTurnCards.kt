@@ -84,7 +84,8 @@ internal fun ThreadInlineJobsAgentsCard(
 ) {
     val skin = LocalSkin.current
                         val runningCnt = sessionJobs.count { it.status == "running" } + sessionSubs.count { it.status == "running" }
-                        if (!st.hasReadyByokProvider()) {
+                        val curSessBackend = st.activeBackendForSession(st.currentSessionId)
+                        if (curSessBackend == com.dra.app.harness.OfficialBackendId.DRAWORK && !st.hasReadyByokProvider()) {
                             WarmCard(accentBorder = true, onClick = { st.navigate(Route.Models) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     SoftIconBadge(Lu.Brain, tint = skin.accent, bg = skin.accentSoft)
@@ -287,6 +288,36 @@ internal fun ThreadStreamingTurnCard(
 ) {
     val skin = LocalSkin.current
                         Column(Modifier.fillMaxWidth()) {
+                            val streamBackend = st.activeBackendForSession(sess.id)
+                            val streamModel = if (streamBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                                st.activeModelDisplayLabel()
+                            } else {
+                                st.activeBackendModelForSession(sess.id)
+                                    .ifBlank { st.backendStates[streamBackend]?.selectedModelId.orEmpty() }
+                                    .ifBlank { streamBackend.titleEn }
+                            }
+                            Row(
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                BackendBrandLogo(id = streamBackend, size = 18.dp)
+                                val titleTxt = if (streamBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) "Drawork" else streamBackend.titleEn
+                                Txt(
+                                    value = titleTxt,
+                                    style = T.microBold,
+                                    color = skin.ink
+                                )
+                                if (streamModel.isNotBlank() && streamModel != titleTxt) {
+                                    Txt(
+                                        value = "· $streamModel",
+                                        style = T.micro,
+                                        color = skin.faint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             if (!videoRunningInThisSession) {
                                 val turnSteps = live.currentTurnSteps
                                 val activeStepLabel = turnSteps.lastOrNull()?.title.orEmpty()

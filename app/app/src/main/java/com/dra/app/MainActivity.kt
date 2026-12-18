@@ -204,6 +204,7 @@ private fun DraRoot(
                     appear = S.appear(ctx)
                     st.onActivityResumed()
                     st.onAppForegroundChanged(true)
+                    st.recheckHeadlessAuthNow()
                 }
                 Lifecycle.Event.ON_START -> {
                     st.refreshDevicePerms()
@@ -321,6 +322,7 @@ private fun DraRoot(
                 ) {
                     AnimatedContent(
                         targetState = route,
+                        contentKey = { r -> if (r is Route.Home) "home_shell" else r },
                         transitionSpec = {
                             val toSub = targetState !is Route.Home
                             val fromSub = initialState !is Route.Home
@@ -434,6 +436,8 @@ private fun DraRoot(
             BgJobSideDrawer(st)
 
             FloatingMiniBrowserOverlay(st)
+
+            HeadlessBackendAuthOverlay(st)
 
             AttachmentPickerModal(
                 st = st,

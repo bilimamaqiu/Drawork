@@ -2,21 +2,23 @@
 
 本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版）。
 
-## [0.3.1] - 2026-12-16
+## [0.3.2] - 2026-12-18
 
-### 新增与升级
-- **重点推出双版本安装包（`Lite 轻量版` vs `Full 全内置版`）**：
-  - **`Drawork-0.3.1-lite-arm64-stable.apk`（`Lite 轻量版`）**：保持轻巧体积（约 68 MB），开箱内置 CPython 3.13 + Node.js 26 + JGit + **DeepSeek DSH (`assets/node/dsh_minimal.zip`)** + 双擎 Phone-use，适合日常装机、`Codex` / `Antigravity` / `Claude Code` 在「个人」页点击品牌图标按需拉取或连电脑端官方桥。
-  - **`Drawork-0.3.1-full-arm64-stable.apk`（`Full 全内置版 · arm64-v8a`）**：一次安装全量内置未经修改的官方 **`OpenAI Codex CLI`** + **`Antigravity (agy android_arm64)`** + **`Claude Code CLI (arm64-musl)`** + **`DeepSeek DSH`**，彻底省去大包在线等待。
-  - 另同步产出 **`Lite x86_64`（模拟器/WSA）** 与 **`Lite Universal`（双架构兜底）** 安装包。
-- **「个人」主页大改 + 裸露官方品牌图标矩阵 + 极简开屏首页（`ProfileAndAboutScreens.kt`、`BackendBrandLogos.kt`、`BackendsScreen.kt`、`ThreadUsageAndDialogs.kt`）**：
-  - 将「多模型切换 & 快速导入 Key」卡片直接提到「个人」页首屏（内置 DeepSeek / OpenAI / Claude / Gemini / Ollama 一键快填与模型切换胶囊），无需再钻进「设置」。
-  - 去掉大段探测文字，直接在「个人」主页平铺 **5 枚专属官方矢量品牌图标**（**Drawork · Codex · DSH · Antigravity `agy` · Claude**）与简洁状态小圆点，点击任意图标原地弹出授权/填 Key/连接电脑官方软件桥/切模型弹窗。
-  - 重做开屏会话首页为居中 Logo + 一句标语 + 3 枚轻量快捷胶囊，彻底清理冗杂四步大卡片。
-- **完整接入 `Antigravity (agy 1.5.32)` + `Claude Code CLI` + APK 内置 `DSH`（`OfficialBackendEngine.kt`）**：
-  - 真机验证 Google Antigravity 原生 `android_arm64` 构建（支持 `agy login --no-browser`、`agy models`、`--output-format stream-json`），新增 `@anthropic-ai/claude-code-linux-arm64-musl`，全 4 家均支持 `Desktop Bridge` 直连电脑真实官方软件。
-- **免外部 Shizuku 本机无线调试 + 双擎 Phone-use（`WirelessAdbEngine.kt`、`IntentActionHub`、`PhoneUseScreen.kt`）**：
-  - 移除 `0/5` 新手锁定；零系统权限直接内置 **42 项系统/主流应用 Intent/DeepLink 直达** + **隐形 Web 视觉小窗**，连接内置本机无线调试（或 Shizuku）后无感解锁后台虚拟屏。
+### 新增与重磅重构
+- **彻底隐藏终端黑框 · 4 路完全隔离的后台多后端引擎（`LinuxContainerEngine.kt`、`OfficialBackendEngine.kt`、`AppStateBackendsExtensions.kt`、`BackendsScreen.kt`）**：
+  - **免 Root / 免 Termux / 免 Shizuku 内置 Debian 12（ARM64 PRoot）+ `musl` + `libatomic` + Node.js `v26.15.0`**：在标准 Android App 沙箱内原生运行未经修改的官方 **`OpenAI Codex (0.178.0)`**、**`DeepSeek DSH (@deepseek-ai/dsh@0.3.0-rc.3)`**、**`Google Antigravity (agy 1.5.32 linux_arm64)`** 与 **`Claude Code (2.1.351)`**。
+  - **独立目录与进程隔离**：每个后端严格隔离于 `/var/drawork/backends/{codex,dsh,agy,claude}/home`（独立 `CODEX_HOME`、`DSH_HOME`、`AGY_HOME`、`CLAUDE_CONFIG_DIR`、`TMPDIR` 与独立后台进程/端口 `17391`），彼此互不干扰，支持空闲 10 分钟自动休眠省电。
+  - **聊天流实时可视化授权卡片（`InlineBackendAuthCard`）+ 智能小窗/系统浏览器路由**：主界面完全移除终端页面（仅在「设置 → 诊断」保留只读后台日志）。切换到未登录的官方后端直接发消息时，**不再要求填写 API Key**，而是原地渲染三步实时可视化进度卡片（隔离槽位 → 捕获官方登录链接 → 网页授权并同步模型），同时将真实官方登录链接发入对话并自动智能拉起 Drawork 悬浮小窗（DSH，内置兼容旧版 Android WebView 的 ES2024 同源适配层）或系统浏览器（Codex / agy / Claude），登录完成后自动同步账号可用模型。
+- **100% Drawork 原生界面样式 + 5 枚真实官方品牌图标 + 零卡顿瞬切（`BackendBrandLogos.kt`、`ComposerBar.kt`、`Thread.kt`、`ThreadMessageCards.kt`）**：
+  - 恢复 Drawork 原生羽毛 `D` Logo，替换为 OpenAI、DeepSeek、Google Antigravity 与 Anthropic Claude 真实官方图标。
+  - 根治切换卡死/需刷新问题（`sessionBackendOverrides` 响应式状态首帧零延迟刷新 + IO 异步落盘 + 底部 Tab 稳定 `contentKey`）；不同会话独立绑定不同后端，输入框左侧胶囊、顶部状态微标、欢迎页与助手回复头自动同步为当前后端图标与账号模型名。
+- **双安装包架构（`Lite 轻量版` vs `Full 全内置离线版`）+ 国内/海外双镜像源一键切换**：
+  - **`Lite 轻量版`**：轻巧装机，按需安装时带实时进度条与自动推进，支持 `自动源 / 国内源（清华 TUNA + npmmirror + 阿里云） / 海外源` 一键切换。
+  - **`Full 全内置版`（`arm64-v8a`）**：一次安装全量离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 `@deepseek-ai/dsh (linux-arm64-gnu)` + `Codex` + `agy` + `Claude Code`**，首次打开全自动离线解压初始化，零手动安装步骤。
+
+### 修复与真机验证
+- 修复 Android `aapt2` 自动解压剥离 `.gz` 导致离线包丢失与体积虚胖的问题（统一改用 `.tgz` 瘦身并实现真离线解压）；补齐纯 JVM tar 解析器对 POSIX PAX 长路径头（`typeFlag == 'x'`）的支持；内置 Debian Bookworm ARM64 `libatomic.so.1`（66 KB）并修复旧版 Android 13 WebView 缺少 `Promise.withResolvers` / `AbortSignal.any` 导致的 DSH 网页白屏问题。
+- 全量单元测试通过 **`89 / 89`**（11 组套件），二进制来源清单核验 **`138 / 138`**，并在 `Xiaomi M2012K11AC`（Android 13，`arm64-v8a`）真机实测通过冷启动全离线解压（`Debian 12.15` + `Node v26.15.0` + `DSH 0.3.0-rc.3` + `Codex 0.178.0` + `agy 1.5.32` + `Claude 2.1.351`）、全 4 家官方后端实时可视化授权卡片（`DSH` 悬浮小窗真实渲染官方界面、`Codex` `auth.openai.com` PKCE、`agy` `accounts.google.com` PKCE、`Claude` `claude.ai` OAuth）、自检只读隔离日志与零崩溃验证。
 
 ---
 

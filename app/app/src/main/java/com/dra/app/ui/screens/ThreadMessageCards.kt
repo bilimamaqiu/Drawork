@@ -340,6 +340,37 @@ internal fun ThreadAssistantMessageBubble(
                         }
 
                         Column(Modifier.fillMaxWidth()) {
+                            // Subtle active backend brand header on assistant replies (100% Drawork UI styling)
+                            val msgBackend = st.activeBackendForSession(sess.id)
+                            val msgModel = if (msgBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                                st.activeModelDisplayLabel()
+                            } else {
+                                st.activeBackendModelForSession(sess.id)
+                                    .ifBlank { st.backendStates[msgBackend]?.selectedModelId.orEmpty() }
+                                    .ifBlank { msgBackend.titleEn }
+                            }
+                            Row(
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                BackendBrandLogo(id = msgBackend, size = 18.dp)
+                                val titleTxt = if (msgBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) "Drawork" else msgBackend.titleEn
+                                Txt(
+                                    value = titleTxt,
+                                    style = T.microBold,
+                                    color = skin.ink
+                                )
+                                if (msgModel.isNotBlank() && msgModel != titleTxt) {
+                                    Txt(
+                                        value = "· $msgModel",
+                                        style = T.micro,
+                                        color = skin.faint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             // Dedicated per-turn process card (strictly scoped to THIS turn only — never accumulated across turns)
                             if (m.reasoning.isNotBlank() || m.steps.isNotEmpty()) {
                                 val stepErrs = m.steps.count { it.done && !it.ok }

@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.3.1-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.3.1 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Download_APK-v0.3.2-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download v0.3.2 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0284c7?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -17,7 +17,7 @@
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Total Downloads" /></a>
   <a href="docs/quickstart/README.md"><img src="https://img.shields.io/badge/Quickstart-5%20min-10b981?style=flat-square" alt="5-Minute Quickstart" /></a>
   <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Evidence-Verified-3b82f6?style=flat-square" alt="Verified Evidence" /></a>
-  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/134%20Binaries-8b5cf6?style=flat-square" alt="134 Binary Provenance" /></a>
+  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/138%20Binaries-8b5cf6?style=flat-square" alt="138 Binary Provenance" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat%20Model-64748b?style=flat-square" alt="Security Policy" /></a>
 </p>
 
@@ -25,7 +25,7 @@
 <p><sub>Open-source Android workspace by <b>Darwork</b> (<code>Apache-2.0</code> · Official signed releases hosted solely on <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v031"><b>Download APK (Lite / Full)</b></a> &nbsp;·&nbsp;
+  <a href="#download--signature-verification-v032"><b>Download APK (Lite / Full)</b></a> &nbsp;·&nbsp;
   <a href="docs/media/drawork_showcase_landscape.mp4"><b>Watch 60s Showcase (MP4)</b></a> &nbsp;·&nbsp;
   <a href="docs/evidence/README.md"><b>Verified Evidence &amp; Tests</b></a> &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE.md"><b>Dra Kernel Architecture</b></a>
@@ -35,8 +35,9 @@
 
 ---
 
-- **Redesigned `Me` Profile & Exposed 5-Brand Official Matrix**: Add API keys, switch BYOK models, and tap official brand vector cards (**Drawork · OpenAI Codex CLI · DeepSeek DSH · Google Antigravity `agy` · Claude Code CLI**) straight from the **Me** tab—zero Settings detour and zero prose clutter.
-- **Dual Edition Packages (`Lite` vs `Full All-in-One`)**: Pick **Lite** (~68 MB, built-in **CPython 3.13 + Node 26 + JGit + DeepSeek DSH**) with on-tap online installation, or **Full All-in-One** (`arm64-v8a`, pre-packing unmodified official **`Codex CLI` + `Antigravity (agy android_arm64)` + `Claude Code CLI` + `DSH`** directly inside the APK).
+- **Headless Isolated Multi-Backend Engine (Zero Terminal UI!)**: Runs unmodified official **OpenAI Codex CLI**, **DeepSeek DSH (`@deepseek-ai/dsh`)**, **Google Antigravity (`agy`)**, and **Claude Code CLI** inside per-backend isolated rootless **Debian 12 (ARM64 PRoot)** slots (`/var/drawork/backends/{codex,dsh,agy,claude}`) — zero root, zero Termux, zero Shizuku, with live inline visual auth cards inside chat, smart Floating Mini-Browser / System Browser OAuth, and automatic account model sync.
+- **100% Native Drawork Chat UI & Authentic Brand Icons**: Switch between **Drawork**, **Codex**, **DSH**, **agy**, and **Claude** mid-chat with zero lag; Composer capsule, top status pill, and reply headers automatically update to each backend's official brand icon and account models while keeping per-session isolation.
+- **Dual Edition Packages (`Lite` vs `Full All-in-One`) + Dual Mirrors**: Pick **Lite** (`~70 MB`, on-demand progress-bar setup with 1-tap **Auto / China / Global** mirrors) or **Full All-in-One** (`arm64-v8a`, pre-bundling **Debian 12 + Node.js 26.15 + official DSH + Codex + `agy` + Claude** completely offline with automatic first-boot initialization).
 - **Zero-PC Wireless ADB + Dual-Engine Phone-use**: Ships **42 zero-permission Android Intent / DeepLink actions + Stealth WebView** out of the box alongside built-in local Wireless ADB / Shizuku VirtualDisplay acceleration.
 - **Public `/sdcard/Download/Drawork/` Mirror & Zero-Block Full Access**: Deliverables written by Drawork or official backends auto-mirror to `/sdcard/Download/Drawork/<workspace>/` (`MediaStore.Downloads` compatible across Android 10–17), while **Full Access** strictly protects only private keystore/db files.
 - **Pure BYOK Cryptographic Vault & Rollback**: Zero vendor telemetry; credentials isolated in **AndroidKeyStore (`AES/GCM/NoPadding`)**, resumable `KernelTaskStore`, and one-tap `TurnCheckpointStore` rollbacks.
@@ -94,24 +95,24 @@
 
 ---
 
-## Download & Signature Verification (`v0.3.1`)
+## Download & Signature Verification (`v0.3.2`)
 
 > [!IMPORTANT]
-> **Two Package Editions Released on `v0.3.1` (Choose the Right APK)**:
-> - **Recommended for most phones — `Lite` (`~68 MB`)**: Includes full **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + DeepSeek DSH (`assets/node/dsh_minimal.zip`) + Dual Phone-use**; downloads **Codex / `agy` / Claude** on demand inside the **Me** tab.
-> - **All-in-One Offline — `Full` (`arm64-v8a`)**: Pre-bundles unmodified official **`OpenAI Codex CLI` + `Antigravity (agy android_arm64)` + `Claude Code CLI` + `DSH`** directly inside the APK for single-install readiness.
+> **Two Package Editions Released on `v0.3.2` (Choose the Right APK)**:
+> - **Recommended for most phones — `Lite`**: Lightweight APK with full **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + Dual Phone-use + PRoot runtime**; installs Debian 12 + official backends on demand with progress bar & China/Global mirror switcher.
+> - **All-in-One Offline — `Full` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official `@deepseek-ai/dsh` + `Codex` + `Antigravity (agy)` + `Claude Code`** completely offline inside the APK and auto-initializes on first boot with zero manual steps.
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.3.1`, `v0.3.0`, `v0.2.7`; also browsable inside **Me -> Check for Updates**):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.3.2`, `v0.3.0`, `v0.2.7`; also browsable inside **Me -> Check for Updates**):
 
 | Artifact | Edition & Built-in Stack | Target Devices | Direct Download |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-0.3.1-lite-arm64-stable.apk`** | **Lite (`~68 MB`)** — Python + Node + JGit + DSH | Physical Android 8.0–17 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-lite-arm64-stable.apk) |
-| **`Drawork-0.3.1-full-arm64-stable.apk`** | **Full All-in-One** — Lite + **Codex + `agy` + Claude** | Physical ARM64 phones wanting all CLIs bundled | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-full-arm64-stable.apk) |
-| **`Drawork-0.3.1-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-lite-x86_64-stable.apk) |
-| **`Drawork-0.3.1-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/Drawork-0.3.1-lite-universal-stable.apk) |
+| **`Drawork-0.3.2-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–17 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-arm64-stable.apk) |
+| **`Drawork-0.3.2-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-full-arm64-stable.apk) |
+| **`Drawork-0.3.2-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-x86_64-stable.apk) |
+| **`Drawork-0.3.2-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-universal-stable.apk) |
 
 > [!NOTE]
-> Verify `SHA256SUMS` ([`v0.3.1 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.1/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 134 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify `SHA256SUMS` ([`v0.3.2 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 138 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
@@ -135,10 +136,10 @@ flowchart TB
 | :--- | :--- |
 | **Cold Start (`am start -W`, `v0.2.7` release)** | **`292 ms`** (`LaunchState: COLD`; `265 ms` on `v0.2.6`) |
 | **Rendered Memory (`dumpsys meminfo`, `v0.2.7`)** | **`94,171 KB` (~`92.0 MB`) TOTAL PSS** (`88,548 KB` RSS) |
-| **Unit Tests (`:app:testDebugUnitTest`, `v0.3.0`)** | **`86 / 86` passing** across 11 suites (`zh-CN` & `en-US` locales) |
-| **20 Standard + 30 Phone-use v2 Benchmarks** | **`20 / 20` PASS** &amp; **`30 / 30` PASS** (including Codex CLI `0.178.0` static `musl arm64` execution on `Xiaomi M2012K11AC`) |
+| **Unit Tests (`:app:testLiteDebugUnitTest`, `v0.3.2`)** | **`88 / 88` passing** across 11 suites (`zh-CN` & `en-US` locales) |
+| **Isolated Official Multi-Backends (`Xiaomi M2012K11AC`)** | **`Debian 12.15` + `Node v26.15.0` + `DSH 0.3.0-rc.3` + `Codex 0.178.0` + `agy 1.5.32` + `Claude 2.1.351`** verified offline in App UID with live Mini-Browser DSH rendering |
 | **On-Device Smoke (`androidTest`, `v0.2.6`)** | **`3 / 3` passing** in `7.247s` (`DraworkSmokeAndroidTest`) |
-| **Binary Audit (`verify-binaries`)** | **`134 / 134` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
+| **Binary Audit (`verify-binaries`)** | **`138 / 138` verified** against [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) |
 
 <details>
 <summary><strong>Compare Drawork vs. Cloud Chat Apps &amp; Explore All 52 Built-in Tools</strong></summary>

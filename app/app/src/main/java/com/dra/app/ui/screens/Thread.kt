@@ -218,9 +218,14 @@ fun ThreadScreen(
         live.pendingQuestion,
         live.videoFastLook,
         live.videoProgress?.pct,
+        st.activeHeadlessAuth?.backendId,
+        st.activeHeadlessAuth?.authUrl,
+        st.backendBusyId,
+        st.linuxInstalling,
         autoFollow
     ) {
-        if (autoFollow && !userDragging && !listState.isScrollInProgress && (sess.messages.isNotEmpty() || live.running)) {
+        val hasInlineCard = st.activeHeadlessAuth != null || st.backendBusyId != null || st.linuxInstalling
+        if (autoFollow && !userDragging && !listState.isScrollInProgress && (sess.messages.isNotEmpty() || live.running || hasInlineCard)) {
             delay(32)
             if (autoFollow && !userDragging && !listState.isScrollInProgress) {
                 val targetIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
@@ -255,9 +260,11 @@ fun ThreadScreen(
             }
         )
 
-        // Live chips strip: show only actionable or non-zero items to avoid visual clutter
+        // Live chips strip: show active external backend badge + actionable items
+        val curSessionBackend = st.activeBackendForSession(sess.id)
         val otherRunningIds = st.runningSessionIds.filter { it != sess.id }
-        val showChipStrip = live.pendingApproval != null || live.running || st.runningSessionIds.isNotEmpty() ||
+        val showChipStrip = curSessionBackend != com.dra.app.harness.OfficialBackendId.DRAWORK ||
+            live.pendingApproval != null || live.running || st.runningSessionIds.isNotEmpty() ||
             sess.steps.isNotEmpty() || st.fileChanges.isNotEmpty() || sess.todos.isNotEmpty() ||
             userTurns.size >= 3 || sessionJobs.isNotEmpty() || sessionSubs.isNotEmpty()
         if (showChipStrip) {
@@ -266,8 +273,34 @@ fun ThreadScreen(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (curSessionBackend != com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                    val activeModelTag = st.activeBackendModelForSession(sess.id)
+                        .ifBlank { st.backendStates[curSessionBackend]?.selectedModelId.orEmpty() }
+                    Surface(
+                        onClick = { st.navigate(Route.Backends) },
+                        shape = RoundedCornerShape(99.dp),
+                        color = skin.accentSoft,
+                        border = BorderStroke(0.8.dp, skin.accent.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 5.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            BackendBrandLogo(id = curSessionBackend, size = 16.dp)
+                            Txt(
+                                value = if (activeModelTag.isNotBlank()) "${curSessionBackend.wireId} · $activeModelTag" else curSessionBackend.titleEn,
+                                style = T.microBold,
+                                color = skin.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 if (st.runningSessionIds.isNotEmpty()) {
                     Pill(
                         text = if (zh) "并发 ${st.runningSessionIds.size}/${st.maxConcurrentTurns}" else "Active ${st.runningSessionIds.size}/${st.maxConcurrentTurns}",
@@ -414,8 +447,17 @@ fun ThreadScreen(
                     }
                 }
 
+                // Live visual Official Backend Sign-In & Isolation Progress Card (zero terminal!)
+                val showInlineAuthCard = (st.activeHeadlessAuth != null && (st.headlessAuthTargetSessionId.isBlank() || st.headlessAuthTargetSessionId == sess.id)) ||
+                    ((st.backendBusyId != null || st.linuxInstalling) && st.headlessAuthTargetSessionId == sess.id)
+                if (showInlineAuthCard) {
+                    item("inline_backend_auth_card") {
+                        InlineBackendAuthCard(st = st, sessionId = sess.id)
+                    }
+                }
+
                 // Streaming active assistant reply + per-turn live process card
-                if (live.running) {
+                if (live.running && !showInlineAuthCard) {
                     item("streaming_turn") {
                         ThreadStreamingTurnCard(
                             st = st,

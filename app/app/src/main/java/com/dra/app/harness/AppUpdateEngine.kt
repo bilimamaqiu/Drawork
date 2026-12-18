@@ -47,25 +47,37 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
-            tagName = "v0.3.1",
-            version = "0.3.1",
-            name = "Drawork v0.3.1",
-            publishedAt = "2026-12-16",
+            tagName = "v0.3.2",
+            version = "0.3.2",
+            name = "Drawork v0.3.2",
+            publishedAt = "2026-12-18",
             prerelease = false,
-            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.3.1",
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.3.2",
             assets = emptyList(),
             body = """
                 ### English Changelog
-                - Dual Edition APK Releases (`Lite` vs `Full All-in-One`): `Drawork-0.3.1-lite-arm64-stable.apk` (~68 MB, built-in CPython 3.13 + Node 26 + JGit + DeepSeek DSH + Dual Phone-use, fetches Codex/agy/Claude online on tap) alongside `Drawork-0.3.1-full-arm64-stable.apk` (All-in-One bundle packing official `OpenAI Codex CLI` + `Antigravity (agy android_arm64)` + `Claude Code CLI` + `DeepSeek DSH`).
-                - Redesigned Profile (`Me`) Tab & Brand Logo Matrix (`ProfileAndAboutScreens.kt`, `BackendBrandLogos.kt`, `BackendsScreen.kt`): Direct BYOK API Key quick setup & model switcher straight on `Me` without Settings detours, zero-prose 5-brand official logo matrix (`Drawork | Codex | DSH | agy | Claude`) with compact action sheets, and minimal breathing-room opening Home (`ThreadUsageAndDialogs.kt`).
-                - Full `Antigravity (agy 1.5.32)` + `Claude Code` + Bundled `DSH`: Native Android ARM64 `agy` (`--no-browser`, `--output-format stream-json`, `models`, `usage`), `claude-code-linux-arm64-musl`, auto-unpacked `assets/node/dsh_minimal.zip` (3.26 MB), and universal Desktop Companion Bridge.
-                - Built-in Wireless ADB & Dual-Engine Phone-use (`WirelessAdbEngine.kt`, `IntentActionHub`, `PhoneUseScreen.kt`): Removed the 0/5 onboarding lock; 42 zero-permission Intents/DeepLinks + Stealth WebView ready immediately, plus built-in local ADB loopback / `nativeLibraryDir` runner.
+                - **Zero-Terminal Headless Multi-Backend Isolation (`LinuxContainerEngine.kt`, `OfficialBackendEngine.kt`, `DiagAndGitScreens.kt`)**:
+                  - Completely removed interactive terminal screens from `Me`, `Backends`, and `Chat` (retaining only a collapsible read-only isolated log viewer under `Me -> Environment Diagnostics`).
+                  - Strict per-backend isolation (`/var/drawork/backends/{codex,dsh,agy,claude}/home`, dedicated `CODEX_HOME`/`DSH_HOME`/`AGY_HOME`/`CLAUDE_CONFIG_DIR`/`TMPDIR`, independent ports `17391`/`1455`, 10-min idle auto-sleep).
+                - **Live Inline Chat Visual Auth Card (`InlineBackendAuthCard`) & Smart Browser Routing**:
+                  - Sending a message on an unsigned official backend never nags for an API Key — it renders a live 3-step visual progress & auth card inside the chat stream with clickable official OAuth/Web login URL, smart Floating Mini-Browser (`DSH` with ES2024 WebView polyfill) vs System Browser (`Codex`/`agy`/`Claude`) routing, inline PKCE code paste, and automatic account model sync.
+                - **True 100% Offline `Full` Edition & Mirror-Selectable `Lite` Edition**:
+                  - Upgraded embedded Linux Node.js to `v26.15.0` with Debian Bookworm ARM64 `libatomic.so.1`, `.tgz` archive packaging, and POSIX PAX long-path tar extraction.
+                  - **`Full`**: Pre-bundles Debian 12 + Node 26.15 + official `@deepseek-ai/dsh@0.3.0-rc.3` (`linux-arm64-gnu`) + `Codex` + `agy` + `Claude` for zero-click offline initialization.
+                  - **`Lite`**: On-demand install with live progress bar and `Auto / China / Global` mirror switcher.
+                - **Authentic 5-Brand Logos & Zero-Lag Switching (`BackendBrandLogos.kt`, `ComposerBar.kt`, `Thread.kt`)**:
+                  - Restored genuine `R.drawable.brand` for Drawork and replaced all 4 backend marks with real official OpenAI, DeepSeek, Google Antigravity, and Anthropic Claude assets; frame-1 reactive switching with per-session isolation.
 
                 ### 中文更新日志
-                - 双版本安装包重磅发布（**重点标注 `Lite 轻量版` vs `Full 全内置版`**）：同时提供 `Drawork-0.3.1-lite-arm64-stable.apk`（约 68 MB，内置 Python 3.13 / Node 26 / JGit / **DeepSeek DSH** / 双擎 Phone-use，按需拉取原生 CLI）与 `Drawork-0.3.1-full-arm64-stable.apk`（**Full 全内置版**，APK 直接内嵌官方 **Codex CLI + Antigravity (`agy`) + Claude Code CLI + DSH**）。
-                - 「个人」主页大改与多后端品牌图标裸露直达（`ProfileAndAboutScreens.kt`、`BackendBrandLogos.kt`、`BackendsScreen.kt`）：多模型、快速填 Key 与模型切换直接放在「个人」首屏；5 大后端统一绘制官方矢量品牌图标（`Drawork / Codex / DSH / agy / Claude`），去除冗长文字介绍，点图标即弹轻量登录与模型切换窗；同步极简化开屏会话首页。
-                - 补全 `Antigravity (agy android_arm64)` 与 `Claude Code CLI` + 内置 `DSH`：接入原生 `agy 1.5.32`（官方 Google 授权 + `stream-json`）、`claude-code`、`assets/node/dsh_minimal.zip` 开箱即跑，并全系支持直连电脑端官方软件桥。
-                - 免外装 Shizuku 本机无线调试 + 双擎 Phone-use：取消 0/5 向导锁定，开箱零权限直用 42 项系统/应用 Intent 直达与隐形 Web 视觉小窗，连接本机无线调试自动解锁后台虚拟屏。
+                - **零终端后台 4 路严格隔离架构（`LinuxContainerEngine.kt`、`OfficialBackendEngine.kt`、`DiagAndGitScreens.kt`）**：
+                  - 全面移除主界面、个人页、后端管理页与聊天页所有终端黑框入口（仅在「个人 → 环境自检」底部保留可折叠只读隔离日志供排查）。
+                  - 为 `Codex / DSH / agy / Claude` 分配完全独立的隔离目录（`/var/drawork/backends/{id}/home`）、环境变量、本地端口（`17391` / `1455`）与 10 分钟空闲自动休眠。
+                - **聊天流实时可视化授权卡片（`InlineBackendAuthCard`）与智能浏览器路由**：
+                  - 在未登录的官方后端发送消息时绝不弹窗索要 API Key，而是在聊天流内实时渲染 3 步进度卡片并发送官方授权链接；`DSH` 默认在悬浮小窗直开（内置 ES2024 兼容垫片，安卓 13 WebView 完美渲染官方页面），`Codex / agy / Claude` 默认拉起系统浏览器并支持一键切换小窗、内联粘贴授权码与登录后自动同步账号模型。
+                - **`Full` 真离线全内置版与 `Lite` 自动/国内/海外源按需版**：
+                  - 内置 Linux Node.js 升级至 `v26.15.0` 并补齐 `libatomic.so.1`、`.tgz` 打包防 `aapt2` 剥离与 POSIX PAX 长路径解压；`Full` 首次冷启动零点击自动离线就绪 6 大组件，`Lite` 提供实时进度条与一键换源。
+                - **5 枚真正官方品牌 Logo 与首帧零卡顿热切换**：
+                  - 全面恢复 Drawork 官方图标及 OpenAI、DeepSeek、Google Antigravity、Anthropic Claude 真实官方图标，会话顶标、输入栏左胶囊、欢迎卡片与回复头全链路同步。
             """.trimIndent()
         ),
         ReleaseLogEntry(

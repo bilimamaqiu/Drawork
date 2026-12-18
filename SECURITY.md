@@ -7,7 +7,7 @@
 
 | Version | Security & Bugfix Support | Release Channel |
 | :--- | :--- | :--- |
-| **`v0.3.1`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.1) |
+| **`v0.3.2`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.2) |
 | **`v0.3.0`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.0) |
 | **`v0.2.7`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.7) |
 | `< v0.2.7` | End-of-Life (Upgrade recommended) | Pruned per 3-release policy |
@@ -39,7 +39,7 @@
 
 ## 3. Binary Provenance & Release Integrity
 
-- Every checked-in `.so`, `.aar`, and `.jar` (all **134** bundled binaries) is indexed with exact SHA-256 digests in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) and verified in CI by `scripts/verify-binaries.sh`.
+- Every checked-in `.so`, `.aar`, and `.jar` (all **138** bundled binaries, including `libproot.so`, `libproot-loader.so`, `libtalloc.so.2`, and `libatomic.so.1`) is indexed with exact SHA-256 digests in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) and verified in CI by `scripts/verify-binaries.sh`.
 - Signed release APKs use the project RSA 4096-bit release key (`cert SHA-256: 83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`) with matching `SHA256SUMS` published on every release.
 
 ## 4. Reporting a Vulnerability

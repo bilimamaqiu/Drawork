@@ -5,9 +5,12 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
@@ -317,11 +320,17 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                         FloatingBrowserBridge.register(this)
                                         settings.javaScriptEnabled = true
                                         settings.domStorageEnabled = true
+                                        settings.databaseEnabled = true
+                                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                         settings.allowFileAccess = false
                                         settings.allowFileAccessFromFileURLs = false
                                         settings.allowUniversalAccessFromFileURLs = false
                                         settings.builtInZoomControls = true
                                         settings.displayZoomControls = false
+                                        runCatching {
+                                            CookieManager.getInstance().setAcceptCookie(true)
+                                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                        }
                                         addJavascriptInterface(object {
                                             @JavascriptInterface
                                             fun onPayload(jsonStr: String) {

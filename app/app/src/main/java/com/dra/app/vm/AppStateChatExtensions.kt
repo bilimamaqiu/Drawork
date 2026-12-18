@@ -128,12 +128,25 @@ fun AppState.sendMessage(
         )
     val useDshOnDeviceHarness = !isMultiTurn && effectiveBackend == OfficialBackendId.DSH && app.backends.isDshOnDeviceApiMode()
 
+    // When an external official backend (Codex / DSH / agy / Claude) is active but NOT signed in yet:
+    // NEVER tell the user to enter an API Key — directly launch headless official login & post the login URL into this chat!
+    if (!isMultiTurn && effectiveBackend != OfficialBackendId.DRAWORK) {
+        val extState = backendStates[effectiveBackend] ?: app.backends.stateOf(effectiveBackend)
+        if (!extState.signedIn) {
+            triggerChatBackendLoginMessage(effectiveBackend, sid)
+            return
+        }
+    }
+
     val epRes = when {
         isMultiTurn || useDirectExternalCli -> null
         useDshOnDeviceHarness -> {
             val dshEp = app.backends.dshEndpointForTurn(effectiveBackendModel, effortLevel)
             if (dshEp != null) Result.success(dshEp)
-            else Result.failure(IllegalStateException(if (zh) "请先在「设置 -> 官方客户端」完成 DeepSeek Harness 登录或密钥配置。" else "Sign in or set key in Settings -> Official Clients for DSH."))
+            else {
+                triggerChatBackendLoginMessage(OfficialBackendId.DSH, sid)
+                return
+            }
         }
         else -> resolveEndpointConfig()
     }

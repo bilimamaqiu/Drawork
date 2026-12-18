@@ -540,15 +540,27 @@ fun ComposerControlBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Backend / Model Picker pill
-            Pill(
-                text = curModelName,
-                bg = skin.accentSoft,
-                fg = skin.accent,
-                border = skin.accent.copy(alpha = 0.35f)
+            // Backend / Model Picker pill with authentic active official brand logo (ALWAYS opens switcher for all 5 backends!)
+            Surface(
+                onClick = { showModelSheet = true },
+                shape = RoundedCornerShape(99.dp),
+                color = skin.accentSoft,
+                border = BorderStroke(0.85.dp, skin.accent.copy(alpha = 0.35f))
             ) {
-                if (hasAnyClientReady) showModelSheet = true
-                else st.navigate(Route.Models)
+                Row(
+                    modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    BackendBrandLogo(id = curSessionBackend, size = 18.dp)
+                    Txt(
+                        value = curModelName,
+                        style = T.microBold,
+                        color = skin.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             // Multi-Model Concurrency pill
@@ -726,7 +738,9 @@ private fun MobileModelEffortSheet(
     val curEff = st.effectiveCloudEffort().ifBlank { "off" }
     val readyByokProviders = st.byokProviders.filter { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
     val totalModels = readyByokProviders.sumOf { it.models.size }
-    var activeTab by remember(sessionId) { mutableStateOf(st.activeBackendForSession(sessionId)) }
+    val curSessionBackend = st.activeBackendForSession(sessionId)
+    var activeTab by remember(sessionId) { mutableStateOf(curSessionBackend) }
+    LaunchedEffect(curSessionBackend) { activeTab = curSessionBackend }
     val codexSt = st.backendStates[com.dra.app.harness.OfficialBackendId.CODEX]
     val dshSt = st.backendStates[com.dra.app.harness.OfficialBackendId.DSH]
     val agySt = st.backendStates[com.dra.app.harness.OfficialBackendId.ANTIGRAVITY]
@@ -828,19 +842,33 @@ private fun MobileModelEffortSheet(
                     val sel = activeTab == bid
                     val statusTag = if (bid == com.dra.app.harness.OfficialBackendId.DRAWORK) ""
                     else if (ready) " · ✓" else (if (zh) " · 未登" else " · Off")
-                    Pill(
-                        text = "$label$statusTag",
-                        bg = if (sel) skin.accent else skin.card2,
-                        fg = if (sel) skin.on else if (ready) skin.ink else skin.faint,
-                        border = if (sel) skin.accent else skin.hair
+                    Surface(
+                        onClick = {
+                            activeTab = bid
+                            if (bid == com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                                st.setSessionBackendAndModel(sessionId, bid, "")
+                            } else {
+                                val firstM = st.backendStates[bid]?.selectedModelId
+                                    ?: st.backendStates[bid]?.models?.firstOrNull()?.id.orEmpty()
+                                st.setSessionBackendAndModel(sessionId, bid, firstM)
+                            }
+                        },
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (sel) skin.accent else skin.card2,
+                        border = BorderStroke(0.85.dp, if (sel) skin.accent else skin.hair)
                     ) {
-                        activeTab = bid
-                        if (bid == com.dra.app.harness.OfficialBackendId.DRAWORK) {
-                            st.setSessionBackendAndModel(sessionId, bid, "")
-                        } else if (ready) {
-                            val firstM = st.backendStates[bid]?.selectedModelId
-                                ?: st.backendStates[bid]?.models?.firstOrNull()?.id.orEmpty()
-                            st.setSessionBackendAndModel(sessionId, bid, firstM)
+                        Row(
+                            modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            BackendBrandLogo(id = bid, size = 17.dp)
+                            Txt(
+                                value = "$label$statusTag",
+                                style = T.microBold,
+                                color = if (sel) skin.on else if (ready) skin.ink else skin.faint,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -870,18 +898,19 @@ private fun MobileModelEffortSheet(
                         item("ext_client_signin") {
                             WarmCard(onClick = {
                                 onDismiss()
-                                st.navigate(Route.Home(3))
+                                st.startHeadlessBackendLogin(activeTab, sessionId)
                             }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BackendBrandLogo(id = activeTab, size = 34.dp)
                                     Column(Modifier.weight(1f)) {
                                         Txt(
-                                            value = if (zh) "前往「个人」登录 ${activeTab.titleZh}" else "Open Me tab to sign in ${activeTab.titleEn}",
+                                            value = if (zh) "后台无感登录 ${activeTab.titleZh}（小窗/浏览器）" else "Sign in ${activeTab.titleEn} (Browser)",
                                             style = T.capBold,
                                             color = skin.accent
                                         )
                                         Txt(
-                                            value = if (zh) "登录后自动拉取该账号全部可用模型，零封号风险"
-                                            else "Auto-discovers models from your official account",
+                                            value = if (zh) "不跳终端黑框，完成官方授权后自动同步你的账号模型"
+                                            else "No terminal UI — auto-syncs your account models after browser sign-in",
                                             style = T.micro,
                                             color = skin.sub
                                         )

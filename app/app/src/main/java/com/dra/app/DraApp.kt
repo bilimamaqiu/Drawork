@@ -17,6 +17,7 @@ import com.dra.app.harness.EngineRuntimes
 import com.dra.app.harness.GlobalKernelConfig
 import com.dra.app.harness.HeadlessWebBridge
 import com.dra.app.harness.KernelTaskStore
+import com.dra.app.harness.LinuxContainerEngine
 import com.dra.app.harness.LlmGateway
 import com.dra.app.harness.McpManager
 import com.dra.app.harness.MemoryStore
@@ -59,6 +60,7 @@ class DraApp : Application() {
     lateinit var byok: ByokStore private set
     lateinit var gateway: LlmGateway private set
     lateinit var backends: OfficialBackendEngine private set
+    lateinit var linux: LinuxContainerEngine private set
     lateinit var wirelessAdb: WirelessAdbEngine private set
     lateinit var phoneControl: PhoneControlEngine private set
     lateinit var phoneUseConfig: PhoneUseConfigStore private set
@@ -126,6 +128,7 @@ class DraApp : Application() {
         skillSdk = SkillSdkEngine(this)
         phoneControl = PhoneControlEngine(this)
         wirelessAdb = WirelessAdbEngine(this).also { it.startDiscovery() }
+        linux = LinuxContainerEngine(this, workspaces)
         phoneUseConfig = PhoneUseConfigStore(this)
         phoneUseVirtualDisplay = PhoneUseVirtualDisplayEngine(this, wirelessAdb)
         phoneUse = PhoneUseEngine(this, phoneUseConfig, phoneUseVirtualDisplay, phoneControl)
@@ -133,7 +136,7 @@ class DraApp : Application() {
         market = PluginMarket(runtimes, skills, mcp)
         byok = ByokStore(this)
         gateway = LlmGateway()
-        backends = OfficialBackendEngine(this, workspaces, runtimes, phoneUseVirtualDisplay, gateway, wirelessAdb)
+        backends = OfficialBackendEngine(this, workspaces, runtimes, phoneUseVirtualDisplay, gateway, wirelessAdb, linux)
         harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts, skillSdk, budget, phoneUse)
         sessions = SessionStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })

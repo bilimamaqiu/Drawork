@@ -18,6 +18,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -406,7 +407,21 @@ class AppState(context: Context) {
     var backendStates by mutableStateOf(app.backends.snapshotAll())
     var backendProbe by mutableStateOf<BackendRuntimeProbe?>(null)
     var wirelessAdbStatus by mutableStateOf(app.wirelessAdb.status())
+    var linuxStatus by mutableStateOf(app.linux.quickStatus())
+    var linuxInstalling by mutableStateOf(false)
+    var linuxInstallProgress by mutableFloatStateOf(0f)
+    var linuxInstallStatusText by mutableStateOf("")
+    var linuxMirrorMode by mutableStateOf(uiPrefs.getString("linux_mirror_mode", LinuxContainerEngine.MIRROR_AUTO) ?: LinuxContainerEngine.MIRROR_AUTO)
+    internal var pendingLinuxBackendLaunch: OfficialBackendId? = null
+    var activeHeadlessAuth by mutableStateOf<HeadlessAuthSession?>(null)
+    var headlessAuthSubmitting by mutableStateOf(false)
+    internal var headlessAuthPollJob: kotlinx.coroutines.Job? = null
+    var headlessAuthTargetSessionId by mutableStateOf("")
+    val sessionBackendOverrides = mutableStateMapOf<String, Pair<OfficialBackendId, String>>()
+    internal var lastBackendsProbeAtMs: Long = 0L
+    internal var backendsProbeInFlight: Boolean = false
     var backendBusyId by mutableStateOf<String?>(null)
+    var backendProgressFraction by mutableFloatStateOf(0f)
     var backendProgressText by mutableStateOf("")
     var phoneUseSelfCheckReport by mutableStateOf<VirtualSelfCheckReport?>(null)
     var phoneUseSelfCheckBusy by mutableStateOf(false)
@@ -455,6 +470,16 @@ class AppState(context: Context) {
         val landingId = resolveLandingSessionId()
         rememberLastSession(landingId, syncWorkspace = true)
         backStack.add(Route.Home(0))
+        app.linux.mirrorMode = linuxMirrorMode
+        if (isFullEdition() && !app.linux.isRootfsReady() && app.linux.hasBundledAsset(LinuxContainerEngine.ASSET_FULL_DEBIAN)) {
+            installLinuxContainer()
+        }
+        scope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(60_000L)
+                runCatching { app.linux.sweepIdleBackgroundSlots() }
+            }
+        }
         DraAccessibilityService.onConnectionChanged = {
             scope.launch { refreshDevicePerms() }
         }

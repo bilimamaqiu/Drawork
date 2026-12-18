@@ -4,15 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -25,7 +23,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dra.app.harness.OfficialBackendId
@@ -36,7 +33,7 @@ import com.dra.app.ui.kit.*
 import com.dra.app.vm.*
 
 /**
- * Clean zero-prose brand icon strip exposed directly in Profile (Me) and Backends screen.
+ * Clean zero-prose authentic 5-brand icon strip exposed directly in Profile (Me) and Backends screen.
  */
 @Composable
 fun BackendBrandStrip(
@@ -45,8 +42,8 @@ fun BackendBrandStrip(
     onOpenBackend: (OfficialBackendId) -> Unit
 ) {
     val skin = LocalSkin.current
-    val zh = LocalLang.current != "en"
     val activeBackend = st.activeBackendForSession(sessionId)
+    val lxTools = st.linuxStatus.installedTools
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -61,7 +58,7 @@ fun BackendBrandStrip(
             }
             val installed = when (bid) {
                 OfficialBackendId.DRAWORK -> true
-                else -> bState?.installed == true
+                else -> bState?.installed == true || lxTools[bid.wireId] == true
             }
             val dotColor = when {
                 ready -> skin.ok
@@ -82,7 +79,7 @@ fun BackendBrandStrip(
                 shape = RoundedCornerShape(14.dp),
                 color = if (isDefault) skin.accentSoft else skin.card2,
                 border = BorderStroke(
-                    width = if (isDefault) 1.4.dp else 0.7.dp,
+                    width = if (isDefault) 1.5.dp else 0.7.dp,
                     color = if (isDefault) skin.accent else skin.hair
                 )
             ) {
@@ -116,8 +113,15 @@ fun BackendBrandStrip(
             }
         }
     }
-    if (st.backendProgressText.isNotBlank()) {
+    if (st.backendProgressText.isNotBlank() && !st.linuxInstalling) {
         Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(
+            progress = { st.backendProgressFraction.coerceIn(0.05f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp)),
+            color = skin.accent,
+            trackColor = skin.card2
+        )
+        Spacer(Modifier.height(4.dp))
         Txt(
             value = st.backendProgressText,
             style = T.micro,
@@ -129,7 +133,10 @@ fun BackendBrandStrip(
 }
 
 /**
- * Shared action bottom sheet for any tapped official backend brand icon.
+ * Shared action bottom sheet for any tapped official backend brand icon:
+ * - Instant zero-lag active backend switch
+ * - Native Linux PRoot Terminal launch & official account sign-in for ALL 4 backends (Codex / DSH / agy / Claude)
+ * - Direct API Key + Desktop Official Software Bridge + live model switcher.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,14 +152,15 @@ fun BackendActionSheet(
     val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val bState = st.backendStates[backendId] ?: st.app.backends.stateOf(backendId)
-    val isFull = st.isFullEdition()
+    val activeNow = st.activeBackendForSession(sessionId) == backendId
+    val lx = st.linuxStatus
+    val toolInLinux = lx.rootfsInstalled && (lx.installedTools[backendId.wireId] == true)
 
     var apiKeyInput by remember(backendId) { mutableStateOf("") }
     var bridgeUrlInput by remember(backendId, bState.desktopHostUrl) {
         mutableStateOf(bState.desktopHostUrl.ifBlank { "http://192.168.1.100:7391" })
     }
     var bridgeTokenInput by remember(backendId) { mutableStateOf("") }
-    var agyCodeInput by remember(backendId) { mutableStateOf("") }
     var showBridgeBox by remember(backendId) { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -194,21 +202,21 @@ fun BackendActionSheet(
                         val tagTxt = when {
                             backendId == OfficialBackendId.DRAWORK -> st.activeModelDisplayLabel()
                             bState.signedIn -> bState.accountLabel.ifBlank { if (zh) "已登录" else "Signed in" }
-                            bState.packagedBuiltin || backendId == OfficialBackendId.DSH ->
-                                if (zh) "${st.localEditionLabel()} · 已内置" else "Built-in"
-                            bState.installed -> if (zh) "已安装 · 待登录" else "Installed"
-                            else -> if (zh) "未安装" else "Not installed"
+                            toolInLinux -> if (zh) "Debian Linux 已就绪 · 待登录" else "Ready in Debian Linux"
+                            bState.packagedBuiltin -> if (zh) "Full 离线内置 · 待启用 Linux" else "Full Built-in"
+                            lx.rootfsInstalled -> if (zh) "Linux 已装 · 点下方安装并登录" else "Linux ready · Tap to install"
+                            else -> if (zh) "按需装 Linux 或直接填 Key" else "Install Linux or enter Key"
                         }
                         Txt(value = tagTxt, style = T.micro, color = if (bState.signedIn) skin.ok else skin.sub)
                     }
                     Pill(
-                        text = if (st.activeBackendForSession(sessionId) == backendId) (if (zh) "使用中" else "Active")
+                        text = if (activeNow) (if (zh) "使用中 ✓" else "Active ✓")
                         else (if (zh) "切换" else "Use"),
-                        bg = if (st.activeBackendForSession(sessionId) == backendId) skin.ok.copy(0.16f) else skin.btn,
-                        fg = if (st.activeBackendForSession(sessionId) == backendId) skin.ok else skin.on
+                        bg = if (activeNow) skin.ok.copy(0.16f) else skin.btn,
+                        fg = if (activeNow) skin.ok else skin.on
                     ) {
                         st.setSessionBackendAndModel(sessionId, backendId, bState.selectedModelId)
-                        st.showToast(if (zh) "当前会话已切至 ${backendId.wireId}" else "Switched to ${backendId.wireId}")
+                        st.showToast(if (zh) "当前会话已切至 ${backendId.titleZh}" else "Switched to ${backendId.titleEn}")
                         if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) onDismiss()
                     }
                 }
@@ -216,134 +224,56 @@ fun BackendActionSheet(
 
             if (backendId == OfficialBackendId.DRAWORK) {
                 item("drawork_actions") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SolidBtn(
-                            text = if (zh) "配置模型 & Key" else "Models & Keys",
-                            modifier = Modifier.weight(1f),
-                            height = 40.dp
-                        ) {
-                            onDismiss()
-                            st.navigate(Route.Models)
-                        }
-                        OutlineBtn(
-                            text = if (zh) "发一条试试" else "New Chat",
-                            modifier = Modifier.weight(1f),
-                            height = 40.dp
-                        ) {
-                            onDismiss()
-                            st.navigate(Route.Home(0))
-                        }
+                    SolidBtn(
+                        text = if (zh) "配置自定义模型 & API Key" else "Configure Models & API Keys",
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 42.dp
+                    ) {
+                        onDismiss()
+                        st.navigate(Route.Models)
                     }
                 }
                 return@LazyColumn
             }
 
-            // Runtime installation row for Lite edition when binary not yet installed (DSH is built-in!)
-            if (!bState.installed && backendId != OfficialBackendId.DSH) {
-                item("install_bin") {
+            // Primary action for ALL 4 official backends: Headless isolated OAuth -> Smart Mini-Browser / System Browser!
+            item("linux_launch_row") {
+                val btnLabel = when {
+                    st.backendBusyId == backendId.wireId -> if (zh) "正在准备隔离环境…" else "Preparing isolated runtime…"
+                    !lx.rootfsInstalled -> if (zh) {
+                        if (lx.hasBundledRootfs) "解压离线环境并登录 ${backendId.titleZh}"
+                        else "按需安装运行环境并登录 ${backendId.titleZh}"
+                    } else "Prepare Runtime & Sign in ${backendId.titleEn}"
+                    !toolInLinux -> if (zh) "自动安装并登录 ${backendId.titleZh}" else "Install & Sign in ${backendId.titleEn}"
+                    bState.signedIn -> if (zh) "重新授权 / 切换 ${backendId.titleZh} 账号" else "Re-authorize ${backendId.titleEn}"
+                    else -> when (backendId) {
+                        OfficialBackendId.DSH -> if (zh) "小窗登录官方 DeepSeek 账号 (DSH)" else "Sign in DeepSeek Account (DSH)"
+                        OfficialBackendId.CODEX -> if (zh) "浏览器登录官方 OpenAI 账号 (Codex)" else "Sign in OpenAI Account (Codex)"
+                        OfficialBackendId.ANTIGRAVITY -> if (zh) "浏览器登录官方 Google 账号 (agy)" else "Sign in Google Account (agy)"
+                        OfficialBackendId.CLAUDE_CODE -> if (zh) "浏览器登录官方 Anthropic 账号 (Claude)" else "Sign in Anthropic Account (Claude)"
+                        else -> "Sign in"
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SolidBtn(
-                        text = when (backendId) {
-                            OfficialBackendId.CODEX -> if (zh) "下载官方 Codex CLI (musl-arm64)" else "Install Official Codex CLI"
-                            OfficialBackendId.ANTIGRAVITY -> if (zh) "下载官方 Antigravity (android_arm64)" else "Install Antigravity (agy)"
-                            OfficialBackendId.CLAUDE_CODE -> if (zh) "下载官方 Claude Code (arm64-musl)" else "Install Claude Code CLI"
-                            else -> "Install"
-                        },
+                        text = btnLabel,
                         modifier = Modifier.fillMaxWidth(),
-                        height = 42.dp,
+                        height = 44.dp,
                         enabled = st.backendBusyId == null
                     ) {
-                        when (backendId) {
-                            OfficialBackendId.CODEX -> st.installCodexBackend()
-                            OfficialBackendId.ANTIGRAVITY -> st.installAntigravityBackend()
-                            OfficialBackendId.CLAUDE_CODE -> st.installClaudeBackend()
-                            else -> Unit
-                        }
+                        st.startHeadlessBackendLogin(backendId, sessionId)
+                        onDismiss()
                     }
+                    Txt(
+                        value = if (zh) "后台独立隔离运行官方客户端（不弹终端黑框），自动拉起小窗或系统浏览器登录，并同步你账号下的真实模型列表。"
+                        else "Runs the official client silently in an isolated slot, opens Mini-Browser or System Browser for sign-in, and syncs your account models.",
+                        style = T.micro,
+                        color = skin.sub
+                    )
                 }
             }
 
-            // Official Web / OAuth login
-            if (backendId == OfficialBackendId.CODEX || backendId == OfficialBackendId.ANTIGRAVITY) {
-                item("oauth_row") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SolidBtn(
-                            text = when (backendId) {
-                                OfficialBackendId.CODEX -> if (zh) "OpenAI 官方网页设备码登录" else "OpenAI Device-Code Login"
-                                OfficialBackendId.ANTIGRAVITY -> if (zh) "Google Antigravity 官方登录" else "Sign in with Google (agy)"
-                                else -> "Sign in"
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 42.dp,
-                            enabled = bState.installed && st.backendBusyId == null
-                        ) {
-                            if (backendId == OfficialBackendId.CODEX) {
-                                st.startCodexDeviceAuth { res ->
-                                    res.fold(
-                                        onSuccess = { (url, code) ->
-                                            if (code == "ALREADY_LOGGED_IN") {
-                                                st.showToast(if (zh) "Codex 已登录" else "Codex already signed in")
-                                            } else {
-                                                clipboard.setText(AnnotatedString(code))
-                                                st.showToast(if (zh) "已复制授权码 $code" else "Copied $code")
-                                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                            }
-                                        },
-                                        onFailure = { st.showToast(it.message ?: "Codex auth failed") }
-                                    )
-                                }
-                            } else {
-                                st.startAntigravityWebLogin { res ->
-                                    res.fold(
-                                        onSuccess = { url ->
-                                            if (url == "ALREADY_SIGNED_IN") {
-                                                st.showToast(if (zh) "Antigravity 已登录" else "Already signed in")
-                                            } else {
-                                                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                            }
-                                        },
-                                        onFailure = { st.showToast(it.message ?: "Antigravity auth failed") }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (backendId == OfficialBackendId.CODEX && bState.deviceAuthCode.isNotBlank()) {
-                            WarmCard(accentBorder = true) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Txt(value = bState.deviceAuthCode, style = T.h3, color = skin.accent, modifier = Modifier.weight(1f))
-                                    Pill(if (zh) "复制" else "Copy", skin.accentSoft, skin.accent) {
-                                        clipboard.setText(AnnotatedString(bState.deviceAuthCode))
-                                        st.showToast(if (zh) "已复制 ${bState.deviceAuthCode}" else "Copied")
-                                    }
-                                    Pill(if (zh) "刷新状态" else "Check", skin.btn, skin.on) {
-                                        st.refreshBackendsProbe()
-                                    }
-                                }
-                            }
-                        }
-
-                        if (backendId == OfficialBackendId.ANTIGRAVITY && bState.deviceAuthUrl.isNotBlank()) {
-                            OutlinedTextField(
-                                value = agyCodeInput,
-                                onValueChange = { agyCodeInput = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Txt(value = if (zh) "粘贴浏览器授权码后完成" else "Paste OAuth Code", style = T.micro, color = skin.sub) }
-                            )
-                            SolidBtn(text = if (zh) "提交授权码" else "Submit Code", modifier = Modifier.fillMaxWidth(), height = 38.dp) {
-                                st.completeAntigravityWebCode(agyCodeInput) { res ->
-                                    res.fold(
-                                        onSuccess = { st.showToast(if (zh) "Antigravity 登录成功" else "Signed in") },
-                                        onFailure = { st.showToast(it.message ?: "Auth error") }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Inline API Key login
+            // Inline API Key login (works immediately even without installing Linux!)
             item("apikey_row") {
                 val keyLabel = when (backendId) {
                     OfficialBackendId.CODEX -> "OPENAI_API_KEY"
@@ -364,7 +294,10 @@ fun BackendActionSheet(
                     SolidBtn(text = if (zh) "连接" else "Connect", height = 46.dp, enabled = st.backendBusyId == null) {
                         val onResult: (Result<com.dra.app.harness.BackendClientState>) -> Unit = { res ->
                             res.fold(
-                                onSuccess = { st.showToast(if (zh) "已连接 · ${it.models.size} 个模型" else "Connected (${it.models.size})") },
+                                onSuccess = {
+                                    st.setSessionBackendAndModel(sessionId, backendId, it.selectedModelId)
+                                    st.showToast(if (zh) "已连接并切换 · ${it.models.size} 个模型" else "Connected (${it.models.size})")
+                                },
                                 onFailure = { st.showToast(it.message ?: "Auth failed") }
                             )
                         }
@@ -424,7 +357,10 @@ fun BackendActionSheet(
                     SolidBtn(text = if (zh) "直连电脑端官方软件" else "Connect Desktop Software", modifier = Modifier.fillMaxWidth(), height = 38.dp) {
                         st.connectBackendDesktopBridge(backendId, bridgeUrlInput, bridgeTokenInput) { res ->
                             res.fold(
-                                onSuccess = { st.showToast(if (zh) "已连接电脑端 ${backendId.titleEn}" else "PC Bridge connected") },
+                                onSuccess = {
+                                    st.setSessionBackendAndModel(sessionId, backendId, it.selectedModelId)
+                                    st.showToast(if (zh) "已连接电脑端 ${backendId.titleEn}" else "PC Bridge connected")
+                                },
                                 onFailure = { st.showToast(it.message ?: "Bridge failed") }
                             )
                         }
@@ -444,7 +380,7 @@ fun BackendActionSheet(
                 }
                 items(bState.models.size) { idx ->
                     val bm = bState.models[idx]
-                    val sel = st.activeBackendForSession(sessionId) == backendId &&
+                    val sel = activeNow &&
                         st.activeBackendModelForSession(sessionId).ifBlank { bState.selectedModelId } == bm.id
                     Surface(
                         onClick = {
@@ -490,8 +426,7 @@ fun BackendActionSheet(
 }
 
 /**
- * Clean Official Multi-Backend Hub (reachable via Route.Backends).
- * Uses shared BackendBrandStrip + BackendActionSheet without verbose text bloat.
+ * Clean Official Multi-Backend & Built-in Debian Linux Hub (reachable via Route.Backends).
  */
 @Composable
 fun BackendsScreen(st: AppState) {
@@ -499,10 +434,9 @@ fun BackendsScreen(st: AppState) {
     val zh = LocalLang.current != "en"
     var activeSheetId by remember { mutableStateOf<OfficialBackendId?>(null) }
 
-    LaunchedEffect(Unit) { st.refreshBackendsProbe() }
+    LaunchedEffect(Unit) { st.refreshBackendsProbe(force = false) }
 
-    val probe = st.backendProbe
-    val adb = st.wirelessAdbStatus
+    val lx = st.linuxStatus
 
     Column(
         Modifier
@@ -512,10 +446,10 @@ fun BackendsScreen(st: AppState) {
             .navigationBarsPadding()
     ) {
         TopBar(
-            title = if (zh) "多后端官方客户端" else "Official Agent Backends",
+            title = if (zh) "多后端与内置 Linux" else "Backends & Linux",
             leftIcon = Lu.ArrowLeft,
             onLeft = { st.popBack() },
-            rightBadge = st.localEditionLabel()
+            rightBadge = if (st.isFullEdition()) "Full" else "Lite"
         )
 
         LazyColumn(
@@ -531,31 +465,51 @@ fun BackendsScreen(st: AppState) {
                 }
             }
             item {
-                WarmCard {
+                WarmCard(accentBorder = lx.rootfsInstalled) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Txt(
-                                value = if (zh) "本机执行通道 (${st.localEditionLabel()})" else "Local Execution (${st.localEditionLabel()})",
+                                value = if (zh) "隔离式多后端运行环境" else "Isolated Multi-Backend Runtime",
                                 style = T.capBold,
                                 color = skin.ink
                             )
-                            val stLine = if (adb.connected) {
-                                if (zh) "无线调试已连接 (${adb.deviceBanner})" else "Wireless ADB Ready (${adb.deviceBanner})"
-                            } else if (probe?.shizukuAlive == true && probe.shizukuPerm) {
-                                "Shizuku Ready"
-                            } else if (st.isFullEdition()) {
-                                if (zh) "Full 包内置原生 CLI" else "Full APK native binaries bundled"
-                            } else {
-                                if (zh) "DSH 内置即用 · 原生 CLI 可配无线调试或连电脑桥" else "DSH built-in · Wireless ADB / PC Bridge optional"
+                            val stLine = when {
+                                st.linuxInstalling -> st.linuxInstallStatusText
+                                lx.rootfsInstalled -> if (zh) "Debian ${lx.debianVersion} 已就绪（4 路独立沙箱隔离 · 空闲自动休眠）" else "Debian ${lx.debianVersion} ready (4 isolated slots)"
+                                lx.hasBundledRootfs -> if (zh) "Full 离线内置就绪，点击启用" else "Full offline bundle ready"
+                                else -> if (zh) "Lite 版按需安装（不装也可正常用 BYOK）" else "Optional on-demand install"
                             }
-                            Txt(value = stLine, style = T.micro, color = if (adb.connected || st.isFullEdition()) skin.ok else skin.sub)
+                            Txt(value = stLine, style = T.micro, color = if (lx.rootfsInstalled) skin.ok else skin.sub)
                         }
-                        Pill(
-                            text = if (zh) "探测环境" else "Probe",
-                            bg = skin.btn,
-                            fg = skin.on
-                        ) {
-                            st.probeWirelessAdbLoopback { st.refreshBackendsProbe() }
+                        val mirrorLbl = when (st.linuxMirrorMode) {
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (zh) "国内源" else "CN"
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (zh) "海外源" else "Global"
+                            else -> if (zh) "自动源" else "Auto"
+                        }
+                        Pill(mirrorLbl, skin.card2, skin.sub) { st.cycleLinuxMirrorMode() }
+                        if (!lx.rootfsInstalled && !st.linuxInstalling) {
+                            Pill(
+                                text = if (lx.hasBundledRootfs) (if (zh) "离线启用" else "Unpack") else (if (zh) "按需安装" else "Install"),
+                                bg = skin.btn,
+                                fg = skin.on
+                            ) { st.installLinuxContainer() }
+                        }
+                    }
+                    if (st.linuxInstalling) {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { st.linuxInstallProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(99.dp))
+                        )
+                    } else if (lx.rootfsInstalled) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlineBtn(if (zh) "刷新状态" else "Refresh", modifier = Modifier.weight(1f), height = 34.dp) {
+                                st.refreshBackendsProbe(force = true)
+                            }
+                            OutlineBtn(if (zh) "卸载释放空间" else "Uninstall", modifier = Modifier.weight(1f), height = 34.dp, fg = skin.bad) {
+                                st.uninstallLinuxContainer()
+                            }
                         }
                     }
                 }
@@ -565,5 +519,479 @@ fun BackendsScreen(st: AppState) {
 
     activeSheetId?.let { bid ->
         BackendActionSheet(st = st, backendId = bid) { activeSheetId = null }
+    }
+}
+
+/**
+ * Live visual real-time backend login & isolation progress card rendered inline inside Chat (`ThreadScreen`):
+ * Shows live 3-step visual rail (Isolated Slot -> Official Auth Link -> Browser Sign-In & Model Sync),
+ * live progress bar, official brand logo, copyable device code, 1-tap Mini-Browser / System Browser buttons,
+ * and inline PKCE code submission — zero terminal screen, zero BYOK API key nagging.
+ */
+@Composable
+fun InlineBackendAuthCard(
+    st: AppState,
+    sessionId: String
+) {
+    val skin = LocalSkin.current
+    val zh = LocalLang.current != "en"
+    val clipboard = LocalClipboardManager.current
+
+    val activeAuth = st.activeHeadlessAuth?.takeIf {
+        st.headlessAuthTargetSessionId.isBlank() || st.headlessAuthTargetSessionId == sessionId
+    }
+    val busyBackend = listOf(
+        OfficialBackendId.CODEX,
+        OfficialBackendId.DSH,
+        OfficialBackendId.ANTIGRAVITY,
+        OfficialBackendId.CLAUDE_CODE
+    ).firstOrNull { it.wireId == st.backendBusyId }
+        ?: st.pendingLinuxBackendLaunch?.takeIf { st.linuxInstalling }
+    val targetBackend = activeAuth?.backendId
+        ?: busyBackend?.takeIf { st.headlessAuthTargetSessionId == sessionId }
+        ?: return
+
+    val bState = st.backendStates[targetBackend] ?: st.app.backends.stateOf(targetBackend)
+    val lxReady = st.linuxStatus.rootfsInstalled && (st.linuxStatus.installedTools[targetBackend.wireId] == true)
+    val hasUrl = !activeAuth?.authUrl.isNullOrBlank()
+    val signedIn = bState.signedIn
+    val isPreparing = !hasUrl && !signedIn
+    val progFrac = when {
+        signedIn -> 1f
+        hasUrl -> 0.92f
+        st.linuxInstalling -> st.linuxInstallProgress.coerceIn(0.05f, 0.78f)
+        else -> st.backendProgressFraction.coerceIn(0.08f, 0.88f)
+    }
+    val progMsg = when {
+        signedIn -> if (zh) "已同步 ${bState.models.size} 个账号模型" else "${bState.models.size} models synced"
+        hasUrl -> activeAuth?.statusText.orEmpty()
+        st.linuxInstalling -> st.linuxInstallStatusText
+        else -> st.backendProgressText
+    }
+    var pasteCode by remember(targetBackend, activeAuth?.authUrl) { mutableStateOf("") }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = skin.card,
+        border = BorderStroke(
+            width = 1.1.dp,
+            color = if (signedIn) skin.ok.copy(alpha = 0.55f) else skin.accent.copy(alpha = 0.45f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Card Header: Authentic Brand Logo + Title + Live Status Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BackendBrandLogo(id = targetBackend, size = 36.dp)
+                Column(Modifier.weight(1f)) {
+                    Txt(
+                        value = if (zh) "${targetBackend.titleZh} · 官方账号登录" else "${targetBackend.titleEn} · Official Sign-In",
+                        style = T.bodyBold,
+                        color = skin.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Txt(
+                        value = "/var/drawork/backends/${targetBackend.wireId}",
+                        style = T.mono,
+                        color = skin.faint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val badgeText = when {
+                    signedIn -> if (zh) "已登录 ✓" else "Ready ✓"
+                    hasUrl -> if (zh) "待授权" else "Authorize"
+                    else -> "${(progFrac * 100).toInt()}%"
+                }
+                Pill(
+                    text = badgeText,
+                    bg = if (signedIn) skin.ok.copy(alpha = 0.16f) else skin.accentSoft,
+                    fg = if (signedIn) skin.ok else skin.accent
+                )
+            }
+
+            // Live 3-step visual timeline
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                AuthStepRow(
+                    stepNum = "1",
+                    label = if (zh) "独立隔离环境与官方客户端就绪" else "Isolated runtime slot & official CLI ready",
+                    done = lxReady || hasUrl || signedIn,
+                    active = !lxReady && isPreparing
+                )
+                AuthStepRow(
+                    stepNum = "2",
+                    label = if (zh) "后台拉起官方授权并捕获登录链接" else "Start background auth & capture login URL",
+                    done = hasUrl || signedIn,
+                    active = lxReady && isPreparing
+                )
+                AuthStepRow(
+                    stepNum = "3",
+                    label = if (zh) "网页完成授权，自动同步账号模型" else "Complete browser sign-in & auto-sync models",
+                    done = signedIn,
+                    active = hasUrl && !signedIn
+                )
+            }
+
+            if (isPreparing) {
+                LinearProgressIndicator(
+                    progress = { progFrac },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp)),
+                    color = skin.accent,
+                    trackColor = skin.card2
+                )
+                if (progMsg.isNotBlank()) {
+                    Txt(
+                        value = progMsg,
+                        style = T.micro,
+                        color = skin.accent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (activeAuth != null && activeAuth.authUrl.isNotBlank() && !signedIn) {
+                // Device code copy box (Codex)
+                if (activeAuth.deviceCode.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(skin.accentSoft)
+                            .clickable {
+                                clipboard.setText(AnnotatedString(activeAuth.deviceCode))
+                                st.showToast(if (zh) "已复制设备码 ${activeAuth.deviceCode}" else "Copied ${activeAuth.deviceCode}")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Txt(
+                            value = if (zh) "设备授权码：${activeAuth.deviceCode}" else "Device Code: ${activeAuth.deviceCode}",
+                            style = T.bodyBold,
+                            color = skin.accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Txt(value = if (zh) "点此复制" else "Copy", style = T.microBold, color = skin.accent)
+                    }
+                }
+
+                // Live clickable official URL preview
+                Surface(
+                    onClick = {
+                        if (activeAuth.preferMiniBrowser) {
+                            st.openMiniBrowser(activeAuth.authUrl, "${targetBackend.titleEn} Login")
+                        } else {
+                            st.openExternalUrl(activeAuth.authUrl)
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = skin.card2,
+                    border = BorderStroke(0.7.dp, skin.hair)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Txt(
+                            value = "🔗 ${activeAuth.authUrl}",
+                            style = T.mono,
+                            color = skin.accent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Side-by-side Smart Browser Launch buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (activeAuth.preferMiniBrowser) {
+                        SolidBtn(
+                            text = if (zh) "小窗打开登录" else "Mini-Browser",
+                            modifier = Modifier.weight(1f),
+                            height = 40.dp
+                        ) { st.openMiniBrowser(activeAuth.authUrl, "${targetBackend.titleEn} Login") }
+                        OutlineBtn(
+                            text = if (zh) "系统浏览器" else "Browser",
+                            modifier = Modifier.weight(1f),
+                            height = 40.dp
+                        ) { st.openExternalUrl(activeAuth.authUrl) }
+                    } else {
+                        SolidBtn(
+                            text = if (zh) "系统浏览器登录" else "Open Browser",
+                            modifier = Modifier.weight(1f),
+                            height = 40.dp
+                        ) { st.openExternalUrl(activeAuth.authUrl) }
+                        OutlineBtn(
+                            text = if (zh) "小窗打开" else "Mini-Browser",
+                            modifier = Modifier.weight(1f),
+                            height = 40.dp
+                        ) { st.openMiniBrowser(activeAuth.authUrl, "${targetBackend.titleEn} Login") }
+                    }
+                }
+
+                // Inline PKCE code paste box (Antigravity / Claude)
+                if (activeAuth.acceptsPasteCode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = pasteCode,
+                            onValueChange = { pasteCode = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = {
+                                Txt(
+                                    value = if (zh) "粘贴网页返回的授权码 / 回调链接" else "Paste auth code or callback URL",
+                                    style = T.micro,
+                                    color = skin.sub
+                                )
+                            }
+                        )
+                        SolidBtn(
+                            text = if (st.headlessAuthSubmitting) "…" else (if (zh) "提交" else "Submit"),
+                            height = 46.dp,
+                            enabled = !st.headlessAuthSubmitting && pasteCode.isNotBlank()
+                        ) { st.submitHeadlessBackendAuthCode(pasteCode) }
+                    }
+                }
+
+                // Check now + Cancel footer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Pill(
+                        text = if (zh) "已完成登录 · 立即同步模型" else "Done · Sync Models",
+                        bg = skin.ok.copy(alpha = 0.16f),
+                        fg = skin.ok
+                    ) { st.recheckHeadlessAuthNow() }
+                    Pill(
+                        text = if (zh) "取消" else "Cancel",
+                        bg = skin.card2,
+                        fg = skin.sub
+                    ) { st.cancelHeadlessBackendAuth() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthStepRow(
+    stepNum: String,
+    label: String,
+    done: Boolean,
+    active: Boolean
+) {
+    val skin = LocalSkin.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        done -> skin.ok.copy(alpha = 0.18f)
+                        active -> skin.accentSoft
+                        else -> skin.card2
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Txt(
+                value = if (done) "✓" else stepNum,
+                style = T.microBold,
+                color = when {
+                    done -> skin.ok
+                    active -> skin.accent
+                    else -> skin.faint
+                }
+            )
+        }
+        Txt(
+            value = label,
+            style = if (active) T.microBold else T.micro,
+            color = when {
+                done -> skin.ink
+                active -> skin.accent
+                else -> skin.sub
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/**
+ * Sleek floating Drawork-styled OAuth login status card (NO terminal screen!):
+ * - Hidden when the user is already viewing the live InlineBackendAuthCard inside Chat (unless Mini-Browser is open).
+ */
+@Composable
+fun HeadlessBackendAuthOverlay(st: AppState) {
+    val auth = st.activeHeadlessAuth ?: return
+    val inActiveChat = (st.currentRoute is Route.Home && (st.currentRoute as Route.Home).tab == 0) ||
+        st.currentRoute is Route.Thread
+    if (inActiveChat && !st.miniBrowserOpen &&
+        (st.headlessAuthTargetSessionId.isBlank() || st.headlessAuthTargetSessionId == st.currentSessionId)
+    ) {
+        return
+    }
+    val skin = LocalSkin.current
+    val zh = LocalLang.current != "en"
+    val clipboard = LocalClipboardManager.current
+    var pasteCode by remember(auth.backendId, auth.authUrl) { mutableStateOf("") }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (st.miniBrowserOpen) 6.dp else 72.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = skin.card,
+            border = BorderStroke(1.2.dp, skin.accent.copy(alpha = 0.45f)),
+            shadowElevation = 10.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BackendBrandLogo(id = auth.backendId, size = 30.dp)
+                    Column(Modifier.weight(1f)) {
+                        Txt(
+                            value = if (zh) "正在后台登录 ${auth.backendId.titleZh}" else "Signing in ${auth.backendId.titleEn}",
+                            style = T.capBold,
+                            color = skin.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Txt(
+                            value = auth.statusText.ifBlank { if (zh) "完成网页授权后将自动同步账号模型" else "Models sync automatically after sign-in" },
+                            style = T.micro,
+                            color = skin.sub,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Pill(
+                        text = if (zh) "取消" else "Cancel",
+                        bg = skin.card2,
+                        fg = skin.sub
+                    ) { st.cancelHeadlessBackendAuth() }
+                }
+
+                if (auth.deviceCode.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(skin.accentSoft)
+                            .clickable {
+                                clipboard.setText(AnnotatedString(auth.deviceCode))
+                                st.showToast(if (zh) "已复制设备码 ${auth.deviceCode}" else "Copied ${auth.deviceCode}")
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Txt(
+                            value = if (zh) "设备码：${auth.deviceCode}" else "Device Code: ${auth.deviceCode}",
+                            style = T.bodyBold,
+                            color = skin.accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Txt(value = if (zh) "点此复制" else "Copy", style = T.microBold, color = skin.accent)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Pill(
+                        text = if (zh) "小窗打开" else "Mini-Browser",
+                        bg = if (auth.preferMiniBrowser) skin.accent else skin.card2,
+                        fg = if (auth.preferMiniBrowser) skin.on else skin.ink,
+                        border = skin.hair
+                    ) {
+                        st.openMiniBrowser(auth.authUrl, "${auth.backendId.titleEn} Login")
+                    }
+                    Pill(
+                        text = if (zh) "系统浏览器" else "Browser",
+                        bg = if (!auth.preferMiniBrowser) skin.accent else skin.card2,
+                        fg = if (!auth.preferMiniBrowser) skin.on else skin.ink,
+                        border = skin.hair
+                    ) {
+                        st.openExternalUrl(auth.authUrl)
+                    }
+                    Pill(
+                        text = if (zh) "已登录·刷新" else "Check Now",
+                        bg = skin.ok.copy(alpha = 0.16f),
+                        fg = skin.ok
+                    ) {
+                        st.recheckHeadlessAuthNow()
+                    }
+                }
+
+                if (auth.acceptsPasteCode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = pasteCode,
+                            onValueChange = { pasteCode = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = {
+                                Txt(
+                                    value = if (zh) "如网页返回授权码/回调链接，粘贴于此" else "Paste auth code or callback URL if shown",
+                                    style = T.micro,
+                                    color = skin.sub
+                                )
+                            }
+                        )
+                        SolidBtn(
+                            text = if (st.headlessAuthSubmitting) "…" else (if (zh) "提交" else "Submit"),
+                            height = 46.dp,
+                            enabled = !st.headlessAuthSubmitting && pasteCode.isNotBlank()
+                        ) {
+                            st.submitHeadlessBackendAuthCode(pasteCode)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

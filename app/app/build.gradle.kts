@@ -13,7 +13,7 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.3.1"
+        versionName = "0.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionName!!.split('.').let { p ->
             p[0].toInt() * 10000 + (p.getOrNull(1) ?: "0").toInt() * 100 + (p.getOrNull(2) ?: "0").toInt()
@@ -112,6 +112,9 @@ android {
         }
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1,*.SF,*.RSA,*.DSA,DEPENDENCIES}"
     }
+    androidResources {
+        noCompress += listOf("xz", "gz")
+    }
 }
 
 dependencies {
@@ -140,6 +143,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.camera:camera-view:1.3.4")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+
+    // Pure-JVM XZ decompression for Debian ARM64 proot rootfs installation
+    implementation("org.tukaani:xz:1.10")
 
     // Shizuku binder IPC for Tier 2 VirtualDisplay phone-use (Android 11-17 wireless debugging UID shell)
     implementation("dev.rikka.shizuku:api:13.1.5")

@@ -1,27 +1,425 @@
 package com.dra.app.vm
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import com.dra.app.data.local.ChatMessage
 import com.dra.app.harness.BackendClientState
+import com.dra.app.harness.HeadlessAuthSession
 import com.dra.app.harness.OfficialBackendId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-fun AppState.refreshBackendsProbe() {
+fun AppState.refreshBackendsProbe(force: Boolean = false) {
+    val now = System.currentTimeMillis()
+    if (!force && (backendsProbeInFlight || (now - lastBackendsProbeAtMs) < 8_000L)) {
+        linuxStatus = app.linux.quickStatus()
+        return
+    }
+    backendsProbeInFlight = true
+    lastBackendsProbeAtMs = now
     scope.launch(Dispatchers.IO) {
-        val probe = app.backends.probeEnvironment()
-        val adbSt = app.wirelessAdb.status()
-        app.backends.refreshCodexAccountAndModels()
-        app.backends.refreshDshAccountAndModels()
-        app.backends.refreshAntigravityAccountAndModels()
-        app.backends.refreshClaudeAccountAndModels()
-        val snap = app.backends.snapshotAll()
-        withContext(Dispatchers.Main) {
-            backendProbe = probe
-            wirelessAdbStatus = adbSt
-            backendStates = snap
+        try {
+            val lxStatus = app.linux.quickStatus()
+            val probe = app.backends.probeEnvironment()
+            val adbSt = app.wirelessAdb.status()
+            coroutineScope {
+                listOf(
+                    async { runCatching { app.backends.refreshCodexAccountAndModels() } },
+                    async { runCatching { app.backends.refreshDshAccountAndModels() } },
+                    async { runCatching { app.backends.refreshAntigravityAccountAndModels() } },
+                    async { runCatching { app.backends.refreshClaudeAccountAndModels() } }
+                ).awaitAll()
+            }
+            val snap = app.backends.snapshotAll()
+            withContext(Dispatchers.Main) {
+                linuxStatus = lxStatus
+                backendProbe = probe
+                wirelessAdbStatus = adbSt
+                backendStates = snap
+            }
+        } finally {
+            backendsProbeInFlight = false
         }
     }
+}
+
+fun AppState.cycleLinuxMirrorMode() {
+    val next = when (linuxMirrorMode) {
+        com.dra.app.harness.LinuxContainerEngine.MIRROR_AUTO -> com.dra.app.harness.LinuxContainerEngine.MIRROR_CN
+        com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL
+        else -> com.dra.app.harness.LinuxContainerEngine.MIRROR_AUTO
+    }
+    linuxMirrorMode = next
+    uiPrefs.edit().putString("linux_mirror_mode", next).apply()
+    app.linux.mirrorMode = next
+    scope.launch(Dispatchers.IO) { app.linux.applyMirrorsInsideRootfs() }
+    val lbl = when (next) {
+        com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (isZh()) "已切换：国内镜像源（清华 TUNA + npmmirror）" else "Mirror: China (TUNA + npmmirror)"
+        com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (isZh()) "已切换：海外官方源（Debian + npmjs）" else "Mirror: Global Official"
+        else -> if (isZh()) "已切换：自动源（按代理智能优选）" else "Mirror: Auto"
+    }
+    showToast(lbl)
+}
+
+fun AppState.installLinuxContainer(onDone: ((Boolean) -> Unit)? = null) {
+    if (linuxInstalling) return
+    linuxInstalling = true
+    linuxInstallProgress = 0.03f
+    linuxInstallStatusText = if (isZh()) "正在准备 Debian 12 ARM64 容器…" else "Preparing Debian 12 ARM64…"
+    scope.launch(Dispatchers.IO) {
+        val res = app.linux.installDebianLinux { frac, msg ->
+            scope.launch(Dispatchers.Main) {
+                linuxInstallProgress = frac.coerceIn(0f, 1f)
+                linuxInstallStatusText = msg
+            }
+        }
+        val lxSt = app.linux.quickStatus()
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            linuxInstalling = false
+            linuxStatus = lxSt
+            backendStates = snap
+            res.fold(
+                onSuccess = {
+                    linuxInstallProgress = 1f
+                    linuxInstallStatusText = ""
+                    showToast(if (isZh()) "Debian ${it.debianVersion} 与内置工具已就绪" else "Debian ${it.debianVersion} ready")
+                    refreshBackendsProbe(force = true)
+                    onDone?.invoke(true)
+                    val queued = pendingLinuxBackendLaunch
+                    pendingLinuxBackendLaunch = null
+                    if (queued != null) {
+                        startHeadlessBackendLogin(queued)
+                    }
+                },
+                onFailure = { e ->
+                    pendingLinuxBackendLaunch = null
+                    linuxInstallStatusText = e.message ?: "Install failed"
+                    showToast(e.message ?: "Linux install failed")
+                    onDone?.invoke(false)
+                }
+            )
+        }
+    }
+}
+
+fun AppState.uninstallLinuxContainer() {
+    if (linuxInstalling) return
+    scope.launch(Dispatchers.IO) {
+        app.linux.uninstallDebianLinux()
+        val lxSt = app.linux.quickStatus()
+        withContext(Dispatchers.Main) {
+            linuxStatus = lxSt
+            showToast(if (isZh()) "已卸载内置 Debian Linux 容器" else "Debian Linux removed")
+            refreshBackendsProbe(force = true)
+        }
+    }
+}
+
+fun AppState.startHeadlessBackendLogin(
+    id: OfficialBackendId,
+    sessionId: String? = null,
+    postAuthLinkInChat: Boolean = false
+) {
+    if (id == OfficialBackendId.DRAWORK) return
+    val targetSid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+    if (linuxInstalling) {
+        pendingLinuxBackendLaunch = id
+        headlessAuthTargetSessionId = targetSid
+        if (postAuthLinkInChat) {
+            val waitMsg = ChatMessage(
+                id = "auth_wait_${System.currentTimeMillis()}",
+                role = "assistant",
+                content = if (isZh()) "⏳ 内置隔离环境正在初始化，完成后将自动获取 **${id.titleZh}** 官方登录链接并发送到这里。"
+                else "⏳ Isolated runtime is initializing; the official **${id.titleEn}** sign-in link will appear here automatically."
+            )
+            app.sessions.update(targetSid) { it.copy(messages = it.messages + waitMsg) }
+            refreshSessions()
+        }
+        showToast(if (isZh()) "环境初始化中，完成后将自动拉起 ${id.titleZh} 登录…" else "Initializing Linux; will auto-launch ${id.titleEn} login…")
+        return
+    }
+    if (backendBusyId != null) {
+        showToast(if (isZh()) "当前有环境任务正在进行中，请稍候…" else "Another setup task is running…")
+        return
+    }
+
+    headlessAuthTargetSessionId = targetSid
+    backendBusyId = id.wireId
+    backendProgressFraction = 0.08f
+    backendProgressText = if (isZh()) "正在隔离槽位启动 ${id.titleZh} 登录…" else "Starting isolated ${id.titleEn} login…"
+    if (postAuthLinkInChat) {
+        updateLive(targetSid) {
+            it.copy(
+                running = true,
+                runStartedAt = System.currentTimeMillis(),
+                streamingText = if (isZh()) "正在独立隔离环境中启动 **${id.titleZh}** 并生成官方登录链接…"
+                else "Starting **${id.titleEn}** in an isolated slot to obtain the official sign-in link…"
+            )
+        }
+    }
+
+    scope.launch(Dispatchers.IO) {
+        val lxReady = app.linux.isRootfsReady()
+        val toolReady = lxReady && (app.linux.quickStatus().installedTools[id.wireId] == true)
+        if (!toolReady) {
+            val prepRes = app.linux.installBackendInLinux(id) { frac, msg ->
+                scope.launch(Dispatchers.Main) {
+                    linuxInstallProgress = frac.coerceIn(0f, 1f)
+                    backendProgressFraction = (frac * 0.78f).coerceIn(0.05f, 0.78f)
+                    linuxInstallStatusText = msg
+                    backendProgressText = "${(frac * 100).toInt()}% · $msg"
+                    if (postAuthLinkInChat) {
+                        updateLive(targetSid) { it.copy(streamingText = "⏳ ${(frac * 100).toInt()}% · $msg") }
+                    }
+                }
+            }
+            if (prepRes.isFailure) {
+                val err = prepRes.exceptionOrNull()?.message ?: "Failed to prepare ${id.titleEn}"
+                val lxSt = app.linux.quickStatus()
+                withContext(Dispatchers.Main) {
+                    linuxStatus = lxSt
+                    backendBusyId = null
+                    backendProgressFraction = 0f
+                    backendProgressText = ""
+                    if (postAuthLinkInChat) {
+                        updateLive(targetSid) { it.copy(running = false, streamingText = "") }
+                        val errMsg = ChatMessage(
+                            id = "auth_err_${System.currentTimeMillis()}",
+                            role = "assistant",
+                            content = if (isZh()) "未能拉起 **${id.titleZh}** 登录环境：$err" else "Could not prepare **${id.titleEn}**: $err"
+                        )
+                        app.sessions.update(targetSid) { it.copy(messages = it.messages + errMsg) }
+                        refreshSessions()
+                    }
+                    showToast(err)
+                }
+                return@launch
+            }
+        }
+
+        withContext(Dispatchers.Main) {
+            backendProgressFraction = 0.85f
+            backendProgressText = if (isZh()) "正在后台获取 ${id.titleZh} 官方登录链接…" else "Fetching ${id.titleEn} official login URL…"
+        }
+
+        val authRes = app.backends.startHeadlessAuth(id)
+        val lxSt = app.linux.quickStatus()
+        val snap = app.backends.snapshotAll()
+
+        withContext(Dispatchers.Main) {
+            linuxStatus = lxSt
+            backendStates = snap
+            backendBusyId = null
+            backendProgressFraction = 0f
+            backendProgressText = ""
+            if (postAuthLinkInChat) {
+                updateLive(targetSid) { it.copy(running = false, streamingText = "") }
+            }
+
+            authRes.fold(
+                onSuccess = { auth ->
+                    if (auth.alreadySignedIn) {
+                        val bSt = snap[id]
+                        setSessionBackendAndModel(targetSid, id, bSt?.selectedModelId.orEmpty())
+                        if (postAuthLinkInChat) {
+                            val okMsg = ChatMessage(
+                                id = "auth_ok_${System.currentTimeMillis()}",
+                                role = "assistant",
+                                content = if (isZh()) "✅ **${id.titleZh}** 已登录（已同步 ${bSt?.models?.size ?: 0} 个模型），请重新发送你的消息即可开始对话。"
+                                else "✅ **${id.titleEn}** is signed in (${bSt?.models?.size ?: 0} models synced). Send your message to continue."
+                            )
+                            app.sessions.update(targetSid) { it.copy(messages = it.messages + okMsg) }
+                            refreshSessions()
+                        }
+                        showToast(
+                            if (isZh()) "${id.titleZh} 已登录 · 已同步 ${bSt?.models?.size ?: 0} 个模型"
+                            else "${id.titleEn} signed in (${bSt?.models?.size ?: 0} models)"
+                        )
+                    } else {
+                        activeHeadlessAuth = auth
+                        if (auth.deviceCode.isNotBlank()) {
+                            runCatching {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("dra_device_code", auth.deviceCode))
+                            }
+                        }
+                        if (postAuthLinkInChat) {
+                            val md = buildString {
+                                if (isZh()) {
+                                    append("当前会话使用的是官方 **${id.titleZh}** 后端，尚未登录账号。\n\n")
+                                    append("请点击下方官方登录链接完成授权：\n\n")
+                                    append("${auth.authUrl}\n\n")
+                                    if (auth.deviceCode.isNotBlank()) {
+                                        append("- **设备授权码**：`${auth.deviceCode}`（已自动复制到剪贴板）\n")
+                                    }
+                                    if (auth.acceptsPasteCode) {
+                                        append("- 授权后若页面给出授权码或回调链接，粘贴到下方浮动授权卡片提交即可。\n")
+                                    }
+                                    append("- 登录完成后 Drawork 会**自动识别并同步你账号下的模型列表**，无需手动填写 API Key。")
+                                } else {
+                                    append("This session is using the official **${id.titleEn}** backend, which is not signed in yet.\n\n")
+                                    append("Open the official sign-in link below:\n\n")
+                                    append("${auth.authUrl}\n\n")
+                                    if (auth.deviceCode.isNotBlank()) {
+                                        append("- **Device Code**: `${auth.deviceCode}` (copied to clipboard)\n")
+                                    }
+                                    if (auth.acceptsPasteCode) {
+                                        append("- If the browser displays an authorization code or callback URL, paste it into the floating auth card below.\n")
+                                    }
+                                    append("- Once signed in, Drawork automatically syncs your account's available models.")
+                                }
+                            }
+                            val linkMsg = ChatMessage(
+                                id = "auth_link_${System.currentTimeMillis()}",
+                                role = "assistant",
+                                content = md
+                            )
+                            app.sessions.update(targetSid) { it.copy(messages = it.messages + linkMsg) }
+                            refreshSessions()
+                        }
+                        if (auth.preferMiniBrowser) {
+                            openMiniBrowser(auth.authUrl, "${id.titleEn} · ${if (isZh()) "官方登录" else "Sign In"}")
+                        } else {
+                            openExternalUrl(auth.authUrl)
+                        }
+                        showToast(
+                            if (auth.deviceCode.isNotBlank()) {
+                                if (isZh()) "设备码 ${auth.deviceCode} 已复制，请在浏览器粘贴授权"
+                                else "Code ${auth.deviceCode} copied — authorize in browser"
+                            } else if (auth.preferMiniBrowser) {
+                                if (isZh()) "已在小窗打开 ${id.titleZh} 登录页（右上角可切系统浏览器）"
+                                else "Opened ${id.titleEn} in Mini-Browser"
+                            } else {
+                                if (isZh()) "已拉起系统浏览器登录 ${id.titleZh}，完成后切回 Drawork 自动识别"
+                                else "Opened browser for ${id.titleEn} sign-in"
+                            }
+                        )
+                        startHeadlessAuthPolling(id, targetSid, auth.authUrl)
+                    }
+                },
+                onFailure = { e ->
+                    val err = e.message ?: "Failed to start ${id.titleEn} login"
+                    if (postAuthLinkInChat) {
+                        val errMsg = ChatMessage(
+                            id = "auth_err_${System.currentTimeMillis()}",
+                            role = "assistant",
+                            content = if (isZh()) "未能获取 **${id.titleZh}** 官方登录链接：$err" else "Failed to get **${id.titleEn}** sign-in link: $err"
+                        )
+                        app.sessions.update(targetSid) { it.copy(messages = it.messages + errMsg) }
+                        refreshSessions()
+                    }
+                    showToast(err)
+                }
+            )
+        }
+    }
+}
+
+fun AppState.triggerChatBackendLoginMessage(id: OfficialBackendId, sessionId: String) {
+    startHeadlessBackendLogin(id = id, sessionId = sessionId, postAuthLinkInChat = true)
+}
+
+internal fun AppState.startHeadlessAuthPolling(id: OfficialBackendId, targetSid: String, authUrl: String) {
+    headlessAuthPollJob?.cancel()
+    headlessAuthPollJob = scope.launch(Dispatchers.IO) {
+        val deadline = System.currentTimeMillis() + 5L * 60_000L
+        while (isActive && System.currentTimeMillis() < deadline) {
+            delay(2_600L)
+            val curAuth = activeHeadlessAuth
+            if (curAuth == null || curAuth.backendId != id) break
+            val refreshed = runCatching { app.backends.refreshBackendById(id) }.getOrNull()
+            if (refreshed != null && refreshed.signedIn) {
+                val snap = app.backends.snapshotAll()
+                withContext(Dispatchers.Main) {
+                    backendStates = snap
+                    activeHeadlessAuth = null
+                    if (miniBrowserOpen && miniBrowserTarget == authUrl) closeMiniBrowser()
+                    setSessionBackendAndModel(targetSid, id, refreshed.selectedModelId)
+                    showToast(
+                        if (isZh()) "✓ 已登录 ${id.titleZh} · 已自动拉取 ${refreshed.models.size} 个账号模型"
+                        else "✓ Signed in ${id.titleEn} · ${refreshed.models.size} models synced"
+                    )
+                }
+                break
+            }
+        }
+    }
+}
+
+fun AppState.submitHeadlessBackendAuthCode(codeOrUrl: String) {
+    val auth = activeHeadlessAuth ?: return
+    if (headlessAuthSubmitting) return
+    val targetSid = headlessAuthTargetSessionId.ifBlank { currentSessionId }
+    headlessAuthSubmitting = true
+    scope.launch(Dispatchers.IO) {
+        val res = app.backends.submitHeadlessAuthCode(auth.backendId, codeOrUrl)
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            headlessAuthSubmitting = false
+            backendStates = snap
+            res.fold(
+                onSuccess = { st ->
+                    headlessAuthPollJob?.cancel()
+                    activeHeadlessAuth = null
+                    setSessionBackendAndModel(targetSid, auth.backendId, st.selectedModelId)
+                    showToast(
+                        if (isZh()) "✓ 已登录 ${auth.backendId.titleZh} · ${st.models.size} 个模型可用"
+                        else "✓ Signed in ${auth.backendId.titleEn} (${st.models.size} models)"
+                    )
+                },
+                onFailure = { e ->
+                    showToast(e.message ?: "Authorization failed")
+                }
+            )
+        }
+    }
+}
+
+fun AppState.recheckHeadlessAuthNow() {
+    val auth = activeHeadlessAuth ?: return
+    val targetSid = headlessAuthTargetSessionId.ifBlank { currentSessionId }
+    scope.launch(Dispatchers.IO) {
+        val refreshed = runCatching { app.backends.refreshBackendById(auth.backendId) }.getOrNull()
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) {
+            backendStates = snap
+            if (refreshed?.signedIn == true) {
+                headlessAuthPollJob?.cancel()
+                activeHeadlessAuth = null
+                if (miniBrowserOpen && miniBrowserTarget == auth.authUrl) closeMiniBrowser()
+                setSessionBackendAndModel(targetSid, auth.backendId, refreshed.selectedModelId)
+                showToast(
+                    if (isZh()) "✓ 已检测到 ${auth.backendId.titleZh} 登录成功 · ${refreshed.models.size} 个模型"
+                    else "✓ ${auth.backendId.titleEn} signed in (${refreshed.models.size} models)"
+                )
+            }
+        }
+    }
+}
+
+fun AppState.cancelHeadlessBackendAuth() {
+    val auth = activeHeadlessAuth ?: return
+    headlessAuthPollJob?.cancel()
+    activeHeadlessAuth = null
+    if (miniBrowserOpen && miniBrowserTarget == auth.authUrl) closeMiniBrowser()
+    scope.launch(Dispatchers.IO) {
+        app.backends.cancelHeadlessAuth(auth.backendId)
+        val snap = app.backends.snapshotAll()
+        withContext(Dispatchers.Main) { backendStates = snap }
+    }
+}
+
+fun AppState.launchBackendInLinuxTerminal(id: OfficialBackendId) {
+    // Terminal UI is hidden from normal UX — always delegate to isolated headless browser OAuth!
+    startHeadlessBackendLogin(id)
 }
 
 fun AppState.probeWirelessAdbLoopback(customPort: Int = 0, onDone: ((com.dra.app.harness.WirelessAdbEngine.WirelessAdbStatus) -> Unit)? = null) {
@@ -38,18 +436,29 @@ fun AppState.probeWirelessAdbLoopback(customPort: Int = 0, onDone: ((com.dra.app
     }
 }
 
+/**
+ * Reactive Compose-safe session backend lookup:
+ * Reads SnapshotStateMap & Compose `sessions` FIRST so switching immediately recomposes UI on frame 1!
+ */
 fun AppState.activeBackendForSession(sessionId: String?): OfficialBackendId {
     val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
-    val sess = app.sessions.get(sid) ?: sessions.firstOrNull { it.id == sid }
+    sessionBackendOverrides[sid]?.first?.let { return it }
+    val sess = sessions.firstOrNull { it.id == sid } ?: app.sessions.get(sid)
     return OfficialBackendId.fromWireId(sess?.backendId)
 }
 
 fun AppState.activeBackendModelForSession(sessionId: String?): String {
     val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
-    val sess = app.sessions.get(sid) ?: sessions.firstOrNull { it.id == sid }
+    sessionBackendOverrides[sid]?.second?.let { return it }
+    val sess = sessions.firstOrNull { it.id == sid } ?: app.sessions.get(sid)
     return sess?.backendModelId.orEmpty()
 }
 
+/**
+ * Instant non-blocking backend & model switcher:
+ * - Updates Compose reactive state synchronously (0ms, zero lock contention)
+ * - Persists to SessionStore & OfficialBackendEngine off the Main thread.
+ */
 fun AppState.setSessionBackendAndModel(
     sessionId: String?,
     backendId: OfficialBackendId,
@@ -58,16 +467,26 @@ fun AppState.setSessionBackendAndModel(
     val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
     val chosenModel = modelId.trim().ifBlank {
         if (backendId == OfficialBackendId.DRAWORK) ""
-        else app.backends.stateOf(backendId).selectedModelId
+        else backendStates[backendId]?.selectedModelId.orEmpty()
     }
+    sessionBackendOverrides[sid] = backendId to chosenModel
     if (backendId != OfficialBackendId.DRAWORK && chosenModel.isNotBlank()) {
-        app.backends.selectBackendModel(backendId, chosenModel)
-        backendStates = app.backends.snapshotAll()
+        val cur = backendStates[backendId]
+        if (cur != null) {
+            backendStates = backendStates.toMutableMap().apply { put(backendId, cur.copy(selectedModelId = chosenModel)) }
+        }
     }
-    app.sessions.update(sid) { cur ->
-        cur.copy(backendId = backendId.wireId, backendModelId = chosenModel)
+    sessions = sessions.map { cur ->
+        if (cur.id == sid) cur.copy(backendId = backendId.wireId, backendModelId = chosenModel) else cur
     }
-    refreshSessions()
+    scope.launch(Dispatchers.IO) {
+        if (backendId != OfficialBackendId.DRAWORK && chosenModel.isNotBlank()) {
+            app.backends.selectBackendModel(backendId, chosenModel)
+        }
+        app.sessions.update(sid) { cur ->
+            cur.copy(backendId = backendId.wireId, backendModelId = chosenModel)
+        }
+    }
 }
 
 fun AppState.activeComposerBadgeLabel(sessionId: String?): String {
@@ -85,34 +504,10 @@ fun AppState.activeComposerBadgeLabel(sessionId: String?): String {
     return if (model.isNotBlank()) "$tag · $model" else tag
 }
 
-fun AppState.installCodexBackend() {
-    if (backendBusyId != null) return
-    backendBusyId = OfficialBackendId.CODEX.wireId
-    backendProgressText = if (isZh()) "正在准备 Codex CLI…" else "Preparing Codex CLI…"
-    scope.launch(Dispatchers.IO) {
-        val res = app.backends.installOfficialCodex { _, frac, msg ->
-            scope.launch(Dispatchers.Main) {
-                backendProgressText = "${(frac * 100).toInt()}% · $msg"
-            }
-        }
-        val probe = app.backends.probeEnvironment()
-        val snap = app.backends.snapshotAll()
-        withContext(Dispatchers.Main) {
-            backendProbe = probe
-            backendStates = snap
-            backendBusyId = null
-            backendProgressText = ""
-            res.fold(
-                onSuccess = {
-                    showToast(if (isZh()) "官方 Codex CLI 安装就绪 (${it.version})" else "Codex ready (${it.version})")
-                },
-                onFailure = { e ->
-                    showToast(e.message ?: "Codex install failed")
-                }
-            )
-        }
-    }
-}
+fun AppState.installCodexBackend() { startHeadlessBackendLogin(OfficialBackendId.CODEX) }
+fun AppState.installDshBackend() { startHeadlessBackendLogin(OfficialBackendId.DSH) }
+fun AppState.installAntigravityBackend() { startHeadlessBackendLogin(OfficialBackendId.ANTIGRAVITY) }
+fun AppState.installClaudeBackend() { startHeadlessBackendLogin(OfficialBackendId.CLAUDE_CODE) }
 
 fun AppState.startCodexDeviceAuth(onResult: (Result<Pair<String, String>>) -> Unit) {
     backendBusyId = "codex_auth"
@@ -138,35 +533,6 @@ fun AppState.loginCodexApiKey(apiKey: String, onDone: (Result<BackendClientState
             backendStates = snap
             backendBusyId = null
             onDone(res)
-        }
-    }
-}
-
-fun AppState.installDshBackend() {
-    if (backendBusyId != null) return
-    backendBusyId = OfficialBackendId.DSH.wireId
-    backendProgressText = if (isZh()) "正在安装 @deepseek-ai/dsh 官方包…" else "Installing @deepseek-ai/dsh…"
-    scope.launch(Dispatchers.IO) {
-        val res = app.backends.installOfficialDsh { _, frac, msg ->
-            scope.launch(Dispatchers.Main) {
-                backendProgressText = "${(frac * 100).toInt()}% · $msg"
-            }
-        }
-        val probe = app.backends.probeEnvironment()
-        val snap = app.backends.snapshotAll()
-        withContext(Dispatchers.Main) {
-            backendProbe = probe
-            backendStates = snap
-            backendBusyId = null
-            backendProgressText = ""
-            res.fold(
-                onSuccess = {
-                    showToast(if (isZh()) "官方 DSH (${it.version}) 已安装就绪" else "Official DSH (${it.version}) ready")
-                },
-                onFailure = { e ->
-                    showToast(e.message ?: "DSH install failed")
-                }
-            )
         }
     }
 }
@@ -206,29 +572,6 @@ fun AppState.connectBackendDesktopBridge(
     }
 }
 
-fun AppState.installAntigravityBackend() {
-    if (backendBusyId != null) return
-    backendBusyId = OfficialBackendId.ANTIGRAVITY.wireId
-    backendProgressText = if (isZh()) "正在下载 Antigravity (android_arm64)…" else "Downloading Antigravity…"
-    scope.launch(Dispatchers.IO) {
-        val res = app.backends.installOfficialAntigravity { _, frac, msg ->
-            scope.launch(Dispatchers.Main) { backendProgressText = "${(frac * 100).toInt()}% · $msg" }
-        }
-        val probe = app.backends.probeEnvironment()
-        val snap = app.backends.snapshotAll()
-        withContext(Dispatchers.Main) {
-            backendProbe = probe
-            backendStates = snap
-            backendBusyId = null
-            backendProgressText = ""
-            res.fold(
-                onSuccess = { showToast(if (isZh()) "Antigravity (${it.version}) 已就绪" else "Antigravity ready") },
-                onFailure = { e -> showToast(e.message ?: "Antigravity install failed") }
-            )
-        }
-    }
-}
-
 fun AppState.startAntigravityWebLogin(onUrl: (Result<String>) -> Unit) {
     backendBusyId = "agy_auth"
     scope.launch(Dispatchers.IO) {
@@ -264,29 +607,6 @@ fun AppState.loginAntigravityApiKey(apiKey: String, onDone: (Result<BackendClien
             backendStates = snap
             backendBusyId = null
             onDone(res)
-        }
-    }
-}
-
-fun AppState.installClaudeBackend() {
-    if (backendBusyId != null) return
-    backendBusyId = OfficialBackendId.CLAUDE_CODE.wireId
-    backendProgressText = if (isZh()) "正在下载 Claude Code (arm64-musl)…" else "Downloading Claude Code…"
-    scope.launch(Dispatchers.IO) {
-        val res = app.backends.installOfficialClaude { _, frac, msg ->
-            scope.launch(Dispatchers.Main) { backendProgressText = "${(frac * 100).toInt()}% · $msg" }
-        }
-        val probe = app.backends.probeEnvironment()
-        val snap = app.backends.snapshotAll()
-        withContext(Dispatchers.Main) {
-            backendProbe = probe
-            backendStates = snap
-            backendBusyId = null
-            backendProgressText = ""
-            res.fold(
-                onSuccess = { showToast(if (isZh()) "Claude Code (${it.version}) 已就绪" else "Claude Code ready") },
-                onFailure = { e -> showToast(e.message ?: "Claude install failed") }
-            )
         }
     }
 }

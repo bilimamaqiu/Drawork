@@ -55,7 +55,7 @@ fun ProfileScreen(
         if (uri != null) st.updateUserAvatar(uri)
     }
 
-    LaunchedEffect(Unit) { st.refreshBackendsProbe() }
+    LaunchedEffect(Unit) { st.refreshBackendsProbe(force = false) }
 
     Column(
         modifier = Modifier
@@ -108,7 +108,7 @@ fun ProfileScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Pill(
-                                    text = st.localEditionLabel(),
+                                    text = if (st.isFullEdition()) "Full" else "Lite",
                                     bg = skin.accentSoft,
                                     fg = skin.accent
                                 )
@@ -185,14 +185,17 @@ fun ProfileScreen(
                 }
             }
 
-            // 2. Exposed Multi-Backend Brand Matrix (Zero verbose text, pure brand icons!)
+            // 2. Exposed Multi-Backend Brand Matrix + Optional Debian Linux Container + Dual Mirrors
             item {
-                val adb = st.wirelessAdbStatus
+                val lx = st.linuxStatus
+                val isBusy = st.linuxInstalling || st.backendBusyId != null
+                val progFrac = if (st.linuxInstalling) st.linuxInstallProgress else st.backendProgressFraction
+                val progMsg = if (st.linuxInstalling) st.linuxInstallStatusText else st.backendProgressText
                 WarmCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Txt(
                             value = if (zh) "多后端（直连官方）" else "Official Backends",
@@ -200,23 +203,54 @@ fun ProfileScreen(
                             color = skin.ink,
                             modifier = Modifier.weight(1f)
                         )
+                        val mirrorLbl = when (st.linuxMirrorMode) {
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (zh) "国内源" else "CN"
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (zh) "海外源" else "Global"
+                            else -> if (zh) "自动源" else "Auto"
+                        }
+                        Pill(
+                            text = mirrorLbl,
+                            bg = skin.card2,
+                            fg = skin.sub
+                        ) { st.cycleLinuxMirrorMode() }
                         val envTag = when {
-                            st.isFullEdition() -> if (zh) "Full 全内置" else "Full Built-in"
-                            adb.connected -> if (zh) "无线调试 ✓" else "ADB Ready"
-                            else -> if (zh) "DSH 内置 · 探测" else "DSH Built-in"
+                            isBusy -> "${(progFrac * 100).toInt()}%"
+                            lx.rootfsInstalled -> if (zh) "已隔离就绪" else "Ready"
+                            lx.hasBundledRootfs -> if (zh) "初始化中…" else "Init…"
+                            else -> if (zh) "按需启用" else "Install"
                         }
                         Pill(
                             text = envTag,
-                            bg = if (adb.connected || st.isFullEdition()) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                            fg = if (adb.connected || st.isFullEdition()) skin.ok else skin.sub
+                            bg = if (lx.rootfsInstalled) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
+                            fg = if (lx.rootfsInstalled) skin.ok else skin.accent
                         ) {
-                            st.probeWirelessAdbLoopback { res ->
-                                st.refreshBackendsProbe()
-                                st.showToast(
-                                    if (res.connected) (if (zh) "无线调试已连通 (${res.deviceBanner})" else "ADB connected")
-                                    else (if (zh) "已刷新后端状态" else "Backends refreshed")
-                                )
+                            if (lx.rootfsInstalled) {
+                                st.navigate(Route.Backends)
+                            } else if (!isBusy) {
+                                st.installLinuxContainer()
                             }
+                        }
+                    }
+                    if (isBusy) {
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { progFrac.coerceIn(0.02f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(99.dp)),
+                            color = skin.accent,
+                            trackColor = skin.card2
+                        )
+                        if (progMsg.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Txt(
+                                value = progMsg,
+                                style = T.micro,
+                                color = skin.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     Spacer(Modifier.height(10.dp))

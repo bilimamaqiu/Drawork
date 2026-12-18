@@ -515,7 +515,17 @@ internal fun ThreadWelcomeCard(st: AppState, sessionId: String, zh: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        BackendBrandLogo(id = st.activeBackendForSession(sessionId), size = 50.dp)
+        val activeBackend = st.activeBackendForSession(sessionId)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            BackendBrandLogo(id = com.dra.app.harness.OfficialBackendId.DRAWORK, size = 54.dp)
+            if (activeBackend != com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                Txt(value = "×", style = T.h3, color = skin.faint)
+                BackendBrandLogo(id = activeBackend, size = 44.dp)
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Txt(value = "Drawork", style = T.h2, color = skin.ink)
             Pill(
@@ -523,6 +533,15 @@ internal fun ThreadWelcomeCard(st: AppState, sessionId: String, zh: Boolean) {
                 bg = skin.card2,
                 fg = skin.sub
             )
+            if (activeBackend != com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                val activeModel = st.activeBackendModelForSession(sessionId)
+                    .ifBlank { st.backendStates[activeBackend]?.selectedModelId.orEmpty() }
+                Pill(
+                    text = if (activeModel.isNotBlank()) "${activeBackend.wireId} · $activeModel" else activeBackend.titleEn,
+                    bg = skin.accentSoft,
+                    fg = skin.accent
+                )
+            }
         }
         Txt(
             value = if (zh) "手机本地执行引擎 · 多后端可用" else "On-Device Agent · Multi-Backend Ready",

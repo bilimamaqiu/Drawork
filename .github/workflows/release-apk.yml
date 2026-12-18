@@ -24,7 +24,7 @@ jobs:
   build-and-release:
     name: Build & Publish Signed Drawork Release
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -80,6 +80,11 @@ jobs:
           echo "pass_file=$PASS_PATH" >> "$GITHUB_OUTPUT"
           echo "alias=${KEYSTORE_ALIAS:-drawork}" >> "$GITHUB_OUTPUT"
 
+      - name: Set up Node.js for Full DSH staging
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Stage official ARM64 backend binaries for Full Edition
         run: bash scripts/stage-full-backends.sh
 
@@ -95,7 +100,7 @@ jobs:
 
       - name: Remove temporary keystore files
         if: always()
-        run: rm -f "$RUNNER_TEMP/drawork-release.jks" "$RUNNER_TEMP/drawork-release.pass" app/app/src/full/jniLibs/arm64-v8a/*.so
+        run: rm -rf "$RUNNER_TEMP/drawork-release.jks" "$RUNNER_TEMP/drawork-release.pass" app/app/src/full/jniLibs/arm64-v8a/*.so app/app/src/full/assets/linux/*
 
       - name: Verify signatures, package split APKs, SHA256SUMS & update.json
         id: dist

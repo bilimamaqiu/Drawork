@@ -2,21 +2,24 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
 
-## [0.3.1] - 2026-12-16
+## [0.3.2] - 2026-12-18
 
 ### Added & Improved
-- **Dual Edition Packages (`Lite` vs `Full All-in-One`)**:
-  - **`Drawork-0.3.1-lite-arm64-stable.apk` (`Lite`)**: Lightweight (~68 MB) APK with built-in CPython 3.13, Node.js 26, JGit, Sherpa-ONNX, **DeepSeek DSH (`assets/node/dsh_minimal.zip`)**, and Dual-Engine Phone-use; installs `Codex`, `Antigravity (agy)`, and `Claude Code` on demand cleanly.
-  - **`Drawork-0.3.1-full-arm64-stable.apk` (`Full All-in-One`)**: Dedicated `arm64-v8a` all-inclusive build staging official unmodified `OpenAI Codex CLI`, `Google Antigravity CLI (android_arm64)`, and `Claude Code CLI (linux-arm64-musl)` directly inside `jniLibs` + `assets/node/dsh_minimal.zip` for immediate offline availability.
-  - **`Lite x86_64` & `Lite Universal`**: Maintained for PC Android Emulators / WSA and legacy fallback.
-- **Profile (`Me`) Redesign, Official Brand Logo Matrix & Minimal Opening Home (`ProfileAndAboutScreens.kt`, `BackendBrandLogos.kt`, `BackendsScreen.kt`, `ThreadUsageAndDialogs.kt`)**:
-  - Exposed **Models & API Keys** (quick one-tap DeepSeek/OpenAI/Claude/Gemini/Ollama key dialog + live active model switcher) directly on the top card of `Me` without Settings detours.
-  - Exposed zero-prose **5-Brand Vector Logo Matrix** (`Drawork`, `Codex`, `DSH`, `agy`, `Claude`) with tap-to-open `BackendActionSheet` (OAuth Web / Device-Code / API Key / PC Companion Bridge / Model Selection).
-  - Replaced bloated opening Home onboarding/demo cards with an airy minimal logo + tagline + 3 compact quick-start pills.
-- **Full `Antigravity (agy 1.5.32)` + `Claude Code CLI` + Bundled `DSH` (`OfficialBackendEngine.kt`)**:
-  - Added native Android Bionic ARM64 `agy` (`agy login --no-browser`, `agy models`, `agy usage`, `--output-format stream-json`), `claude-code-linux-arm64-musl`, auto-extracted `dsh_minimal.zip`, `nativeLibraryDir` runner + Desktop Official Software Bridge.
-- **Built-in Wireless ADB & Dual-Engine Phone-use (`WirelessAdbEngine.kt`, `IntentActionHub`, `PhoneUseScreen.kt`)**:
-  - Added pure-Kotlin ADB loopback + `NsdManager` Wireless Debugging discovery, removed the 0/5 lock, and shipped **42 zero-permission Android Intent / DeepLink shortcuts** + Stealth WebView operating independently of Accessibility/Shizuku.
+- **Headless Isolated Multi-Backend Engine (Zero Terminal UI!) (`LinuxContainerEngine.kt`, `OfficialBackendEngine.kt`, `AppStateBackendsExtensions.kt`, `BackendsScreen.kt`)**:
+  - **Built-in Rootless Debian 12 (ARM64 PRoot) + `musl` + `libatomic` + Node.js `v26.15.0`**: Runs official unmodified **OpenAI Codex (`0.178.0`)**, **DeepSeek DSH (`@deepseek-ai/dsh@0.3.0-rc.3`)**, **Google Antigravity (`agy 1.5.32 linux_arm64`)**, and **Claude Code (`2.1.351`)** natively inside Android App UID without root, Shizuku, or external Termux.
+  - **Strict Per-Backend Directory & Process Isolation**: Each backend runs inside its own dedicated `/var/drawork/backends/{codex,dsh,agy,claude}/home` (`CODEX_HOME`, `DSH_HOME`, `AGY_HOME`, `CLAUDE_CONFIG_DIR`, dedicated `TMPDIR`, independent background slot & port `17391` for DSH) with automatic 10-minute idle sleep.
+  - **Zero Terminal Screen + Live Inline Visual Auth Card (`InlineBackendAuthCard`) + Smart Browser Routing**: Completely hid raw Linux terminals from the main UI (read-only isolated logs available under **Diagnostics**). Sending a message on an unsigned official backend directly renders a live 3-step visual progress card inside chat, posts the real official OAuth / local DSH login URL (never nagging for BYOK API Keys!), auto-opens Drawork's Floating Mini-Browser (`DSH`, complete with same-origin ES2024 compatibility layer for Android 8–13 WebViews) or System Browser (`Codex` / `agy` / `Claude`), and auto-syncs your account's models on completion.
+- **100% Native Drawork Chat Styling with Authentic Official Brand Logos (`BackendBrandLogos.kt`, `ComposerBar.kt`, `Thread.kt`, `ThreadMessageCards.kt`)**:
+  - Restored Drawork's authentic feather-`D` logo and bundled genuine brand icons for **OpenAI Codex**, **DeepSeek DSH**, **Google Antigravity (`agy`)**, and **Anthropic Claude**.
+  - Switching backends inside any chat session updates frame-1 synchronously (zero freeze/refresh!) and reflects the active backend's official icon + account model across the Composer engine capsule, top session badge, welcome card, and assistant reply headers while keeping per-session backend isolation.
+- **Dual Edition Packages (`Lite` vs `Full All-in-One`) + Dual China/Global Mirrors (`stage-full-backends.sh`)**:
+  - **`Lite` (`arm64-v8a` / `x86_64` / `universal`)**: Lightweight install with on-demand progress-bar installation, auto-advancing setup, and 1-tap **Auto / China (`TUNA` + `npmmirror` + `Aliyun`) / Global (`LXC` + `deb.debian.org` + `npmjs`)** mirror switching.
+  - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official `@deepseek-ai/dsh` (`linux-arm64-gnu`) + `Codex` + `agy` + `Claude Code`** completely offline inside the APK and auto-initializes on first launch with zero manual steps.
+
+### Fixed & Verified
+- Fixed UI freeze / stale state when switching backends or bottom tabs (`sessionBackendOverrides` `SnapshotStateMap` + off-UI-thread persistence + `Route.Home` stable `contentKey`).
+- Fixed Android `aapt2` `.gz` asset stripping by using `.tgz`, fixed POSIX PAX long-path tar unpacking for `node_modules/@deepseek-ai/dsh`, fixed `libatomic.so.1` dependency for Node 26, and fixed ES2024 (`Promise.withResolvers` / `AbortSignal.any`) compatibility on Android 13 WebViews.
+- Verified **`89 / 89`** unit tests across 11 suites, **`138 / 138`** binary provenance checks (`BINARY_PROVENANCE.md`), and end-to-end live execution on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`) — all 6 components (`Debian 12.15`, `Node v26.15.0`, `DSH 0.3.0-rc.3`, `Codex 0.178.0`, `agy 1.5.32`, `Claude 2.1.351`) verified offline with all 4 backends' live `InlineBackendAuthCard` OAuth flows (`DSH` official Web UI rendered in Mini-Browser, `Codex` `auth.openai.com` PKCE, `agy` `accounts.google.com` PKCE, `Claude` `claude.ai` OAuth), read-only isolated diagnostics logs, and zero crashes.
 
 ---
 

@@ -92,6 +92,16 @@ data class BackendTurnResult(
     val elapsedMs: Long = 0L
 )
 
+data class HeadlessAuthSession(
+    val backendId: OfficialBackendId,
+    val authUrl: String = "",
+    val deviceCode: String = "",
+    val preferMiniBrowser: Boolean = false,
+    val acceptsPasteCode: Boolean = false,
+    val statusText: String = "",
+    val alreadySignedIn: Boolean = false
+)
+
 /**
  * Multi-Backend Official Agent Engine for Drawork:
  * - Zero ban risk: executes unmodified official clients & official auth endpoints.
@@ -105,7 +115,8 @@ class OfficialBackendEngine internal constructor(
     private val runtimes: EngineRuntimes?,
     private val virtualDisplay: PhoneUseVirtualDisplayEngine?,
     private val gateway: LlmGateway,
-    private val wirelessAdb: WirelessAdbEngine? = null
+    private val wirelessAdb: WirelessAdbEngine? = null,
+    private val linux: LinuxContainerEngine? = null
 ) {
     constructor(
         ctx: Context,
@@ -113,7 +124,8 @@ class OfficialBackendEngine internal constructor(
         runtimes: EngineRuntimes,
         virtualDisplay: PhoneUseVirtualDisplayEngine,
         gateway: LlmGateway,
-        wirelessAdb: WirelessAdbEngine? = null
+        wirelessAdb: WirelessAdbEngine? = null,
+        linux: LinuxContainerEngine? = null
     ) : this(
         ctx = ctx,
         stateFile = File(ctx.filesDir, "backends_state.json"),
@@ -121,7 +133,8 @@ class OfficialBackendEngine internal constructor(
         runtimes = runtimes,
         virtualDisplay = virtualDisplay,
         gateway = gateway,
-        wirelessAdb = wirelessAdb
+        wirelessAdb = wirelessAdb,
+        linux = linux
     )
 
     private val lock = Any()
@@ -626,9 +639,215 @@ class OfficialBackendEngine internal constructor(
     }
 
     private fun isAnyShellRunnerReady(): Boolean {
+        if (linux?.isRootfsReady() == true) return true
         val shi = virtualDisplay?.isShizukuBinderAlive() == true && virtualDisplay.hasShizukuPermission()
         if (shi) return true
         return wirelessAdb?.isConnected() == true
+    }
+
+    fun linuxLaunchLoginCommand(id: OfficialBackendId): String = when (id) {
+        OfficialBackendId.CODEX -> "codex login"
+        OfficialBackendId.DSH -> "dsh web --host 127.0.0.1 --port ${LinuxContainerEngine.DSH_LOCAL_PORT} --no-open"
+        OfficialBackendId.ANTIGRAVITY -> "agy login --no-browser"
+        OfficialBackendId.CLAUDE_CODE -> "claude auth login"
+        OfficialBackendId.DRAWORK -> "bash"
+    }
+
+    /**
+     * Launch the official Linux CLI login silently inside its own isolated PRoot slot
+     * (`/var/drawork/backends/<wireId>/home`), capture the live OAuth / local web URL
+     * without ever showing a raw terminal, and keep the background listener alive.
+     */
+    fun startHeadlessAuth(id: OfficialBackendId): Result<HeadlessAuthSession> {
+        val lx = linux ?: return Result.failure(IllegalStateException("Linux runtime unavailable"))
+        if (!lx.isRootfsReady()) return Result.failure(IllegalStateException("请先启用内置 Debian Linux 容器"))
+        lx.linkPackagedFullBackendsIntoLinux()
+        if (id == OfficialBackendId.DSH) lx.ensureDshWebEs2024Compat()
+
+        val cmd = linuxLaunchLoginCommand(id)
+        val preferMini = (id == OfficialBackendId.DSH)
+        val acceptsCode = (id == OfficialBackendId.ANTIGRAVITY || id == OfficialBackendId.CLAUDE_CODE)
+        val port = when (id) {
+            OfficialBackendId.DSH -> LinuxContainerEngine.DSH_LOCAL_PORT
+            OfficialBackendId.CODEX -> 1455
+            else -> 0
+        }
+        val kind = if (id == OfficialBackendId.DSH) "daemon" else "auth"
+
+        val outBuf = StringBuilder()
+        val foundLatch = java.util.concurrent.CountDownLatch(1)
+        val urlBox = AtomicStringBox()
+        val codeBox = AtomicStringBox()
+        val alreadyBox = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        val extraEnv = when (id) {
+            OfficialBackendId.CODEX -> codexEnv()
+            OfficialBackendId.ANTIGRAVITY -> agyEnv()
+            OfficialBackendId.CLAUDE_CODE -> claudeEnv()
+            else -> emptyMap()
+        }.filterKeys { it != "HOME" && it != "CODEX_HOME" && it != "TERM" && it != "PATH" }
+
+        val started = lx.startIsolatedBackgroundProcess(
+            id = id,
+            kind = kind,
+            bashScript = cmd,
+            port = port,
+            extraEnv = extraEnv,
+            onLine = { line ->
+                synchronized(outBuf) { outBuf.append(line).append('\n') }
+                val clean = stripAnsi(line)
+                if (clean.contains("Already logged in", true) || clean.contains("already signed in", true)) {
+                    alreadyBox.set(true)
+                    foundLatch.countDown()
+                }
+                val pickedUrl = LinuxContainerEngine.pickBackendAuthUrl(id, clean)
+                if (pickedUrl.isNotBlank() && urlBox.value.isBlank()) {
+                    urlBox.value = pickedUrl
+                }
+                val devCode = LinuxContainerEngine.extractDeviceCode(clean)
+                if (devCode.isNotBlank() && codeBox.value.isBlank()) {
+                    codeBox.value = devCode
+                }
+                val readyNow = urlBox.value.isNotBlank()
+                if (readyNow) foundLatch.countDown()
+            },
+            onExit = { _ -> foundLatch.countDown() }
+        )
+        if (started.isFailure) return Result.failure(started.exceptionOrNull()!!)
+
+        val waitSec = if (id == OfficialBackendId.DSH) 55L else 20L
+        val deadline = System.currentTimeMillis() + waitSec * 1000L
+        while (System.currentTimeMillis() < deadline) {
+            if (foundLatch.await(450, java.util.concurrent.TimeUnit.MILLISECONDS)) break
+            val slot = lx.getBackgroundSlot(id)
+            if (slot == null) break
+        }
+        if (id == OfficialBackendId.DSH && urlBox.value.isBlank()) {
+            val probe = PhoneHttp.call(
+                "http://127.0.0.1:${LinuxContainerEngine.DSH_LOCAL_PORT}/",
+                maxBytes = 4096L,
+                connectTimeoutMs = 800,
+                readTimeoutMs = 1000
+            )
+            if (probe.code in 200..499 && probe.code != 0) {
+                urlBox.value = "http://127.0.0.1:${LinuxContainerEngine.DSH_LOCAL_PORT}"
+            }
+        }
+
+        if (alreadyBox.get()) {
+            refreshBackendById(id)
+            return Result.success(
+                HeadlessAuthSession(
+                    backendId = id,
+                    alreadySignedIn = true,
+                    statusText = "Already signed in"
+                )
+            )
+        }
+
+        val rawAll = synchronized(outBuf) { outBuf.toString() }
+        if (id == OfficialBackendId.CODEX && (urlBox.value.isBlank() || codeBox.value.isBlank())) {
+            parseCodexDeviceAuth(rawAll)?.let { (u, c) ->
+                if (urlBox.value.isBlank()) urlBox.value = u
+                if (codeBox.value.isBlank()) codeBox.value = c
+            }
+        }
+        if (id == OfficialBackendId.ANTIGRAVITY && urlBox.value.isBlank()) {
+            val u = parseAntigravityAuthUrl(rawAll)
+            if (u.isNotBlank()) urlBox.value = u
+        }
+        if (urlBox.value.isBlank()) {
+            val strictPicked = LinuxContainerEngine.pickBackendAuthUrl(id, rawAll)
+            if (strictPicked.isNotBlank()) urlBox.value = strictPicked
+        }
+        if (urlBox.value.isBlank()) {
+            LinuxContainerEngine.extractOAuthUrls(rawAll).firstOrNull()?.let { urlBox.value = it }
+        }
+        if (urlBox.value.isBlank()) {
+            return Result.failure(
+                IllegalStateException("未能捕获 ${id.titleEn} 登录链接：${stripAnsi(rawAll).takeLast(240).ifBlank { "进程未输出登录地址" }}")
+            )
+        }
+
+        synchronized(lock) {
+            states[id] = stateOf(id).copy(
+                installed = true,
+                deviceAuthUrl = urlBox.value,
+                deviceAuthCode = codeBox.value,
+                lastError = ""
+            )
+            saveStateLocked()
+        }
+
+        return Result.success(
+            HeadlessAuthSession(
+                backendId = id,
+                authUrl = urlBox.value,
+                deviceCode = codeBox.value,
+                preferMiniBrowser = preferMini,
+                acceptsPasteCode = acceptsCode,
+                statusText = when (id) {
+                    OfficialBackendId.DSH -> "官方 DeepSeek DSH 本地服务已启动，请在小窗或浏览器中登录账号"
+                    OfficialBackendId.CODEX -> "已在本地 1455 端口启动 OpenAI 授权回调，请在浏览器登录 ChatGPT 账号"
+                    OfficialBackendId.ANTIGRAVITY -> "请在系统浏览器完成 Google 授权，并将授权码/回调链接粘贴回下方"
+                    OfficialBackendId.CLAUDE_CODE -> "请在浏览器完成 Anthropic 授权登录，完成后自动同步模型"
+                    else -> ""
+                }
+            )
+        )
+    }
+
+    fun submitHeadlessAuthCode(id: OfficialBackendId, codeOrUrl: String): Result<BackendClientState> {
+        val clean = codeOrUrl.trim()
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("授权码不能为空"))
+        val lx = linux ?: return Result.failure(IllegalStateException("Linux container unavailable"))
+        val slot = lx.getBackgroundSlot(id)
+        if (slot != null && slot.sendLine(clean)) {
+            val waitUntil = System.currentTimeMillis() + 14_000L
+            while (System.currentTimeMillis() < waitUntil) {
+                Thread.sleep(600L)
+                if (!slot.isAlive) break
+            }
+            val st = refreshBackendById(id)
+            return if (st.signedIn) Result.success(st)
+            else Result.failure(IllegalStateException("已提交授权码但尚未检测到登录态，请检查网络代理或重试。"))
+        }
+        return if (id == OfficialBackendId.ANTIGRAVITY) {
+            completeAntigravityWebCode(clean)
+        } else {
+            Result.failure(IllegalStateException("${id.titleEn} 后台登录会话已结束，请重新点击登录。"))
+        }
+    }
+
+    fun cancelHeadlessAuth(id: OfficialBackendId) {
+        linux?.stopBackgroundSlot(id)
+        synchronized(lock) {
+            states[id] = stateOf(id).copy(deviceAuthUrl = "", deviceAuthCode = "")
+            saveStateLocked()
+        }
+    }
+
+    fun refreshBackendById(id: OfficialBackendId): BackendClientState = when (id) {
+        OfficialBackendId.CODEX -> refreshCodexAccountAndModels()
+        OfficialBackendId.DSH -> refreshDshAccountAndModels()
+        OfficialBackendId.ANTIGRAVITY -> refreshAntigravityAccountAndModels()
+        OfficialBackendId.CLAUDE_CODE -> refreshClaudeAccountAndModels()
+        OfficialBackendId.DRAWORK -> stateOf(id)
+    }
+
+    private fun detectLinuxGuestBin(id: OfficialBackendId): String {
+        val lx = linux ?: return ""
+        if (!lx.isRootfsReady()) return ""
+        lx.linkPackagedFullBackendsIntoLinux()
+        val guestName = when (id) {
+            OfficialBackendId.CODEX -> "codex"
+            OfficialBackendId.DSH -> "dsh"
+            OfficialBackendId.ANTIGRAVITY -> "agy"
+            OfficialBackendId.CLAUDE_CODE -> "claude"
+            OfficialBackendId.DRAWORK -> return ""
+        }
+        val f = File(lx.rootfsDir, "usr/local/bin/$guestName")
+        return if (f.exists()) "linux:/usr/local/bin/$guestName" else ""
     }
 
     private fun detectNativeLibFile(libFileName: String): File? {
@@ -643,6 +862,7 @@ class OfficialBackendEngine internal constructor(
         nativeLibName: String,
         checkShell: Boolean = isAnyShellRunnerReady()
     ): String {
+        detectLinuxGuestBin(id).takeIf { it.isNotBlank() }?.let { return it }
         detectNativeLibFile(nativeLibName)?.let { return it.absolutePath }
         val candidates = ArrayList<String>()
         candidates += "${PhoneUseUserService.BACKEND_ROOT_DIR}/$relBin"
@@ -659,7 +879,7 @@ class OfficialBackendEngine internal constructor(
         }
         if (checkShell) {
             for (p in candidates) {
-                val (rc, out) = runCommandAcrossRunners(listOf(p, "--version"), timeoutSec = 10)
+                val (rc, out) = runCommandAcrossRunners(listOf(p, "--version"), timeoutSec = 10, backendId = id)
                 if (rc == 0 && out.isNotBlank()) return p
             }
         }
@@ -675,11 +895,60 @@ class OfficialBackendEngine internal constructor(
         env: Map<String, String> = emptyMap(),
         stdinText: String = "",
         timeoutSec: Int = 60,
+        backendId: OfficialBackendId? = null,
         onLine: ((String) -> Unit)? = null
     ): Pair<Int, String> {
         val exe = cmd.firstOrNull().orEmpty()
         val nativeDir = ctx?.applicationInfo?.nativeLibraryDir.orEmpty()
         val isPackagedLib = nativeDir.isNotBlank() && exe.startsWith(nativeDir) && File(exe).isFile
+
+        // 0. Built-in Debian ARM64 PRoot Linux container (isolated per-backend HOME/tmp/config!)
+        val lx = linux
+        if (lx != null && lx.isRootfsReady() && (exe.startsWith("linux:") || isPackagedLib)) {
+            val guestExe = when {
+                exe.startsWith("linux:") -> exe.removePrefix("linux:")
+                isPackagedLib -> "/dra_libs/${File(exe).name}"
+                else -> exe
+            }
+            val guestCmd = listOf(guestExe) + cmd.drop(1)
+            val script = guestCmd.joinToString(" ") { shellSq(it) }
+            val guestCwd = "/workspace"
+            val guestEnv = LinkedHashMap<String, String>()
+            env.forEach { (k, v) ->
+                if (k != "HOME" && k != "CODEX_HOME" && k != "TERM" && k != "PATH" && k != "LD_LIBRARY_PATH") {
+                    guestEnv[k] = v
+                }
+            }
+            val resolvedId = backendId ?: when {
+                guestExe.contains("codex", true) -> OfficialBackendId.CODEX
+                guestExe.contains("dsh", true) -> OfficialBackendId.DSH
+                guestExe.contains("agy", true) -> OfficialBackendId.ANTIGRAVITY
+                guestExe.contains("claude", true) -> OfficialBackendId.CLAUDE_CODE
+                else -> null
+            }
+            return if (resolvedId != null) {
+                val isStatusPoll = script.contains("login status") || script.contains("auth status")
+                lx.execForBackend(
+                    id = resolvedId,
+                    bashScript = script,
+                    guestWorkDir = guestCwd,
+                    extraEnv = guestEnv,
+                    stdinText = stdinText,
+                    timeoutSec = timeoutSec,
+                    quiet = isStatusPoll,
+                    onLine = onLine
+                )
+            } else {
+                lx.execInLinux(
+                    bashScript = script,
+                    guestWorkDir = guestCwd,
+                    extraEnv = guestEnv,
+                    stdinText = stdinText,
+                    timeoutSec = timeoutSec,
+                    onLine = onLine
+                )
+            }
+        }
 
         // 1. Direct in-app execution when packaged inside nativeLibraryDir (Full edition apk_data_file)
         if (isPackagedLib) {
@@ -1006,11 +1275,20 @@ class OfficialBackendEngine internal constructor(
                 authMode = if (clean.contains("ChatGPT", true)) "account" else if (authMode == "api_key") "api_key" else "account"
                 acctLabel = clean.lines().lastOrNull { !it.startsWith("WARNING:") && it.isNotBlank() }?.take(64) ?: "ChatGPT Account"
             }
-            val cacheFile = File(codexHomeDirPath(), "models_cache.json")
-            val cacheJson = if (cacheFile.isFile) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            val isoCodexCache = linux?.let { File(it.hostBackendHome(OfficialBackendId.CODEX), ".codex/models_cache.json") }
+            val cacheFile = listOfNotNull(isoCodexCache, File(codexHomeDirPath(), "models_cache.json"))
+                .firstOrNull { it.isFile }
+            val cacheJson = if (cacheFile != null) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
             else virtualDisplay?.readBackendFile("$CODEX_HOME_REL/models_cache.json").orEmpty()
             if (cacheJson.isNotBlank()) {
                 models += parseCodexModelsCache(cacheJson)
+            }
+            if (signedIn && models.isEmpty()) {
+                models += listOf(
+                    BackendModelInfo("gpt-5.4", "GPT-5.4 (Codex)", 400_000, true, "official_catalog"),
+                    BackendModelInfo("gpt-5.3-codex", "GPT-5.3 Codex", 256_000, true, "official_catalog"),
+                    BackendModelInfo("o4-mini", "o4-mini", 200_000, true, "official_catalog")
+                )
             }
         }
 
@@ -1181,17 +1459,61 @@ class OfficialBackendEngine internal constructor(
         return Result.success(st)
     }
 
+    private fun extractDshAccountTokenFromIsolatedHome(): String {
+        val lx = linux ?: return ""
+        if (!lx.isRootfsReady()) return ""
+        val candidates = listOf(
+            File(lx.hostBackendHome(OfficialBackendId.DSH), ".dsh/.credentials.yaml"),
+            File(lx.rootfsDir, "root/.dsh/.credentials.yaml")
+        )
+        for (f in candidates) {
+            if (!f.isFile) continue
+            val text = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
+            if (text.isBlank()) continue
+            val tok = Regex("""(?i)(?:token|auth_token|account_token)\s*:\s*['"]?([A-Za-z0-9._~+/=-]{16,})['"]?""")
+                .find(text)?.groupValues?.getOrNull(1).orEmpty()
+            if (tok.isNotBlank()) return tok
+        }
+        return ""
+    }
+
     fun refreshDshAccountAndModels(): BackendClientState {
         val cur = stateOf(OfficialBackendId.DSH)
         val pkgDir = detectDshPackageDir()
+        val linuxDshBin = detectLinuxGuestBin(OfficialBackendId.DSH)
+        val dshAccountToken = extractDshAccountTokenFromIsolatedHome()
+        val linuxDshSignedIn = dshAccountToken.isNotBlank()
+        if (dshAccountToken.isNotBlank()) {
+            val (acctModels, acctQuota, _) = fetchDeepSeekModelsAndBalance(dshAccountToken, useAccountHeader = true)
+            if (acctModels.isNotEmpty()) {
+                return synchronized(lock) {
+                    val updated = cur.copy(
+                        installed = pkgDir != null || linuxDshBin.isNotBlank() || cur.installed,
+                        version = DSH_NPM_VER,
+                        binOrPkgPath = linuxDshBin.ifBlank { pkgDir?.absolutePath ?: cur.binOrPkgPath },
+                        authMode = "account",
+                        signedIn = true,
+                        accountLabel = "DeepSeek Account (DSH)",
+                        quotaSummary = acctQuota,
+                        models = acctModels,
+                        selectedModelId = cur.selectedModelId.takeIf { id -> acctModels.any { it.id == id } } ?: acctModels.first().id,
+                        lastSyncedAt = System.currentTimeMillis(),
+                        lastError = ""
+                    )
+                    states[OfficialBackendId.DSH] = updated
+                    saveStateLocked()
+                    updated
+                }
+            }
+        }
         val key = getSecret("deepseek_api_key")
         if (key.isNotBlank()) {
             val (models, quota, err) = fetchDeepSeekModelsAndBalance(key, useAccountHeader = false)
             if (models.isNotEmpty()) {
                 return synchronized(lock) {
                     val updated = cur.copy(
-                        installed = pkgDir != null || cur.installed,
-                        binOrPkgPath = pkgDir?.absolutePath ?: cur.binOrPkgPath,
+                        installed = pkgDir != null || linuxDshBin.isNotBlank() || cur.installed,
+                        binOrPkgPath = linuxDshBin.ifBlank { pkgDir?.absolutePath ?: cur.binOrPkgPath },
                         authMode = "api_key",
                         signedIn = true,
                         accountLabel = "DeepSeek API (${maskKey(key)})",
@@ -1207,11 +1529,22 @@ class OfficialBackendEngine internal constructor(
                 }
             }
         }
+        val dshDefaultModels = listOf(
+            BackendModelInfo("deepseek-chat", "DeepSeek V3 (DSH)", 128_000, false, "official_catalog"),
+            BackendModelInfo("deepseek-reasoner", "DeepSeek R1 (DSH)", 128_000, true, "official_catalog")
+        )
         return synchronized(lock) {
+            val effectiveSignedIn = linuxDshSignedIn || cur.authMode == "desktop_host" || cur.signedIn
+            val mergedModels = cur.models.ifEmpty { if (effectiveSignedIn) dshDefaultModels else emptyList() }
             val updated = cur.copy(
-                installed = pkgDir != null || cur.authMode == "desktop_host",
-                version = if (pkgDir != null) DSH_NPM_VER else cur.version,
-                binOrPkgPath = pkgDir?.absolutePath ?: cur.binOrPkgPath,
+                installed = pkgDir != null || linuxDshBin.isNotBlank() || cur.authMode == "desktop_host",
+                version = if (pkgDir != null || linuxDshBin.isNotBlank()) DSH_NPM_VER else cur.version,
+                binOrPkgPath = linuxDshBin.ifBlank { pkgDir?.absolutePath ?: cur.binOrPkgPath },
+                authMode = if (linuxDshSignedIn && cur.authMode == "none") "account" else cur.authMode,
+                signedIn = effectiveSignedIn,
+                accountLabel = if (linuxDshSignedIn && cur.accountLabel.isBlank()) "DeepSeek Account (Linux DSH)" else cur.accountLabel,
+                models = mergedModels,
+                selectedModelId = cur.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } } ?: mergedModels.firstOrNull()?.id.orEmpty(),
                 lastSyncedAt = System.currentTimeMillis()
             )
             states[OfficialBackendId.DSH] = updated
@@ -1623,18 +1956,61 @@ class OfficialBackendEngine internal constructor(
     fun refreshClaudeAccountAndModels(): BackendClientState {
         val bin = detectBackendBinPath(OfficialBackendId.CLAUDE_CODE, CLAUDE_BIN_REL, "libclaude_cli.so", true)
         val key = getSecret("anthropic_api_key")
-        val models = if (key.isNotBlank()) fetchAnthropicModelsLive(key).ifEmpty { defaultClaudeCatalog() } else emptyList()
+        var cliLoggedIn = false
+        var cliLabel = ""
+        if (bin.isNotBlank()) {
+            val (rc, stOut) = runCommandAcrossRunners(
+                cmd = listOf(bin, "auth", "status"),
+                env = claudeEnv(),
+                timeoutSec = 10,
+                backendId = OfficialBackendId.CLAUDE_CODE
+            )
+            val parsed = JsonCodec.parseOrNull(stripAnsi(stOut).trim()) as? Map<*, *>
+            if (rc == 0 && parsed != null && HarnessCore.mapBool(parsed, "loggedIn", false)) {
+                cliLoggedIn = true
+                val email = HarnessCore.mapStr(parsed, "email")
+                val method = HarnessCore.mapStr(parsed, "authMethod")
+                cliLabel = email.ifBlank { if (method.isNotBlank()) "Claude ($method)" else "Claude Account" }
+            }
+        }
+        val linuxOAuthSignedIn = cliLoggedIn || linux?.let { lx ->
+            lx.isRootfsReady() && listOf(
+                File(lx.hostBackendHome(OfficialBackendId.CLAUDE_CODE), ".claude"),
+                File(lx.rootfsDir, "root/.claude")
+            ).any { dir ->
+                File(dir, ".credentials.json").isFile ||
+                    File(dir.parentFile, ".claude.json").let {
+                        it.isFile && runCatching {
+                            val txt = it.readText()
+                            txt.contains("oauthAccount", true) || txt.contains("primaryApiKey", true)
+                        }.getOrDefault(false)
+                    }
+            }
+        } == true
+        val models = when {
+            key.isNotBlank() -> fetchAnthropicModelsLive(key).ifEmpty { defaultClaudeCatalog() }
+            linuxOAuthSignedIn -> defaultClaudeCatalog()
+            else -> emptyList()
+        }
         return synchronized(lock) {
             val cur = stateOf(OfficialBackendId.CLAUDE_CODE)
-            val signedIn = key.isNotBlank() || cur.authMode == "desktop_host"
+            val signedIn = key.isNotBlank() || linuxOAuthSignedIn || cur.authMode == "desktop_host"
             val merged = models.ifEmpty { cur.models }
             val updated = cur.copy(
                 installed = bin.isNotBlank() || cur.authMode == "desktop_host",
                 binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
                 packagedBuiltin = bin.contains("/lib/") || bin.endsWith(".so"),
-                authMode = if (key.isNotBlank()) "api_key" else cur.authMode,
+                authMode = when {
+                    linuxOAuthSignedIn -> "account"
+                    key.isNotBlank() -> "api_key"
+                    else -> cur.authMode
+                },
                 signedIn = signedIn,
-                accountLabel = if (key.isNotBlank()) "Anthropic Key (${maskKey(key)})" else cur.accountLabel,
+                accountLabel = when {
+                    linuxOAuthSignedIn -> cliLabel.ifBlank { "Claude Account" }
+                    key.isNotBlank() -> "Anthropic Key (${maskKey(key)})"
+                    else -> cur.accountLabel
+                },
                 models = merged,
                 selectedModelId = cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty(),
                 lastSyncedAt = System.currentTimeMillis()
@@ -1720,47 +2096,61 @@ class OfficialBackendEngine internal constructor(
         return Result.success(st)
     }
 
-    fun signOut(id: OfficialBackendId) = synchronized(lock) {
+    fun signOut(id: OfficialBackendId) {
+        val binPath = stateOf(id).binOrPkgPath
+        linux?.stopBackgroundSlot(id)
         when (id) {
             OfficialBackendId.CODEX -> {
                 setSecret("openai_api_key", "")
                 setSecret("bridge_token_${id.wireId}", "")
-                val bin = stateOf(id).binOrPkgPath
-                if (bin.isNotBlank() && isAnyShellRunnerReady()) {
-                    runCatching { runCommandAcrossRunners(listOf(bin, "logout"), env = codexEnv(), timeoutSec = 10) }
+                if (binPath.isNotBlank() && isAnyShellRunnerReady()) {
+                    runCatching { runCommandAcrossRunners(listOf(binPath, "logout"), env = codexEnv(), timeoutSec = 10, backendId = id) }
                 }
+                linux?.let { lx -> runCatching { File(lx.hostBackendHome(id), ".codex/auth.json").delete() } }
             }
             OfficialBackendId.DSH -> {
                 setSecret("deepseek_api_key", "")
                 setSecret("dsh_desktop_token", "")
+                linux?.let { lx ->
+                    runCatching { File(lx.hostBackendHome(id), ".dsh/.credentials.yaml").delete() }
+                    runCatching { File(lx.rootfsDir, "root/.dsh").deleteRecursively() }
+                }
             }
             OfficialBackendId.ANTIGRAVITY -> {
                 setSecret("gemini_api_key", "")
                 setSecret("bridge_token_${id.wireId}", "")
-                val bin = stateOf(id).binOrPkgPath
-                if (bin.isNotBlank()) {
-                    runCatching { runCommandAcrossRunners(listOf(bin, "logout"), env = agyEnv(), timeoutSec = 10) }
+                if (binPath.isNotBlank()) {
+                    runCatching { runCommandAcrossRunners(listOf(binPath, "logout"), env = agyEnv(), timeoutSec = 10, backendId = id) }
                 }
             }
             OfficialBackendId.CLAUDE_CODE -> {
                 setSecret("anthropic_api_key", "")
                 setSecret("bridge_token_${id.wireId}", "")
+                if (binPath.isNotBlank()) {
+                    runCatching { runCommandAcrossRunners(listOf(binPath, "auth", "logout"), env = claudeEnv(), timeoutSec = 10, backendId = id) }
+                }
+                linux?.let { lx ->
+                    runCatching { File(lx.hostBackendHome(id), ".claude/.credentials.json").delete() }
+                    runCatching { File(lx.rootfsDir, "root/.claude/.credentials.json").delete() }
+                }
             }
             else -> Unit
         }
-        states[id] = stateOf(id).copy(
-            authMode = "none",
-            signedIn = false,
-            accountLabel = "",
-            quotaSummary = "",
-            models = emptyList(),
-            selectedModelId = "",
-            desktopHostUrl = "",
-            deviceAuthCode = "",
-            deviceAuthUrl = "",
-            lastError = ""
-        )
-        saveStateLocked()
+        synchronized(lock) {
+            states[id] = stateOf(id).copy(
+                authMode = "none",
+                signedIn = false,
+                accountLabel = "",
+                quotaSummary = "",
+                models = emptyList(),
+                selectedModelId = "",
+                desktopHostUrl = "",
+                deviceAuthCode = "",
+                deviceAuthUrl = "",
+                lastError = ""
+            )
+            saveStateLocked()
+        }
     }
 
     // ── Turn Execution (Codex CLI & DSH) ──────────────────────────────────────
@@ -1871,7 +2261,7 @@ class OfficialBackendEngine internal constructor(
         if (!st.signedIn) return BackendTurnResult(false, "", error = "Sign in to Antigravity (agy) with Google or Gemini API Key first.")
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
-        val useAppOwned = bin.contains("/lib/") || bin.endsWith(".so")
+        val useAppOwned = bin.startsWith("linux:") || bin.contains("/lib/") || bin.endsWith(".so")
         val targetCwd = if (useAppOwned || wsDir.absolutePath.startsWith("/storage/")) wsDir
         else (ws.publicMirrorFile(".", ws.activeWorkspaceId()) ?: File("/storage/emulated/0/Download/Drawork/${ws.publicWorkspaceFolderName()}").apply { mkdirs() }).also { syncLocalDirLightweight(wsDir, it) }
 
@@ -1947,7 +2337,7 @@ class OfficialBackendEngine internal constructor(
         if (!st.signedIn) return BackendTurnResult(false, "", error = "Enter your Anthropic API Key or connect PC Bridge first.")
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
-        val useAppOwned = bin.contains("/lib/") || bin.endsWith(".so")
+        val useAppOwned = bin.startsWith("linux:") || bin.contains("/lib/") || bin.endsWith(".so")
         val targetCwd = if (useAppOwned || wsDir.absolutePath.startsWith("/storage/")) wsDir
         else (ws.publicMirrorFile(".", ws.activeWorkspaceId()) ?: File("/storage/emulated/0/Download/Drawork/${ws.publicWorkspaceFolderName()}").apply { mkdirs() }).also { syncLocalDirLightweight(wsDir, it) }
 
@@ -2025,7 +2415,7 @@ class OfficialBackendEngine internal constructor(
         }
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
-        val useAppOwned = bin.contains("/lib/") || bin.endsWith(".so")
+        val useAppOwned = bin.startsWith("linux:") || bin.contains("/lib/") || bin.endsWith(".so")
         val targetCwd = if (useAppOwned || wsDir.absolutePath.startsWith("/storage/")) wsDir else {
             val pubWsDir = ws.publicMirrorFile(".", ws.activeWorkspaceId())
                 ?: File("/storage/emulated/0/Download/Drawork/${ws.publicWorkspaceFolderName()}").apply { mkdirs() }
@@ -2184,12 +2574,14 @@ class OfficialBackendEngine internal constructor(
             return BackendTurnResult(true, reply, elapsedMs = elapsed)
         }
 
-        // Mode B: On-device official @deepseek-ai/dsh Node.js 26 SDK + DeepSeek API + Drawork workspace tool loop
+        // Mode B: On-device official @deepseek-ai/dsh Account Token OR API Key + Drawork workspace
+        val acctToken = extractDshAccountTokenFromIsolatedHome()
         val apiKey = getSecret("deepseek_api_key")
-        if (apiKey.isBlank()) {
-            return BackendTurnResult(false, "", error = "DeepSeek API Key missing. Sign in or enter key in Settings -> Agent Backends.")
+        val bearerOrToken = apiKey.ifBlank { acctToken }
+        if (bearerOrToken.isBlank()) {
+            return BackendTurnResult(false, "", error = "DeepSeek DSH 尚未登录，请点击「个人 → DSH」完成官方登录或填入 API Key。")
         }
-        onStep(ProcessStep("dsh_sdk_$turnId", "DeepSeek Harness ($effectiveModel)", "Running official DSH profile on Android", "backend:dsh", false, true, turnId = turnId))
+        onStep(ProcessStep("dsh_sdk_$turnId", "DeepSeek Harness ($effectiveModel)", "Running isolated official DSH backend", "backend:dsh", false, true, turnId = turnId))
 
         // Verify installed DSH SDK package inside embedded Node 26 V8 when available
         val dshDir = detectDshPackageDir()
@@ -2208,7 +2600,7 @@ class OfficialBackendEngine internal constructor(
         val ep = LlmEndpointConfig(
             url = "https://api.deepseek.com/v1/chat/completions",
             fallbackUrl = "",
-            apiKeyOrBearer = apiKey,
+            apiKeyOrBearer = bearerOrToken,
             modelId = effectiveModel,
             protocol = "openai-completions",
             effort = if (effectiveModel.contains("reasoner", true)) "high" else "",

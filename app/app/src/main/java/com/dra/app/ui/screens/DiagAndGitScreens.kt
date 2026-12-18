@@ -255,6 +255,113 @@ fun DiagScreen(st: AppState) {
                     }
                 }
 
+                // Read-only Isolated Multi-Backend Slot Status & Diagnostics Logs (no terminal UI exposed)
+                var selectedLogBackend by remember { mutableStateOf(com.dra.app.harness.OfficialBackendId.CODEX) }
+                var logRefreshTick by remember { mutableIntStateOf(0) }
+                var showLogsExpanded by remember { mutableStateOf(false) }
+                val slots = remember(logRefreshTick, st.linuxStatus, st.backendStates) {
+                    st.app.linux.snapshotAllSlotStates()
+                }
+                val activeLogLines = remember(selectedLogBackend, logRefreshTick, showLogsExpanded) {
+                    if (showLogsExpanded) st.app.linux.snapshotBackendLogs(selectedLogBackend) else emptyList()
+                }
+                WarmCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showLogsExpanded = !showLogsExpanded
+                                logRefreshTick++
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(
+                                value = if (zh) "隔离多后端状态 & 只读运行日志" else "Isolated Backends & Read-Only Logs",
+                                style = T.bodyBold,
+                                color = skin.ink
+                            )
+                            val activeCnt = slots.count { it.running }
+                            Txt(
+                                value = if (zh) "4 路独立目录隔离 · 当前后台运行 $activeCnt 个 · 仅排查查看"
+                                else "4 isolated slots · $activeCnt active in background · read-only",
+                                style = T.micro,
+                                color = skin.sub
+                            )
+                        }
+                        Pill(
+                            text = if (showLogsExpanded) (if (zh) "收起" else "Hide") else (if (zh) "查看日志" else "Logs"),
+                            bg = skin.card2,
+                            fg = skin.accent
+                        ) {
+                            showLogsExpanded = !showLogsExpanded
+                            logRefreshTick++
+                        }
+                    }
+                    if (showLogsExpanded) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            slots.forEach { sl ->
+                                val isSel = sl.backendId == selectedLogBackend
+                                Pill(
+                                    text = "${sl.backendId.wireId}${if (sl.running) " ●" else ""}",
+                                    bg = if (isSel) skin.accent else skin.card2,
+                                    fg = if (isSel) skin.on else if (sl.running) skin.ok else skin.sub
+                                ) {
+                                    selectedLogBackend = sl.backendId
+                                    logRefreshTick++
+                                }
+                            }
+                        }
+                        val curSlot = slots.firstOrNull { it.backendId == selectedLogBackend }
+                        if (curSlot != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Txt(
+                                value = "${curSlot.guestHome} · ${if (curSlot.running) "RUNNING (${curSlot.kind}${if (curSlot.port > 0) ":${curSlot.port}" else ""})" else "IDLE"}",
+                                style = T.mono,
+                                color = if (curSlot.running) skin.ok else skin.sub
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 64.dp, max = 180.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(skin.card2)
+                                    .border(0.7.dp, skin.hair, RoundedCornerShape(10.dp))
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(8.dp)
+                            ) {
+                                Txt(
+                                    value = if (activeLogLines.isEmpty()) {
+                                        if (zh) "暂无后台运行日志（该后端处于静默/未启动状态）" else "No background logs yet."
+                                    } else activeLogLines.joinToString("\n"),
+                                    style = T.mono,
+                                    color = skin.ink2
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlineBtn(if (zh) "刷新" else "Refresh", height = 30.dp) { logRefreshTick++ }
+                                OutlineBtn(if (zh) "复制日志" else "Copy", height = 30.dp) {
+                                    clip.setText(AnnotatedString(activeLogLines.joinToString("\n").ifBlank { "(empty)" }))
+                                    st.showToast(if (zh) "已复制 ${selectedLogBackend.wireId} 日志" else "Logs copied")
+                                }
+                                if (curSlot.running) {
+                                    OutlineBtn(if (zh) "停止该槽位" else "Stop Slot", height = 30.dp, fg = skin.bad) {
+                                        st.app.linux.stopBackgroundSlot(selectedLogBackend)
+                                        logRefreshTick++
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 val copiedToast = tr("diag_copied")
                 SolidBtn(tr("copy_diag"), Modifier.fillMaxWidth()) {
                     val devLine = d.device?.let { "Device=${it.manufacturer} ${it.model} SDK=${it.sdkInt} Cores=${it.cpuCores} RAM=${it.totalRamMb}MB\n" } ?: ""
