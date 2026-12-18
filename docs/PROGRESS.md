@@ -4,7 +4,7 @@
 
 - **Current Version**: `0.3.2` (`versionCode = 302`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`)
 - **Last Updated**: `2026-12-18`
-- **Maintained Release Window**: Latest **3** signed releases (`v0.3.2`, `v0.3.0`, `v0.2.7`)
+- **Maintained Release Window**: Signed GitHub Releases (`v0.3.2`, `v0.3.0`; stale `v0.3.1` removed)
 
 ---
 
@@ -84,8 +84,8 @@
 
 ## 3. Release Verification Checklist (Mandatory Before Tagging)
 
-- [x] `scripts/verify-binaries.ps1` / provenance check (`134 / 134` binaries).
-- [x] `:app:testDebugUnitTest --offline` (`86 / 86` green across all 11 suites including `OfficialBackendsAndFullAccessTest` and `PhoneUseV2Test` `30/30`), `:app:compileDebugAndroidTestKotlin`, and local `:app:assembleRelease` passed.
+- [x] `scripts/verify-binaries.ps1` / exact-set provenance check (`138 / 138` binaries).
+- [x] `:app:testLiteDebugUnitTest` (`98 / 98` green across all 12 suites including `AuditSecurityAndStabilityTest` and `OfficialBackendsAndFullAccessTest`), `:app:lintLiteDebug`, and `:app:jacocoUnitTestReport` passed.
 - [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `SECURITY.md`, and `PROGRESS.md`.
-- [x] Signed APKs (`arm64-v8a` `65.1 MB` `sha256:79be44c3...`, `x86_64` `67.8 MB` `sha256:9022fcc1...`, `universal` `153.5 MB` `sha256:30ca23cd...`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`Release APK #9`, `v0.3.0`, `Android CI #36` passed) and hardware-verified on `Xiaomi M2012K11AC` (`83d7db0d`: `versionCode=300`, cold start `301 ms`, `TOTAL PSS: 99,206 KB`, live `30 / 30` Phone-use v2 benchmarks in `5 ms`, native `codex-cli 0.178.0`).
-- [x] Latest **3** signed releases retained on both GitHub Releases and local `releases/` (`v0.3.0`, `v0.2.7`, `v0.2.6`; `v0.2.5` pruned).
+- [x] Signed APKs (`Drawork-0.3.2-lite-arm64-stable.apk` `68.7 MB` `sha256:a2a2e047...`, `Drawork-0.3.2-full-arm64-stable.apk` `679 MB` `sha256:6e3adce5...`, `Drawork-0.3.2-lite-x86_64-stable.apk` `71.3 MB` `sha256:833e2cba...`, `Drawork-0.3.2-lite-universal-stable.apk` `157 MB` `sha256:541968ab...`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`Release APK #13` `13m 24s`, `Android CI #42` `6m 45s` both green on `8f73d17`, fail-closed `apksigner` cert verified) and hardware-verified on `Xiaomi M2012K11AC` (`83d7db0d`: live DSH sign-in + `deepseek-flash` reply + zero crashes).
+- [x] Stale `v0.3.1` Release & tag deleted; GitHub Releases & local `releases/` aligned (`v0.3.2`, `v0.3.0`).

@@ -102,14 +102,14 @@
 > - **日常轻装首选 — `Lite 轻量版`**：内置完整 **Python 3.13 + Node 26 + JGit + Sherpa 离线语音 + 双擎 Phone-use + PRoot 引擎**；支持一键切换国内/海外源，按需带进度条安装 Debian 与官方后端。
 > - **一装全配真离线版 — `Full 全内置版`（`arm64-v8a`）**：安装包内直接离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 `@deepseek-ai/dsh` + `Codex` + `Antigravity (agy)` + `Claude Code`**，首次打开全自动离线解压初始化，免手动安装。
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（默认保留最近 3 个签名历史版本：`v0.3.2`、`v0.3.0`、`v0.2.7`；应用内 **个人 -> 检查更新** 自动识别当前已装的是 `Lite` 还是 `Full` 包并匹配更新）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（当前留存正式签名版本：`v0.3.2`、`v0.3.0`；应用内 **个人 -> 检查更新** 自动识别当前已装的是 `Lite` 还是 `Full` 包并匹配更新）：
 
-| 安装包 | 版本定位与内置后端 | 适用设备 | 一键直链 |
-| :--- | :--- | :--- | :--- |
-| **`Drawork-0.3.2-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 所有主流 64 位 Android 8.0–17 手机 | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-arm64-stable.apk) |
-| **`Drawork-0.3.2-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-full-arm64-stable.apk) |
-| **`Drawork-0.3.2-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-x86_64-stable.apk) |
-| **`Drawork-0.3.2-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定手机架构时通用回退 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-universal-stable.apk) |
+| 安装包 | 版本定位与内置后端 | 适用设备 | 签名体积 | 一键直链 |
+| :--- | :--- | :--- | :---: | :--- |
+| **`Drawork-0.3.2-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 所有主流 64 位 Android 8.0–17 手机 | **`68.7 MB`** | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-arm64-stable.apk) |
+| **`Drawork-0.3.2-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | **`679 MB`** | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-full-arm64-stable.apk) |
+| **`Drawork-0.3.2-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | **`71.3 MB`** | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-x86_64-stable.apk) |
+| **`Drawork-0.3.2-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定手机架构时通用回退 | **`157 MB`** | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-universal-stable.apk) |
 
 > [!NOTE]
 > 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 138 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。

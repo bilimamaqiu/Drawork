@@ -9,8 +9,7 @@
 | :--- | :--- | :--- |
 | **`v0.3.2`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.2) |
 | **`v0.3.0`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.0) |
-| **`v0.2.7`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.2.7) |
-| `< v0.2.7` | End-of-Life (Upgrade recommended) | Pruned per 3-release policy |
+| `< v0.3.0` | End-of-Life (Upgrade recommended) | Pruned from Releases |
 
 ## 2. Data Boundary & Threat Model
 

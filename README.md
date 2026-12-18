@@ -102,14 +102,14 @@
 > - **Recommended for most phones — `Lite`**: Lightweight APK with full **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + Dual Phone-use + PRoot runtime**; installs Debian 12 + official backends on demand with progress bar & China/Global mirror switcher.
 > - **All-in-One Offline — `Full` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official `@deepseek-ai/dsh` + `Codex` + `Antigravity (agy)` + `Claude Code`** completely offline inside the APK and auto-initializes on first boot with zero manual steps.
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest 3 releases: `v0.3.2`, `v0.3.0`, `v0.2.7`; also browsable inside **Me -> Check for Updates**):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining latest signed releases: `v0.3.2`, `v0.3.0`; also browsable inside **Me -> Check for Updates**):
 
-| Artifact | Edition & Built-in Stack | Target Devices | Direct Download |
-| :--- | :--- | :--- | :--- |
-| **`Drawork-0.3.2-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–17 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-arm64-stable.apk) |
-| **`Drawork-0.3.2-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-full-arm64-stable.apk) |
-| **`Drawork-0.3.2-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-x86_64-stable.apk) |
-| **`Drawork-0.3.2-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-universal-stable.apk) |
+| Artifact | Edition & Built-in Stack | Target Devices | Size | Direct Download |
+| :--- | :--- | :--- | :---: | :--- |
+| **`Drawork-0.3.2-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–17 phones (`arm64-v8a`) | **`68.7 MB`** | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-arm64-stable.apk) |
+| **`Drawork-0.3.2-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | Physical ARM64 phones wanting 100% offline zero-install | **`679 MB`** | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-full-arm64-stable.apk) |
+| **`Drawork-0.3.2-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | **`71.3 MB`** | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-x86_64-stable.apk) |
+| **`Drawork-0.3.2-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | **`157 MB`** | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/Drawork-0.3.2-lite-universal-stable.apk) |
 
 > [!NOTE]
 > Verify `SHA256SUMS` ([`v0.3.2 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.2/SHA256SUMS)) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`. All 138 bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
