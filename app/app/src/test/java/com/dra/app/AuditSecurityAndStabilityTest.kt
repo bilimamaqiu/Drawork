@@ -260,4 +260,42 @@ class AuditSecurityAndStabilityTest {
         assertFalse(isTransientAuthOrNoticeMessage(ChatMessage("a_2", "assistant", "5")))
         assertFalse(isTransientAuthOrNoticeMessage(ChatMessage("u_1", "user", "2+3=?")))
     }
+
+    @Test
+    fun dshBackendSecretsAreEncryptedAndStateFileNeverPersistsEphemeralTokens() {
+        // 1. SandboxPolicy & PhoneUseUserService block backend secret stores & credentials files
+        assertTrue(SandboxPolicy.isKeystoreTarget("/data/user/0/com.dra.app.open/shared_prefs/dra_backends_sec.xml"))
+        assertTrue(SandboxPolicy.isKeystoreTarget("/data/user/0/com.dra.app.open/files/backends_state.json"))
+        assertTrue(SandboxPolicy.isKeystoreTarget("/var/drawork/backends/dsh/home/.dsh/.credentials.yaml"))
+        assertFalse(PhoneUseUserService.isCommandSafe("cat /data/user/0/com.dra.app.open/shared_prefs/dra_backends_sec.xml"))
+        assertFalse(PhoneUseUserService.isCommandSafe("cat /data/user/0/com.dra.app.open/files/linux_env/backends/dsh/home/.dsh/.credentials.yaml"))
+
+        // 2. ByokVaultCrypto AES-256-GCM envelope used by OfficialBackendEngine.setSecret never exposes plaintext
+        val kg = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }
+        val aesKey = kg.generateKey()
+        val sampleDshKey = "sk-deepseek-live-secret-9988776655"
+        val enc = ByokVaultCrypto.encrypt(aesKey, sampleDshKey)
+        assertTrue(enc.startsWith("v1:"))
+        assertFalse(enc.contains(sampleDshKey))
+        assertEquals(sampleDshKey, ByokVaultCrypto.decrypt(aesKey, enc))
+
+        // 3. OfficialBackendEngine never restores or persists deviceAuthUrl (?token=...) or deviceAuthCode to backends_state.json
+        val rawDisk = JsonCodec.parseMap(
+            """{"dsh":{"installed":true,"signedIn":true,"selectedModelId":"deepseek-flash","deviceAuthUrl":"http://127.0.0.1:17391/?token=LEAKED_TOKEN","deviceAuthCode":"ABCD-1234"}}"""
+        )
+        val parsedStates = OfficialBackendEngine.parseStatesPayload(rawDisk)
+        val dshLoaded = parsedStates[OfficialBackendId.DSH]!!
+        assertEquals("", dshLoaded.deviceAuthUrl)
+        assertEquals("", dshLoaded.deviceAuthCode)
+
+        val dirtyInMemory = mapOf(
+            OfficialBackendId.DSH to dshLoaded.copy(
+                deviceAuthUrl = "http://127.0.0.1:17391/?token=LIVE_SESSION_TOKEN",
+                deviceAuthCode = "WXYZ-9999"
+            )
+        )
+        val savedJson = OfficialBackendEngine.serializeStatesPayload(dirtyInMemory)
+        assertFalse("backends_state.json must never contain ephemeral DSH token", savedJson.contains("LIVE_SESSION_TOKEN"))
+        assertFalse("backends_state.json must never contain ephemeral device code", savedJson.contains("WXYZ-9999"))
+    }
 }

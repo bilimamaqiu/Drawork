@@ -76,7 +76,7 @@ class PhoneUseUserService : Binder() {
             if (clean.contains("&&") || clean.contains("||") || clean.contains(";") || clean.contains("`") || clean.contains("$(")) {
                 if (!clean.startsWith("uiautomator dump ")) return false
             }
-            if (clean.contains("/shared_prefs") || clean.contains("dra_byok") || clean.contains("rm -")) return false
+            if (clean.contains("/shared_prefs") || clean.contains("dra_byok") || clean.contains("dra_backends_sec") || clean.contains(".credentials.yaml") || clean.contains("rm -")) return false
             return ALLOWED_PREFIXES.any { clean.startsWith(it) }
         }
 

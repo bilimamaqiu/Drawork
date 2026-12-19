@@ -524,6 +524,83 @@ class OfficialBackendEngine internal constructor(
         }
 
         private const val KS_ALIAS = "dra_backend_aes_key"
+
+        internal fun parseStatesPayload(m: Map<String, Any?>): Map<OfficialBackendId, BackendClientState> {
+            val out = LinkedHashMap<OfficialBackendId, BackendClientState>()
+            for (id in listOf(
+                OfficialBackendId.CODEX,
+                OfficialBackendId.DSH,
+                OfficialBackendId.ANTIGRAVITY,
+                OfficialBackendId.CLAUDE_CODE
+            )) {
+                val bm = m[id.wireId] as? Map<*, *> ?: continue
+                val models = (bm["models"] as? List<*>)?.mapNotNull { rm ->
+                    val mm = rm as? Map<*, *> ?: return@mapNotNull null
+                    val mid = HarnessCore.mapStr(mm, "id")
+                    if (mid.isBlank()) return@mapNotNull null
+                    BackendModelInfo(
+                        id = mid,
+                        displayName = HarnessCore.mapStr(mm, "displayName", mid),
+                        contextWindow = HarnessCore.mapInt(mm, "contextWindow", 128_000),
+                        supportsReasoning = HarnessCore.mapBool(mm, "supportsReasoning", true),
+                        source = HarnessCore.mapStr(mm, "source", "account")
+                    )
+                }.orEmpty()
+                out[id] = BackendClientState(
+                    id = id,
+                    installed = HarnessCore.mapBool(bm, "installed", false),
+                    version = HarnessCore.mapStr(bm, "version"),
+                    binOrPkgPath = HarnessCore.mapStr(bm, "binOrPkgPath"),
+                    packagedBuiltin = HarnessCore.mapBool(bm, "packagedBuiltin", false),
+                    authMode = HarnessCore.mapStr(bm, "authMode", "none"),
+                    signedIn = HarnessCore.mapBool(bm, "signedIn", false),
+                    accountLabel = HarnessCore.mapStr(bm, "accountLabel"),
+                    quotaSummary = HarnessCore.mapStr(bm, "quotaSummary"),
+                    models = models,
+                    selectedModelId = HarnessCore.mapStr(bm, "selectedModelId"),
+                    desktopHostUrl = HarnessCore.mapStr(bm, "desktopHostUrl"),
+                    // Transient OAuth URLs/tokens are intentionally never restored from plaintext state file.
+                    deviceAuthUrl = "",
+                    deviceAuthCode = "",
+                    lastSyncedAt = (bm["lastSyncedAt"] as? Number)?.toLong() ?: 0L,
+                    lastError = HarnessCore.mapStr(bm, "lastError")
+                )
+            }
+            return out
+        }
+
+        internal fun serializeStatesPayload(states: Map<OfficialBackendId, BackendClientState>): String {
+            val payload = linkedMapOf<String, Any?>()
+            for ((id, st) in states) {
+                payload[id.wireId] = linkedMapOf(
+                    "installed" to st.installed,
+                    "version" to st.version,
+                    "binOrPkgPath" to st.binOrPkgPath,
+                    "packagedBuiltin" to st.packagedBuiltin,
+                    "authMode" to st.authMode,
+                    "signedIn" to st.signedIn,
+                    "accountLabel" to st.accountLabel,
+                    "quotaSummary" to st.quotaSummary,
+                    "selectedModelId" to st.selectedModelId,
+                    "desktopHostUrl" to st.desktopHostUrl,
+                    // Never persist ephemeral login URLs (e.g. local DSH ?token=...) or PKCE codes to plaintext JSON on disk.
+                    "deviceAuthUrl" to "",
+                    "deviceAuthCode" to "",
+                    "lastSyncedAt" to st.lastSyncedAt,
+                    "lastError" to st.lastError,
+                    "models" to st.models.map { mm ->
+                        linkedMapOf(
+                            "id" to mm.id,
+                            "displayName" to mm.displayName,
+                            "contextWindow" to mm.contextWindow,
+                            "supportsReasoning" to mm.supportsReasoning,
+                            "source" to mm.source
+                        )
+                    }
+                )
+            }
+            return JsonCodec.write(payload)
+        }
     }
 
     class AtomicStringBox(var value: String = "")
@@ -553,44 +630,69 @@ class OfficialBackendEngine internal constructor(
                 .build()
         )
         gen.generateKey()
+    }.onFailure { e ->
+        DraLog.w("OfficialBackends", "AndroidKeyStore unavailable; backend secrets stay memory-only", e)
     }.getOrNull()
 
-    private fun setSecret(key: String, plain: String) {
+    /**
+     * Stores backend credentials (`deepseek_api_key`, `dsh_desktop_token`, `openai_api_key`, etc.)
+     * encrypted via hardware-backed AndroidKeyStore AES-256-GCM (`ByokVaultCrypto` `v1:` envelope).
+     * Fail-closed: if AndroidKeyStore is unavailable or encryption fails, keeps the secret in process
+     * memory only and removes any disk entry so plaintext keys are NEVER persisted to SharedPreferences.
+     */
+    internal fun setSecret(key: String, plain: String) {
         val clean = plain.trim()
         if (clean.isEmpty()) {
             secMem.remove(key)
-            secPrefs?.edit()?.remove("sec_$key")?.apply()
+            secPrefs?.edit()?.remove("sec_$key")?.remove(key)?.apply()
             return
         }
         secMem[key] = clean
         val sk = getOrCreateKey()
-        val prefs = secPrefs
-        if (sk != null && prefs != null) {
-            runCatching {
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.ENCRYPT_MODE, sk)
-                val enc = cipher.doFinal(clean.toByteArray(Charsets.UTF_8))
-                val packed = ByteArray(12 + enc.size)
-                System.arraycopy(cipher.iv, 0, packed, 0, 12)
-                System.arraycopy(enc, 0, packed, 12, enc.size)
-                prefs.edit().putString("sec_$key", Base64.getEncoder().encodeToString(packed)).apply()
-            }
+        val prefs = secPrefs ?: return
+        if (sk == null) {
+            // Fail-closed: never write plaintext or leave stale disk secrets when KeyStore is unavailable
+            prefs.edit().remove("sec_$key").remove(key).apply()
+            return
+        }
+        val encrypted = runCatching { ByokVaultCrypto.encrypt(sk, clean) }.getOrNull()
+        if (encrypted != null) {
+            prefs.edit().putString("sec_$key", encrypted).remove(key).apply()
+        } else {
+            DraLog.w("OfficialBackends", "Failed encrypting secret '$key'; keeping memory-only")
+            prefs.edit().remove("sec_$key").remove(key).apply()
         }
     }
 
-    private fun getSecret(key: String): String {
+    internal fun getSecret(key: String): String {
         secMem[key]?.let { if (it.isNotBlank()) return it }
-        val packedB64 = secPrefs?.getString("sec_$key", null) ?: return ""
+        val prefs = secPrefs ?: return ""
+        val stored = prefs.getString("sec_$key", null) ?: return ""
         val sk = getOrCreateKey() ?: return ""
-        return runCatching {
-            val packed = Base64.getDecoder().decode(packedB64)
-            if (packed.size < 13) return ""
+        // 1) Current versioned AES-256-GCM envelope (`v1:<iv>:<ct>`)
+        if (stored.startsWith("v1:")) {
+            val plain = ByokVaultCrypto.decrypt(sk, stored).orEmpty()
+            if (plain.isNotBlank()) secMem[key] = plain
+            return plain
+        }
+        // 2) One-time migration from legacy raw Base64(12B IV + AES-GCM ciphertext)
+        val migrated = runCatching {
+            val packed = Base64.getDecoder().decode(stored)
+            if (packed.size < 29) return@runCatching ""
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, sk, GCMParameterSpec(128, packed, 0, 12))
-            val plain = String(cipher.doFinal(packed, 12, packed.size - 12), Charsets.UTF_8)
-            secMem[key] = plain
-            plain
+            String(cipher.doFinal(packed, 12, packed.size - 12), Charsets.UTF_8)
         }.getOrDefault("")
+        if (migrated.isNotBlank()) {
+            secMem[key] = migrated
+            runCatching {
+                prefs.edit().putString("sec_$key", ByokVaultCrypto.encrypt(sk, migrated)).apply()
+            }
+            return migrated
+        }
+        // Reject & purge any unrecognized/plaintext entry on disk
+        prefs.edit().remove("sec_$key").apply()
+        return ""
     }
 
     fun snapshotAll(): Map<OfficialBackendId, BackendClientState> = synchronized(lock) {
@@ -2788,7 +2890,7 @@ class OfficialBackendEngine internal constructor(
 
     private fun maskKey(key: String): String {
         val t = key.trim()
-        return if (t.length <= 8) "****" else "${t.take(4)}…${t.takeLast(4)}"
+        return if (t.length <= 6) "••••" else "••••${t.takeLast(4)}"
     }
 
     private fun loadStateLocked() {
@@ -2800,77 +2902,18 @@ class OfficialBackendEngine internal constructor(
             if (bakRaw.isNotBlank()) JsonCodec.parseMap(bakRaw) else emptyMap()
         }
         if (m.isEmpty()) return
-        for (id in listOf(
-            OfficialBackendId.CODEX,
-            OfficialBackendId.DSH,
-            OfficialBackendId.ANTIGRAVITY,
-            OfficialBackendId.CLAUDE_CODE
-        )) {
-            val bm = m[id.wireId] as? Map<*, *> ?: continue
-            val models = (bm["models"] as? List<*>)?.mapNotNull { rm ->
-                val mm = rm as? Map<*, *> ?: return@mapNotNull null
-                val mid = HarnessCore.mapStr(mm, "id")
-                if (mid.isBlank()) return@mapNotNull null
-                BackendModelInfo(
-                    id = mid,
-                    displayName = HarnessCore.mapStr(mm, "displayName", mid),
-                    contextWindow = HarnessCore.mapInt(mm, "contextWindow", 128_000),
-                    supportsReasoning = HarnessCore.mapBool(mm, "supportsReasoning", true),
-                    source = HarnessCore.mapStr(mm, "source", "account")
-                )
-            }.orEmpty()
-            states[id] = BackendClientState(
-                id = id,
-                installed = HarnessCore.mapBool(bm, "installed", false),
-                version = HarnessCore.mapStr(bm, "version"),
-                binOrPkgPath = HarnessCore.mapStr(bm, "binOrPkgPath"),
-                packagedBuiltin = HarnessCore.mapBool(bm, "packagedBuiltin", false),
-                authMode = HarnessCore.mapStr(bm, "authMode", "none"),
-                signedIn = HarnessCore.mapBool(bm, "signedIn", false),
-                accountLabel = HarnessCore.mapStr(bm, "accountLabel"),
-                quotaSummary = HarnessCore.mapStr(bm, "quotaSummary"),
-                models = models,
-                selectedModelId = HarnessCore.mapStr(bm, "selectedModelId"),
-                desktopHostUrl = HarnessCore.mapStr(bm, "desktopHostUrl"),
-                deviceAuthUrl = HarnessCore.mapStr(bm, "deviceAuthUrl"),
-                deviceAuthCode = HarnessCore.mapStr(bm, "deviceAuthCode"),
-                lastSyncedAt = (bm["lastSyncedAt"] as? Number)?.toLong() ?: 0L,
-                lastError = HarnessCore.mapStr(bm, "lastError")
-            )
-        }
+        states.putAll(parseStatesPayload(m))
     }
 
     private fun saveStateLocked() {
         runCatching {
-            val payload = linkedMapOf<String, Any?>()
-            for ((id, st) in states) {
-                payload[id.wireId] = linkedMapOf(
-                    "installed" to st.installed,
-                    "version" to st.version,
-                    "binOrPkgPath" to st.binOrPkgPath,
-                    "packagedBuiltin" to st.packagedBuiltin,
-                    "authMode" to st.authMode,
-                    "signedIn" to st.signedIn,
-                    "accountLabel" to st.accountLabel,
-                    "quotaSummary" to st.quotaSummary,
-                    "selectedModelId" to st.selectedModelId,
-                    "desktopHostUrl" to st.desktopHostUrl,
-                    "deviceAuthUrl" to st.deviceAuthUrl,
-                    "deviceAuthCode" to st.deviceAuthCode,
-                    "lastSyncedAt" to st.lastSyncedAt,
-                    "lastError" to st.lastError,
-                    "models" to st.models.map { mm ->
-                        linkedMapOf(
-                            "id" to mm.id,
-                            "displayName" to mm.displayName,
-                            "contextWindow" to mm.contextWindow,
-                            "supportsReasoning" to mm.supportsReasoning,
-                            "source" to mm.source
-                        )
-                    }
-                )
+            HarnessCore.writeTextAtomic(stateFile, serializeStatesPayload(states))
+            runCatching {
+                stateFile.setReadable(false, false)
+                stateFile.setReadable(true, true)
+                stateFile.setWritable(false, false)
+                stateFile.setWritable(true, true)
             }
-            HarnessCore.writeTextAtomic(stateFile, JsonCodec.write(payload))
         }
     }
 }

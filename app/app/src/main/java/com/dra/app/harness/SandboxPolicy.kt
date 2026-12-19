@@ -51,7 +51,8 @@ object SandboxPolicy {
 
     private val SENSITIVE_KEYSTORE_FRAGMENTS = listOf(
         "/shared_prefs", "/databases/", "mcp_servers.json", "dra_auth_sec",
-        "dra_e2ee_pair", "dra_byok"
+        "dra_e2ee_pair", "dra_byok", "dra_backends_sec", "backends_state.json",
+        ".credentials.yaml", "/.dsh/", "codex_home/auth.json"
     )
 
     private val DESTRUCTIVE_SHELL_RX = Regex("""(?:^|[;&|\s])(?:rm|unlink|shred|truncate|mv\s+.*>/dev/null|>\s*['"]?/)""", RegexOption.IGNORE_CASE)
