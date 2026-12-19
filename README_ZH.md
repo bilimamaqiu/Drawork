@@ -106,10 +106,10 @@
 
 | 安装包 | 版本定位与内置后端 | 适用设备 | 签名体积 | 一键直链 |
 | :--- | :--- | :--- | :---: | :--- |
-| **`Drawork-0.3.3-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 所有主流 64 位 Android 8.0–17 手机 | **`~68.7 MB`** | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-arm64-stable.apk) |
-| **`Drawork-0.3.3-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | **`~679 MB`** | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-full-arm64-stable.apk) |
-| **`Drawork-0.3.3-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | **`~71.3 MB`** | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-x86_64-stable.apk) |
-| **`Drawork-0.3.3-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定手机架构时通用回退 | **`~157 MB`** | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-universal-stable.apk) |
+| **`Drawork-0.3.3-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 所有主流 64 位 Android 8.0–17 手机 | **`68.7 MB`** | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-arm64-stable.apk) |
+| **`Drawork-0.3.3-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | **`679 MB`** | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-full-arm64-stable.apk) |
+| **`Drawork-0.3.3-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | **`71.3 MB`** | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-x86_64-stable.apk) |
+| **`Drawork-0.3.3-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定手机架构时通用回退 | **`157 MB`** | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-universal-stable.apk) |
 
 > [!NOTE]
 > 安装前可比对 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/SHA256SUMS) 并通过 `apksigner verify --print-certs` 核验证书 SHA-256 指纹为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 138 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
