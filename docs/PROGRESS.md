@@ -2,13 +2,18 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `0.3.2` (`versionCode = 302`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`)
-- **Last Updated**: `2026-12-18`
-- **Maintained Release Window**: Signed GitHub Releases (`v0.3.2`, `v0.3.0`; stale `v0.3.1` removed)
+- **Current Version**: `0.3.3` (`versionCode = 303`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`)
+- **Last Updated**: `2026-12-19`
+- **Maintained Release Window**: Latest **3** signed GitHub Releases (`v0.3.3`, `v0.3.2`, `v0.3.0`)
 
 ---
 
 ## 1. Completed Milestones
+
+### `v0.3.3` (2026-12-19) — Fail-Closed Backend Auth/Install, Zero Reasoning Duplication, Monochrome Own-Logo Notification Icon & Multi-Session Isolation
+- **Backend Credential Vault & Ephemeral Token Hardening (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`, `PhoneUseVirtualDisplay.kt`)**: Unified backend secrets onto `ByokVaultCrypto` (`AndroidKeyStore` AES-256-GCM `v1:` + fail-closed memory-only), stopped persisting ephemeral `deviceAuthUrl` (`?token=...`) / `deviceAuthCode` into `backends_state.json` (`0600`), and blocked `dra_backends_sec` / `backends_state.json` / `.credentials.yaml` in `SandboxPolicy`.
+- **Install Self-Test & API Key Fail-Closed Verification (`OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**: Removed always-true `|| stagedPath.isNotBlank()` on `agy`/`Claude`, enforced `--version` `rc == 0` in Linux installs, and required online verification across all 4 backends before saving keys or marking `signedIn = true` (distinguishing HTTP 401/403 vs network/proxy failures).
+- **Zero-Duplication Streaming Reasoning, Honest CLI Errors & Zero Cross-Talk (`OfficialBackendEngine.kt`, `LocalRunService.kt`, `DynamicIslandBridge.kt`, `AppStateChatExtensions.kt`, `AppStateBackendsExtensions.kt`)**: Replaced cumulative `reasonSb` replay with `emitReasoningIncrement`, prevented non-zero CLI `stderr` from masquerading as reply content (`finalizeCliTurnResult`), transitioned external CLI `KernelTaskStore` states cleanly, extracted authentic monochrome `ic_stat_drawork.png` (`mdpi`–`xxxhdpi`) from `brand.png`, isolated `LocalRunService` notices per `sessionId`, guarded all callbacks with `turnId + turnGen`, and filtered transient notices from `buildBackendConversationBridge` (`102 / 102` unit tests green across 12 suites).
 
 ### `v0.3.2` (2026-12-18) — Headless Isolated Multi-Backend Engine, Live Chat Visual Auth Card & True Offline `Full` Edition
 - **Zero-Terminal Headless Per-Backend Isolation (`LinuxContainerEngine.kt`, `OfficialBackendEngine.kt`, `DiagAndGitScreens.kt`)**:

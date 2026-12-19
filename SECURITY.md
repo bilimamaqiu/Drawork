@@ -7,7 +7,8 @@
 
 | Version | Security & Bugfix Support | Release Channel |
 | :--- | :--- | :--- |
-| **`v0.3.2`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.2) |
+| **`v0.3.3`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.3) |
+| **`v0.3.2`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.2) |
 | **`v0.3.0`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.0) |
 | `< v0.3.0` | End-of-Life (Upgrade recommended) | Pruned from Releases |
 

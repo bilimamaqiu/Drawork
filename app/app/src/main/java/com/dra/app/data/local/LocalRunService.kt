@@ -29,11 +29,32 @@ class LocalRunService : Service() {
         const val EXTRA_BADGE = "badge_count"
         const val EXTRA_SESSION_ID = "session_id"
 
-        @Volatile
-        private var latestSteps: List<IslandStepSummary> = emptyList()
+        internal data class SessionNoticeState(
+            val sessionId: String,
+            val title: String,
+            val body: String,
+            val done: Int,
+            val total: Int,
+            val controllingApp: String?,
+            val badgeCount: Int,
+            val steps: List<IslandStepSummary>,
+            val updatedAt: Long = System.currentTimeMillis()
+        )
+
+        // Per-session isolated run notices prevent concurrent sessions from cross-talking on Dynamic Island / notifications.
+        private val sessionNotices = java.util.concurrent.ConcurrentHashMap<String, SessionNoticeState>()
 
         @Volatile
-        private var latestSessionId: String = ""
+        private var activeFocusSessionId: String = ""
+
+        internal fun snapshotSessionNotice(sessionId: String): SessionNoticeState? = sessionNotices[sessionId]
+        internal fun activeSessionIds(): Set<String> = sessionNotices.keys.toSet()
+
+        private fun resolveDisplayNotice(preferredSid: String = ""): SessionNoticeState? {
+            val key = preferredSid.ifBlank { activeFocusSessionId }
+            sessionNotices[key]?.let { return it }
+            return sessionNotices.values.maxByOrNull { it.updatedAt }
+        }
 
         fun start(
             ctx: Context,
@@ -46,8 +67,18 @@ class LocalRunService : Service() {
             sessionId: String = "",
             steps: List<IslandStepSummary> = emptyList()
         ) {
-            latestSteps = steps
-            if (sessionId.isNotBlank()) latestSessionId = sessionId
+            val key = sessionId.ifBlank { "_default" }
+            sessionNotices[key] = SessionNoticeState(
+                sessionId = sessionId,
+                title = title,
+                body = body,
+                done = done,
+                total = total,
+                controllingApp = controllingApp,
+                badgeCount = badgeCount,
+                steps = steps
+            )
+            if (sessionId.isNotBlank()) activeFocusSessionId = sessionId
             val i = Intent(ctx, LocalRunService::class.java)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_BODY, body)
@@ -55,7 +86,7 @@ class LocalRunService : Service() {
                 .putExtra(EXTRA_TOTAL, total)
                 .putExtra(EXTRA_CONTROL_APP, controllingApp.orEmpty())
                 .putExtra(EXTRA_BADGE, badgeCount)
-                .putExtra(EXTRA_SESSION_ID, sessionId.ifBlank { latestSessionId })
+                .putExtra(EXTRA_SESSION_ID, sessionId.ifBlank { activeFocusSessionId })
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
                 else ctx.startService(i)
@@ -75,29 +106,72 @@ class LocalRunService : Service() {
             sessionId: String = "",
             steps: List<IslandStepSummary> = emptyList()
         ) {
-            if (steps.isNotEmpty()) latestSteps = steps
-            if (sessionId.isNotBlank()) latestSessionId = sessionId
+            val key = sessionId.ifBlank { activeFocusSessionId.ifBlank { "_default" } }
+            val prev = sessionNotices[key]
+            val mergedSteps = if (steps.isNotEmpty()) steps else prev?.steps.orEmpty()
+            val updated = SessionNoticeState(
+                sessionId = sessionId.ifBlank { prev?.sessionId.orEmpty() },
+                title = title,
+                body = body,
+                done = done,
+                total = total,
+                controllingApp = controllingApp ?: prev?.controllingApp,
+                badgeCount = badgeCount,
+                steps = mergedSteps
+            )
+            sessionNotices[key] = updated
+            if (updated.sessionId.isNotBlank()) activeFocusSessionId = updated.sessionId
             if (!DynamicIslandBridge.canPostNotifications(ctx)) return
+            val concurrentCount = sessionNotices.size
+            val finalTitle = if (concurrentCount > 1 && !title.contains("(+")) {
+                "$title (+${concurrentCount - 1})"
+            } else title
             runCatching {
                 val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val notif = DynamicIslandBridge.buildLiveIslandNotification(
                     ctx = ctx,
-                    title = title,
-                    body = body,
-                    done = done,
-                    total = total,
-                    controllingApp = controllingApp,
-                    badgeCount = badgeCount,
-                    sessionId = sessionId.ifBlank { latestSessionId },
-                    steps = latestSteps
+                    title = finalTitle,
+                    body = updated.body,
+                    done = updated.done,
+                    total = updated.total,
+                    controllingApp = updated.controllingApp,
+                    badgeCount = updated.badgeCount,
+                    sessionId = updated.sessionId,
+                    steps = updated.steps
                 )
                 nm.notify(DynamicIslandBridge.NOTIF_LIVE_ID, notif)
+            }.onFailure { e ->
+                DraLog.w("LocalRunService", "updateProgress notify failed", e)
+            }
+        }
+
+        /** Removes a single finished session without clobbering other concurrently running sessions. */
+        fun stopSession(ctx: Context, sessionId: String) {
+            if (sessionId.isNotBlank()) {
+                sessionNotices.remove(sessionId)
+            }
+            val next = resolveDisplayNotice()
+            if (next == null) {
+                stop(ctx)
+            } else {
+                activeFocusSessionId = next.sessionId
+                updateProgress(
+                    ctx = ctx,
+                    title = next.title,
+                    body = next.body,
+                    done = next.done,
+                    total = next.total,
+                    controllingApp = next.controllingApp,
+                    badgeCount = next.badgeCount,
+                    sessionId = next.sessionId,
+                    steps = next.steps
+                )
             }
         }
 
         fun stop(ctx: Context) {
-            latestSteps = emptyList()
-            latestSessionId = ""
+            sessionNotices.clear()
+            activeFocusSessionId = ""
             activeInstance?.releaseRunLocks()
             runCatching { ctx.stopService(Intent(ctx, LocalRunService::class.java)) }
                 .onFailure { e -> DraLog.w("LocalRunService", "stopService failed", e) }
@@ -171,10 +245,12 @@ class LocalRunService : Service() {
                 body = if (zh) "正在停止当前任务…" else "Stopping current task…",
                 done = 0,
                 total = 0,
-                sessionId = latestSessionId
+                sessionId = activeFocusSessionId
             )
             promoteForegroundSafe(stopNotif)
             releaseRunLocks()
+            sessionNotices.clear()
+            activeFocusSessionId = ""
             DynamicIslandBridge.onStopCallback?.invoke()
             runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
             stopSelf(startId)
@@ -187,7 +263,8 @@ class LocalRunService : Service() {
         val total = intent?.getIntExtra(EXTRA_TOTAL, 0) ?: 0
         val ctrl = intent?.getStringExtra(EXTRA_CONTROL_APP)?.takeIf { it.isNotBlank() }
         val badge = intent?.getIntExtra(EXTRA_BADGE, 0) ?: 0
-        val sid = intent?.getStringExtra(EXTRA_SESSION_ID)?.takeIf { it.isNotBlank() } ?: latestSessionId
+        val sid = intent?.getStringExtra(EXTRA_SESSION_ID)?.takeIf { it.isNotBlank() } ?: activeFocusSessionId
+        val stepsForSid = sessionNotices[sid]?.steps ?: resolveDisplayNotice(sid)?.steps.orEmpty()
         val notif = DynamicIslandBridge.buildLiveIslandNotification(
             ctx = this,
             title = title,
@@ -197,7 +274,7 @@ class LocalRunService : Service() {
             controllingApp = ctrl,
             badgeCount = badge,
             sessionId = sid,
-            steps = latestSteps
+            steps = stepsForSid
         )
         promoteForegroundSafe(notif)
         return START_NOT_STICKY

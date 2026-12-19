@@ -2,6 +2,24 @@
 
 本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版）。
 
+## [0.3.3] - 2026-12-19
+
+### 修复与安全加固
+- **根治 `agy`/`claude` 安装恒真与 4 端 API Key 登录假成功（`OfficialBackendEngine.kt`、`LinuxContainerEngine.kt`）**：
+  - 修复 `installAntigravity` 与 `installOfficialClaude` 中 `installed = rc == 0 || stagedPath.isNotBlank()` 永远为真的缺陷，同时在 `LinuxContainerEngine.installBackendInLinux` 严格校验 `--version` 退出码（移除 `|| true`，自检失败立即清理坏二进制并报错）。
+  - 全部 4 家官方后端（`Codex / DSH / agy / Claude`）API Key 登录改为**严格在线 fail-closed 验真**：验证通过前绝不保存 Key、绝不误标已登录、绝不回退硬编码模型表，并明确区分 `HTTP 401/403` 无效 Key 与网络/代理故障；同步移除 `completeAntigravityWebCode` 中 `|| rc == 0` 假成功。
+- **彻底修复流式思考重复爆炸与外部 CLI 非零退出假成功（`OfficialBackendEngine.kt`、`AppStateChatExtensions.kt`）**：
+  - 新增 `emitReasoningIncrement` 仅派发 `reasonSb` 新增切片，彻底解决 `agy`/`claude`/`codex` 流式输出思考时按行重复追加整段旧思考（$O(N^2)$ 重复）及重复派发历史步骤的问题。
+  - 外部 CLI 返回 `rc != 0` 时（`finalizeCliTurnResult`）不再把原始 `stderr` 冒充成正常回复正文，仅在已有真实解析正文时保留并附带错误提示，同时补齐外部 CLI 轮次的 `KernelTaskStore` 终态（`COMPLETED`/`FAILED`）流转。
+- **自有 Logo 单色通知小图标与多会话并发零串话（`DynamicIslandBridge.kt`、`LocalRunService.kt`、`AppStateChatExtensions.kt`、`AppStateBackendsExtensions.kt`）**：
+  - 直接从 Drawork 官方羽毛 `D` Logo 原图（`brand.png`）提取 `mdpi`–`xxxhdpi` 五档纯白透明单色通知小图标 `ic_stat_drawork.png`，替换 `R.mipmap.ic_launcher`，在 Android 8–17 状态栏与灵动岛清晰锐利不糊白块。
+  - `LocalRunService` 移除全局静态 `latestSteps`/`latestSessionId`，改按 `sessionId` 独立维护 `sessionNotices` 并发通知状态并在单会话结束时经 `stopSession` 精准切回其他运行中会话；全量回调（步骤、流式、视频、缺权）统一加 `turnId + turnGen` 校验；`buildBackendConversationBridge` 自动剥离瞬态 `auth_*`/`e_*` 提示消息防止跨后端串话。
+- **DSH 与多后端凭据安全加固（`OfficialBackendEngine.kt`、`SandboxPolicy.kt`、`PhoneUseVirtualDisplay.kt`）**：
+  - 后端凭据存储统一升级为 `ByokVaultCrypto`（`AndroidKeyStore` AES-256-GCM `v1:` 密文 + fail-closed 内存态防明文落盘），彻底禁止向 `backends_state.json` 持久化临时 `?token=...` 登录链接与授权码（`0600` 权限），收紧 `maskKey` 掩码，并在沙箱与 Shizuku 检查中补齐对 `dra_backends_sec`、`backends_state.json`、`.credentials.yaml`、`/.dsh/` 与 `codex_home/auth.json` 的硬拦。
+- **验证结论**：全量单元测试扩容至 **`102 / 102`**（12 组套件全绿，含 `v0.3.3` 专项回归），二进制精确集合校验 **`138 / 138`**，Lint/JaCoCo 全绿，并在 `Xiaomi M2012K11AC` 真机验收通过。
+
+---
+
 ## [0.3.2] - 2026-12-18
 
 ### 新增与重磅重构
@@ -41,16 +59,3 @@
 ### 修复与验证
 - **真正零拦截的「全权」体验与外部路径放行（`SandboxPolicy.kt`、`EngineGitAndShell.kt`、`EngineRuntimes.kt`、`PhoneControlCatalog.kt`、`PhoneControlEngine.kt`、`AgentLoop.kt`、`AppState.kt`）**：根治开启全权仍被拦截的问题——修正 `PRIVATE_APP_PATTERNS` 与 `BLOCKED_SHELL_FRAGMENTS` 误把 `/data/user/0/com.dra.app.open/files/workshop` 自有工作区当作私有密钥库的问题，使 `checkShellSandbox` 与 `PhoneControlGuard` 正确尊重全权模式直通，默认关闭全权强制倒计时确认，并支持在全权下读写 `/sdcard/`、`/storage/` 真实外部路径（同时严守 `dra_byok.xml` / `shared_prefs` / `databases` 密钥防泄露防误删底线）。
 - **自动化测试与实机验收（`OfficialBackendsAndFullAccessTest`、`PhoneUseV2Test`）**：全量单元测试扩容至 **`86 / 86`（11 组套件）全绿**，并在 `Xiaomi M2012K11AC`（Android 13，`arm64-v8a`）完成实机冷启动、内存、官方 Codex 二进制与 `v0.3.0` UI/目录实测。
-
----
-
-## [0.2.7] - 2026-12-15
-
-### 新增与优化
-- **硬性成本预算与轮前自动暂停（`BudgetEngine.kt`、`AgentLoop.kt`、`KernelTaskStore.kt`、`SettingsScreen.kt`）**：本地离线估算并原子持久化（`<filesDir>/budget_ledger.json`）单任务、月度及按工作区隔离的美元参考花费（本地 Ollama / LM Studio 自动记为 `$0.00`），同步写入 `KernelTask.spentUsd`；即将超出上限前自动转入 `PAUSED`（`TASK_CAP` / `MONTHLY_CAP`）暂停，并在任务控制卡与用量弹窗内支持一键追加 `+$0.50`、单次不限或取消任务。
-- **无状态 4 项连接体检（`ConnectionHealthEngine.kt`、`SettingsScreen.kt`）**：消耗 `0` Token 一键检测手机联网通道、系统/本地代理探测（`PhoneHttp`）、GitHub `update.json` 可达性与个人 BYOK `/models` 端点连通性。
-- **项目空间总览与长期目标（`NodesWorkspaces.kt`、`WorkspaceScreens.kt`）**：为每个工作区增加可编辑的持久**项目目标**，联动显示当前空间下的文件数、记忆数、任务数、产物数与累计开销。
-- **四步首用引导与 20 项标准内核基准（`StandardBenchmarks.kt`、`DiagAndGitScreens.kt`、`ThreadUsageAndDialogs.kt`）**：无 Key 欢迎卡片升级为 `1.本机内核 -> 2.连接体检 -> 3.填 Key -> 4.首任务` 四步直达引导；内置确定性 20 项标准测试集（文件/回滚、OOXML 校验、沙箱、安全闸门与预算/记忆恢复），支持在「自检 -> 运行 20 项基准」真机一键验证。
-
-### 修复与验证
-- **单测与覆盖率扩容**：新增 `BudgetAndBenchmarksTest` 与 `DraworkSmokeAndroidTest.standardBenchmarks_runAllPassOnRealDevice`；实测 **`81 / 81`** 项单元测试（9 组套件）在 `zh-CN` / `en-US` 双语环境全部通过（JaCoCo `0.8.12` 全包行覆盖率 `16.08%`，`harness` 内核包 `31.5%`），`134 / 134` 项二进制校验一致。

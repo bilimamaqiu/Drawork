@@ -298,4 +298,102 @@ class AuditSecurityAndStabilityTest {
         assertFalse("backends_state.json must never contain ephemeral DSH token", savedJson.contains("LIVE_SESSION_TOKEN"))
         assertFalse("backends_state.json must never contain ephemeral device code", savedJson.contains("WXYZ-9999"))
     }
+
+    @Test
+    fun v033_reasoningIncrementEmitsOnlyDeltaWithoutQuadraticDuplication() {
+        val sb = StringBuilder()
+        val emitted = ArrayList<String>()
+        var prevLen = 0
+
+        sb.append("Step 1. ")
+        prevLen = OfficialBackendEngine.emitReasoningIncrement(sb, prevLen) { emitted.add(it) }
+        // Line with no new reasoning (e.g. text delta or tool step) must emit NOTHING
+        prevLen = OfficialBackendEngine.emitReasoningIncrement(sb, prevLen) { emitted.add(it) }
+        sb.append("Step 2. ")
+        prevLen = OfficialBackendEngine.emitReasoningIncrement(sb, prevLen) { emitted.add(it) }
+        sb.append("Done.")
+        prevLen = OfficialBackendEngine.emitReasoningIncrement(sb, prevLen) { emitted.add(it) }
+
+        assertEquals(listOf("Step 1. ", "Step 2. ", "Done."), emitted)
+        assertEquals("Step 1. Step 2. Done.", emitted.joinToString(""))
+        assertEquals(sb.length, prevLen)
+    }
+
+    @Test
+    fun v033_cliNonZeroExitNeverPromotesRawStderrAsAssistantContent() {
+        // Non-zero exit with only raw stderr -> content MUST stay empty, ok=false, error populated
+        val errOnly = OfficialBackendEngine.finalizeCliTurnResult(
+            backendLabel = "Antigravity",
+            rc = 1,
+            parsedText = "",
+            rawOut = "\u001B[31mError: 401 Invalid API Key\u001B[0m",
+            reasoning = "",
+            steps = emptyList(),
+            changedPublic = emptyList(),
+            elapsedMs = 120L
+        )
+        assertFalse(errOnly.ok)
+        assertEquals("", errOnly.content)
+        assertTrue(errOnly.error.contains("rc=1"))
+        assertTrue(errOnly.error.contains("401 Invalid API Key"))
+
+        // Non-zero exit AFTER streaming genuine parsed assistant text -> preserves parsed text + flags error
+        val partial = OfficialBackendEngine.finalizeCliTurnResult(
+            backendLabel = "Codex",
+            rc = 137,
+            parsedText = "Here is part 1 of the answer.",
+            rawOut = "Killed",
+            reasoning = "thinking",
+            steps = emptyList(),
+            changedPublic = emptyList(),
+            elapsedMs = 500L
+        )
+        assertFalse(partial.ok)
+        assertEquals("Here is part 1 of the answer.", partial.content)
+        assertTrue(partial.error.contains("rc=137"))
+
+        // Zero exit with plain stdout -> succeeds cleanly
+        val okRes = OfficialBackendEngine.finalizeCliTurnResult(
+            backendLabel = "Claude Code",
+            rc = 0,
+            parsedText = "",
+            rawOut = "All done!",
+            reasoning = "",
+            steps = emptyList(),
+            changedPublic = emptyList(),
+            elapsedMs = 95L
+        )
+        assertTrue(okRes.ok)
+        assertEquals("All done!", okRes.content)
+        assertEquals("", okRes.error)
+    }
+
+    @Test
+    fun v033_backendBridgeStripsTransientNoticesAndNotificationUsesMonochromeIcon() {
+        val msgs = listOf(
+            ChatMessage("u1", "user", "Explain Kotlin coroutines"),
+            ChatMessage("a1", "assistant", "Coroutines are lightweight threads."),
+            ChatMessage("u2", "user", "test"),
+            ChatMessage("auth_link_dsh_1", "assistant", "DeepSeek DSH 尚未登录，请点击授权"),
+            ChatMessage("u3", "user", "Now compare with Java threads")
+        )
+        val bridge = com.dra.app.vm.buildBackendConversationBridge(msgs)
+        assertTrue(bridge.contains("Explain Kotlin coroutines"))
+        assertTrue(bridge.contains("Coroutines are lightweight threads."))
+        assertFalse("Transient auth card must not bleed into backend bridge", bridge.contains("尚未登录"))
+        assertFalse("Orphan retry prompt before auth card must be stripped", bridge.contains("User: test"))
+
+        // Guard against regressing notification small icon back to colorful launcher mipmap
+        val projectRoot = listOf(File(".").canonicalFile, File("..").canonicalFile)
+            .firstOrNull { File(it, "src/main/res").isDirectory }
+        if (projectRoot != null) {
+            for (density in listOf("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")) {
+                val icon = File(projectRoot, "src/main/res/drawable-$density/ic_stat_drawork.png")
+                assertTrue("Missing monochrome notification icon: ${icon.path}", icon.isFile && icon.length() > 100L)
+            }
+            val bridgeSrc = File(projectRoot, "src/main/java/com/dra/app/harness/DynamicIslandBridge.kt").readText(Charsets.UTF_8)
+            assertFalse("DynamicIslandBridge must not use R.mipmap.ic_launcher for small icon", bridgeSrc.contains("setSmallIcon(R.mipmap.ic_launcher)"))
+            assertTrue(bridgeSrc.contains("setSmallIcon(R.drawable.ic_stat_drawork)"))
+        }
+    }
 }

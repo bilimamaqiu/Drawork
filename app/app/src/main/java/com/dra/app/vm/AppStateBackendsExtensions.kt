@@ -695,7 +695,17 @@ fun AppState.signOutBackend(id: OfficialBackendId) {
 }
 
 internal fun buildBackendConversationBridge(messages: List<ChatMessage>, maxTurns: Int = 6): String {
-    val prior = messages.dropLast(1).filter { it.content.isNotBlank() }.takeLast(maxTurns)
+    // Exclude transient auth cards / error notices (and the orphan user retry right before them) to prevent prompt cross-talk.
+    val cleaned = ArrayList<ChatMessage>(messages.size)
+    val raw = messages.dropLast(1)
+    for (idx in raw.indices) {
+        val m = raw[idx]
+        if (m.content.isBlank() || isTransientAuthOrNoticeMessage(m)) continue
+        val next = raw.getOrNull(idx + 1)
+        if (m.role == "user" && next != null && isTransientAuthOrNoticeMessage(next)) continue
+        cleaned.add(m)
+    }
+    val prior = cleaned.takeLast(maxTurns)
     if (prior.isEmpty()) return ""
     return buildString {
         append("[Previous Drawork Session Context — continue seamlessly from here]\n")

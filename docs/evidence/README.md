@@ -1,4 +1,4 @@
-# Verified Runtime & Test Evidence (`v0.3.2`)
+# Verified Runtime & Test Evidence (`v0.3.3`)
 
 Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
 
@@ -18,7 +18,7 @@ Every number in this document comes from actual command runs on physical hardwar
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
 | **Workspace Artifact Registry & `.zip` Skill SDK** | Unit (`WorkspaceAndSkillSdkTest`) | `3` unit tests | **Verified** (`0` failures) |
 | **Official Multi-Backends & Full Access Boundary** | Unit (`OfficialBackendsAndFullAccessTest`) | `6` unit tests | **Verified** (`0` failures) |
-| **Security, Stability & Parser Hardening (`C-02`–`C-28`)** | Unit (`AuditSecurityAndStabilityTest`) | `9` unit tests | **Verified** (`0` failures) |
+| **Security, Stability & Multi-Backend Regression (`C-02`–`C-28` + `v0.3.3`)** | Unit (`AuditSecurityAndStabilityTest`) | `13` unit tests | **Verified** (`0` failures) |
 | **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.sh`) | `138 / 138` SHA-256 exact-set matches | **Verified** in CI & local |
 
 ---

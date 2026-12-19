@@ -47,6 +47,42 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v0.3.3",
+            version = "0.3.3",
+            name = "Drawork v0.3.3",
+            publishedAt = "2026-12-19",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.3.3",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **Fail-Closed Backend Install & Strict Online API Key Verification (`OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**:
+                  - Fixed always-true `installed = rc == 0 || stagedPath.isNotBlank()` on `agy` and `Claude Code` installers plus missing `--version` exit-code verification in Linux PRoot installs.
+                  - Enforced strict online fail-closed verification across all 4 backends (`Codex`, `DSH`, `agy`, `Claude Code`) before saving API keys or marking `signedIn = true` (distinguishing HTTP 401/403 invalid keys vs network/proxy failures; removed `|| rc == 0` false success on `agy` OAuth code completion).
+                - **Zero-Duplication Streaming Reasoning & Honest CLI Error Handling (`OfficialBackendEngine.kt`, `AppStateChatExtensions.kt`)**:
+                  - Fixed O(N^2) cumulative reasoning duplication (`emitReasoningIncrement` streams only newly appended slices) and deduplicated step callbacks.
+                  - Non-zero CLI exits (`rc != 0`) no longer promote raw `stderr` as assistant reply content, and external CLI turns now transition `KernelTaskStore` cleanly to `COMPLETED`/`FAILED`.
+                - **Authentic Monochrome Notification Icon & Zero Multi-Session Cross-Talk (`DynamicIslandBridge.kt`, `LocalRunService.kt`, `AppStateBackendsExtensions.kt`, `res/drawable-*/ic_stat_drawork.png`)**:
+                  - Extracted a pixel-faithful pure-white transparent silhouette of Drawork's official ribbon-`D` logo (`ic_stat_drawork`) across `mdpi`–`xxxhdpi` to replace `R.mipmap.ic_launcher`.
+                  - Replaced global static `LocalRunService` state with per-session `sessionNotices` isolation (`stopSession`), added `turnId + turnGen` guards across all turn callbacks, and stripped transient auth/error notices from `buildBackendConversationBridge`.
+                - **DSH & Backend Credential Vault Hardening (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`, `PhoneUseVirtualDisplay.kt`)**:
+                  - Unified backend secret storage onto `ByokVaultCrypto` (`AndroidKeyStore` AES-256-GCM `v1:` envelope, fail-closed memory-only fallback), stopped persisting transient `deviceAuthUrl` (`?token=...`) / `deviceAuthCode` into `backends_state.json` (`0600`), and added backend credential stores to `SandboxPolicy`.
+
+                ### 中文更新日志
+                - **修复 `agy`/`claude` 安装恒真与 4 端 API Key 登录假成功（`OfficialBackendEngine.kt`、`LinuxContainerEngine.kt`）**：
+                  - 根治 `installed = rc == 0 || stagedPath.isNotBlank()` 恒真缺陷与 Linux 内置安装丢弃 `--version` 退出码的问题，必须真实自检 `rc == 0` 才标记已安装。
+                  - 全部 4 家官方后端（`Codex / DSH / agy / Claude`）API Key 登录改为严格在线 fail-closed 验真，明确区分 `401/403` 无效 Key 与网络/代理故障，验证未通过绝不落盘 Key 或误标已登录；同步移除 `agy` 授权码校验 `|| rc == 0` 假成功。
+                - **根治流式思考重复爆炸与外部 CLI 非零退出假成功（`OfficialBackendEngine.kt`、`AppStateChatExtensions.kt`）**：
+                  - 新增增量切片派发 `emitReasoningIncrement`，彻底修复 `agy/claude/codex` 每行重复重发整段累计思考导致的 O(N^2) 重复与步骤重复刷屏。
+                  - 外部 CLI 返回 `rc != 0` 时不再把原始 `stderr` 冒充为正常回复正文，并补齐外部 CLI 轮次的 `KernelTaskStore` 终态流转。
+                - **自有 Logo 单色通知小图标与多会话并发零串话（`DynamicIslandBridge.kt`、`LocalRunService.kt`、`AppStateBackendsExtensions.kt`）**：
+                  - 直接从 Drawork 官方 Logo 原图提取 `mdpi`–`xxxhdpi` 五档纯白透明轮廓 `ic_stat_drawork.png` 替换 `R.mipmap.ic_launcher`，状态栏与灵动岛清晰锐利不糊白块。
+                  - `LocalRunService` 改按 `sessionId` 独立维护并发通知状态与点击/停止路由；全量流式与步骤回调补齐 `turnId + turnGen` 守卫；跨后端上下文桥接自动剔除瞬态授权与报错卡片。
+                - **DSH 与多后端凭据加密加固（`OfficialBackendEngine.kt`、`SandboxPolicy.kt`、`PhoneUseVirtualDisplay.kt`）**：
+                  - 统一升级 `ByokVaultCrypto`（`AndroidKeyStore` AES-256-GCM `v1:` 密文 + fail-closed 防明文落盘），彻底禁止向 `backends_state.json` 持久化临时 `?token=...` 登录链接与授权码（`0600` 权限），并在沙箱与 Shizuku 命令检查中加拦 `dra_backends_sec` 与 `.credentials.yaml`。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.3.2",
             version = "0.3.2",
             name = "Drawork v0.3.2",

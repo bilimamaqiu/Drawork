@@ -143,7 +143,7 @@ fun AppState.localVersionName(): String =
     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
         .getOrNull()
         .orEmpty()
-        .ifBlank { "0.3.2" }
+        .ifBlank { "0.3.3" }
 
 fun AppState.isFullEdition(): Boolean = runCatching {
     com.dra.app.BuildConfig.IS_FULL_EDITION
@@ -570,6 +570,8 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
     if (!anyRunning) {
         LocalRunService.stop(ctx)
         IslandOverlayService.hide(ctx)
+    } else {
+        LocalRunService.stopSession(ctx, sessionId)
     }
     resolveApproval(ApprovalOutcome.DENY, sessionId)
     resolveQuestion("Cancelled", sessionId)

@@ -432,6 +432,62 @@ class OfficialBackendEngine internal constructor(
             return null
         }
 
+        /**
+         * Emits only the newly appended reasoning slice since [prevLen], eliminating O(N^2) cumulative duplication.
+         */
+        internal fun emitReasoningIncrement(
+            reasonSb: StringBuilder,
+            prevLen: Int,
+            onReasoningDelta: (String) -> Unit
+        ): Int {
+            val curLen = reasonSb.length
+            if (curLen > prevLen) {
+                onReasoningDelta(reasonSb.substring(prevLen, curLen))
+            }
+            return curLen
+        }
+
+        /**
+         * Normalizes external CLI turn exit outcomes so non-zero exit codes NEVER masquerade raw stderr as assistant content.
+         */
+        internal fun finalizeCliTurnResult(
+            backendLabel: String,
+            rc: Int,
+            parsedText: String,
+            rawOut: String,
+            reasoning: String,
+            steps: List<ProcessStep>,
+            changedPublic: List<String>,
+            elapsedMs: Long,
+            sessionIdHint: String = ""
+        ): BackendTurnResult {
+            val cleanParsed = parsedText.trim()
+            val cleanRaw = stripAnsi(rawOut).trim()
+            if (rc == 0) {
+                return BackendTurnResult(
+                    ok = true,
+                    content = cleanParsed.ifBlank { cleanRaw },
+                    reasoning = reasoning,
+                    steps = steps,
+                    error = "",
+                    sessionIdHint = sessionIdHint,
+                    changedPublicPaths = changedPublic,
+                    elapsedMs = elapsedMs
+                )
+            }
+            val errSnippet = cleanRaw.take(260).ifBlank { "exit code $rc" }
+            return BackendTurnResult(
+                ok = false,
+                content = cleanParsed, // ONLY real parsed assistant text; never raw stderr!
+                reasoning = reasoning,
+                steps = steps,
+                error = "$backendLabel failed (rc=$rc): $errSnippet",
+                sessionIdHint = sessionIdHint,
+                changedPublicPaths = changedPublic,
+                elapsedMs = elapsedMs
+            )
+        }
+
         /** Pure JVM streaming .tar.gz extractor for extracting a specific member without heavy RAM usage. */
         internal fun extractTarGzMembers(
             tgzFile: File,
@@ -1378,9 +1434,33 @@ class OfficialBackendEngine internal constructor(
         }
     }
 
+    internal data class ModelProbeOutcome(
+        val ok: Boolean,
+        val httpCode: Int = 0,
+        val models: List<BackendModelInfo> = emptyList(),
+        val error: String = ""
+    )
+
+    private fun formatApiKeyVerifyFailure(providerName: String, probe: ModelProbeOutcome): String = when {
+        probe.httpCode == 401 || probe.httpCode == 403 ->
+            "$providerName API Key 无效或无权限 (HTTP ${probe.httpCode})，请检查 Key 是否填写正确。"
+        probe.httpCode == 400 ->
+            "$providerName API Key 格式被官方拒绝 (HTTP 400): ${probe.error.take(160)}"
+        probe.httpCode > 0 ->
+            "$providerName 鉴权校验失败 (HTTP ${probe.httpCode}): ${probe.error.take(160)}"
+        else ->
+            "无法连接 $providerName 官方接口完成验真，请检查网络或代理设置 (${probe.error.take(160)})。"
+    }
+
     fun loginCodexWithApiKey(apiKey: String): Result<BackendClientState> {
         val clean = apiKey.trim()
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("API Key is required."))
+        // Fail-closed online verification: never store key or mark signedIn before OpenAI accepts it
+        val probe = probeOpenAiModelsLive(clean)
+        if (!probe.ok) {
+            return Result.failure(IllegalStateException(formatApiKeyVerifyFailure("OpenAI", probe)))
+        }
+        val models = probe.models
         setSecret("openai_api_key", clean)
         val bin = detectCodexBinPath()
         if (bin.isNotBlank()) {
@@ -1391,17 +1471,16 @@ class OfficialBackendEngine internal constructor(
                 timeoutSec = 20
             )
         }
-        val models = fetchOpenAiModelsLive(clean)
         val st = synchronized(lock) {
             val cur = stateOf(OfficialBackendId.CODEX)
             val updated = cur.copy(
                 authMode = "api_key",
                 signedIn = true,
                 accountLabel = "API Key (${maskKey(clean)})",
-                models = models.ifEmpty { cur.models },
-                selectedModelId = (models.firstOrNull()?.id ?: cur.selectedModelId),
+                models = models,
+                selectedModelId = cur.selectedModelId.takeIf { id -> models.any { it.id == id } } ?: models.first().id,
                 lastSyncedAt = System.currentTimeMillis(),
-                lastError = if (models.isEmpty()) "Authenticated key, but model listing returned empty (check proxy)" else ""
+                lastError = ""
             )
             states[OfficialBackendId.CODEX] = updated
             saveStateLocked()
@@ -1478,7 +1557,7 @@ class OfficialBackendEngine internal constructor(
         }
     }
 
-    private fun fetchOpenAiModelsLive(apiKey: String): List<BackendModelInfo> {
+    private fun probeOpenAiModelsLive(apiKey: String): ModelProbeOutcome {
         val resp = PhoneHttp.call(
             rawUrl = "https://api.openai.com/v1/models",
             extraHeaders = mapOf("Authorization" to "Bearer $apiKey"),
@@ -1486,10 +1565,20 @@ class OfficialBackendEngine internal constructor(
             connectTimeoutMs = 12_000,
             readTimeoutMs = 20_000
         )
-        if (!resp.ok) return emptyList()
-        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return emptyList()
-        val data = doc["data"] as? List<*> ?: return emptyList()
-        return data.mapNotNull { item ->
+        if (!resp.ok) {
+            val errTxt = extractBridgePayloadError(JsonCodec.parseOrNull(resp.text) as? Map<*, *>)
+                ?: resp.err.ifBlank { resp.text.take(180) }
+            return ModelProbeOutcome(ok = false, httpCode = resp.code, error = errTxt)
+        }
+        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *>
+            ?: return ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Invalid JSON response")
+        val payloadErr = extractBridgePayloadError(doc)
+        if (payloadErr != null) {
+            return ModelProbeOutcome(ok = false, httpCode = resp.code, error = payloadErr)
+        }
+        val data = doc["data"] as? List<*>
+            ?: return ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Missing models array")
+        val list = data.mapNotNull { item ->
             val m = item as? Map<*, *> ?: return@mapNotNull null
             val id = HarnessCore.mapStr(m, "id")
             if (id.isBlank()) return@mapNotNull null
@@ -1504,7 +1593,14 @@ class OfficialBackendEngine internal constructor(
                 )
             } else null
         }.sortedWith(compareByDescending<BackendModelInfo> { it.id.contains("codex") || it.id.contains("gpt-5") }.thenBy { it.id })
+        return if (list.isEmpty()) {
+            ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Account returned 0 eligible OpenAI models")
+        } else {
+            ModelProbeOutcome(ok = true, httpCode = resp.code, models = list)
+        }
     }
+
+    private fun fetchOpenAiModelsLive(apiKey: String): List<BackendModelInfo> = probeOpenAiModelsLive(apiKey).models
 
     // ── DSH (@deepseek-ai/dsh) Install + Official Auth + Auto Model Sync ────
 
@@ -1541,8 +1637,8 @@ class OfficialBackendEngine internal constructor(
         val clean = apiKey.trim()
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("DeepSeek API Key is required."))
         val (models, quota, err) = fetchDeepSeekModelsAndBalance(clean, useAccountHeader = false)
-        if (models.isEmpty() && err.isNotBlank()) {
-            return Result.failure(IllegalStateException("DeepSeek auth verification failed: $err"))
+        if (models.isEmpty() || err.isNotBlank()) {
+            return Result.failure(IllegalStateException("DeepSeek 鉴权校验失败: ${err.ifBlank { "未返回可用模型列表，请检查 Key 或网络" }}"))
         }
         setSecret("deepseek_api_key", clean)
         val pkgDir = detectDshPackageDir()
@@ -1866,10 +1962,13 @@ class OfficialBackendEngine internal constructor(
             if (!ok) return Result.failure(IllegalStateException("Stage failed: $detail"))
             val stagedPath = "${PhoneUseUserService.BACKEND_ROOT_DIR}/$AGY_BIN_REL"
             val (rc, verOut) = runCommandAcrossRunners(listOf(stagedPath, "--version"), env = agyEnv(), timeoutSec = 15)
+            if (rc != 0) {
+                return Result.failure(IllegalStateException("Antigravity self-test failed (rc=$rc): ${stripAnsi(verOut).take(220)}"))
+            }
             val parsedVer = stripAnsi(verOut).lines().lastOrNull { it.contains(".") }?.trim().orEmpty().ifBlank { ver }
             synchronized(lock) {
                 states[OfficialBackendId.ANTIGRAVITY] = stateOf(OfficialBackendId.ANTIGRAVITY).copy(
-                    installed = rc == 0 || stagedPath.isNotBlank(),
+                    installed = true,
                     version = parsedVer,
                     binOrPkgPath = stagedPath,
                     lastError = ""
@@ -1928,30 +2027,34 @@ class OfficialBackendEngine internal constructor(
             timeoutSec = 25
         )
         val st = refreshAntigravityAccountAndModels()
-        return if (st.signedIn || rc == 0) {
+        return if (st.signedIn) {
             Result.success(st)
         } else {
-            Result.failure(IllegalStateException("Antigravity OAuth code failed: ${stripAnsi(out).take(220)}"))
+            Result.failure(IllegalStateException("Antigravity OAuth verification failed (rc=$rc): ${stripAnsi(out).take(220)}"))
         }
     }
 
     fun loginAntigravityWithApiKey(apiKey: String): Result<BackendClientState> {
         val clean = apiKey.trim()
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("Gemini API Key is required."))
-        val models = fetchGeminiModelsLive(clean)
+        // Fail-closed online verification: reject invalid keys or offline failures without marking signedIn
+        val probe = probeGeminiModelsLive(clean)
+        if (!probe.ok) {
+            return Result.failure(IllegalStateException(formatApiKeyVerifyFailure("Google Gemini", probe)))
+        }
+        val models = probe.models
         setSecret("gemini_api_key", clean)
         val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so")
         val st = synchronized(lock) {
             val cur = stateOf(OfficialBackendId.ANTIGRAVITY)
-            val catalog = models.ifEmpty { defaultAntigravityCatalog() }
             val updated = cur.copy(
                 installed = bin.isNotBlank() || cur.installed,
                 binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
                 authMode = "api_key",
                 signedIn = true,
                 accountLabel = "Gemini Key (${maskKey(clean)})",
-                models = catalog,
-                selectedModelId = cur.selectedModelId.takeIf { id -> catalog.any { it.id == id } } ?: catalog.first().id,
+                models = models,
+                selectedModelId = cur.selectedModelId.takeIf { id -> models.any { it.id == id } } ?: models.first().id,
                 lastSyncedAt = System.currentTimeMillis(),
                 lastError = ""
             )
@@ -2025,17 +2128,27 @@ class OfficialBackendEngine internal constructor(
         BackendModelInfo("gemini-4-hydrogen", "Gemini 4 Hydrogen", 1_000_000, false, "official_catalog")
     )
 
-    private fun fetchGeminiModelsLive(apiKey: String): List<BackendModelInfo> {
+    private fun probeGeminiModelsLive(apiKey: String): ModelProbeOutcome {
         val resp = PhoneHttp.call(
             rawUrl = "https://generativelanguage.googleapis.com/v1beta/models?key=${java.net.URLEncoder.encode(apiKey, "UTF-8")}",
             maxBytes = 1_500_000L,
             connectTimeoutMs = 12_000,
             readTimeoutMs = 18_000
         )
-        if (!resp.ok) return emptyList()
-        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return emptyList()
-        val arr = doc["models"] as? List<*> ?: return emptyList()
-        return arr.mapNotNull { raw ->
+        if (!resp.ok) {
+            val errTxt = extractBridgePayloadError(JsonCodec.parseOrNull(resp.text) as? Map<*, *>)
+                ?: resp.err.ifBlank { resp.text.take(180) }
+            return ModelProbeOutcome(ok = false, httpCode = resp.code, error = errTxt)
+        }
+        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *>
+            ?: return ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Invalid JSON response")
+        val payloadErr = extractBridgePayloadError(doc)
+        if (payloadErr != null) {
+            return ModelProbeOutcome(ok = false, httpCode = resp.code, error = payloadErr)
+        }
+        val arr = doc["models"] as? List<*>
+            ?: return ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Missing models array")
+        val list = arr.mapNotNull { raw ->
             val m = raw as? Map<*, *> ?: return@mapNotNull null
             val id = HarnessCore.mapStr(m, "name").removePrefix("models/")
             if (id.isBlank() || !id.contains("gemini", true)) return@mapNotNull null
@@ -2043,7 +2156,14 @@ class OfficialBackendEngine internal constructor(
             val inLimit = HarnessCore.mapInt(m, "inputTokenLimit", 1_000_000)
             BackendModelInfo(id, dn, inLimit, id.contains("pro", true) || id.contains("think", true), "account_live")
         }.distinctBy { it.id }
+        return if (list.isEmpty()) {
+            ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Account returned 0 Gemini models")
+        } else {
+            ModelProbeOutcome(ok = true, httpCode = resp.code, models = list)
+        }
     }
+
+    private fun fetchGeminiModelsLive(apiKey: String): List<BackendModelInfo> = probeGeminiModelsLive(apiKey).models
 
     fun installOfficialClaude(
         onProgress: (stage: String, frac: Float, msg: String) -> Unit = { _, _, _ -> }
@@ -2089,9 +2209,12 @@ class OfficialBackendEngine internal constructor(
             if (!ok) return Result.failure(IllegalStateException("Stage failed: $detail"))
             val stagedPath = "${PhoneUseUserService.BACKEND_ROOT_DIR}/$CLAUDE_BIN_REL"
             val (rc, vOut) = runCommandAcrossRunners(listOf(stagedPath, "--version"), env = claudeEnv(), timeoutSec = 15)
+            if (rc != 0) {
+                return Result.failure(IllegalStateException("Claude Code self-test failed (rc=$rc): ${stripAnsi(vOut).take(220)}"))
+            }
             synchronized(lock) {
                 states[OfficialBackendId.CLAUDE_CODE] = stateOf(OfficialBackendId.CLAUDE_CODE).copy(
-                    installed = rc == 0 || stagedPath.isNotBlank(),
+                    installed = true,
                     version = stripAnsi(vOut).trim().ifBlank { resolvedVer },
                     binOrPkgPath = stagedPath,
                     lastError = ""
@@ -2111,10 +2234,14 @@ class OfficialBackendEngine internal constructor(
     fun loginClaudeWithApiKey(apiKey: String): Result<BackendClientState> {
         val clean = apiKey.trim()
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("Anthropic API Key is required."))
-        val models = fetchAnthropicModelsLive(clean)
+        // Fail-closed online verification: reject invalid keys or offline failures without marking signedIn
+        val probe = probeAnthropicModelsLive(clean)
+        if (!probe.ok) {
+            return Result.failure(IllegalStateException(formatApiKeyVerifyFailure("Anthropic Claude", probe)))
+        }
+        val models = probe.models
         setSecret("anthropic_api_key", clean)
         val bin = detectBackendBinPath(OfficialBackendId.CLAUDE_CODE, CLAUDE_BIN_REL, "libclaude_cli.so")
-        val catalog = models.ifEmpty { defaultClaudeCatalog() }
         val st = synchronized(lock) {
             val cur = stateOf(OfficialBackendId.CLAUDE_CODE)
             val updated = cur.copy(
@@ -2123,8 +2250,8 @@ class OfficialBackendEngine internal constructor(
                 authMode = "api_key",
                 signedIn = true,
                 accountLabel = "Anthropic Key (${maskKey(clean)})",
-                models = catalog,
-                selectedModelId = cur.selectedModelId.takeIf { id -> catalog.any { it.id == id } } ?: catalog.first().id,
+                models = models,
+                selectedModelId = cur.selectedModelId.takeIf { id -> models.any { it.id == id } } ?: models.first().id,
                 lastSyncedAt = System.currentTimeMillis(),
                 lastError = ""
             )
@@ -2215,7 +2342,7 @@ class OfficialBackendEngine internal constructor(
         BackendModelInfo("claude-haiku-4-5", "Claude Haiku 4.5", 200_000, false, "official_catalog")
     )
 
-    private fun fetchAnthropicModelsLive(apiKey: String): List<BackendModelInfo> {
+    private fun probeAnthropicModelsLive(apiKey: String): ModelProbeOutcome {
         val resp = PhoneHttp.call(
             rawUrl = "https://api.anthropic.com/v1/models",
             extraHeaders = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01"),
@@ -2223,17 +2350,34 @@ class OfficialBackendEngine internal constructor(
             connectTimeoutMs = 10_000,
             readTimeoutMs = 15_000
         )
-        if (!resp.ok) return emptyList()
-        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return emptyList()
-        val arr = doc["data"] as? List<*> ?: return emptyList()
-        return arr.mapNotNull { raw ->
+        if (!resp.ok) {
+            val errTxt = extractBridgePayloadError(JsonCodec.parseOrNull(resp.text) as? Map<*, *>)
+                ?: resp.err.ifBlank { resp.text.take(180) }
+            return ModelProbeOutcome(ok = false, httpCode = resp.code, error = errTxt)
+        }
+        val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *>
+            ?: return ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Invalid JSON response")
+        val payloadErr = extractBridgePayloadError(doc)
+        if (payloadErr != null) {
+            return ModelProbeOutcome(ok = false, httpCode = resp.code, error = payloadErr)
+        }
+        val arr = doc["data"] as? List<*>
+            ?: return ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Missing models array")
+        val list = arr.mapNotNull { raw ->
             val m = raw as? Map<*, *> ?: return@mapNotNull null
             val id = HarnessCore.mapStr(m, "id")
             if (id.isBlank()) return@mapNotNull null
             val dn = HarnessCore.mapStr(m, "display_name").ifBlank { id }
             BackendModelInfo(id, dn, 200_000, true, "account_live")
         }.distinctBy { it.id }
+        return if (list.isEmpty()) {
+            ModelProbeOutcome(ok = false, httpCode = resp.code, error = "Account returned 0 Anthropic models")
+        } else {
+            ModelProbeOutcome(ok = true, httpCode = resp.code, models = list)
+        }
     }
+
+    private fun fetchAnthropicModelsLive(apiKey: String): List<BackendModelInfo> = probeAnthropicModelsLive(apiKey).models
 
     fun connectBackendDesktopBridge(id: OfficialBackendId, hostUrl: String, token: String): Result<BackendClientState> {
         if (id == OfficialBackendId.DSH) return connectDshDesktopHost(hostUrl, token)
@@ -2486,6 +2630,8 @@ class OfficialBackendEngine internal constructor(
         val textSb = StringBuilder()
         val reasonSb = StringBuilder()
         val steps = ArrayList<ProcessStep>()
+        var prevReasonLen = 0
+        val emittedSteps = HashMap<String, ProcessStep>()
         val (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
             cwd = targetCwd.absolutePath,
@@ -2494,9 +2640,14 @@ class OfficialBackendEngine internal constructor(
             timeoutSec = 240,
             onLine = { ln ->
                 val chunk = parseUnifiedStreamJsonLine(ln, textSb, reasonSb, steps, turnId, "agy")
-                steps.forEach(onStep)
+                for (stItem in steps) {
+                    if (emittedSteps[stItem.id] != stItem) {
+                        emittedSteps[stItem.id] = stItem
+                        onStep(stItem)
+                    }
+                }
                 if (chunk != null) onTextDelta(chunk)
-                if (reasonSb.isNotEmpty()) onReasoningDelta(reasonSb.toString())
+                prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
             }
         )
         val changedPublic = ArrayList<String>()
@@ -2505,12 +2656,16 @@ class OfficialBackendEngine internal constructor(
 
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
         onStep(ProcessStep("agy_boot_$turnId", "Antigravity (${effectiveModel.ifBlank { "auto" }})", if (rc == 0) "Completed (${elapsed}ms)" else "Exit $rc", "backend:agy", true, rc == 0, turnId = turnId))
-        val finalTxt = textSb.toString().ifBlank { stripAnsi(rawOut).trim() }
-        return if (rc == 0 || finalTxt.isNotBlank()) {
-            BackendTurnResult(rc == 0, finalTxt, reasonSb.toString(), steps, if (rc == 0) "" else "agy exit $rc", changedPublicPaths = changedPublic, elapsedMs = elapsed)
-        } else {
-            BackendTurnResult(false, "", error = "Antigravity failed (rc=$rc): ${stripAnsi(rawOut).take(260)}", elapsedMs = elapsed)
-        }
+        return finalizeCliTurnResult(
+            backendLabel = "Antigravity",
+            rc = rc,
+            parsedText = textSb.toString(),
+            rawOut = rawOut,
+            reasoning = reasonSb.toString(),
+            steps = steps,
+            changedPublic = changedPublic,
+            elapsedMs = elapsed
+        )
     }
 
     private fun runClaudeTurn(
@@ -2560,6 +2715,8 @@ class OfficialBackendEngine internal constructor(
         val textSb = StringBuilder()
         val reasonSb = StringBuilder()
         val steps = ArrayList<ProcessStep>()
+        var prevReasonLen = 0
+        val emittedSteps = HashMap<String, ProcessStep>()
         val (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
             cwd = targetCwd.absolutePath,
@@ -2568,9 +2725,14 @@ class OfficialBackendEngine internal constructor(
             timeoutSec = 240,
             onLine = { ln ->
                 val chunk = parseUnifiedStreamJsonLine(ln, textSb, reasonSb, steps, turnId, "claude")
-                steps.forEach(onStep)
+                for (stItem in steps) {
+                    if (emittedSteps[stItem.id] != stItem) {
+                        emittedSteps[stItem.id] = stItem
+                        onStep(stItem)
+                    }
+                }
                 if (chunk != null) onTextDelta(chunk)
-                if (reasonSb.isNotEmpty()) onReasoningDelta(reasonSb.toString())
+                prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
             }
         )
         val changedPublic = ArrayList<String>()
@@ -2579,12 +2741,16 @@ class OfficialBackendEngine internal constructor(
 
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
         onStep(ProcessStep("claude_boot_$turnId", "Claude Code (${effectiveModel.ifBlank { "default" }})", if (rc == 0) "Completed (${elapsed}ms)" else "Exit $rc", "backend:claude", true, rc == 0, turnId = turnId))
-        val finalTxt = textSb.toString().ifBlank { stripAnsi(rawOut).trim() }
-        return if (rc == 0 || finalTxt.isNotBlank()) {
-            BackendTurnResult(rc == 0, finalTxt, reasonSb.toString(), steps, if (rc == 0) "" else "claude exit $rc", changedPublicPaths = changedPublic, elapsedMs = elapsed)
-        } else {
-            BackendTurnResult(false, "", error = "Claude Code failed (rc=$rc): ${stripAnsi(rawOut).take(260)}", elapsedMs = elapsed)
-        }
+        return finalizeCliTurnResult(
+            backendLabel = "Claude Code",
+            rc = rc,
+            parsedText = textSb.toString(),
+            rawOut = rawOut,
+            reasoning = reasonSb.toString(),
+            steps = steps,
+            changedPublic = changedPublic,
+            elapsedMs = elapsed
+        )
     }
 
     private fun runCodexTurn(
@@ -2660,6 +2826,8 @@ class OfficialBackendEngine internal constructor(
         val reasonSb = StringBuilder()
         val steps = ArrayList<ProcessStep>()
         val sidBox = AtomicStringBox()
+        var prevReasonLen = 0
+        val emittedSteps = HashMap<String, ProcessStep>()
 
         val (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
@@ -2669,9 +2837,14 @@ class OfficialBackendEngine internal constructor(
             timeoutSec = 240,
             onLine = { ln ->
                 val chunk = parseCodexJsonlStreamLine(ln, textSb, reasonSb, steps, turnId, sidBox)
-                steps.forEach(onStep)
+                for (stItem in steps) {
+                    if (emittedSteps[stItem.id] != stItem) {
+                        emittedSteps[stItem.id] = stItem
+                        onStep(stItem)
+                    }
+                }
                 if (chunk != null) onTextDelta(chunk)
-                if (reasonSb.isNotEmpty()) onReasoningDelta(reasonSb.toString())
+                prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
             }
         )
 
@@ -2696,21 +2869,17 @@ class OfficialBackendEngine internal constructor(
             )
         )
 
-        val finalTxt = textSb.toString().ifBlank { stripAnsi(rawOut).trim() }
-        return if (rc == 0 || finalTxt.isNotBlank()) {
-            BackendTurnResult(
-                ok = rc == 0,
-                content = finalTxt,
-                reasoning = reasonSb.toString(),
-                steps = steps,
-                error = if (rc == 0) "" else "Codex exited with code $rc",
-                sessionIdHint = sidBox.value,
-                changedPublicPaths = changedPublic,
-                elapsedMs = elapsed
-            )
-        } else {
-            BackendTurnResult(false, "", error = "Codex failed (rc=$rc): ${stripAnsi(rawOut).take(300)}", elapsedMs = elapsed)
-        }
+        return finalizeCliTurnResult(
+            backendLabel = "Codex",
+            rc = rc,
+            parsedText = textSb.toString(),
+            rawOut = rawOut,
+            reasoning = reasonSb.toString(),
+            steps = steps,
+            changedPublic = changedPublic,
+            elapsedMs = elapsed,
+            sessionIdHint = sidBox.value
+        )
     }
 
     private fun runDshTurn(
@@ -2903,6 +3072,14 @@ class OfficialBackendEngine internal constructor(
         }
         if (m.isEmpty()) return
         states.putAll(parseStatesPayload(m))
+        // Immediately scrub any legacy plaintext ephemeral deviceAuthUrl/deviceAuthCode left on disk by earlier versions.
+        val hadLegacyTokenOnDisk = m.values.any { v ->
+            val bm = v as? Map<*, *> ?: return@any false
+            HarnessCore.mapStr(bm, "deviceAuthUrl").isNotBlank() || HarnessCore.mapStr(bm, "deviceAuthCode").isNotBlank()
+        }
+        if (hadLegacyTokenOnDisk) {
+            saveStateLocked()
+        }
     }
 
     private fun saveStateLocked() {

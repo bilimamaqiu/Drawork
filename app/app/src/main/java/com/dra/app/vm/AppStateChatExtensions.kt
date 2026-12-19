@@ -394,6 +394,7 @@ fun AppState.sendMessage(
                 }
 
                 override fun onProcessStep(step: ProcessStep) {
+                    if (currentTurnGeneration(sid) != turnGen) return
                     val tagged = if (step.turnId.isBlank()) step.copy(turnId = turnId) else step
                     app.sessions.update(sid) { cur ->
                         val idx = cur.steps.indexOfFirst { it.id == tagged.id }
@@ -403,6 +404,7 @@ fun AppState.sendMessage(
                     }
                     scope.launch {
                         updateLive(sid) { cur ->
+                            if (cur.currentTurnId != turnId || currentTurnGeneration(sid) != turnGen) return@updateLive cur
                             val nextTurn = cur.currentTurnSteps.toMutableList()
                             val i = nextTurn.indexOfFirst { it.id == tagged.id }
                             if (i >= 0) nextTurn[i] = tagged else nextTurn.add(tagged)
@@ -496,7 +498,7 @@ fun AppState.sendMessage(
                         if (txtDelta.isNotEmpty() || rsnDelta.isNotEmpty()) {
                             var applied = false
                             updateLive(sid) {
-                                if (!it.running || it.currentTurnId != turnId) {
+                                if (!it.running || it.currentTurnId != turnId || currentTurnGeneration(sid) != turnGen) {
                                     it
                                 } else {
                                     applied = true
@@ -521,20 +523,21 @@ fun AppState.sendMessage(
                 }
 
                 override fun onStreamDelta(textChunk: String) {
-                    if (textChunk.isEmpty()) return
+                    if (textChunk.isEmpty() || currentTurnGeneration(sid) != turnGen) return
                     synchronized(streamFlushLock) { pendingTextBuf.append(textChunk) }
                     scheduleStreamFlush()
                 }
 
                 override fun onReasoningDelta(reasonChunk: String) {
-                    if (reasonChunk.isEmpty()) return
+                    if (reasonChunk.isEmpty() || currentTurnGeneration(sid) != turnGen) return
                     synchronized(streamFlushLock) { pendingReasonBuf.append(reasonChunk) }
                     scheduleStreamFlush()
                 }
 
                 override fun onVideoFastLook(res: VideoAnalysisResult) {
+                    if (currentTurnGeneration(sid) != turnGen) return
                     scope.launch {
-                        updateLive(sid) { it.copy(videoFastLook = res) }
+                        updateLive(sid) { if (it.currentTurnId == turnId && currentTurnGeneration(sid) == turnGen) it.copy(videoFastLook = res) else it }
                         if (res.ok && res.title.isNotBlank()) {
                             val cur = app.sessions.get(sid)
                             if (cur != null && (cur.title.startsWith("拆解 ·") || cur.title.startsWith("Analyze ") || cur.title.startsWith("http"))) {
@@ -546,14 +549,16 @@ fun AppState.sendMessage(
                 }
 
                 override fun onVideoProgress(progress: VideoProgressState?) {
+                    if (currentTurnGeneration(sid) != turnGen) return
                     scope.launch {
-                        updateLive(sid) { it.copy(videoProgress = progress) }
+                        updateLive(sid) { if (it.currentTurnId == turnId && currentTurnGeneration(sid) == turnGen) it.copy(videoProgress = progress) else it }
                     }
                 }
 
                 override fun onMissingPermission(kind: String) {
+                    if (currentTurnGeneration(sid) != turnGen) return
                     scope.launch {
-                        updateLive(sid) { it.copy(missingPermission = kind) }
+                        updateLive(sid) { if (it.currentTurnId == turnId && currentTurnGeneration(sid) == turnGen) it.copy(missingPermission = kind) else it }
                     }
                 }
             }
@@ -721,7 +726,7 @@ fun AppState.sendMessage(
         }
         updateQuotaState.refreshLocalTrendSnapshot()
         // Atomic UI commit on Main thread: append message to snapshot + end streaming in the same frame.
-        if (multiModels.size >= 2) {
+        if (multiModels.size >= 2 || useDirectExternalCli) {
             app.kernelTasks.transition(
                 activeKernelTask.id,
                 if (res.error.isBlank()) KernelTaskState.COMPLETED else KernelTaskState.FAILED,
@@ -772,6 +777,8 @@ fun AppState.sendMessage(
         if (!anyRunning) {
             LocalRunService.stop(ctx)
             IslandOverlayService.hide(ctx)
+        } else {
+            LocalRunService.stopSession(ctx, sid)
         }
         val inCurrentChat = (currentRoute is Route.Home && (currentRoute as Route.Home).tab == 0 && currentSessionId == sid) ||
             (currentRoute as? Route.Thread)?.sessionId == sid ||

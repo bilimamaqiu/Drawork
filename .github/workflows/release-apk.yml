@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version name matching build.gradle.kts (e.g. 0.3.2)"
+        description: "Version name matching build.gradle.kts (e.g. 0.3.3)"
         required: true
         type: string
       upload_release:

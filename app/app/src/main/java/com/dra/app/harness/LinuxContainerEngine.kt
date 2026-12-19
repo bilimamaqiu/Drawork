@@ -977,7 +977,7 @@ class LinuxContainerEngine(
         }
         val existingBin = File(rootfsDir, "usr/local/bin/$binName")
         if (existingBin.exists()) {
-            val (rc, out) = execInLinux("$binName --version 2>&1 || true", timeoutSec = 20)
+            val (rc, out) = execInLinux("$binName --version 2>&1", timeoutSec = 20)
             if (rc == 0 && out.isNotBlank()) return Result.success(out.trim().lines().lastOrNull().orEmpty())
         }
 
@@ -1000,7 +1000,11 @@ class LinuxContainerEngine(
                     val got = OfficialBackendEngine.extractTarGzMembers(tmp, mapOf("vendor/aarch64-unknown-linux-musl/bin/codex" to dst))
                     if (got.isEmpty() || !dst.isFile) return Result.failure(IllegalStateException("Codex 压缩包内缺少二进制"))
                     dst.setExecutable(true, false)
-                    val (_, v) = execInLinux("codex --version", timeoutSec = 15)
+                    val (rc, v) = execInLinux("codex --version 2>&1", timeoutSec = 15)
+                    if (rc != 0) {
+                        runCatching { dst.delete() }
+                        return Result.failure(IllegalStateException("Codex 自检失败 (rc=$rc): ${v.trim().take(200)}"))
+                    }
                     Result.success(v.trim().ifBlank { "codex ready" })
                 } finally {
                     runCatching { tmp.delete() }
@@ -1025,8 +1029,12 @@ class LinuxContainerEngine(
                     val got = OfficialBackendEngine.extractTarGzMembers(tmp, mapOf("antigravity" to dst))
                     if (got.isEmpty() || !dst.isFile) return Result.failure(IllegalStateException("antigravity 二进制缺失"))
                     dst.setExecutable(true, false)
-                    val (_, v) = execInLinux("agy --version", timeoutSec = 15)
-                    Result.success(v.trim().ifBlank { HarnessCore.mapStr(doc, "version", "1.5.32") })
+                    val (rc, v) = execInLinux("agy --version 2>&1", timeoutSec = 15)
+                    if (rc != 0) {
+                        runCatching { dst.delete() }
+                        return Result.failure(IllegalStateException("Antigravity agy 自检失败 (rc=$rc): ${v.trim().take(200)}"))
+                    }
+                    Result.success(v.trim().ifBlank { HarnessCore.mapStr(doc, "version", "1.6.0") })
                 } finally {
                     runCatching { tmp.delete() }
                 }
@@ -1048,7 +1056,11 @@ class LinuxContainerEngine(
                     val got = OfficialBackendEngine.extractTarGzMembers(tmp, mapOf("claude" to dst))
                     if (got.isEmpty() || !dst.isFile) return Result.failure(IllegalStateException("claude 二进制缺失"))
                     dst.setExecutable(true, false)
-                    val (_, v) = execInLinux("claude --version", timeoutSec = 15)
+                    val (rc, v) = execInLinux("claude --version 2>&1", timeoutSec = 15)
+                    if (rc != 0) {
+                        runCatching { dst.delete() }
+                        return Result.failure(IllegalStateException("Claude Code 自检失败 (rc=$rc): ${v.trim().take(200)}"))
+                    }
                     Result.success(v.trim().ifBlank { "claude ready" })
                 } finally {
                     runCatching { tmp.delete() }
@@ -1147,7 +1159,7 @@ class LinuxContainerEngine(
             connectTimeout = 20_000
             readTimeout = 120_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Drawork/0.3.2 (Android)")
+            setRequestProperty("User-Agent", "Drawork/0.3.3 (Android)")
         }
         val code = conn.responseCode
         if (code !in 200..299) {

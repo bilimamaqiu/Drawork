@@ -2,6 +2,24 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
 
+## [0.3.3] - 2026-12-19
+
+### Fixed & Hardened
+- **Fail-Closed Backend Installation & Strict Online API Key Verification (`OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**:
+  - Fixed always-true `installed = rc == 0 || stagedPath.isNotBlank()` in `installAntigravity` and `installOfficialClaude`, and enforced strict `--version` exit-code checks in `LinuxContainerEngine.installBackendInLinux` (removing `|| true` and deleting corrupt binaries on self-test failure).
+  - Enforced strict fail-closed online verification across all 4 official backends (`Codex`, `DSH`, `Antigravity agy`, `Claude Code`) before saving API keys or setting `signedIn = true` (explicitly distinguishing HTTP 401/403 invalid keys vs network/proxy failures; removed `|| rc == 0` false success in `completeAntigravityWebCode`).
+- **Zero-Duplication Streaming Reasoning & Honest CLI Error Handling (`OfficialBackendEngine.kt`, `AppStateChatExtensions.kt`)**:
+  - Fixed $O(N^2)$ cumulative reasoning duplication (`emitReasoningIncrement` streams only newly appended slices) and deduplicated step callbacks across `runAntigravityTurn`, `runClaudeTurn`, and `runCodexTurn`.
+  - Non-zero CLI exits (`rc != 0`) no longer promote raw `stderr` as assistant reply content (`finalizeCliTurnResult`), and external CLI turns now transition `KernelTaskStore` cleanly to `COMPLETED`/`FAILED`.
+- **Authentic Monochrome Notification Icon & Zero Multi-Session Cross-Talk (`DynamicIslandBridge.kt`, `LocalRunService.kt`, `AppStateChatExtensions.kt`, `AppStateBackendsExtensions.kt`, `res/drawable-*/ic_stat_drawork.png`)**:
+  - Extracted a pixel-faithful monochrome white transparent silhouette (`ic_stat_drawork.png` across `mdpi`–`xxxhdpi`) directly from Drawork's authentic ribbon-`D` logo (`brand.png`) to replace `R.mipmap.ic_launcher`.
+  - Replaced global static `LocalRunService` notice state with per-session `sessionNotices` isolation (`stopSession`), guarded all live stream/step/video/permission callbacks with `turnId + turnGen`, and filtered transient auth/error notices from `buildBackendConversationBridge`.
+- **DSH & Backend Credential Vault Hardening (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`, `PhoneUseVirtualDisplay.kt`)**:
+  - Unified backend secret storage onto `ByokVaultCrypto` (`AndroidKeyStore` AES-256-GCM `v1:` envelope with fail-closed memory-only fallback), stopped persisting ephemeral `deviceAuthUrl` (`?token=...`) / `deviceAuthCode` into `backends_state.json` (`0600`), tightened `maskKey`, and added `dra_backends_sec`, `backends_state.json`, `.credentials.yaml`, `/.dsh/`, and `codex_home/auth.json` to `SandboxPolicy` and `PhoneUseUserService`.
+- **Verification**: **`102 / 102`** unit tests passing across **12 suites** (including new `v0.3.3` regression checks in `AuditSecurityAndStabilityTest`), **`138 / 138`** exact-set binary provenance checks (`BINARY_PROVENANCE.md`), Android Lint & JaCoCo green, and hardware-verified on `Xiaomi M2012K11AC`.
+
+---
+
 ## [0.3.2] - 2026-12-18
 
 ### Added & Improved
@@ -41,16 +59,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
 ### Fixed & Verified
 - **True Zero-Block Full Access (`SandboxPolicy.kt`, `EngineGitAndShell.kt`, `EngineRuntimes.kt`, `PhoneControlCatalog.kt`, `PhoneControlEngine.kt`, `AgentLoop.kt`, `AppState.kt`)**: Fixed false sandbox blocks when **Full Access (`全权`)** was active — `PRIVATE_APP_PATTERNS` / `BLOCKED_SHELL_FRAGMENTS` no longer misclassify Drawork's own `/data/user/0/com.dra.app.open/files/workshop` workspace as private keystore storage, `checkShellSandbox` and `PhoneControlGuard` respect Full Access pass-through, `freeRiskPromptEnabled` defaults off, and `WorkspaceManager` resolves real `/sdcard/` / `/storage/` external paths in Full Access while continuing to guard private keystore files (`dra_byok.xml`, `shared_prefs`, `databases`).
 - **Expanded Automated Verification (`OfficialBackendsAndFullAccessTest`, `PhoneUseV2Test`)**: **`86 / 86`** unit tests across `11` suites passing cleanly (`0` failures, `0` skipped) and verified on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`).
-
----
-
-## [0.2.7] - 2026-12-15
-
-### Added & Improved
-- **Hard Cost Budget Guard & Pre-Round Pause (`BudgetEngine.kt`, `AgentLoop.kt`, `KernelTaskStore.kt`, `SettingsScreen.kt`)**: Tracks per-task, monthly, and per-workspace estimated USD spend (automatically `$0.00` for local Ollama / LM Studio endpoints) in atomic `<filesDir>/budget_ledger.json`, persists per-task `spentUsd` inside `KernelTaskStore`, automatically transitions tasks to `PAUSED` (`TASK_CAP` / `MONTHLY_CAP`) before calling a model when caps are reached, and offers one-tap `+$0.50 & Resume`, `No Cap Once`, and `Cancel` actions inside task cards and Usage diagnostics.
-- **Stateless 4-Probe Connection Health Checkup (`ConnectionHealthEngine.kt`, `SettingsScreen.kt`)**: Zero-token checkup across device network transport (`Wi-Fi` / `Cellular` / `VPN`), multi-layer proxy detection (`PhoneHttp`), GitHub `update.json` reachability, and active BYOK `/models` health.
-- **Scoped Project Space Overview & Goal (`NodesWorkspaces.kt`, `WorkspaceScreens.kt`)**: Adds an editable persistent **Project Goal** and scoped **Files / Memory / Tasks / Artifacts / Spend ($)** counters inside each workspace.
-- **4-Step First-Run Onboarding & 20 Standard Kernel Benchmarks (`StandardBenchmarks.kt`, `DiagAndGitScreens.kt`, `ThreadUsageAndDialogs.kt`)**: Adds a 4-step quickstart strip (`Kernel ✓ -> Net Check -> BYOK Key -> First Task`) to the keyless welcome card and a built-in deterministic **20-task benchmark suite** (`Files/Rollback`, `Docs/Verify`, `Sandbox`, `Security`, `Lifecycle/Cost`) runnable locally or directly from **Diagnostics -> Run 20 Benchmarks**.
-
-### Fixed & Verified
-- **Automated Test & Coverage Expansion**: Added `BudgetAndBenchmarksTest` and `DraworkSmokeAndroidTest.standardBenchmarks_runAllPassOnRealDevice`; verified **`81 / 81`** unit tests across `9` suites in both `zh-CN` and `en-US` locales (`16.08%` overall bytecode line coverage / `31.5%` `harness/` line coverage via JaCoCo `0.8.12`) and **`134 / 134`** verified prebuilt binaries.
