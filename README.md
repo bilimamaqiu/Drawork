@@ -22,7 +22,7 @@
 </p>
 
 <h3>Drawork is a local-first AI workspace for Android, combining multi-model agents with a native on-device execution kernel.</h3>
-<p><sub>Open-source Android workspace by <b>Darwork</b> (<code>Apache-2.0</code> · Official signed releases hosted solely on <code>bilimamaqiu/Drawork</code>).</sub></p>
+<p><sub>Open-source Android workspace by <b>Drawork</b> (<code>Apache-2.0</code> · Official signed releases hosted solely on <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
   <a href="#download--signature-verification-v033"><b>Download APK (Lite / Full)</b></a> &nbsp;·&nbsp;

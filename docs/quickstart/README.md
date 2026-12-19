@@ -1,6 +1,6 @@
 # 5-Minute Quickstart (`v0.2.7`)
 
-> **Drawork by Darwork** — Get from zero to your first verified local Python/Node.js task on Android in under 5 minutes.
+> **Drawork** — Get from zero to your first verified local Python/Node.js task on Android in under 5 minutes.
 
 ## Step 1: Install & Verify Checksum (1 min)
 

@@ -1,6 +1,6 @@
 # Drawork Security Policy & Threat Model
 
-> **Drawork by Darwork** — Open-source local-first AI workspace for Android (`bilimamaqiu/Drawork`).
+> **Drawork** — Open-source local-first AI workspace for Android (`bilimamaqiu/Drawork`).
 > Strict BYOK privacy architecture: zero backend telemetry, zero cloud proxies, zero analytics SDKs.
 
 ## 1. Supported Versions

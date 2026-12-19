@@ -22,7 +22,7 @@
 </p>
 
 <h3>Drawork 是一个本地优先的 Android AI 工作台，把多模型 Agent 与端侧原生执行内核结合起来。</h3>
-<p><sub><b>Darwork</b> 开源推出的手机原生 AI 工作台（<code>Apache-2.0</code> · 唯一官方发布入口为 <code>bilimamaqiu/Drawork</code>）。</sub></p>
+<p><sub><b>Drawork</b> 开源推出的手机原生 AI 工作台（<code>Apache-2.0</code> · 唯一官方发布入口为 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
   <a href="#下载安装与签名校验v033"><b>下载 v0.3.3 APK（Lite 轻量 / Full 全内置）</b></a> &nbsp;·&nbsp;

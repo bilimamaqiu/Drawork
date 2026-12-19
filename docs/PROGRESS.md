@@ -77,7 +77,7 @@
 - **Verifiable Evidence & Docs (`docs/quickstart/`, `docs/evidence/`, `docs/device-matrix/`, `docs/known-limitations/`)**:
   - Live signed-release hardware measurements on `Xiaomi M2012K11AC` (`Android 13 / SDK 33`): awake cold start **`265 ms`**, rendered **`TOTAL PSS: 88,915 KB`** (`~86.8 MB`), `apksigner verify` v2 (`RSA 4096-bit`) verified.
   - Added Gradle `JaCoCo 0.8.12` `:app:jacocoUnitTestReport` + Google Maven Central mirror in `settings.gradle.kts` (`15.56%` overall debug bytecode line coverage across `37,144` lines; `com.dra.app.ui` `80.7%`, `data.local` `44.1%`, `harness` `30.3%`).
-- **Security & Community Infra**: Added [SECURITY.md](../SECURITY.md), [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md), [SUPPORT.md](../SUPPORT.md), `.github/ISSUE_TEMPLATE/device_compatibility.yml` & `performance_issue.yml`, updated [CONTRIBUTING.md](../CONTRIBUTING.md), tightened bilingual `README` above-the-fold positioning (*"Drawork is a local-first AI workspace for Android..."* by Darwork), enabled GitHub **Discussions** (`#11`), and seeded **10** public Roadmap & Good-First-Issue issues (`#1`–`#10`).
+- **Security & Community Infra**: Added [SECURITY.md](../SECURITY.md), [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md), [SUPPORT.md](../SUPPORT.md), `.github/ISSUE_TEMPLATE/device_compatibility.yml` & `performance_issue.yml`, updated [CONTRIBUTING.md](../CONTRIBUTING.md), tightened bilingual `README` above-the-fold positioning (*"Drawork is a local-first AI workspace for Android..."*), enabled GitHub **Discussions** (`#11`), and seeded **10** public Roadmap & Good-First-Issue issues (`#1`–`#10`).
 
 ## 2. Active Next Backlog
 
