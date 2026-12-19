@@ -8,11 +8,12 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 
 | Track | Status | Scope |
 | :--- | :--- | :--- |
-| Signing, ABI Splits & Binary Provenance (`v0.2.2+`) | **Done** | Signed `arm64`/`x86_64`/`universal` APKs, `SHA256SUMS`, `134` verified binaries |
+| Signing, ABI Splits & Binary Provenance (`v0.2.2+`) | **Done** | Signed `arm64`/`x86_64`/`universal` APKs, `SHA256SUMS`, `138` exact-set verified binaries |
 | Persistent `KernelTaskStore`, `SandboxPolicy` & Skill SDK (`v0.2.5`) | **Done** | Pause/Resume/Cold-Boot Recovery, 3-Tier Sandbox, `.zip` Skill SDK |
 | Auto-Proxy, Token Telemetry, Bilingual Loops & Showcase (`v0.2.6`) | **Done** | System/Wi-Fi/VPN proxy cascade, EN 0-leak verification, `update.json` changelog fallback |
 | Verifiable Evidence, JaCoCo Coverage & Cost/Health Controls (`v0.2.7`) | **Done** | Budget caps & auto-pause, 4-probe health checkup, Project Space goals, `20 / 20` benchmarks, `docs/evidence/` |
 | Official Multi-Backend Clients (`Codex` + `DSH` + `agy` + `Claude`) & Dual `Lite`/`Full` Editions (`v0.3.2`) | **Done (`v0.3.2`)** | Headless per-backend isolated Debian 12 + Node 26.15 runtime (zero terminal UI), live inline chat auth card (`InlineBackendAuthCard`) with smart Mini-Browser/Browser routing, authentic 5-brand icons, `Lite` (mirror-selectable) vs `Full` (100% offline pre-bundled 4 backends), & 42-Intent Dual Phone-use |
+| Fail-Closed Backend Auth/Install, Credential Vault & Multi-Session Isolation (`v0.3.3`) | **Done (`v0.3.3`)** | Unified `ByokVaultCrypto` (`AES-256-GCM v1:`), `0600` `backends_state.json` boot auto-scrub, fail-closed CLI install & online API Key verification, zero reasoning duplication (`emitReasoningIncrement`), monochrome `ic_stat_drawork.png` status icon, per-`sessionId` `LocalRunService` & `turnId+turnGen` guards (`102 / 102` tests) |
 | Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–17 CI emulator UI runs |
 
 > **Per-Version Known Limitations**: See [docs/known-limitations/README.md](docs/known-limitations/README.md) (e.g., 64-bit `arm64-v8a` / `x86_64` requirement, OEM background kills requiring battery whitelist for multi-minute turns, shared VPN `api.github.com` rate-limits handled via `update.json`).
@@ -25,6 +26,11 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 - **First-Run Onboarding & Offline Demos**: Pre-filled December 2026 model presets (DeepSeek, OpenAI, Anthropic, Gemini, Kimi, GLM, Qwen, MiniMax, Grok, Ollama), 3 curated starter tasks, and lightweight keyless demo previews.
 - **On-Disk Voice Cache Management & Feedback Loop**: Settings displays real disk MB usage for SenseVoice ASR & MeloTTS with one-tap deletion; built-in sanitized GitHub Issues feedback launcher and diagnostic redaction.
 - **Modular Refactor & Dependency Governance**: Split `AppState.kt`, `Thread.kt`, `SettingsAndParity.kt`, and `HarnessUnitTest.kt` into focused modules (`< 800` lines each); removed `androidx.security:security-crypto` alpha in favor of native `AndroidKeyStore (AES-256-GCM)`.
+
+## Completed in `v0.3.3`
+- **Unified Backend Credential Vault & `0600` Boot Auto-Scrub (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`)**: Unified all backend secrets under `ByokVaultCrypto` (`AndroidKeyStore AES-256-GCM v1:`, fail-closed memory-only fallback), stopped persisting ephemeral `?token=...` URLs into `backends_state.json` (`0600` permissions + automatic cold-boot scrub), and blocked credential paths across sandbox & Shizuku guards.
+- **Fail-Closed Install Self-Test & Online API Key Verification (`OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**: Removed always-true `|| stagedPath.isNotBlank()` and `--version || true` branches; all 4 official backends strictly verify API keys online (distinguishing HTTP 401/403 vs network/proxy failures) before storing credentials or marking `signedIn = true`.
+- **Zero Reasoning Duplication, Honest CLI Errors, Monochrome Status Icon & Multi-Session Isolation**: Added `emitReasoningIncrement()` and `finalizeCliTurnResult()`, extracted 5-density pure-white transparent-alpha `ic_stat_drawork.png` from `brand.png`, isolated `LocalRunService` notices per `sessionId`, guarded all live chat callbacks with `turnId + turnGen`, and expanded automated unit coverage to **`102 / 102`** passing across 12 suites (`138 / 138` exact-set binaries).
 
 ## Completed in `v0.3.2`
 - **Zero-Terminal Headless Per-Backend Isolation (`LinuxContainerEngine.kt`, `OfficialBackendEngine.kt`)**: Completely removed interactive Linux terminal UI from Profile/Backends/Chat (retaining only a collapsible read-only isolated log inspector under `Me -> Environment Diagnostics`). Each official backend (`Codex`, `DSH`, `agy`, `Claude`) runs in its own isolated home (`/var/drawork/backends/{codex,dsh,agy,claude}/home`), dedicated env vars, localhost port (`17391` / `1455`), and 10-minute idle auto-sleep.

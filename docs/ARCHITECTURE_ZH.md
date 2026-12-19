@@ -1,8 +1,8 @@
-# Drawork 架构与 Dra Kernel 内核深度解析
+# Drawork 架构与 Dra Kernel 内核深度解析（`v0.3.3`）
 
-Drawork 是一个完全运行在 64 位 Android 手机端（`arm64-v8a` 与 `x86_64`）的**本地 AI Agent 与执行内核**。不同于只在云端运行、本地仅套聊天壳的 AI 客户端，Drawork 将完整的编排循环（**Dra Kernel**）、双语言原生运行时（**CPython 3.13.9** 与 **Node.js 26.10.0**）、纯 JVM **Eclipse JGit**、分层权限与污染追踪门禁、文件快照回滚以及系统级无障碍操控全部内嵌在 Android 安装包中，本地直连执行。
+Drawork 是一个完全运行在 64 位 Android 手机端（`arm64-v8a` 与 `x86_64`）的**本地 AI 执行内核 + 免 Root 4 路隔离官方多后端枢纽**。不同于只在云端运行、本地仅套聊天壳的 AI 客户端，Drawork 将完整的编排循环（**Dra Kernel**）、多语言原生运行时（**CPython 3.13.9**、**Node.js 26.10.0**、**Eclipse JGit**、**Sherpa-ONNX**）、免 Root **Debian 12 ARM64 PRoot** 官方客户端容器（独立隔离运行 **OpenAI Codex**、**DeepSeek DSH**、**Google Antigravity `agy`**、**Claude Code**）、硬件级 Fail-Closed 密钥库、文件快照回滚与双擎 Phone-use 操控全部封装于原生 Jetpack Compose 应用内。
 
-> **机型支持**：已于 **Xiaomi M2012K11AC（Android 13）** 与 **一加 15（Android 17）** 实机验证；**理论支持所有 Android 8.0+ 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。
+> **机型支持**：已于 **Xiaomi M2012K11AC（Android 13）** 全量验证、**一加 15（Android 17）** 部分验证；**理论支持所有 Android 8.0–17 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。
 >
 > 📖 **English Documentation**: See [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -12,38 +12,45 @@ Drawork 是一个完全运行在 64 位 Android 手机端（`arm64-v8a` 与 `x86
 
 ```mermaid
 flowchart TB
-    subgraph UI["Jetpack Compose 交互层与系统实况"]
-        Chat["对话线程 / 输入框 / /multi / @子智能体"]
+    subgraph UI["Jetpack Compose 原生交互层（零终端黑框）"]
+        Chat["对话线程 / 输入框 / 5 品牌热切 / /multi / @子智能体"]
+        AuthUI["聊天内三步可视化授权卡 + 悬浮小窗 Popup WebView"]
         DiffUI["TurnFileChangesCard (Unified Diff + 一键回滚)"]
-        ApprUI["ApprovalScreen (不可逆硬闸 + 外源污染徽章)"]
-        DiagUI["本地引擎自检面板与 TTFT / tok/s 用量统计"]
-        Island["DynamicIslandBridge (Android 16+ 实况与厂商灵动岛)"]
+        ApprUI["ApprovalScreen (不可逆硬闸 + 外源污点徽章)"]
+        Island["DynamicIslandBridge (自有单色 ic_stat_drawork + 厂商灵动岛)"]
     end
 
     subgraph Kernel["Dra Kernel（端侧 Agent 编排内核）"]
-        Loop["AgentLoop（流式多轮 / 中途插话 / 上下文压缩）"]
-        Tier["AccessTier 权限网关 + 不可逆硬闸 + Taint 污点标记"]
-        Ckpt["TurnCheckpointStore（轮次前置快照与秒级恢复）"]
+        Loop["AgentLoop（流式多轮 / 中途插话 / 上下文压缩 / turnId+turnGen 护栏）"]
+        Tier["SandboxPolicy + AccessTier + 不可逆硬闸 + Taint 污点标记"]
+        Ckpt["TurnCheckpointStore & KernelTaskStore + /sdcard/Download/Drawork/ 镜像"]
         Mem["MemoryStore（BM25 全文检索 + [[双链]] 图谱）"]
         Sub["并发工具池（单轮 <=4 并发 + 硬件自适应子代理并发）"]
     end
 
-    subgraph Runtimes["内嵌原生与系统执行环境"]
+    subgraph Runtimes["内嵌 64 位原生与系统执行引擎"]
         Py["CPython 3.13.9 (libdraworkpy.so + libpython3.13.so JNI)"]
         Node["Node.js 26.10.0 (Javet V8Runtime + SHA-512 npm 沙箱)"]
-        Git["Eclipse JGit + aarch64 toybox 0.8.6"]
-        A11y["DraAccessibilityService 控件树引擎 + 小窗浏览器"]
-        Sched["AutomationScheduler (AlarmManager + WorkManager)"]
+        Git["Eclipse JGit + aarch64 toybox 0.8.6 + Sherpa-ONNX 离线语音"]
+        PhoneUse["双擎 Phone-use（42 项零权限 Intent + 无线 ADB / Shizuku 虚拟屏）"]
+        Sched["AutomationScheduler (AlarmManager + WorkManager) + LocalRunService"]
     end
 
-    subgraph Security["零遥测 BYOK 密钥与二进制溯源"]
-        Vault["ByokStore (AndroidKeyStore AES-256-GCM)"]
-        Prov["BINARY_PROVENANCE.md（134 份原生二进制全量清单）"]
+    subgraph Backends["免 Root Debian 12 ARM64 PRoot 官方多后端枢纽"]
+        PRoot["LinuxContainerEngine（Node v26.15.0 + libatomic + /proc 进程树清理）"]
+        Slots["独立隔离目录：/var/drawork/backends/{codex, dsh, agy, claude}"]
+    end
+
+    subgraph Security["零遥测硬件密钥库与供应链溯源"]
+        Vault["ByokVaultCrypto (AndroidKeyStore AES-256-GCM v1:) + 0600 状态自动清扫"]
+        Prov["BINARY_PROVENANCE.md（138 项精确审计）+ full-backends-lock.json"]
     end
 
     UI <--> Kernel
     Kernel <--> Runtimes
+    Kernel <--> Backends
     Vault --> Loop
+    Vault --> Backends
     Loop --> Island
     DiffUI <--> Ckpt
     ApprUI <--> Tier
@@ -89,28 +96,33 @@ flowchart TB
   * 将改动前文件基线落盘到 `<filesDir>/checkpoints/`（单文件上限 `512 KB`，`FREE` 模式下预存最多 60 个 `<= 256 KB` 文件），对话卡片直接提供 **Unified Diff 审阅 + 一键回滚**。
 
 ### 2.4 本地加密库与系统原生联动
-* **硬件级 KeyStore 密钥库（`ByokStore`）**：全部个人 API Key 仅经 `AndroidKeyStore`（`dra_byok_aes256_v1`，`AES/GCM/NoPadding`）加密存于本机，零遥测、零后端上传。
-* **语义化无障碍操控与跨厂商灵动岛**：
-  * `DraAccessibilityService` 抓取多窗口 `UiNodeSnap` 控件树（元素文本、`viewId`、`bounds` 与可点击祖先溯源），告别瞎猜屏幕像素坐标。
-  * `DynamicIslandBridge` 原生适配 Android 16+ `Notification.ProgressStyle`、小米 HyperOS 焦点通知（`miui.focus.param`）、ColorOS 流体云、OriginOS 原子岛、鸿蒙/MagicOS 实况窗与 OneUI Now Bar。
-  * `AutomationScheduler` 融合 `AlarmManager` 精准唤醒与 `WorkManager` 前台任务，后台定时巡检不受息屏打断。
+* **硬件级 KeyStore 统一密钥库（`ModelByokGateway.kt` & `OfficialBackendEngine.kt`）**：个人 API Key 与全部官方多后端密钥统一经 `ByokVaultCrypto`（`AndroidKeyStore AES/GCM/NoPadding` `v1:` 封装，KeyStore 异常时 fail-closed 仅存内存）保护；临时登录链接（`?token=...`）严禁写入 `backends_state.json`（强制 `0600` 权限并在冷启动自动清扫旧残留）。
+* **双擎 Phone-use、单色通知图标与并发会话隔离**：
+  * 开箱零权限提供 **42 项 Android Intent / DeepLink 快捷动作** + 悬浮小窗浏览器（含堆叠 Popup WebView 与 ES2024 适配层），按需升级 `DraAccessibilityService` 语义 `UiNodeSnap` 控屏与无线调试 / Shizuku `VirtualDisplay` 后台虚拟屏（`Phone-use v2`）。
+  * `DynamicIslandBridge` 采用基于自有 `brand.png` 提取的纯白透明单色小图标 `ic_stat_drawork.png`，原生适配 Android 16+ `Notification.ProgressStyle`、小米 HyperOS、ColorOS、OriginOS、鸿蒙/MagicOS 与 OneUI。
+  * `LocalRunService` 按 `sessionId` 以 `ConcurrentHashMap<String, SessionNoticeState>` 隔离并发会话通知与点击跳转（`stopSession`），并配合 `AutomationScheduler` 实现息屏定时唤醒。
+
+### 2.5 免 Root Debian 12 ARM64 多后端枢纽（`LinuxContainerEngine.kt` & `OfficialBackendEngine.kt`）
+* **零终端黑框 · 四路独立隔离**：在 `/var/drawork/backends/{codex,dsh,agy,claude}/home` 独立隔离运行原版 **Codex CLI（`0.178.0`）**、**DeepSeek DSH（`0.3.0-rc.4`）**、**Antigravity（`agy 1.6.0`）** 与 **Claude Code（`2.1.352`）**，配套专属 `Node v26.15.0`、`/proc` 子进程树级联清理、10 分钟空闲自动休眠，以及严格 fail-closed 的 `--version` 自检（`rc == 0`）与实时在线 `/models` API Key 验真。
+* **零重复增量思考流与诚实 CLI 报错**：通过 `emitReasoningIncrement()` 仅推送增量切片彻底根治 $O(N^2)$ 思考重复，经 `finalizeCliTurnResult()` 防止非零退出码 `stderr` 冒充助手正文，并同步驱动 `KernelTaskStore` 状态机。
+* **`Lite` / `Full` 双版交付**：`Lite`（`68.7 MB`）提供进度条与 `自动源 / 国内源 / 海外源` 按需安装；`Full`（`679 MB`，`arm64-v8a`）按 `scripts/full-backends-lock.json` 锁定版本与校验摘要全离线打包，首次启动自动初始化。
 
 ---
 
 ## 3. 真机实测性能与体积数据
 
-以下数据全部来自 **`Xiaomi M2012K11AC`（Redmi，Android 13 / SDK 33，aarch64，8 核 CPU，7609 MB RAM）** 运行正式签名版 **`v0.2.4`**（`arm64-v8a` Release 包）的实机测量记录：
+以下数据全部来自 **`Xiaomi M2012K11AC`（Snapdragon 870，8 核 CPU，7609 MB RAM，Android 13 / SDK 33，aarch64）** 的直接实机测量与 CI 校验记录：
 
-| 评测维度 | 真机实测数值 (`83d7db0d`) |
+| 评测维度 | 真机与 CI 实测数值 (`83d7db0d`) |
 | :--- | :--- |
-| **冷启动耗时 (`am start -W`)** | `271 ms – 406 ms`（`LaunchState: COLD`） |
-| **Release APK 安装包体积** | `arm64-v8a` 分包 **`64.9 MiB`**（`68,004,283 B`），较 `universal` 版 `153.3 MiB` 瘦身 **58%** |
-| **自适应硬件档位** | `BALANCED`（并发=`3`，Shell 超时=`20s`，脚本超时=`35s`） |
-| **内嵌 CPython 运行时** | `Python 3.13.9`（`Clang 18.0.4`），**`15 / 15` 核心扩展模块就绪** |
-| **内嵌 Node.js 运行时** | `Node.js 26.10.0`（`Javet`），`run_js` `BigInt` 运算核验 **`~2s`（1 步完成）** |
-| **在线模型实测吞吐 (`DeepSeek V4.1 Flash`)** | 首字延迟 **`TTFT: 435 – 532 ms`**，纯生成速度 **`234.6 – 346 tok/s`**，提示词缓存命中率 **`88% – 97%`** |
-| **内置本地工具集** | **8 大分组共 51 个内置工具**（`file`: 11, `agent`: 9, `sys`: 8, `net`: 7, `data`: 6, `mem`: 5, `plan`: 3, `doc`: 2）+ **MCP** + **`SKILL.md`** |
-| **预编译原生依赖审计** | **`134`** 个二进制资产全量建档于 [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md)（含 `66` 个 `arm64-v8a` `.so`） |
+| **正式签名包冷启动与内存基线（`v0.2.7`）** | **`292 ms`**（`LaunchState: COLD`；`v0.2.6` 为 `265 ms`），**`94,171 KB`（约 `92.0 MB`）TOTAL PSS** |
+| **正式签名 APK 体积（`v0.3.3` 双版分架构）** | `Lite arm64` **`68.7 MB`** · `Full arm64`（离线 4 后端） **`679 MB`** · `Lite x86_64` **`71.3 MB`** · `Lite universal` **`157 MB`** |
+| **单元测试套件（`:app:testLiteDebugUnitTest`，`v0.3.3`）** | **12 组套件共 `102 / 102` 全绿**（中/英双语，含 `AuditSecurityAndStabilityTest`） |
+| **内嵌 CPython 与 Node.js 运行时** | `Python 3.13.9`（`15 / 15` 核心扩展就绪）+ `Node.js 26.10.0`（`Javet`，`BigInt` 约 `2s` 完成） |
+| **4 路隔离官方多后端实机验收（`v0.3.3`）** | `Debian 12.15` + `Node v26.15.0` + 实测 DSH 真人登录、`deepseek-flash` 秒回与 `0600` 状态自动清扫 |
+| **在线模型实测吞吐（`DeepSeek`）** | 首字延迟 **`TTFT: 435 – 532 ms`**，纯生成速度 **`234.6 – 346 tok/s`**，提示词缓存命中率 **`88% – 97%`** |
+| **内置本地工具集** | **8 大分组共 52 个内置工具** + **动态 MCP** + **声明式 `.zip` Skills** |
+| **预编译原生依赖精确审计** | **`138`** 项二进制资产全量精确建档于 [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md) |
 
 ---
 

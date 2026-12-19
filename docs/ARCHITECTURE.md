@@ -1,8 +1,8 @@
-# Drawork Architecture & Dra Kernel Internals
+# Drawork Architecture & Dra Kernel Internals (`v0.3.3`)
 
-Drawork is a self-contained **On-Device Mobile AI Agent & Execution Kernel** built in Kotlin + Jetpack Compose + JNI for 64-bit Android (`arm64-v8a` and `x86_64`). Unlike cloud-wrapped chat clients where tool execution happens on remote servers, Drawork embeds the full agent orchestration loop (**Dra Kernel**), language runtimes (**CPython 3.13.9**, **Node.js 26.10.0**, **Eclipse JGit**), multi-layer permission & taint gating, filesystem checkpoints, and native OS accessibility automation directly on your phone.
+Drawork is a self-contained **On-Device Mobile AI Agent Execution Kernel + Rootless 4-Backend Official Hub** built in Kotlin + Jetpack Compose + JNI for 64-bit Android (`arm64-v8a` and `x86_64`). Unlike cloud-wrapped chat clients where tool execution happens on remote servers, Drawork embeds the full agent orchestration loop (**Dra Kernel**), native language runtimes (**CPython 3.13.9**, **Node.js 26.10.0**, **Eclipse JGit**, **Sherpa-ONNX**), a rootless **Debian 12 ARM64 PRoot** runtime hosting 4 isolated official CLIs (**OpenAI Codex**, **DeepSeek DSH**, **Google Antigravity `agy`**, **Claude Code**), fail-closed hardware cryptography, filesystem checkpoints, and dual-engine OS automation directly on your phone.
 
-> **Device Support**: Verified on **`Xiaomi M2012K11AC` (Android 13)** and **`OnePlus 15` (Android 17)**; **theoretically supports all Android 8.0+ devices** (`API 26+` · `arm64-v8a` & `x86_64`).
+> **Device Support**: Verified on **`Xiaomi M2012K11AC` (Android 13)** and partially verified on **`OnePlus 15` (Android 17)**; **theoretically supports all Android 8.0–17 devices** (`API 26+` · `arm64-v8a` & `x86_64`).
 >
 > 📖 **中文架构文档**：请见 [ARCHITECTURE_ZH.md](ARCHITECTURE_ZH.md)
 
@@ -12,38 +12,45 @@ Drawork is a self-contained **On-Device Mobile AI Agent & Execution Kernel** bui
 
 ```mermaid
 flowchart TB
-    subgraph UI["Jetpack Compose UI & Surfaces"]
-        Chat["Thread / Composer / /multi / @Subagent"]
+    subgraph UI["Jetpack Compose Native UI (Zero Terminal)"]
+        Chat["Thread / Composer / 5-Brand Hot-Switch / /multi / @Subagent"]
+        AuthUI["InlineBackendAuthCard + FloatingMiniBrowser (Popup WebView)"]
         DiffUI["TurnFileChangesCard (Unified Diff + 1-Tap Rollback)"]
         ApprUI["ApprovalScreen (Hard-Gate + Taint Badges)"]
-        DiagUI["DiagScreen & Usage Telemetry"]
-        Island["DynamicIslandBridge (Android 16+ ProgressStyle / OEM Focus)"]
+        Island["DynamicIslandBridge (Monochrome ic_stat_drawork + OEM Live Capsule)"]
     end
 
     subgraph Kernel["Dra Kernel (On-Device Agent Harness)"]
-        Loop["AgentLoop (runTurn + Streaming + Steering + Compaction)"]
-        Tier["AccessTier Gate + RiskEvaluator + Untrusted-Input Taint"]
-        Ckpt["TurnCheckpointStore (<filesDir>/checkpoints)"]
+        Loop["AgentLoop (Streaming + Steering + Compaction + turnId/turnGen Guards)"]
+        Tier["SandboxPolicy + AccessTier + RiskEvaluator + Untrusted-Input Taint"]
+        Ckpt["TurnCheckpointStore & KernelTaskStore + /sdcard/Download/Drawork/ Mirror"]
         Mem["MemoryStore (BM25 + [[wikilink]] Graph) + MemoryAutoDistiller"]
         Sub["Parallel Executor (<=4 Tools / Adaptive Concurrency Subagents)"]
     end
 
-    subgraph Runtimes["Embedded Native & JVM Execution Engines"]
+    subgraph Runtimes["Embedded 64-bit Native & JVM Runtimes"]
         Py["CPython 3.13.9 (libdraworkpy.so + libpython3.13.so via Pyx JNI)"]
         Node["Node.js v26.10.0 (Javet V8Runtime + npm SHA-512 Installer)"]
-        Git["Eclipse JGit + aarch64 toybox 0.8.6"]
-        A11y["DraAccessibilityService (UiNodeSnap Tree) + MiniBrowser"]
-        Sched["AutomationScheduler (AlarmManager + WorkManager)"]
+        Git["Eclipse JGit + aarch64 toybox 0.8.6 + Sherpa-ONNX ASR/TTS"]
+        PhoneUse["Dual Phone-use (42 Zero-Perm Intents + Wireless ADB / Shizuku VirtualDisplay)"]
+        Sched["AutomationScheduler (AlarmManager + WorkManager) + LocalRunService"]
     end
 
-    subgraph Security["Zero-Telemetry BYOK & Provenance"]
-        Vault["ByokStore (AndroidKeyStore AES-256-GCM)"]
-        Prov["BINARY_PROVENANCE.md (134 Audited Binaries)"]
+    subgraph Backends["Rootless Debian 12 ARM64 PRoot Multi-Backend Hub"]
+        PRoot["LinuxContainerEngine (Node v26.15.0 + libatomic + /proc Tree Cleanup)"]
+        Slots["Isolated Homes: /var/drawork/backends/{codex, dsh, agy, claude}"]
+    end
+
+    subgraph Security["Zero-Telemetry Vault & Supply-Chain Provenance"]
+        Vault["ByokVaultCrypto (AndroidKeyStore AES-256-GCM v1:) + 0600 State Auto-Scrub"]
+        Prov["BINARY_PROVENANCE.md (138 Exact-Set Binaries) + full-backends-lock.json"]
     end
 
     UI <--> Kernel
     Kernel <--> Runtimes
+    Kernel <--> Backends
     Vault --> Loop
+    Vault --> Backends
     Loop --> Island
     DiffUI <--> Ckpt
     ApprUI <--> Tier
@@ -90,28 +97,33 @@ flowchart TB
   * Captures pre-turn file contents under `<filesDir>/checkpoints/` (`<= 512 KB` per tracked file; up to 60 workspace files in `FREE` mode) so users can inspect Unified Diffs and restore pre-turn disk state in one tap.
 
 ### 2.4 Cryptographic BYOK Vault & OS Integration
-* **Hardware KeyStore Vault (`ModelByokGateway.kt`)**: `ByokStore` encrypts API keys using Android's hardware-backed `AndroidKeyStore` (`dra_byok_aes256_v1`, `AES/GCM/NoPadding`). Keys are never transmitted to any telemetry or third-party analytics endpoint.
-* **UI Automation & Background Delivery**:
-  * `DraAccessibilityService` operates strictly on semantic Accessibility node snapshots (`UiNodeSnap`: `text`, `desc`, `viewId`, `bounds`, ancestor clickable traversal) rather than blind coordinate guessing.
-  * `DynamicIslandBridge` renders live multi-step execution capsules on Android 16+ `Notification.ProgressStyle`, Xiaomi HyperOS (`miui.focus.param`), ColorOS FluidCloud, OriginOS Atomic Island, HarmonyOS/MagicOS Live Capsule, and OneUI Now Bar.
-  * `AutomationScheduler` combines `AlarmManager` (`setExactAndAllowWhileIdle`) with expedited `WorkManager` workers for persistent background monitoring.
+* **Hardware KeyStore Vault (`ModelByokGateway.kt` & `OfficialBackendEngine.kt`)**: Both `ByokStore` and `OfficialBackendEngine` route secrets through `ByokVaultCrypto` (`AndroidKeyStore AES/GCM/NoPadding`, `v1:` envelope, fail-closed memory-only fallback if KeyStore fails). Ephemeral OAuth URLs (`?token=...`) are never persisted into `backends_state.json` (`0600` permissions + cold-boot auto-scrub of legacy entries).
+* **Dual-Engine Phone-use & Background Delivery**:
+  * **42 zero-permission Android Intent / DeepLink actions** + Stealth Floating Mini-Browser (with stacked Popup WebView & ES2024 compat layer) work out of the box, escalating seamlessly to `DraAccessibilityService` semantic `UiNodeSnap` control and Wireless ADB / Shizuku `VirtualDisplay` (`Phone-use v2`).
+  * `DynamicIslandBridge` uses a monochrome white transparent-alpha status icon (`ic_stat_drawork.png` extracted from `brand.png`) and renders live multi-step capsules across Android 16+ `Notification.ProgressStyle`, Xiaomi HyperOS, ColorOS, OriginOS, HarmonyOS/MagicOS, and OneUI.
+  * `LocalRunService` isolates concurrent active sessions via per-`sessionId` `ConcurrentHashMap<String, SessionNoticeState>` (`stopSession`) and pairs with `AutomationScheduler` (`AlarmManager` + expedited `WorkManager`).
+
+### 2.5 Rootless Debian 12 ARM64 Multi-Backend Hub (`LinuxContainerEngine.kt` & `OfficialBackendEngine.kt`)
+* **Zero-Terminal Per-Backend Isolation**: Runs unmodified official **Codex CLI (`0.178.0`)**, **DeepSeek DSH (`0.3.0-rc.4`)**, **Google Antigravity (`agy 1.6.0`)**, and **Claude Code (`2.1.352`)** inside isolated PRoot homes (`/var/drawork/backends/{codex,dsh,agy,claude}/home`) with dedicated `Node v26.15.0`, `/proc` child-tree cleanup, 10-minute idle auto-sleep, and strict fail-closed `--version` (`rc == 0`) & live online `/models` API key verification.
+* **Incremental Streaming & Honest CLI Errors**: Uses `emitReasoningIncrement()` to emit pure incremental reasoning deltas (zero $O(N^2)$ duplication) and `finalizeCliTurnResult()` so non-zero CLI `stderr` never masquerades as assistant content, while syncing external CLI lifecycle directly into `KernelTaskStore`.
+* **Dual Edition Delivery (`Lite` vs `Full`)**: `Lite` (`68.7 MB`) installs Debian/backends on demand with live progress bars and `Auto / China / Global` mirror switching; `Full` (`679 MB`, `arm64-v8a`) pre-bundles pinned assets from `scripts/full-backends-lock.json` for 100% offline first-boot extraction.
 
 ---
 
 ## 3. Measured Benchmarks on Real Hardware
 
-All metrics below were directly measured on **`Xiaomi M2012K11AC` (Redmi, Snapdragon 870 class, `8 CPU cores`, `7609 MB RAM`, `Android 13 / SDK 33`, `aarch64`)** running signed **`v0.2.4`** (`arm64-v8a` release build):
+All metrics below were directly measured on **`Xiaomi M2012K11AC` (Snapdragon 870 class, `8 CPU cores`, `7609 MB RAM`, `Android 13 / SDK 33`, `aarch64`)**:
 
 | Metric / Capability | Measured Result on Phone (`83d7db0d`) |
 | :--- | :--- |
-| **Cold Start (`am start -W`)** | `271 ms – 406 ms` (`LaunchState: COLD`) |
-| **Release APK Size (`arm64-v8a` split)** | `64.9 MiB` (`68,004,283 bytes`) vs `153.3 MiB` universal (`-58%`) |
-| **Adaptive Hardware Profile** | `BALANCED` (`concurrency=3`, `shellTimeout=20s`, `scriptTimeout=35s`) |
-| **Embedded CPython Runtime** | `Python 3.13.9` (`Clang 18.0.4`), **`15 / 15` core modules ready** |
-| **Embedded Node.js Runtime** | `Node.js 26.10.0` (`Javet`), `run_js` BigInt task verified in `~2s` (`1 step`) |
-| **Live LLM Streaming (`DeepSeek V4.1 Flash`)** | `TTFT: 435 – 532 ms`, generation speed **`234.6 – 346 tok/s`**, **`88% – 97%` prompt cache hit** |
-| **Built-in Tool Surface** | **51 built-in tools** across **8 groups** (`file`: 11, `agent`: 9, `sys`: 8, `net`: 7, `data`: 6, `mem`: 5, `plan`: 3, `doc`: 2) + **MCP** + **`SKILL.md`** |
-| **Audited Prebuilt Native Binaries** | **134** binaries cataloged in [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md) (`66` `arm64-v8a` `.so` libs) |
+| **Signed Release Cold Start & Memory (`v0.2.7` baseline)** | **`292 ms`** (`LaunchState: COLD`; `265 ms` on `v0.2.6`), **`94,171 KB` (~`92.0 MB`) TOTAL PSS** |
+| **Release APK Sizes (`v0.3.3` signed splits)** | `Lite arm64`: **`68.7 MB`** · `Full arm64` (offline 4 backends): **`679 MB`** · `Lite x86_64`: **`71.3 MB`** · `Lite universal`: **`157 MB`** |
+| **Unit Test Suite (`:app:testLiteDebugUnitTest`, `v0.3.3`)** | **`102 / 102` passing** across **12 suites** (`zh-CN` & `en-US`, incl. `AuditSecurityAndStabilityTest`) |
+| **Embedded CPython & Node.js Runtimes** | `Python 3.13.9` (`15 / 15` core modules) + `Node.js 26.10.0` (`Javet`, `BigInt` verified in `~2s`) |
+| **Isolated 4-Backend Stack (`v0.3.3` live)** | `Debian 12.15` + `Node v26.15.0` + live DSH account login & `deepseek-flash` replies + `0600` state scrub verified |
+| **Live LLM Streaming (`DeepSeek`)** | `TTFT: 435 – 532 ms`, generation speed **`234.6 – 346 tok/s`**, **`88% – 97%` prompt cache hit** |
+| **Built-in Tool Surface** | **52 built-in tools** across **8 groups** + **Dynamic MCP** + **Declarative `.zip` Skills** |
+| **Audited Prebuilt Native Binaries** | **`138`** exact-set binaries cataloged in [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md) |
 
 ---
 
