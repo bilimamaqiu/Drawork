@@ -64,17 +64,15 @@ class ByokGatewayAndPresetsTest {
         // Explicit multimodal model IDs should infer vision support even without explicit inputTypes
         assertTrue(ModelCap.inferVisionSupport("gpt-4o"))
         assertTrue(ModelCap.inferVisionSupport("gpt-5.4"))
-        assertTrue(ModelCap.inferVisionSupport("claude-sonnet-4-20250514"))
         assertTrue(ModelCap.inferVisionSupport("gemini-2.5-pro"))
         assertTrue(ModelCap.inferVisionSupport("qwen-vl-max"))
         assertTrue(ModelCap.inferVisionSupport("glm-4v-plus"))
         assertTrue(ModelCap.inferVisionSupport("doubao-1.5-vision-pro-32k"))
         assertTrue(ModelCap.inferVisionSupport("kimi-k2.5"))
-        // Drawork Cloud built-in multimodal catalog IDs
+        // Drawork built-in multimodal catalog IDs
         assertTrue(ModelCap.inferVisionSupport("deepseek-flash"))
         assertTrue(ModelCap.inferVisionSupport("glm-5.3"))
         assertTrue(ModelCap.inferVisionSupport("kimi-k3"))
-        assertTrue(ModelCap.inferVisionSupport("claude-sonnet-5"))
         assertTrue(ModelCap.inferVisionSupport("gpt-6-astra"))
         assertTrue(ModelCap.inferVisionSupport("qwen3.8-max"))
         assertTrue(ModelCap.inferVisionSupport("hunyuan-hy4-preview"))
@@ -411,8 +409,6 @@ class ByokGatewayAndPresetsTest {
     fun dec2026ModelPresetsAndCapabilitiesMatchOfficialIds() {
         assertTrue(ModelCap.inferVisionSupport("gpt-6.2-sol"))
         assertTrue(ModelCap.inferVisionSupport("gpt-6.3-astra"))
-        assertTrue(ModelCap.inferVisionSupport("claude-sonnet-5-5"))
-        assertTrue(ModelCap.inferVisionSupport("claude-opus-5-5"))
         assertTrue(ModelCap.inferVisionSupport("gemini-4-neon"))
         assertTrue(ModelCap.inferVisionSupport("gemini-4-carbon"))
         assertTrue(ModelCap.inferVisionSupport("deepseek-flash"))

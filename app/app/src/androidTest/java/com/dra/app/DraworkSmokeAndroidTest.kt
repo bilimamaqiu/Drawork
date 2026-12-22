@@ -2,14 +2,18 @@ package com.dra.app
 
 import android.os.ParcelFileDescriptor
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
@@ -60,16 +64,23 @@ class DraworkSmokeAndroidTest {
         return matched!!
     }
 
-    private fun scrollAndWaitForText(vararg candidates: String, maxSwipes: Int = 5): String {
+    private fun scrollAndWaitForText(vararg candidates: String, maxSwipes: Int = 10): String {
         repeat(maxSwipes) {
             val hit = candidates.firstOrNull { text ->
                 runCatching {
-                    composeRule.onAllNodesWithText(text, substring = false).fetchSemanticsNodes().isNotEmpty()
+                    val nodes = composeRule.onAllNodesWithText(text, substring = false).fetchSemanticsNodes()
+                    if (nodes.isEmpty()) false
+                    else {
+                        val b = nodes.first().boundsInRoot
+                        b.top >= 240f && b.bottom <= 2100f
+                    }
                 }.getOrDefault(false)
             }
             if (hit != null) return hit
             runCatching {
-                composeRule.onAllNodes(hasScrollAction()).onLast().performTouchInput { swipeUp() }
+                composeRule.onAllNodes(hasScrollAction()).onFirst().performTouchInput {
+                    swipeUp(startY = centerY + 260f, endY = centerY - 260f, durationMillis = 300L)
+                }
             }
             composeRule.waitForIdle()
         }
@@ -98,13 +109,15 @@ class DraworkSmokeAndroidTest {
 
             // Scroll down inside Settings LazyColumn to Appearance & Language section
             val engPill = scrollAndWaitForText("English")
-            composeRule.onAllNodesWithText(engPill).onFirst().performClick()
+            composeRule.onAllNodes(hasText(engPill) and hasClickAction()).onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick)
             composeRule.waitForIdle()
             waitForTextAny("Settings", timeoutMs = 6_000L)
             composeRule.onAllNodesWithText("Auto").onFirst().assertIsDisplayed()
 
             // Switch explicitly to Chinese mode and verify Chinese strings take effect live
-            composeRule.onAllNodesWithText("中文").onFirst().performClick()
+            composeRule.onAllNodes(hasText("中文") and hasClickAction()).onFirst()
+                .performSemanticsAction(SemanticsActions.OnClick)
             composeRule.waitForIdle()
             waitForTextAny("跟随系统", timeoutMs = 6_000L)
             composeRule.onAllNodesWithText("设置").onFirst().assertIsDisplayed()

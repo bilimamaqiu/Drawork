@@ -132,7 +132,7 @@ class OfficialBackendsAndFullAccessTest {
             // Shizuku backend executable allowlist validation
             assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/codex/bin/codex"))
             assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/agy/bin/agy"))
-            assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/claude/bin/claude"))
+            assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/dsh/bin/dsh"))
             assertTrue(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/codex_test"))
             assertFalse(PhoneUseUserService.isBackendExecutableAllowed("/data/local/tmp/drawork_backends/../bin/sh"))
             assertFalse(PhoneUseUserService.isBackendExecutableAllowed("/sdcard/evil.sh"))
@@ -142,10 +142,11 @@ class OfficialBackendsAndFullAccessTest {
     }
 
     @Test
-    fun antigravityClaudeWirelessAdbAndIntentHubWork() {
-        // 1. OfficialBackendId 5-brand coverage
+    fun antigravityDshWirelessAdbAndIntentHubWork() {
+        // 1. OfficialBackendId 4-brand coverage (Claude removed under Apache-2.0 + NO CLAUDE)
+        assertEquals(4, OfficialBackendId.entries.size)
         assertEquals(OfficialBackendId.ANTIGRAVITY, OfficialBackendId.fromWireId("agy"))
-        assertEquals(OfficialBackendId.CLAUDE_CODE, OfficialBackendId.fromWireId("claude"))
+        assertEquals(OfficialBackendId.DRAWORK, OfficialBackendId.fromWireId("claude"))
         assertTrue(OfficialBackendId.entries.all { it.implemented })
 
         // 2. Antigravity login --no-browser URL & models output parsing
@@ -176,13 +177,13 @@ class OfficialBackendsAndFullAccessTest {
         assertEquals(31, pkt.size)
         assertTrue(IntentActionHub.CATALOG.size >= 40)
 
-        // 5. Linux PRoot OAuth URL / Device-Code extraction for all 4 official CLIs
+        // 5. Linux PRoot OAuth URL / Device-Code extraction for all 3 official CLIs
         val urls = LinuxContainerEngine.extractOAuthUrls(
-            "Open https://auth.openai.com/codex/device and enter ABCD-1234 or visit http://127.0.0.1:17391/?token=xyz or https://claude.ai/oauth/authorize?s=1"
+            "Open https://auth.openai.com/codex/device and enter ABCD-1234 or visit http://127.0.0.1:17391/?token=xyz or https://accounts.google.com/o/oauth2/v2/auth?s=1"
         )
         assertTrue(urls.any { it.contains("auth.openai.com") })
         assertTrue(urls.any { it.contains("127.0.0.1:17391") })
-        assertTrue(urls.any { it.contains("claude.ai/oauth/authorize") })
+        assertTrue(urls.any { it.contains("accounts.google.com/o/oauth2") })
         assertEquals("ABCD-1234", LinuxContainerEngine.extractDeviceCode("Enter code: ABCD-1234"))
     }
 
@@ -194,30 +195,27 @@ class OfficialBackendsAndFullAccessTest {
             val ids = listOf(
                 OfficialBackendId.CODEX,
                 OfficialBackendId.DSH,
-                OfficialBackendId.ANTIGRAVITY,
-                OfficialBackendId.CLAUDE_CODE
+                OfficialBackendId.ANTIGRAVITY
             )
             val homes = ids.map { lx.guestBackendHome(it) }
-            assertEquals(4, homes.distinct().size)
+            assertEquals(3, homes.distinct().size)
 
             val codexEnv = lx.isolatedEnvFor(OfficialBackendId.CODEX)
             val dshEnv = lx.isolatedEnvFor(OfficialBackendId.DSH)
             val agyEnv = lx.isolatedEnvFor(OfficialBackendId.ANTIGRAVITY)
-            val claudeEnv = lx.isolatedEnvFor(OfficialBackendId.CLAUDE_CODE)
 
             assertEquals("/var/drawork/backends/codex/home/.codex", codexEnv["CODEX_HOME"])
             assertEquals("/var/drawork/backends/dsh/home/.dsh", dshEnv["DSH_HOME"])
             assertEquals("/var/drawork/backends/agy/home/.agy", agyEnv["AGY_HOME"])
-            assertEquals("/var/drawork/backends/claude/home/.claude", claudeEnv["CLAUDE_CONFIG_DIR"])
             assertEquals("echo", codexEnv["BROWSER"])
-            assertTrue(codexEnv["HOME"] != dshEnv["HOME"] && agyEnv["HOME"] != claudeEnv["HOME"])
+            assertTrue(codexEnv["HOME"] != dshEnv["HOME"] && agyEnv["HOME"] != codexEnv["HOME"])
 
             lx.appendBackendLog(OfficialBackendId.DSH, "dsh web ready on http://127.0.0.1:17391")
             assertEquals(1, lx.snapshotBackendLogs(OfficialBackendId.DSH).size)
             assertEquals(0, lx.snapshotBackendLogs(OfficialBackendId.CODEX).size)
 
             val slots = lx.snapshotAllSlotStates()
-            assertEquals(4, slots.size)
+            assertEquals(3, slots.size)
             assertTrue(slots.all { !it.running && it.kind == "idle" })
         } finally {
             tmpRoot.deleteRecursively()
@@ -238,9 +236,8 @@ class OfficialBackendsAndFullAccessTest {
         val dshLine = "Web UI ready at http://127.0.0.1:17391/?token=XYZ_123"
         assertEquals("http://127.0.0.1:17391/?token=XYZ_123", LinuxContainerEngine.pickBackendAuthUrl(OfficialBackendId.DSH, dshLine))
 
-        // Antigravity & Claude ignore localhost callbacks and only pick their official OAuth hosts
+        // Antigravity ignores localhost callbacks and only picks its official OAuth hosts
         assertEquals("", LinuxContainerEngine.pickBackendAuthUrl(OfficialBackendId.ANTIGRAVITY, line1))
-        assertEquals("", LinuxContainerEngine.pickBackendAuthUrl(OfficialBackendId.CLAUDE_CODE, line1))
     }
 
     private fun writeSingleEntryTarGz(destTgz: File, entryName: String, data: ByteArray) {

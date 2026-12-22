@@ -445,7 +445,12 @@ class AutomationScheduler(private val ctx: Context) {
     fun executeTaskSync(taskId: String, manual: Boolean = false): Pair<Boolean, String> {
         val task = get(taskId) ?: return false to "未找到定时任务: $taskId"
         val app = runCatching { DraApp.instance }.getOrNull() ?: return false to "应用引擎未初始化"
+        // P1-17: Atomic in-flight guard prevents duplicate concurrent runs when AlarmManager and WorkManager fire together
+        if (!inFlightTaskIds.add(taskId)) {
+            return true to (task.lastSummary.ifBlank { "该定时任务正在执行中，已跳过并发重复触发" })
+        }
         if (!manual && shouldSkipDuplicateRun(task.lastRunAt, task.intervalMinutes, System.currentTimeMillis())) {
+            inFlightTaskIds.remove(taskId)
             scheduleNextAlarm(task)
             return true to (task.lastSummary.ifBlank { "本周期内已执行过，已跳过重复触发" })
         }
@@ -512,12 +517,14 @@ class AutomationScheduler(private val ctx: Context) {
             runCatching { postTaskNotification(app, task, "定时任务异常 · ${task.title}", err, sid) }
             false to err
         } finally {
+            inFlightTaskIds.remove(taskId)
             runCatching { wl?.let { if (it.isHeld) it.release() } }
             get(taskId)?.let { latest -> if (latest.enabled) scheduleNextAlarm(latest) }
         }
     }
 
     companion object {
+        internal val inFlightTaskIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         const val ACTION_RUN_SCHEDULED_TASK = "com.dra.app.open.ACTION_RUN_SCHEDULED_TASK"
         const val EXTRA_TASK_ID = "task_id"
 

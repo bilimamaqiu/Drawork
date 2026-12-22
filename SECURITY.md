@@ -1,21 +1,21 @@
 # Drawork Security Policy & Threat Model
 
-> **Drawork** — Open-source local-first AI workspace for Android (`bilimamaqiu/Drawork`).
+> **Drawork** — Source-available local-first AI workspace for Android (`bilimamaqiu/Drawork`, licensed under `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)`).
 > Strict BYOK privacy architecture: zero backend telemetry, zero cloud proxies, zero analytics SDKs.
 
 ## 1. Supported Versions
 
 | Version | Security & Bugfix Support | Release Channel |
 | :--- | :--- | :--- |
-| **`v0.3.3`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.3) |
+| **`v0.3.4`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.4) |
+| **`v0.3.3`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.3) |
 | **`v0.3.2`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.2) |
-| **`v0.3.0`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.0) |
-| `< v0.3.0` | End-of-Life (Upgrade recommended) | Pruned from Releases |
+| `< v0.3.2` | End-of-Life (Upgrade recommended) | Pruned from Releases |
 
 ## 2. Data Boundary & Threat Model
 
 ### API Key Lifecycle (`AndroidKeyStore` — Fail-Closed)
-- User-supplied API keys (`OpenAI`, `Anthropic`, `Gemini`, `DeepSeek`, custom compatible endpoints) are encrypted directly on device via hardware-backed **`AndroidKeyStore` (`AES/GCM/NoPadding`)** (`ByokStore.kt`, key alias `dra_byok_aes256_v1`).
+- User-supplied API keys (`DeepSeek`, `OpenAI`, `Gemini`, `Ollama`, custom compatible endpoints) are encrypted directly on device via hardware-backed **`AndroidKeyStore` (`AES/GCM/NoPadding`)** (`ByokStore.kt`, key alias `dra_byok_aes256_v1`).
 - If `AndroidKeyStore` is unavailable on a device, `ByokStore` **fails closed** into memory-only ephemeral session storage and never persists plaintext keys to disk.
 - No `androidx.security:security-crypto` alpha/beta libraries are compiled (`DEPENDENCIES.md`).
 - API keys are transmitted **only** to the explicit endpoint URL configured by the user; cross-origin HTTP redirects strip `Authorization`, `x-api-key`, `x-dsh-auth-token`, `x-goog-api-key`, and `Cookie` headers (`PhoneHttp.kt`).
@@ -25,8 +25,8 @@
 - `SandboxPolicy` provides three selectable permission tiers: `READ_ONLY`, `WORKSPACE_WRITE`, and `FULL_ACCESS`.
 - Path traversal outside the active workspace or attempts to read private preferences / keystore directories are rejected before execution.
 - Subprocesses spawned by `run_python`, `run_js`, `shell`, and background `job_start` explicitly sanitize environment variables matching `API_KEY`, `SECRET`, `TOKEN`, `PASSWORD`, or `KEYSTORE`, and background jobs are isolated per chat session.
-- **Public Download Mirror Transparency**: For convenience so users can inspect generated reports, spreadsheets, and scripts in Android's system Files app, workspace outputs are mirrored to `Download/Drawork/<workspace>/`. Sensitive filenames (`.env*`, `*.pem`, `*.key`, `*.jks`, `*.p12`, `*secret*`, `*token*`, `*credential*`, `id_rsa*`) are automatically excluded from the public mirror.
-- **In-Process Runtime Boundary**: Embedded CPython 3.13 (`libpython3.13.so`) and Node.js 26 V8 (`libnode.so`) run in the app process / child processes under the Android app UID to provide fast zero-copy workspace tooling. They are **not** an OS-level VM hypervisor against malicious native code; treat untrusted Python/JS scripts and third-party Skill packages with the same care as desktop local code execution.
+- **Public Download Mirror Transparency & Opt-In Toggle**: When enabled (configurable in **Settings → Workspace & Permissions**), workspace deliverables are mirrored to `Download/Drawork/<workspace>/`. Both sensitive filenames (`.env*`, `*.pem`, `*.key`, `*.jks`, `*.p12`, `*secret*`, `*token*`, `*credential*`, `id_rsa*`) and file contents matching high-confidence secret/key patterns are automatically blocked from the public mirror.
+- **In-Process & PRoot Userspace Separation Boundary**: Embedded CPython 3.13 (`libpython3.13.so`), Node.js 26 V8 (`libnode.so`), and the rootless Debian 12 PRoot container (`libproot.so`) run as unprivileged userspace processes under the Android app UID — PRoot provides filesystem/HOME path separation (with host `/sdcard/Download` **unbound**) rather than a kernel/hypervisor VM boundary. Treat untrusted scripts and third-party Skill packages with the same care as desktop local code execution.
 
 ### Skill Package & MCP Extensions (`SkillSdkEngine.kt`)
 - Imported `.zip` / `drawork-skill.json` packages reside inside `<filesDir>/skills_sdk/` using streaming ZIP limits (max 200 entries, 2 MB/entry, 4 MB total, 50x compression ratio cap) and atomic directory staging.
@@ -37,14 +37,14 @@
 - Instructions coming from tainted turns cannot silently drive accessibility UI clicks, payment/send/delete/uninstall flows, or destructive shell commands—they degrade cleanly to single-shot human approval (`Allow once` / `Deny`).
 
 ### Network, SSRF Guard & Local Component Boundaries (`PhoneHttp.kt`, `JsonHelper.kt`, `AndroidManifest.xml`)
-- `HarnessCore.safeUrl` / `isBlockedHost` blocks loopback, RFC1918, CGNAT (`100.64.0.0/10`), link-local/cloud metadata (`169.254.0.0/16`), IPv6 ULA (`fc00::/7`), and IPv4-mapped/compatible IPv6 private literals (`::ffff:127.0.0.1`, `::ffff:169.254.169.254`).
-- `AutomationAlarmReceiver` is `android:exported="false"`, `FileProvider` is scoped to app private directories and `Download/Drawork/` only, and `VoiceMessageStorage` canonicalizes all voice file paths inside `<filesDir>/voice_clips/`.
-- Crash logs and optional diagnostic exports (`CrashGuard.kt`) stay 100% offline inside app storage until the user explicitly copies or shares a redacted bundle (API keys including `sk-ant-`/`sk-proj-`/`glpat-`/`github_pat_`, JWTs, `x-dsh-auth-token`, Basic auth, query tokens, and private filesystem paths stripped).
+- `HarnessCore.safeUrl` / `isBlockedHost` blocks loopback, RFC1918, CGNAT (`100.64.0.0/10`), link-local/cloud metadata (`169.254.0.0/16`), IPv6 ULA (`fc00::/7`), and IPv4-mapped/compatible IPv6 private literals (`::ffff:127.0.0.1`, `::ffff:169.254.169.254`). Cleartext LAN model endpoints (`http://192.168.x.x` / `10.x.x.x` for Ollama/vLLM) require explicitly enabling **Settings → Allow LAN Cleartext HTTP Models** while public cleartext HTTP remains blocked.
+- `AutomationAlarmReceiver` is `android:exported="false"`, `FileProvider` is scoped to app private directories and `Download/Drawork/` only, `FloatingMiniBrowser` enforces an origin allowlist & mixed-content block, and `VoiceMessageStorage` canonicalizes all voice file paths inside `<filesDir>/voice_clips/`.
+- Crash logs and optional diagnostic exports (`CrashGuard.kt`) stay 100% offline inside app storage until the user explicitly copies or shares a redacted bundle (API keys including `sk-proj-`/`glpat-`/`github_pat_`, JWTs, `x-dsh-auth-token`, Basic auth, query tokens, and private filesystem paths stripped).
 
 ## 3. Binary Provenance & Release Integrity
 
-- Every checked-in `.so`, `.aar`, and `.jar` (all **138** bundled binaries, including `libproot.so`, `libproot-loader.so`, `libtalloc.so.2`, and `libatomic.so.1`) is indexed with exact SHA-256 digests in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) and verified as an **exact set** in CI by `scripts/verify-binaries.sh`.
-- Full-edition official CLI binaries (`Codex`, `DSH`, `agy`, `Claude Code`, `Node.js v26.15.0`) are pinned with cryptographic SRI/SHA digests in [`scripts/full-backends-lock.json`](scripts/full-backends-lock.json).
+- Every checked-in `.so`, `.aar`, and `.jar` (all **140** bundled binaries, including `libproot.so`, `libproot_loader.so`, `libproot_talloc.so`, `libandroid-shmem.so`, and `libatomic.so.1`) is indexed with exact SHA-256 digests in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md) and verified as an **exact set** in CI by `scripts/verify-binaries.sh`.
+- Full-edition official CLI binaries (`Codex`, `DSH`, `agy`, `Node.js v26.15.0`) are pinned with cryptographic SRI/SHA digests in [`scripts/full-backends-lock.json`](scripts/full-backends-lock.json).
 - Gradle wrapper distribution integrity is pinned via `distributionSha256Sum` in `app/gradle/wrapper/gradle-wrapper.properties`.
 - Signed release APKs use the project RSA 4096-bit release key (`cert SHA-256: 83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`), enforced fail-closed by `apksigner` in `.github/workflows/release-apk.yml`, with matching `SHA256SUMS` published on every release.
 

@@ -79,14 +79,15 @@ class LocalRunService : Service() {
                 steps = steps
             )
             if (sessionId.isNotBlank()) activeFocusSessionId = sessionId
-            val i = Intent(ctx, LocalRunService::class.java)
-                .putExtra(EXTRA_TITLE, title)
-                .putExtra(EXTRA_BODY, body)
-                .putExtra(EXTRA_DONE, done)
-                .putExtra(EXTRA_TOTAL, total)
-                .putExtra(EXTRA_CONTROL_APP, controllingApp.orEmpty())
-                .putExtra(EXTRA_BADGE, badgeCount)
-                .putExtra(EXTRA_SESSION_ID, sessionId.ifBlank { activeFocusSessionId })
+            val i = Intent(ctx, LocalRunService::class.java).apply {
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_BODY, body)
+                putExtra(EXTRA_DONE, done)
+                putExtra(EXTRA_TOTAL, total)
+                putExtra(EXTRA_CONTROL_APP, controllingApp.orEmpty())
+                putExtra(EXTRA_BADGE, badgeCount)
+                putExtra(EXTRA_SESSION_ID, sessionId.ifBlank { activeFocusSessionId })
+            }
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
                 else ctx.startService(i)

@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,7 +35,7 @@ import com.dra.app.ui.kit.*
 import com.dra.app.vm.*
 
 /**
- * Clean zero-prose authentic 5-brand icon strip exposed directly in Profile (Me) and Backends screen.
+ * Clean zero-prose authentic 4-brand icon strip exposed directly in Profile (Me) and Backends screen.
  */
 @Composable
 fun BackendBrandStrip(
@@ -69,12 +71,19 @@ fun BackendBrandStrip(
                 OfficialBackendId.CODEX -> "Codex"
                 OfficialBackendId.DSH -> "DSH"
                 OfficialBackendId.ANTIGRAVITY -> "agy"
-                OfficialBackendId.CLAUDE_CODE -> "Claude"
             }
 
+            val statusA11y = when {
+                isDefault && ready -> "$shortName, active, ready"
+                ready -> "$shortName, ready"
+                installed -> "$shortName, installed, sign in required"
+                else -> "$shortName, not installed"
+            }
             Surface(
                 onClick = { onOpenBackend(bid) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = statusA11y },
                 shape = RoundedCornerShape(14.dp),
                 color = if (isDefault) skin.accentSoft else skin.card2,
                 border = BorderStroke(
@@ -134,7 +143,7 @@ fun BackendBrandStrip(
 /**
  * Shared action bottom sheet for any tapped official backend brand icon:
  * - Instant zero-lag active backend switch
- * - Native Linux PRoot Terminal launch & official account sign-in for ALL 4 backends (Codex / DSH / agy / Claude)
+ * - Native Linux PRoot launch & official account sign-in for ALL 3 official backends (Codex / DSH / agy)
  * - Direct API Key + Desktop Official Software Bridge + live model switcher.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -210,13 +219,18 @@ fun BackendActionSheet(
                     }
                     Pill(
                         text = if (activeNow) (if (zh) "使用中 ✓" else "Active ✓")
-                        else (if (zh) "切换" else "Use"),
-                        bg = if (activeNow) skin.ok.copy(0.16f) else skin.btn,
-                        fg = if (activeNow) skin.ok else skin.on
+                        else if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) (if (zh) "切换" else "Use")
+                        else (if (zh) "需先登录" else "Sign in first"),
+                        bg = if (activeNow) skin.ok.copy(0.16f) else if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) skin.btn else skin.card2,
+                        fg = if (activeNow) skin.ok else if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) skin.on else skin.sub
                     ) {
-                        st.setSessionBackendAndModel(sessionId, backendId, bState.selectedModelId)
-                        st.showToast(if (zh) "当前会话已切至 ${backendId.titleZh}" else "Switched to ${backendId.titleEn}")
-                        if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) onDismiss()
+                        if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) {
+                            st.setSessionBackendAndModel(sessionId, backendId, bState.selectedModelId)
+                            st.showToast(if (zh) "当前会话已切至 ${backendId.titleZh}" else "Switched to ${backendId.titleEn}")
+                            onDismiss()
+                        } else {
+                            st.showToast(if (zh) "请先完成下方账号登录或 API Key 连接" else "Sign in or connect an API key below first")
+                        }
                     }
                 }
             }
@@ -235,10 +249,12 @@ fun BackendActionSheet(
                 return@LazyColumn
             }
 
-            // Primary action for ALL 4 official backends: Headless isolated OAuth -> Smart Mini-Browser / System Browser!
+            // Primary action for ALL 3 official backends: Headless isolated OAuth -> Smart Mini-Browser / System Browser!
             item("linux_launch_row") {
+                val abiSupported = lx.abiSupported
                 val btnLabel = when {
-                    st.backendBusyId == backendId.wireId -> if (zh) "正在准备隔离环境…" else "Preparing isolated runtime…"
+                    !abiSupported -> if (zh) "当前架构 (${lx.abiUnsupportedReason.ifBlank { "非 arm64" }}) 不支持 Linux 后端" else "Linux backends require arm64-v8a"
+                    st.backendBusyId == backendId.wireId -> if (zh) "正在准备运行环境…" else "Preparing runtime…"
                     !lx.rootfsInstalled -> if (zh) {
                         if (lx.hasBundledRootfs) "解压离线环境并登录 ${backendId.titleZh}"
                         else "按需安装运行环境并登录 ${backendId.titleZh}"
@@ -249,7 +265,6 @@ fun BackendActionSheet(
                         OfficialBackendId.DSH -> if (zh) "小窗登录官方 DeepSeek 账号 (DSH)" else "Sign in DeepSeek Account (DSH)"
                         OfficialBackendId.CODEX -> if (zh) "浏览器登录官方 OpenAI 账号 (Codex)" else "Sign in OpenAI Account (Codex)"
                         OfficialBackendId.ANTIGRAVITY -> if (zh) "浏览器登录官方 Google 账号 (agy)" else "Sign in Google Account (agy)"
-                        OfficialBackendId.CLAUDE_CODE -> if (zh) "浏览器登录官方 Anthropic 账号 (Claude)" else "Sign in Anthropic Account (Claude)"
                         else -> "Sign in"
                     }
                 }
@@ -258,15 +273,17 @@ fun BackendActionSheet(
                         text = btnLabel,
                         modifier = Modifier.fillMaxWidth(),
                         height = 44.dp,
-                        enabled = st.backendBusyId == null
+                        enabled = abiSupported && st.backendBusyId == null
                     ) {
-                        st.setSessionBackendAndModel(sessionId, backendId, "")
                         st.startHeadlessBackendLogin(backendId, sessionId, postAuthLinkInChat = true)
                         onDismiss()
                     }
                     Txt(
-                        value = if (zh) "后台独立隔离运行官方客户端（不弹终端黑框），自动拉起小窗或系统浏览器登录，并同步你账号下的真实模型列表。"
-                        else "Runs the official client silently in an isolated slot, opens Mini-Browser or System Browser for sign-in, and syncs your account models.",
+                        value = if (!abiSupported) {
+                            if (zh) "当前安装包/设备为非 arm64 架构，仅支持 Drawork 原生内核与 BYOK 模型；Linux PRoot 官方后端仅支持 arm64-v8a 真机。"
+                            else "Linux PRoot official backends require an arm64-v8a device. Drawork Native Kernel & BYOK remain fully available here."
+                        } else if (zh) "在免 Root Debian 用户态环境中按独立配置目录运行官方客户端（不弹终端黑框），自动拉起小窗或系统浏览器登录并同步账号模型。注意：PRoot 为目录分离，不提供内核级沙箱隔离。"
+                        else "Runs the official client in a rootless userspace Debian PRoot environment with separated config directories (not kernel-level isolation), opens Mini-Browser or System Browser for sign-in, and syncs account models.",
                         style = T.micro,
                         color = skin.sub
                     )
@@ -279,7 +296,6 @@ fun BackendActionSheet(
                     OfficialBackendId.CODEX -> "OPENAI_API_KEY"
                     OfficialBackendId.DSH -> "DEEPSEEK_API_KEY"
                     OfficialBackendId.ANTIGRAVITY -> "GEMINI_API_KEY"
-                    OfficialBackendId.CLAUDE_CODE -> "ANTHROPIC_API_KEY"
                     else -> "API_KEY"
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -298,14 +314,13 @@ fun BackendActionSheet(
                                     st.setSessionBackendAndModel(sessionId, backendId, it.selectedModelId)
                                     st.showToast(if (zh) "已连接并切换 · ${it.models.size} 个模型" else "Connected (${it.models.size})")
                                 },
-                                onFailure = { st.showToast(it.message ?: "Auth failed") }
+                                onFailure = { st.showToast(it.message ?: (if (zh) "认证失败" else "Auth failed")) }
                             )
                         }
                         when (backendId) {
                             OfficialBackendId.CODEX -> st.loginCodexApiKey(apiKeyInput, onResult)
                             OfficialBackendId.DSH -> st.connectDshApiKey(apiKeyInput, onResult)
                             OfficialBackendId.ANTIGRAVITY -> st.loginAntigravityApiKey(apiKeyInput, onResult)
-                            OfficialBackendId.CLAUDE_CODE -> st.loginClaudeApiKey(apiKeyInput, onResult)
                             else -> Unit
                         }
                     }
@@ -469,17 +484,18 @@ fun BackendsScreen(st: AppState) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Txt(
-                                value = if (zh) "隔离式多后端运行环境" else "Isolated Multi-Backend Runtime",
+                                value = if (zh) "用户态多后端运行环境 (PRoot)" else "Userspace Multi-Backend Runtime (PRoot)",
                                 style = T.capBold,
                                 color = skin.ink
                             )
                             val stLine = when {
+                                !lx.abiSupported -> if (zh) "仅支持 arm64-v8a 设备（当前：${lx.abiUnsupportedReason}）" else "Requires arm64-v8a (${lx.abiUnsupportedReason})"
                                 st.linuxInstalling -> st.linuxInstallStatusText
-                                lx.rootfsInstalled -> if (zh) "Debian ${lx.debianVersion} 已就绪（4 路独立沙箱隔离 · 空闲自动休眠）" else "Debian ${lx.debianVersion} ready (4 isolated slots)"
+                                lx.rootfsInstalled -> if (zh) "Debian ${lx.debianVersion} 已就绪（用户态目录分离 · 占用 ${lx.diskUsageMb} MB）" else "Debian ${lx.debianVersion} ready (userspace separation · ${lx.diskUsageMb} MB)"
                                 lx.hasBundledRootfs -> if (zh) "Full 离线内置就绪，点击启用" else "Full offline bundle ready"
-                                else -> if (zh) "Lite 版按需安装（不装也可正常用 BYOK）" else "Optional on-demand install"
+                                else -> if (zh) "Lite 版按需安装（不装也可正常用 Drawork BYOK）" else "Optional on-demand install (BYOK works without Linux)"
                             }
-                            Txt(value = stLine, style = T.micro, color = if (lx.rootfsInstalled) skin.ok else skin.sub)
+                            Txt(value = stLine, style = T.micro, color = if (lx.rootfsInstalled) skin.ok else if (!lx.abiSupported) skin.warn else skin.sub)
                         }
                         val mirrorLbl = when (st.linuxMirrorMode) {
                             com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (zh) "国内源" else "CN"
@@ -487,12 +503,47 @@ fun BackendsScreen(st: AppState) {
                             else -> if (zh) "自动源" else "Auto"
                         }
                         Pill(mirrorLbl, skin.card2, skin.sub) { st.cycleLinuxMirrorMode() }
-                        if (!lx.rootfsInstalled && !st.linuxInstalling) {
+                        if (!lx.rootfsInstalled && !st.linuxInstalling && lx.abiSupported) {
                             Pill(
                                 text = if (lx.hasBundledRootfs) (if (zh) "离线启用" else "Unpack") else (if (zh) "按需安装" else "Install"),
                                 bg = skin.btn,
                                 fg = skin.on
                             ) { st.installLinuxContainer() }
+                        }
+                    }
+                    if (lx.componentStatuses.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("rootfs", "node", "dsh", "codex", "agy").forEach { key ->
+                                val stVal = lx.componentStatuses[key].orEmpty()
+                                val ok = stVal == "ready"
+                                Pill(
+                                    text = if (ok) "$key ✓" else key,
+                                    bg = if (ok) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                                    fg = if (ok) skin.ok else skin.sub
+                                )
+                            }
+                        }
+                    }
+                    if (lx.lastError.isNotBlank() && !st.linuxInstalling) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(skin.bad.copy(alpha = 0.08f))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Txt(
+                                value = (if (zh) "最近错误：" else "Last error: ") + lx.lastError,
+                                style = T.micro,
+                                color = skin.bad,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     if (st.linuxInstalling) {
@@ -543,8 +594,7 @@ fun InlineBackendAuthCard(
     val busyBackend = listOf(
         OfficialBackendId.CODEX,
         OfficialBackendId.DSH,
-        OfficialBackendId.ANTIGRAVITY,
-        OfficialBackendId.CLAUDE_CODE
+        OfficialBackendId.ANTIGRAVITY
     ).firstOrNull { it.wireId == st.backendBusyId }
         ?: st.pendingLinuxBackendLaunch?.takeIf { st.linuxInstalling }
     val targetBackend = activeAuth?.backendId
@@ -683,7 +733,15 @@ fun InlineBackendAuthCard(
                     }
                 }
 
-                // Live clickable official URL preview
+                // Compact clickable official URL summary (U-04: never dump raw 400-char PKCE query strings)
+                val compactHostLabel = remember(activeAuth.authUrl) {
+                    runCatching {
+                        val u = java.net.URI(activeAuth.authUrl)
+                        val host = u.host.orEmpty().ifBlank { activeAuth.authUrl.take(36) }
+                        val path = u.path.orEmpty().take(28)
+                        "$host$path"
+                    }.getOrDefault(activeAuth.authUrl.take(48))
+                }
                 Surface(
                     onClick = {
                         if (activeAuth.preferMiniBrowser) {
@@ -702,13 +760,21 @@ fun InlineBackendAuthCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Txt(
-                            value = "🔗 ${activeAuth.authUrl}",
+                            value = "🔗 $compactHostLabel",
                             style = T.mono,
                             color = skin.accent,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        Pill(
+                            text = if (zh) "复制链接" else "Copy URL",
+                            bg = skin.card,
+                            fg = skin.ink
+                        ) {
+                            clipboard.setText(AnnotatedString(activeAuth.authUrl))
+                            st.showToast(if (zh) "已复制完整授权链接" else "Copied full auth URL")
+                        }
                     }
                 }
 
@@ -742,7 +808,7 @@ fun InlineBackendAuthCard(
                     }
                 }
 
-                // Inline PKCE code paste box (Antigravity / Claude)
+                // Inline PKCE code paste box (Antigravity)
                 if (activeAuth.acceptsPasteCode) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

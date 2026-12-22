@@ -47,6 +47,26 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v0.3.4",
+            version = "0.3.4",
+            name = "Drawork v0.3.4",
+            publishedAt = "2026-12-22",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.3.4",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **License Upgrade (`Apache-2.0-NC-1.0`) & 4-Engine Scope**: Upgraded LICENSE with Section 10 NO CLAUDE Exclusion and removed Claude Code backend & Anthropic/Claude branding (retaining Drawork Kernel + 3 isolated official CLI backends: Codex, DSH, agy).
+                - **Genuine DSH CLI & PRoot Overhaul**: Real `dsh --profile headless --json` execution with per-turn provider/model overlay (`deepseek-account` vs `deepseek-official`), accurate permission presets (`read-only` / `workspace-write` / `danger-full-access` + `--approval-policy never`), real reported token usage, fail-closed PRoot atomic staging swap, `/workspace` path mapper, and unbound host `/Download`.
+                - **Reliability, Security, UI & CI Gates**: Stop text preservation + process-tree cancellation, `SessionStore` auto-rebuild, 3-tier `MemoryStore` isolation + redaction, `UsageFact` transparency, opt-in LAN HTTP & Downloads mirror toggles, `WirelessAdbEngine` RSA fix, `DraTheme -> MaterialTheme` bridge, WCAG AA contrast fixes, `154 / 154` tests, enforced JaCoCo gates (`harness >= 60%`, `data/local >= 65%`), and `0`-error Android Lint.
+
+                ### 中文更新日志
+                - **协议升级（`Apache-2.0-NC-1.0`）与 4 引擎聚焦**：协议新增第 10 条 NO CLAUDE 条款并移除 Claude Code 后端与 Anthropic/Claude 预设（保留 Drawork 原生核 + Codex / DSH / agy 三路官方 CLI 后端）。
+                - **真实 DSH CLI 发消息闭环与 PRoot 加固**：升级真实 `dsh --profile headless --json` 执行与按轮 `deepseek-account` / `deepseek-official` 补丁路由、准确权限预设与真实 Token 回采，容器改为原子切换、`/workspace` 映射并移除宿主 `/Download` 挂载。
+                - **可靠性、安全、UI 与 CI 门禁全量闭环**：停止保留正文与进程树级联终止、`SessionStore` 索引自愈、三层记忆隔离与脱敏、`UsageFact` 透明统计、局域网明文 HTTP 与公开下载镜像开关、无线 ADB RSA 溢出修复、`MaterialTheme` 桥接与 WCAG 对比度修复、`154 / 154` 单测全绿、JaCoCo 强制门槛与零错误 Android Lint。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.3.3",
             version = "0.3.3",
             name = "Drawork v0.3.3",

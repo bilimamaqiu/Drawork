@@ -89,16 +89,14 @@ fun AppState.sendMessage(
     val isMuseTarget = sessCur?.mode == "muse"
     val isMultiTurn = multiModels.size >= 2
 
-    // Resolve session backend client (supports slash /codex, /dsh, /agy, /claude or session-pinned client)
+    // Resolve session backend client (supports slash /codex, /dsh, /agy or session-pinned client)
     val slashCodex = displayBody.startsWith("/codex ", true) || displayBody.equals("/codex", true)
     val slashDsh = displayBody.startsWith("/dsh ", true) || displayBody.equals("/dsh", true)
     val slashAgy = displayBody.startsWith("/agy ", true) || displayBody.equals("/agy", true)
-    val slashClaude = displayBody.startsWith("/claude ", true) || displayBody.equals("/claude", true)
     val effectiveBackend = when {
         slashCodex -> OfficialBackendId.CODEX
         slashDsh -> OfficialBackendId.DSH
         slashAgy -> OfficialBackendId.ANTIGRAVITY
-        slashClaude -> OfficialBackendId.CLAUDE_CODE
         else -> activeBackendForSession(sid)
     }
     val effectiveBackendModel = activeBackendModelForSession(sid)
@@ -106,7 +104,6 @@ fun AppState.sendMessage(
         slashCodex -> displayBody.removePrefix("/codex").trim().ifBlank { displayBody }
         slashDsh -> displayBody.removePrefix("/dsh").trim().ifBlank { displayBody }
         slashAgy -> displayBody.removePrefix("/agy").trim().ifBlank { displayBody }
-        slashClaude -> displayBody.removePrefix("/claude").trim().ifBlank { displayBody }
         else -> finalPrompt
     }
 
@@ -123,12 +120,11 @@ fun AppState.sendMessage(
     val useDirectExternalCli = !isMultiTurn && (
         effectiveBackend == OfficialBackendId.CODEX ||
             effectiveBackend == OfficialBackendId.ANTIGRAVITY ||
-            effectiveBackend == OfficialBackendId.CLAUDE_CODE ||
             (effectiveBackend == OfficialBackendId.DSH && !app.backends.isDshOnDeviceApiMode())
         )
     val useDshOnDeviceHarness = !isMultiTurn && effectiveBackend == OfficialBackendId.DSH && app.backends.isDshOnDeviceApiMode()
 
-    // When an external official backend (Codex / DSH / agy / Claude) is active but NOT signed in yet:
+    // When an external official backend (Codex / DSH / agy) is active but NOT signed in yet:
     // NEVER tell the user to enter an API Key — directly launch headless official login & post the login URL into this chat!
     if (!isMultiTurn && effectiveBackend != OfficialBackendId.DRAWORK) {
         val extState = backendStates[effectiveBackend] ?: app.backends.stateOf(effectiveBackend)
@@ -303,8 +299,11 @@ fun AppState.sendMessage(
                             onReasoningDelta = {},
                             fallbackUrl = mEp.fallbackUrl,
                             reasoningEffortMap = mEp.reasoningEffortMap,
-                            cancelKey = "${sid}_multi_${provId}_${mId}"
+                            cancelKey = "${sid}::multi_${provId}_${mId}"
                         )
+                        if (r.usage.promptTokens > 0 || r.usage.completionTokens > 0 || r.usage.totalTokens > 0) {
+                            app.budget.recordRoundSpend(activeKernelTask.id, targetWsId, mEp.modelId, r.usage)
+                        }
                         val finalText = r.content.ifBlank { sb.toString() }.ifBlank {
                             if (r.error.isNotBlank()) "Error: ${r.error}" else "(Empty)"
                         }
@@ -578,6 +577,7 @@ fun AppState.sendMessage(
                     accessTier = tier,
                     sessionId = sid,
                     turnId = turnId,
+                    workspaceId = targetWsId,
                     onTextDelta = { chunk -> turnCallbacks.onStreamDelta(chunk) },
                     onReasoningDelta = { rc -> turnCallbacks.onReasoningDelta(rc) },
                     onStep = { step -> turnCallbacks.onProcessStep(step) }
@@ -587,7 +587,7 @@ fun AppState.sendMessage(
                     reasoning = bRes.reasoning,
                     toolCalls = emptyList(),
                     error = bRes.error,
-                    usage = LlmUsage(elapsedMs = bRes.elapsedMs)
+                    usage = if (bRes.usage.usageReported) bRes.usage.copy(elapsedMs = bRes.elapsedMs) else LlmUsage(elapsedMs = bRes.elapsedMs)
                 )
             } else {
                 val ctxCharBudget = (effectiveContextWindow().coerceIn(8_000, 200_000) * 2).coerceIn(24_000, 140_000)
@@ -760,7 +760,9 @@ fun AppState.sendMessage(
                     userText = displayBody,
                     assistantReply = replyText,
                     changedFiles = turnChangedFiles.map { it.path },
-                    workspaceName = activeWorkspace.name
+                    workspaceName = activeWorkspace.name,
+                    workspaceId = targetWsId,
+                    sessionId = sid
                 )
             }
             if (added > 0) memories = app.memory.all()
@@ -860,6 +862,10 @@ fun AppState.sendMessage(
             throw ce
         } catch (t: Throwable) {
             val errDetail = t.message?.take(200)?.ifBlank { t.javaClass.simpleName } ?: t.javaClass.simpleName
+            runCatching {
+                app.kernelTasks.transition(activeKernelTask.id, KernelTaskState.FAILED, error = errDetail)
+                refreshKernelTasks()
+            }
             val errMsg = ChatMessage(
                 id = "e_${System.currentTimeMillis()}",
                 role = "assistant",

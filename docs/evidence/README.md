@@ -1,6 +1,6 @@
-# Verified Runtime & Test Evidence (`v0.3.3`)
+# Verified Runtime & Test Evidence (`v0.3.4`)
 
-Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
+Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo/Lint execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
 
 ---
 
@@ -11,39 +11,56 @@ Every number in this document comes from actual command runs on physical hardwar
 | **AccessTier, Untrusted Taint & Irreversible Hard-Gate** | Unit (`AccessTierAndSafetyTest`) + `androidTest` | `11` unit + instrumentation checks | **Verified** (`0` failures) |
 | **BYOK KeyStore Vault & Model Presets** | Unit (`ByokGatewayAndPresetsTest`) + `androidTest` | `13` unit + hardware `AndroidKeyStore AES-GCM` roundtrip | **Verified** (`0` failures) |
 | **`KernelTaskStore`, `SandboxPolicy`, `ResultVerifier`, Telemetry** | Unit (`KernelAndSandboxTest`) | `6` unit tests | **Verified** (`0` failures) |
-| **Cost Budget Caps, Connection Check & 20 Standard Benchmarks** | Unit (`BudgetAndBenchmarksTest`) + [Benchmark Table](STANDARD_20_BENCHMARKS.md) | `3` suites (`20 / 20` benchmarks pass in `1,078 ms` JVM / `43 ms` Xiaomi) | **Verified** (`0` failures) |
-| **Phone-use v2 (`VirtualDisplay`, Shizuku, Observation–Action Guards)** | Unit (`PhoneUseV2Test`) + `androidTest` + [Benchmarks](PHONE_USE_V2_BENCHMARKS.md) | `2` unit + `10 / 10` category benchmarks (`29 ms`) + `androidTest` | **Verified** (`0` failures) |
+| **Cost Budget Caps, Connection Check & 20 Standard Benchmarks** | Unit (`BudgetAndBenchmarksTest`) + `androidTest` + [Benchmark Table](STANDARD_20_BENCHMARKS.md) | `20 / 20` benchmarks pass in `98 ms` on Xiaomi `M2012K11AC` | **Verified** (`0` failures) |
+| **Phone-use v2 (`VirtualDisplay`, Shizuku, Observation–Action Guards)** | Unit (`PhoneUseV2Test`) + `androidTest` + [Benchmarks](PHONE_USE_V2_BENCHMARKS.md) | `30 / 30` category benchmarks pass on device (`androidTest`) | **Verified** (`0` failures) |
 | **Runtimes (`Node.js` / `CPython`), `Git`, `AppUpdateEngine`** | Unit (`RuntimesGitAndDocsTest`, `JsAndByokRegressionTest`) | `17` unit tests | **Verified** (`0` failures) |
-| **UI Routes, English Leak AST Guard & Compose Smoke** | Unit (`UiComponentsAndRoutesTest`) + `androidTest` + live `uiautomator` | `15` unit + `3` instrumentation + `173`-node traversal | **Verified** (`0` CJK leaks) |
+| **UI Routes, English Leak AST Guard & Compose Smoke** | Unit (`UiComponentsAndRoutesTest`) + `androidTest` | `15` unit + `5 / 5` on-device instrumentation smoke (`2.951s`) | **Verified** (`0` failures) |
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
 | **Workspace Artifact Registry & `.zip` Skill SDK** | Unit (`WorkspaceAndSkillSdkTest`) | `3` unit tests | **Verified** (`0` failures) |
-| **Official Multi-Backends & Full Access Boundary** | Unit (`OfficialBackendsAndFullAccessTest`) | `6` unit tests | **Verified** (`0` failures) |
-| **Security, Stability & Multi-Backend Regression (`C-02`–`C-28` + `v0.3.3`)** | Unit (`AuditSecurityAndStabilityTest`) | `13` unit tests | **Verified** (`0` failures) |
-| **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.sh`) | `138 / 138` SHA-256 exact-set matches | **Verified** in CI & local |
+| **Official Multi-Backends (`Codex / DSH / agy`) & Full Access Boundary** | Unit (`OfficialBackendsAndFullAccessTest`, `V034LinuxAndBackendsTest`) | Genuine DSH headless JSONL, usage, error unwrapping, PRoot staging & path mapping | **Verified** (`0` failures) |
+| **v0.3.4 Core Reliability, Security, ReAct Loop & Deep Harness Suites** | Unit (`AuditSecurityAndStabilityTest` + 8 `V034*Test` suites) | **`154 / 154`** total unit tests passing across `21` suites | **Verified** (`0` failures) |
+| **Android Lint (`:app:lintLiteDebug`)** | Static Analysis (`abortOnError = true`, no baseline) | **`0` errors** (`lint-baseline.xml` removed) | **Verified** in CI & local |
+| **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.sh`) | **`140 / 140`** SHA-256 exact-set matches | **Verified** in CI & local |
+| **Docs / Lockfile / License / NO-CLAUDE Consistency Gate** | Script (`scripts/check-docs-consistency.sh`) | Version, lockfile, `140` binaries, license & zero Claude drift | **Verified** in CI & local |
 
 ---
 
-## 2. Automated Unit Test Coverage (`JaCoCo 0.8.12`)
+## 2. Enforced Automated Unit Test Coverage (`JaCoCo 0.8.12`)
 
-Measured by `./gradlew :app:jacocoUnitTestReport` across `83 / 83` passing unit tests (`0` fail, `0` err, `0` skip):
+Measured and enforced by `./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds` across **`154 / 154`** passing unit tests (`0` fail, `0` err, `0` skip):
 
-| Package | Line Coverage | Instruction Coverage | Notes |
+| Package | Line Coverage | Enforced CI Gate | Notes |
 | :--- | :---: | :---: | :--- |
-| `com.dra.app.ui` (`Theme`, `Strings`, `Routes`) | **80.7%** (`518 / 642`) | 63.3% (`3,142 / 4,961`) | Bilingual localization & theme tokens |
-| `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **44.1%** (`490 / 1,110`) | 42.0% (`3,937 / 9,374`) | Persistence, rollback snapshots, activity ledger |
-| `com.dra.app.harness` (Kernel, BYOK, Sandbox, Budget, Phone-use v2, Updater) | **31.6%** (`5,154 / 16,314`) | 29.0% (`42,760 / 147,361`) | Core agent logic; Android-Service methods tested on device |
-| `com.dra.app.ui.kit` / `ui.screens` / `vm` | **0.2% – 3.8%** | 0.1% – 3.7% | Compose UI surfaces verified via `androidTest` & live UI dumps |
-| **Overall Debug Bytecode (JVM Unit Tests Only)** | **16.37%** (`6,521 / 39,842`) | **12.88%** (`53,447 / 414,803`) | Excludes `androidTest` Compose UI runtime coverage |
+| `com.dra.app.harness` (Kernel, PRoot, Official Backends, BYOK, Sandbox, Budget, Phone-use v2, Updater) | **`60.19%`** | **`>= 60%` PASS** | Fail-closed CI threshold enforced in `build.gradle.kts` |
+| `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **`72.26%`** | **`>= 65%` PASS** | Auto-rebuild, split checkpoints, activity ledger |
+| `com.dra.app.ui` (`Theme`, `Strings`, `Routes`) | **`67.01%`** | — | Bilingual localization & `MaterialTheme` tokens |
+| `com.dra.app.ui.kit` / `ui.screens` / `vm` | Compose UI | On-device `androidTest` | Verified via `5 / 5` `DraworkSmokeAndroidTest` & live ADB runs |
 
-> JaCoCo XML/HTML artifacts are generated on every push/PR in [Android CI](../../.github/workflows/ci.yml) (`ci-reports` artifact). Increasing `harness/` and `vm/` unit test coverage toward `50%+` is an open Good-First-Issue track.
+> JaCoCo XML/HTML artifacts and `:app:jacocoVerifyThresholds` run on every push/PR in [Android CI](../../.github/workflows/ci.yml) (`ci-reports` artifact).
 
 ---
 
 ## 3. Live Physical Device Measurements (`Xiaomi M2012K11AC`)
 
-Observed directly via USB ADB on **`Xiaomi M2012K11AC`** (`Android 13 / SDK 33`, `arm64-v8a`) running signed release **`Drawork v0.2.7`** (`com.dra.app.open`, `versionCode = 207`) and **`v0.2.6`**:
+Observed directly via USB ADB on **`Xiaomi M2012K11AC`** (`Android 13 / SDK 33`, `arm64-v8a`):
 
-### Cold Start Latency (`am start -W`, `v0.2.7` signed release)
+### Live `androidTest` Instrumentation Run (`v0.3.4`, `5 / 5` Passing)
+
+```text
+> adb -s 83d7db0d shell am instrument -w -e class com.dra.app.DraworkSmokeAndroidTest com.dra.app.open.debug.test/androidx.test.runner.AndroidJUnitRunner
+com.dra.app.DraworkSmokeAndroidTest:.INSTRUMENTATION_STATUS: BENCHMARK_SUMMARY=20/20 (98ms)
+INSTRUMENTATION_STATUS_CODE: 0
+....
+
+Time: 2.951
+
+OK (5 tests)
+```
+
+- Covers: cold launch + bilingual Settings switch (`中文 <-> English`), `20 / 20` Standard Kernel Benchmarks (`98 ms`), `30 / 30` Phone-use v2 Benchmarks, hardware `AndroidKeyStore` AES-GCM roundtrip, and `AccessTier` irreversible/taint hard-gates.
+- Live `v0.3.4` hardware checks also verified: genuine `dsh --profile headless --json` executing `/workspace` tools (`ls -la`, `find`, `ls -A`) under `deepseek-v4-pro` / `deepseek-flash` with exact `7.5K tok` reported usage, and `SessionStore` auto-rebuilding `index.json` on cold launch after deleting `files/sessions/index.json`.
+
+### Cold Start Latency & Memory Baseline (`v0.2.7` Signed Release)
 
 ```text
 > adb -s 83d7db0d shell am force-stop com.dra.app.open
@@ -57,51 +74,30 @@ WaitTime: 295
 Complete
 ```
 
-- Previously measured `v0.2.6` cold start: `265 ms` (awake), `TOTAL PSS: 88,915 KB`; `v0.2.7` signed release live **20 Standard Kernel Benchmarks**: **`20 / 20 PASS` in `43 ms`**, **`TOTAL PSS: 94,171 KB`**.
-
-### Rendered Memory Footprint (`dumpsys meminfo com.dra.app.open`)
-
-```text
-> adb -s 83d7db0d shell dumpsys meminfo com.dra.app.open
-** MEMINFO in pid 12986 [com.dra.app.open] **
-TOTAL PSS:    88915 KB (~86.8 MB)
-TOTAL RSS:    82940 KB (~81.0 MB)
-TOTAL SWAP PSS: 235 KB
-```
-
-### Live `androidTest` Instrumentation Run
-
-```text
-> adb -s 83d7db0d shell am instrument -w -e debug false com.dra.app.open.debug.test/androidx.test.runner.AndroidJUnitRunner
-com.dra.app.DraworkSmokeAndroidTest:...
-Time: 7.247
-OK (3 tests)
-```
+- Signed release baseline: `292 ms` cold start (`265 ms` on `v0.2.6`), `TOTAL PSS: 94,171 KB` (~`92.0 MB`; `88,915 KB` on `v0.2.6`).
 
 ### Signed Release Integrity (`apksigner verify`)
 
 ```text
-> apksigner verify -v --print-certs Drawork-0.2.6-arm64-stable.apk
+> apksigner verify -v --print-certs Drawork-0.3.x-lite-arm64-stable.apk
 Verified using v2 scheme (APK Signature Scheme v2): true
 Signer #1 certificate DN: CN=Drawork, OU=OpenSource, O=Drawork, C=US
 Signer #1 certificate SHA-256 digest: 837f61e2c02ca21a429992218339859a9f7858934fc42a2fcde4b538d2c34124
 Signer #1 key algorithm: RSA (4096 bits)
 ```
 
-- `Drawork-0.2.7-arm64-stable.apk`: `68,097,287 bytes` (`64.9 MB`), `SHA-256 = d6ef6d34a9304a40d76bc3d818289b03edd1adf635de52722ec6fcd4fca54f90` (published in `Release APK #8`).
-- `Drawork-0.2.6-arm64-stable.apk`: `68,071,375 bytes` (`64.9 MB`), `SHA-256 = cd12e1bb1e9d56f3df05147b2638a19a4b3f95d1e5ba98117edb73e02e030816`.
-
 ---
 
 ## 4. Reproduce Locally
 
 ```bash
-# 1. Verify all 138 bundled binaries (exact set)
+# 1. Verify all 140 bundled binaries (exact set) & docs/license consistency gate
 bash scripts/verify-binaries.sh
+bash scripts/check-docs-consistency.sh
 
-# 2. Run unit tests + JaCoCo coverage report
+# 2. Run unit tests + enforced JaCoCo thresholds + zero-error Lint
 cd app
-./gradlew :app:testDebugUnitTest :app:jacocoUnitTestReport --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds :app:lintLiteDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
 # 3. Inspect coverage HTML in browser
 # app/app/build/reports/jacoco/jacocoUnitTestReport/html/index.html

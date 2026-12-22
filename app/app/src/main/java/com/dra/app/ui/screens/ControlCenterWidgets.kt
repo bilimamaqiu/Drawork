@@ -120,7 +120,6 @@ internal fun KernelControlBar(
             }
 
             if (isRunning) {
-                Pill(if (zh) "暂停" else "Pause", skin.warn.copy(0.14f), skin.warn) { st.pauseKernelTask(sessionId) }
                 Pill(if (zh) "停止" else "Stop", skin.bad.copy(0.14f), skin.bad) { st.stopTurn(sessionId) }
             } else if (activeTask != null && activeTask.state == KernelTaskState.PAUSED && activeTask.lastError.startsWith(BudgetLedgerStore.BUDGET_EXCEEDED_PREFIX)) {
                 Pill(if (zh) "+$0.50 继续" else "+$0.50 Resume", skin.accent, skin.on) { st.raiseTaskBudgetAndResume(activeTask.id, 0.50) }

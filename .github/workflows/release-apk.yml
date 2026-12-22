@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version name matching build.gradle.kts (e.g. 0.3.3)"
+        description: "Version name matching build.gradle.kts (e.g. 0.3.4)"
         required: true
         type: string
       upload_release:
@@ -103,7 +103,16 @@ jobs:
           node-version: '22'
 
       - name: Stage official ARM64 backend binaries for Full Edition
-        run: bash scripts/stage-full-backends.sh
+        run: |
+          bash scripts/stage-full-backends.sh
+          for f in \
+            app/app/src/full/jniLibs/arm64-v8a/libcodex_cli.so \
+            app/app/src/full/jniLibs/arm64-v8a/libagy_cli.so \
+            app/app/src/full/assets/linux/debian-bookworm-arm64-rootfs.tar.xz \
+            app/app/src/full/assets/linux/node-linux-arm64.tgz \
+            app/app/src/full/assets/linux/dsh-cli-linux.tgz; do
+            test -s "$f" || { echo "ERROR: Missing required Full edition asset: $f" >&2; exit 1; }
+          done
 
       - name: Build Lite & Full Signed Release APKs
         working-directory: app
@@ -288,14 +297,17 @@ jobs:
           cert = os.environ.get("CERT", "")
           notes_en = m.get("notesEn", "").strip()
           notes_zh = m.get("notesZh", "").strip()
+          def fmt_mb(key):
+              sz = m.get("assets", {}).get(key, {}).get("size", 0)
+              return f"{sz / (1024 * 1024):.1f} MB" if sz else "—"
           print(f"## Drawork v{ver} — Dual Edition Packages (Lite vs Full All-in-One)\n")
           print("### Package Editions / 安装包版本说明")
-          print(f"| Edition | File | Built-in Backends & Runtime | Recommended For |")
-          print(f"| :--- | :--- | :--- | :--- |")
-          print(f"| **Lite 轻量版 (arm64)** | `{arm}` | CPython 3.13 + Node 26 + JGit + Sherpa + **DeepSeek DSH (`30 KB`)** (Codex / `agy` / Claude downloaded on demand) | Most Android 8–17 phones (~65 MB) |")
-          print(f"| **Full 全内置版 (arm64)** | `{full_apk}` | All of Lite **+ bundled official `OpenAI Codex CLI` + `Antigravity (agy)` + `Claude Code CLI`** in APK `jniLibs` | Offline / one-install all-backends phones |")
-          print(f"| **Lite 模拟器版 (`x86_64`)** | `{x86}` | Emulators / WSA (`x86_64`) | PC Android Emulators / WSA |")
-          print(f"| **Lite 通用版 (`universal`)** | `{uni}` | Dual-ABI (`arm64` + `x86_64`) | Unknown ABI fallback |\n")
+          print(f"| Edition | File | Size | Built-in Backends & Runtime | Recommended For |")
+          print(f"| :--- | :--- | :---: | :--- | :--- |")
+          print(f"| **Lite 轻量版 (arm64)** | `{arm}` | {fmt_mb('arm64-v8a')} | CPython 3.13 + Node 26 (Javet) + JGit + Sherpa + PRoot (Codex / DSH / `agy` downloaded on demand with digest verification) | Most Android 8–17 `arm64-v8a` phones |")
+          print(f"| **Full 全内置版 (arm64)** | `{full_apk}` | {fmt_mb('full-arm64-v8a')} | All of Lite **+ bundled Debian 12 ARM64 + Node 26.15 + official `OpenAI Codex CLI` + `DeepSeek DSH` + `Antigravity (agy)`** (offline install; login/chat require network) | Offline-install all-backends `arm64-v8a` phones |")
+          print(f"| **Lite 模拟器版 (`x86_64`)** | `{x86}` | {fmt_mb('x86_64')} | Drawork Native Kernel only (`x86_64`; Linux PRoot backends require `arm64-v8a`) | PC Android Emulators / WSA |")
+          print(f"| **Lite 通用版 (`universal`)** | `{uni}` | {fmt_mb('universal')} | Dual-ABI (`arm64-v8a` + `x86_64`) | Unknown ABI fallback |\n")
           print("### English Changelog")
           print(notes_en)
           print("\n### 中文更新日志")

@@ -232,6 +232,9 @@ class EngineFs(private val ws: WorkspaceManager) {
         val node = ws.nodeFor(path) ?: return ToolOutput(false, "export_file denied", "Error: access denied '$path'.")
         val content = HarnessCore.mapStr(args, "content")
         val rows = (args["rows"] as? List<*>)?.map { r -> (r as? List<*>)?.map { it?.toString().orEmpty() } ?: listOf(r?.toString().orEmpty()) }
+        val beforeText = if (node.exists() && node.size() <= 512_000L && format in setOf("csv", "txt", "md", "json", "html", "xml")) {
+            runCatching { node.text() }.getOrNull()
+        } else null
         val ok = when (format) {
             "xlsx" -> {
                 val r = rows ?: content.lines().filter { it.isNotBlank() }.map { it.split('\t', ',') }
@@ -246,6 +249,10 @@ class EngineFs(private val ws: WorkspaceManager) {
             else -> node.put(content, append = false)
         }
         if (!ok) return ToolOutput(false, "export_file failed", "Error: could not export ${node.label} ($format).")
+        val afterText = if (node.size() <= 512_000L && format in setOf("csv", "txt", "md", "json", "html", "xml")) {
+            runCatching { node.text() }.getOrNull()
+        } else null
+        ws.recordChange(node.label, beforeText, afterText)
         val publicMirror = ws.mirrorNodeToPublicDownloads(path, node)
         val extra = if (publicMirror != null) "\n[公开下载目录已同步: $publicMirror]" else ""
         return ToolOutput(true, "exported ${node.label} ($format)", "Exported $format file to ${node.label} (${node.size()} bytes).$extra")
@@ -361,7 +368,7 @@ class EngineFs(private val ws: WorkspaceManager) {
                     while (entries.size < maxEntries && totalBytes < maxTotalBytes) {
                         val e = zin.nextEntry ?: break
                         val nm = e.name.orEmpty().replace('\\', '/')
-                        if (!e.isDirectory && !nm.contains("..") && nm.endsWith(".xml", ignoreCase = true)) {
+                        if (!e.isDirectory && !nm.contains("..") && (nm.endsWith(".xml", ignoreCase = true) || nm.endsWith(".rels", ignoreCase = true))) {
                             val bos = ByteArrayOutputStream()
                             var entryRead = 0
                             while (true) {
@@ -387,45 +394,88 @@ class EngineFs(private val ws: WorkspaceManager) {
                     shared.add(stripXmlTags(blk.substringBefore("</si>")))
                 }
             }
-            val sheetKeys = entries.keys.filter { Regex("^xl/worksheets/sheet\\d+\\.xml$").matches(it) }.sorted()
-            val targetKey = if (sheetFilter.isNotBlank()) sheetKeys.firstOrNull { it.contains(sheetFilter, true) } ?: sheetKeys.firstOrNull() else sheetKeys.firstOrNull()
+            val sheetKeys = entries.keys.filter { Regex("^xl/worksheets/sheet\\d+\\.xml$").matches(it) }.sortedBy {
+                Regex("\\d+").find(it)?.value?.toIntOrNull() ?: 0
+            }
+            val namedSheetKey = if (sheetFilter.isNotBlank()) {
+                val wbBytes = entries["xl/workbook.xml"]
+                val wbRelsBytes = entries["xl/_rels/workbook.xml.rels"]
+                if (wbBytes != null && wbRelsBytes != null) {
+                    val wbStr = String(wbBytes, Charsets.UTF_8)
+                    val relsStr = String(wbRelsBytes, Charsets.UTF_8)
+                    val sheetMatch = Regex("""<sheet\b[^>]*\bname="([^"]*)"[^>]*\br:id="([^"]*)"[^>]*/>""", RegexOption.IGNORE_CASE)
+                        .findAll(wbStr)
+                        .firstOrNull { it.groupValues[1].contains(sheetFilter, ignoreCase = true) }
+                    val rId = sheetMatch?.groupValues?.get(2).orEmpty()
+                    if (rId.isNotBlank()) {
+                        val target = Regex("""<Relationship\b[^>]*\bId="${Regex.escape(rId)}"[^>]*\bTarget="([^"]*)"[^>]*/>""", RegexOption.IGNORE_CASE)
+                            .find(relsStr)?.groupValues?.get(1).orEmpty().trimStart('/')
+                        if (target.isNotBlank()) {
+                            val normalized = if (target.startsWith("xl/")) target else "xl/$target"
+                            if (entries.containsKey(normalized)) normalized else null
+                        } else null
+                    } else null
+                } else null
+            } else null
+            val targetKey = namedSheetKey
+                ?: if (sheetFilter.isNotBlank()) sheetKeys.firstOrNull { it.contains(sheetFilter, true) } ?: sheetKeys.firstOrNull() else sheetKeys.firstOrNull()
             val sheetBytes = targetKey?.let { entries[it] } ?: return emptyList()
             val out = ArrayList<List<String>>()
+            fun excelColToIndex(ref: String?): Int? {
+                if (ref.isNullOrBlank()) return null
+                var col = 0
+                var sawLetter = false
+                for (ch in ref) {
+                    if (ch in 'A'..'Z') {
+                        col = col * 26 + (ch - 'A' + 1)
+                        sawLetter = true
+                    } else if (ch in 'a'..'z') {
+                        col = col * 26 + (ch - 'a' + 1)
+                        sawLetter = true
+                    } else break
+                }
+                return if (sawLetter) (col - 1).coerceAtLeast(0) else null
+            }
+            fun putCellValue(rowBuf: ArrayList<String>, colIdx: Int?, text: String) {
+                val targetCol = colIdx ?: rowBuf.size
+                if (targetCol >= maxCols) return
+                while (rowBuf.size < targetCol) rowBuf.add("")
+                if (targetCol < rowBuf.size) rowBuf[targetCol] = text else rowBuf.add(text)
+            }
             try {
-                val parser = Xml.newPullParser()
-                parser.setInput(ByteArrayInputStream(sheetBytes), "UTF-8")
-                var curRow = ArrayList<String>()
-                var cellType = ""
-                var inV = false
-                var inT = false
-                val valBuf = StringBuilder()
-                var ev = parser.eventType
-                while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && out.size < maxRows) {
-                    when (ev) {
-                        org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name) {
-                            "row" -> curRow = ArrayList()
-                            "c" -> cellType = parser.getAttributeValue(null, "t") ?: ""
-                            "v" -> { inV = true; valBuf.clear() }
-                            "t" -> { inT = true; valBuf.clear() }
-                        }
-                        org.xmlpull.v1.XmlPullParser.TEXT -> if (inV || inT) valBuf.append(parser.text)
-                        org.xmlpull.v1.XmlPullParser.END_TAG -> when (parser.name) {
-                            "v" -> {
-                                inV = false
-                                val rawV = valBuf.toString()
+                val dbf = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+                    isNamespaceAware = false
+                    runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+                    runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+                    runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+                }
+                val doc = dbf.newDocumentBuilder().parse(ByteArrayInputStream(sheetBytes))
+                val rowNodes = doc.getElementsByTagName("row")
+                for (rIdx in 0 until minOf(rowNodes.length, maxRows)) {
+                    val rowEl = rowNodes.item(rIdx) as? org.w3c.dom.Element ?: continue
+                    val curRow = ArrayList<String>()
+                    val cellNodes = rowEl.getElementsByTagName("c")
+                    for (cIdx in 0 until cellNodes.length) {
+                        val cEl = cellNodes.item(cIdx) as? org.w3c.dom.Element ?: continue
+                        val cellType = cEl.getAttribute("t") ?: ""
+                        val cellColIdx = excelColToIndex(cEl.getAttribute("r"))
+                        if (cellType == "inlineStr") {
+                            val tNodes = cEl.getElementsByTagName("t")
+                            val sb = StringBuilder()
+                            for (ti in 0 until tNodes.length) sb.append(tNodes.item(ti).textContent.orEmpty())
+                            putCellValue(curRow, cellColIdx, sb.toString())
+                        } else {
+                            val vNodes = cEl.getElementsByTagName("v")
+                            if (vNodes.length > 0) {
+                                val rawV = vNodes.item(0).textContent.orEmpty()
                                 val text = if (cellType == "s") {
                                     rawV.toIntOrNull()?.let { idx -> shared.getOrNull(idx) } ?: rawV
                                 } else rawV
-                                if (curRow.size < maxCols) curRow.add(text)
+                                putCellValue(curRow, cellColIdx, text)
                             }
-                            "t" -> {
-                                inT = false
-                                if (cellType == "inlineStr" && curRow.size < maxCols) curRow.add(valBuf.toString())
-                            }
-                            "row" -> if (curRow.isNotEmpty()) out.add(curRow)
                         }
                     }
-                    ev = parser.next()
+                    if (curRow.isNotEmpty()) out.add(curRow)
                 }
             } catch (e: Exception) {
                 DraLog.w("EngineFs", "Failed parsing XLSX sheet XML", e)

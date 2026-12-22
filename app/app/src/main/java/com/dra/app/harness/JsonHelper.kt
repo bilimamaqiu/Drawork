@@ -242,14 +242,45 @@ object HarnessCore {
         return clean.ifBlank { fallback }
     }
 
-    fun safeUrl(raw: String): String? {
+    fun safeUrl(raw: String): String? = safeUrlWithPolicy(raw, allowLoopbackPort = -1, allowPrivateLan = false, requireHttpsForPublic = false)
+
+    fun isLanPrivateHost(host: String): Boolean {
+        val h = host.lowercase().trim('[', ']')
+        if (h.isBlank()) return false
+        if (h == "localhost" || h == "127.0.0.1" || h == "::1" || h.endsWith(".local")) return true
+        val parts = h.split('.')
+        if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+            val a = parts[0].toInt()
+            val b = parts[1].toInt()
+            if (a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)) return true
+        }
+        return false
+    }
+
+    fun safeUrlWithPolicy(
+        raw: String,
+        allowLoopbackPort: Int = -1,
+        allowPrivateLan: Boolean = false,
+        requireHttpsForPublic: Boolean = false
+    ): String? {
         val s = raw.trim()
-        if (!s.startsWith("http://", ignoreCase = true) && !s.startsWith("https://", ignoreCase = true)) return null
+        val isHttp = s.startsWith("http://", ignoreCase = true)
+        val isHttps = s.startsWith("https://", ignoreCase = true)
+        if (!isHttp && !isHttps) return null
         return try {
             val u = URI(s)
-            val host = u.host?.lowercase() ?: return null
+            val host = u.host?.lowercase()?.trim('[', ']') ?: return null
             if (host.isBlank()) return null
+            val isLoopback = host == "127.0.0.1" || host == "localhost" || host == "::1"
+            if (allowLoopbackPort > 0 && isLoopback && u.port == allowLoopbackPort) {
+                return u.toASCIIString()
+            }
+            if (allowPrivateLan && isLanPrivateHost(host)) {
+                // Still block cloud metadata / link-local 169.254.x.x
+                if (!host.startsWith("169.254.")) return u.toASCIIString()
+            }
             if (isBlockedHost(host)) return null
+            if (requireHttpsForPublic && isHttp) return null
             u.toASCIIString()
         } catch (_: Exception) {
             null

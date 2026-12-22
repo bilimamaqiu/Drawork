@@ -2,16 +2,12 @@ package com.dra.app.harness
 
 import android.content.Context
 import android.os.Build
-import android.system.Os
 import org.tukaani.xz.XZInputStream
 import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,27 +54,26 @@ class BackgroundBackendProcess(
     fun close() {
         if (closed.compareAndSet(false, true)) {
             runCatching { process.outputStream.close() }
-            runCatching { process.destroy() }
-            runCatching {
-                if (!process.waitFor(500, TimeUnit.MILLISECONDS)) {
-                    process.destroyForcibly()
-                }
-            }
+            LinuxContainerArchives.killProcessTree(process)
         }
     }
 }
 
 data class LinuxContainerStatus(
     val supportedAbi: Boolean = false,
+    val abiUnsupportedReason: String = "",
     val prootAvailable: Boolean = false,
     val rootfsInstalled: Boolean = false,
     val nodeInstalled: Boolean = false,
     val debianVersion: String = "",
     val hasBundledRootfs: Boolean = false,
     val installedTools: Map<String, Boolean> = emptyMap(),
+    val componentStatuses: Map<String, String> = emptyMap(), // "ready" | "missing" | "failed" | "unsupported"
     val diskUsageMb: Int = 0,
     val lastError: String = ""
-)
+) {
+    val abiSupported: Boolean get() = supportedAbi
+}
 
 class LinuxInteractiveSession(
     private val process: Process,
@@ -104,57 +99,17 @@ class LinuxInteractiveSession(
     fun close() {
         if (closed.compareAndSet(false, true)) {
             runCatching { process.outputStream.close() }
-            killProcessTree(process)
-            runCatching { process.destroy() }
-            runCatching {
-                if (!process.waitFor(450, TimeUnit.MILLISECONDS)) {
-                    process.destroyForcibly()
-                }
-            }
-        }
-    }
-
-    private fun killProcessTree(proc: Process) {
-        val rootPid = runCatching {
-            val f = proc.javaClass.getDeclaredField("pid").apply { isAccessible = true }
-            (f.get(proc) as? Number)?.toInt() ?: -1
-        }.getOrDefault(-1)
-        if (rootPid <= 1) return
-        // Collect all descendant PIDs of this PRoot launcher inside our own app UID and SIGKILL them
-        runCatching {
-            val childrenByParent = HashMap<Int, MutableList<Int>>()
-            File("/proc").listFiles()?.forEach { dir ->
-                val pid = dir.name.toIntOrNull() ?: return@forEach
-                val stat = runCatching { File(dir, "stat").readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
-                val rp = stat.lastIndexOf(')')
-                if (rp <= 0 || rp + 2 >= stat.length) return@forEach
-                val parts = stat.substring(rp + 2).trim().split(' ')
-                val ppid = parts.getOrNull(1)?.toIntOrNull() ?: return@forEach
-                childrenByParent.getOrPut(ppid) { ArrayList() }.add(pid)
-            }
-            val toKill = ArrayList<Int>()
-            val queue = ArrayDeque<Int>()
-            queue.add(rootPid)
-            while (queue.isNotEmpty()) {
-                val cur = queue.removeFirst()
-                childrenByParent[cur]?.forEach { child ->
-                    toKill.add(child)
-                    queue.add(child)
-                }
-            }
-            toKill.asReversed().forEach { pid ->
-                runCatching { android.os.Process.killProcess(pid) }
-            }
+            LinuxContainerArchives.killProcessTree(process)
         }
     }
 }
 
 /**
- * Self-contained user-opt-in Debian 12 (Bookworm) ARM64 PRoot Linux container inside Drawork:
- * - Zero root / zero Shizuku / zero external Termux required.
- * - Bundled ~360 KB Termux PRoot runtime in jniLibs (both Lite & Full) + Debian musl loader.
- * - Lite edition downloads Debian ARM64 rootfs on demand (TUNA China mirror -> LXC official fallback).
- * - Full edition unpacks pre-bundled Debian ARM64 rootfs + Node.js v22 + Codex/agy/Claude completely offline.
+ * Rootless userspace Debian 12 (Bookworm) ARM64 PRoot runtime inside Drawork:
+ * - Separates per-backend config/home directories (`/var/drawork/backends/{codex,dsh,agy}/home`).
+ * - NOTE: PRoot is a userspace chroot/filesystem translation layer, NOT kernel-level container isolation.
+ * - Atomic staging -> self-test -> backup/swap installation with fail-closed ready marker (schema v2).
+ * - Digest-verified downloads for Node.js, official CLIs, and Debian rootfs (`SHA256SUMS`).
  */
 class LinuxContainerEngine(
     private val ctx: Context?,
@@ -170,27 +125,31 @@ class LinuxContainerEngine(
 
         private const val TUNA_DEBIAN_BASE = "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/bookworm/arm64/default/"
         private const val LXC_DEBIAN_BASE = "https://images.linuxcontainers.org/images/debian/bookworm/arm64/default/"
-        private const val NODE_VER = "v26.15.0"
+        private const val NODE_VER = PinnedBackendLock.NODE_VERSION
+        private const val NODE_SHA256 = PinnedBackendLock.NODE_SHA256
         private const val NODE_MIRROR_URL = "https://npmmirror.com/mirrors/node/$NODE_VER/node-$NODE_VER-linux-arm64.tar.gz"
-        private const val NODE_OFFICIAL_URL = "https://nodejs.org/dist/$NODE_VER/node-$NODE_VER-linux-arm64.tar.gz"
+        private const val NODE_OFFICIAL_URL = PinnedBackendLock.NODE_TARBALL
         const val MIRROR_AUTO = "auto"
         const val MIRROR_CN = "cn"
         const val MIRROR_GLOBAL = "global"
         const val DSH_LOCAL_PORT = 17391
         const val BACKEND_IDLE_SLEEP_MS = 10L * 60_000L
+        internal const val MIN_INSTALL_FREE_BYTES = 550L * 1024L * 1024L // 550 MB safety margin
 
         private val SNAPSHOT_RX = Regex("""202[0-9]{5}_[0-9]{2}:[0-9]{2}""")
+        private val SHA256_LINE_RX = Regex("""(?m)^\s*([0-9a-fA-F]{64})\s+\*?\.?/?rootfs\.tar\.xz\s*$""")
+
+        internal fun parseDebianRootfsSha256(sumsText: String): String =
+            SHA256_LINE_RX.find(sumsText)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
 
         internal fun extractOAuthUrls(chunk: String): List<String> {
-            val clean = OfficialBackendEngine.stripAnsi(chunk)
+            val clean = OfficialBackendModels.stripAnsi(chunk)
             return Regex("""https?://[^\s\)\]"'<>]+""", RegexOption.IGNORE_CASE)
                 .findAll(clean)
                 .map { it.value.trimEnd('.', ',', ';') }
                 .filter { u ->
                     u.contains("openai.com", true) ||
                         u.contains("accounts.google.com", true) ||
-                        u.contains("anthropic.com", true) ||
-                        u.contains("claude.ai", true) ||
                         u.contains("deepseek.com", true) ||
                         u.contains("127.0.0.1:", true) ||
                         u.contains("localhost:", true) ||
@@ -213,33 +172,55 @@ class LinuxContainerEngine(
                     urls.firstOrNull { it.contains("openai.com", true) || it.contains("chatgpt.com", true) }
                 OfficialBackendId.ANTIGRAVITY ->
                     urls.firstOrNull { it.contains("accounts.google.com", true) }
-                OfficialBackendId.CLAUDE_CODE ->
-                    urls.firstOrNull { it.contains("claude.ai", true) || it.contains("anthropic.com", true) }
                 OfficialBackendId.DRAWORK -> null
             }.orEmpty()
         }
 
         internal fun extractDeviceCode(chunk: String): String {
-            val clean = OfficialBackendEngine.stripAnsi(chunk)
+            val clean = OfficialBackendModels.stripAnsi(chunk)
             return Regex("""\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b""").find(clean)?.groupValues?.getOrNull(1).orEmpty()
         }
     }
 
     private val baseDir: File get() = File(ctx?.filesDir ?: ws?.baseDir ?: fallbackBaseDir ?: File("."), "linux_container")
     val rootfsDir: File get() = File(baseDir, "debian_arm64")
+    private val backupRootfsDir: File get() = File(baseDir, "debian_arm64.backup")
     private val prootLibDir: File get() = File(baseDir, "proot_lib")
     private val prootTmpDir: File get() = File(baseDir, "tmp")
-    private val readyMarker: File get() = File(baseDir, ".debian_ready_v1")
+    private val readyMarker: File get() = File(baseDir, ".debian_ready_v2")
+    private val legacyReadyMarker: File get() = File(baseDir, ".debian_ready_v1")
+    private val lastErrorFile: File get() = File(baseDir, "last_error.txt")
+
+    private val installMutex = Any()
     private val isolatedSlots = ConcurrentHashMap<OfficialBackendId, BackgroundBackendProcess>()
+    private val activeTurnProcesses = ConcurrentHashMap<String, Process>()
+    private val cancelledKeys = ConcurrentHashMap.newKeySet<String>()
     private val backendLogBuffers = ConcurrentHashMap<OfficialBackendId, ArrayDeque<String>>()
     private val logLock = Any()
 
+    // Test hooks for unit testing without real PRoot hardware
+    internal var abiOverrideForTest: Boolean? = null
+    internal var minFreeBytesForTest: Long? = null
+    internal var selfTestOverrideForTest: ((File) -> Pair<Int, String>)? = null
+
     fun guestBackendRoot(id: OfficialBackendId): String = "/var/drawork/backends/${id.wireId}"
     fun guestBackendHome(id: OfficialBackendId): String = "/var/drawork/backends/${id.wireId}/home"
-    fun hostBackendHome(id: OfficialBackendId): File = File(rootfsDir, "var/drawork/backends/${id.wireId}/home")
+    fun hostBackendHome(id: OfficialBackendId, root: File = rootfsDir): File =
+        File(root, "var/drawork/backends/${id.wireId}/home")
 
-    fun ensureIsolatedBackendDirs(id: OfficialBackendId): File {
-        val base = File(rootfsDir, "var/drawork/backends/${id.wireId}")
+    private fun persistLastError(msg: String) {
+        runCatching {
+            baseDir.mkdirs()
+            if (msg.isBlank()) lastErrorFile.delete()
+            else HarnessCore.writeTextAtomic(lastErrorFile, msg.take(600))
+        }
+    }
+
+    private fun readLastError(): String =
+        runCatching { if (lastErrorFile.isFile) lastErrorFile.readText(Charsets.UTF_8).trim() else "" }.getOrDefault("")
+
+    fun ensureIsolatedBackendDirs(id: OfficialBackendId, root: File = rootfsDir): File {
+        val base = File(root, "var/drawork/backends/${id.wireId}")
         val home = File(base, "home").apply { mkdirs() }
         File(base, "tmp").apply {
             mkdirs()
@@ -255,9 +236,9 @@ class LinuxContainerEngine(
                 File(home, "Documents").mkdirs()
                 File(home, "Desktop").mkdirs()
                 File(home, "workspace").mkdirs()
+                ensureDshHeadlessAuthPatch(home)
             }
             OfficialBackendId.ANTIGRAVITY -> File(home, ".agy").mkdirs()
-            OfficialBackendId.CLAUDE_CODE -> File(home, ".claude").mkdirs()
             OfficialBackendId.DRAWORK -> Unit
         }
         val useCn = preferChinaMirrors()
@@ -268,8 +249,30 @@ class LinuxContainerEngine(
         return home
     }
 
-    fun isolatedEnvFor(id: OfficialBackendId): Map<String, String> {
-        ensureIsolatedBackendDirs(id)
+    /**
+     * Official `@deepseek-ai/dsh-headless` disables saved credential store by default unless
+     * `$DSH_HOME/profiles/headless/cordis.patch.yml` explicitly re-enables credentials/deepseek-account.
+     */
+    fun ensureDshHeadlessAuthPatch(dshHomeHost: File = hostBackendHome(OfficialBackendId.DSH)) {
+        runCatching {
+            val headlessDir = File(dshHomeHost, ".dsh/profiles/headless").apply { mkdirs() }
+            val patchFile = File(headlessDir, "cordis.patch.yml")
+            val required = """
+                - id: credentials
+                  disabled: false
+                - id: authorization
+                  disabled: false
+                - id: deepseek-account
+                  disabled: false
+            """.trimIndent() + "\n"
+            if (!patchFile.isFile || !patchFile.readText(Charsets.UTF_8).contains("deepseek-account")) {
+                patchFile.writeText(required, Charsets.UTF_8)
+            }
+        }
+    }
+
+    fun isolatedEnvFor(id: OfficialBackendId, root: File = rootfsDir): Map<String, String> {
+        ensureIsolatedBackendDirs(id, root)
         val gHome = guestBackendHome(id)
         val gTmp = "${guestBackendRoot(id)}/tmp"
         val env = LinkedHashMap<String, String>()
@@ -286,14 +289,13 @@ class LinuxContainerEngine(
                 env["DSH_AGENTS_HOME"] = "$gHome/.agents"
             }
             OfficialBackendId.ANTIGRAVITY -> env["AGY_HOME"] = "$gHome/.agy"
-            OfficialBackendId.CLAUDE_CODE -> env["CLAUDE_CONFIG_DIR"] = "$gHome/.claude"
             OfficialBackendId.DRAWORK -> Unit
         }
         return env
     }
 
     fun appendBackendLog(id: OfficialBackendId, line: String) {
-        val clean = OfficialBackendEngine.stripAnsi(line).trim()
+        val clean = OfficialBackendModels.stripAnsi(line).trim()
         if (clean.isBlank()) return
         synchronized(logLock) {
             val q = backendLogBuffers.getOrPut(id) { ArrayDeque(128) }
@@ -315,8 +317,7 @@ class LinuxContainerEngine(
         listOf(
             OfficialBackendId.CODEX,
             OfficialBackendId.DSH,
-            OfficialBackendId.ANTIGRAVITY,
-            OfficialBackendId.CLAUDE_CODE
+            OfficialBackendId.ANTIGRAVITY
         ).map { id ->
             val slot = isolatedSlots[id]
             val alive = slot?.isAlive == true
@@ -336,11 +337,33 @@ class LinuxContainerEngine(
 
     fun stopBackgroundSlot(id: OfficialBackendId) {
         isolatedSlots.remove(id)?.close()
-        appendBackendLog(id, "Stopped isolated background slot.")
+        appendBackendLog(id, "Stopped background slot.")
     }
 
     fun stopAllBackgroundSlots() {
         isolatedSlots.keys.toList().forEach { stopBackgroundSlot(it) }
+    }
+
+    /**
+     * Immediately kills any active PRoot turn process tree matching [cancelKeyOrSessionPrefix].
+     */
+    fun cancelTurnProcesses(cancelKeyOrSessionPrefix: String) {
+        if (cancelKeyOrSessionPrefix.isBlank()) return
+        cancelledKeys.add(cancelKeyOrSessionPrefix)
+        val matched = activeTurnProcesses.entries.filter { (k, _) ->
+            k == cancelKeyOrSessionPrefix || k.startsWith("$cancelKeyOrSessionPrefix::")
+        }
+        for ((k, proc) in matched) {
+            cancelledKeys.add(k)
+            activeTurnProcesses.remove(k, proc)
+            LinuxContainerArchives.killProcessTree(proc)
+        }
+    }
+
+    fun clearCancelledKey(cancelKey: String) {
+        if (cancelKey.isBlank()) return
+        cancelledKeys.remove(cancelKey)
+        cancelledKeys.removeIf { it.startsWith("$cancelKey::") }
     }
 
     fun sweepIdleBackgroundSlots() {
@@ -362,17 +385,18 @@ class LinuxContainerEngine(
         bashScript: String,
         port: Int = 0,
         guestWorkDir: String = "/workspace",
+        hostWorkspaceDir: File? = null,
         extraEnv: Map<String, String> = emptyMap(),
         onLine: (String) -> Unit = {},
         onExit: (Int) -> Unit = {}
     ): Result<BackgroundBackendProcess> {
         if (!isRootfsReady()) {
-            return Result.failure(IllegalStateException("Debian Linux container is not installed yet."))
+            return Result.failure(IllegalStateException("Debian Linux runtime is not installed yet."))
         }
         stopBackgroundSlot(id)
         val isoEnv = LinkedHashMap(isolatedEnvFor(id))
         isoEnv.putAll(extraEnv)
-        val built = buildProotCommand(listOf("/bin/bash", "-c", bashScript), guestWorkDir)
+        val built = buildProotCommand(listOf("/bin/bash", "-c", bashScript), guestWorkDir, hostWorkspaceDir = hostWorkspaceDir)
             ?: return Result.failure(IllegalStateException("PRoot runtime unavailable"))
         return runCatching {
             val pb = ProcessBuilder(built.first)
@@ -381,7 +405,7 @@ class LinuxContainerEngine(
             pe.clear()
             built.second.forEach { (k, v) -> pe[k] = v }
             isoEnv.forEach { (k, v) -> pe[k] = v }
-            appendBackendLog(id, "Spawning isolated $kind slot in ${guestBackendHome(id)}")
+            appendBackendLog(id, "Spawning $kind slot in ${guestBackendHome(id)}")
             val proc = pb.start()
             val slot = BackgroundBackendProcess(proc, id, kind, guestBackendHome(id), port)
             isolatedSlots[id] = slot
@@ -424,7 +448,7 @@ class LinuxContainerEngine(
                     }
                 }
                 val rc = runCatching { proc.waitFor() }.getOrDefault(-1)
-                appendBackendLog(id, "Isolated $kind exited (rc=$rc)")
+                appendBackendLog(id, "Slot $kind exited (rc=$rc)")
                 isolatedSlots.remove(id, slot)
                 onExit(rc)
             }, "dra-iso-${id.wireId}").apply { isDaemon = true; start() }
@@ -436,10 +460,12 @@ class LinuxContainerEngine(
         id: OfficialBackendId,
         bashScript: String,
         guestWorkDir: String = "/workspace",
+        hostWorkspaceDir: File? = null,
         extraEnv: Map<String, String> = emptyMap(),
         stdinText: String = "",
         timeoutSec: Int = 180,
         quiet: Boolean = false,
+        cancelKey: String = "",
         onLine: ((String) -> Unit)? = null
     ): Pair<Int, String> {
         val merged = LinkedHashMap(isolatedEnvFor(id))
@@ -447,9 +473,11 @@ class LinuxContainerEngine(
         return execInLinux(
             bashScript = bashScript,
             guestWorkDir = guestWorkDir,
+            hostWorkspaceDir = hostWorkspaceDir,
             extraEnv = merged,
             stdinText = stdinText,
             timeoutSec = timeoutSec,
+            cancelKey = cancelKey,
             onLine = { ln ->
                 if (!quiet) appendBackendLog(id, ln)
                 onLine?.invoke(ln)
@@ -469,35 +497,64 @@ class LinuxContainerEngine(
     }
 
     fun isArm64Device(): Boolean {
+        abiOverrideForTest?.let { return it }
         val abis = runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(emptyList())
         return abis.any { it.contains("arm64", true) } || (System.getProperty("os.arch") ?: "").contains("aarch64", true)
     }
 
-    fun isRootfsReady(): Boolean =
-        readyMarker.isFile && File(rootfsDir, "usr/bin/bash").isFile && prootBin() != null
+    fun isRootfsReady(): Boolean {
+        val markerOk = readyMarker.isFile || legacyReadyMarker.isFile
+        val prootOk = prootBin() != null && prootLoader() != null && prootTalloc() != null
+        val bashOk = File(rootfsDir, "usr/bin/bash").isFile
+        return markerOk && prootOk && bashOk
+    }
 
     fun quickStatus(): LinuxContainerStatus {
         val abiOk = isArm64Device()
+        val abiReason = if (abiOk) "" else {
+            val primary = runCatching { Build.SUPPORTED_ABIS.firstOrNull().orEmpty() }.getOrDefault("")
+            primary.ifBlank { System.getProperty("os.arch") ?: "non-arm64" }
+        }
         val prootOk = prootBin() != null && prootLoader() != null && prootTalloc() != null
         val ready = isRootfsReady()
         val debVer = if (ready) {
             runCatching { File(rootfsDir, "etc/debian_version").readText().trim() }.getOrDefault("12")
         } else ""
-        val nodeOk = ready && File(rootfsDir, "usr/local/bin/node").exists()
+        val nodeOk = ready && File(rootfsDir, "usr/local/bin/node").let { it.isFile && it.length() > 10_000_000L }
+        val codexOk = ready && (File(rootfsDir, "usr/local/bin/codex").exists() || nativeLibDir()?.let { File(it, "libcodex_cli.so").isFile } == true)
+        val dshOk = ready && File(rootfsDir, "usr/local/bin/dsh").isFile &&
+            (File(rootfsDir, "usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh/lib/bin.js").isFile ||
+                File(rootfsDir, "usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js").isFile)
+        val agyOk = ready && (File(rootfsDir, "usr/local/bin/agy").exists() || nativeLibDir()?.let { File(it, "libagy_cli.so").isFile } == true)
         val tools = linkedMapOf(
-            "codex" to (ready && (File(rootfsDir, "usr/local/bin/codex").exists() || nativeLibDir()?.let { File(it, "libcodex_cli.so").isFile } == true)),
-            "dsh" to (ready && File(rootfsDir, "usr/local/bin/dsh").exists()),
-            "agy" to (ready && (File(rootfsDir, "usr/local/bin/agy").exists() || nativeLibDir()?.let { File(it, "libagy_cli.so").isFile } == true)),
-            "claude" to (ready && (File(rootfsDir, "usr/local/bin/claude").exists() || nativeLibDir()?.let { File(it, "libclaude_cli.so").isFile } == true))
+            "codex" to codexOk,
+            "dsh" to dshOk,
+            "agy" to agyOk
         )
+        val comp = linkedMapOf(
+            "rootfs" to when {
+                !abiOk -> "unsupported"
+                ready -> "ready"
+                else -> "missing"
+            },
+            "node" to if (!abiOk) "unsupported" else if (nodeOk) "ready" else "missing",
+            "codex" to if (!abiOk) "unsupported" else if (codexOk) "ready" else "missing",
+            "dsh" to if (!abiOk) "unsupported" else if (dshOk) "ready" else "missing",
+            "agy" to if (!abiOk) "unsupported" else if (agyOk) "ready" else "missing"
+        )
+        val diskMb = if (rootfsDir.isDirectory) LinuxContainerArchives.computeDirSizeMb(rootfsDir) else 0
         return LinuxContainerStatus(
             supportedAbi = abiOk,
+            abiUnsupportedReason = abiReason,
             prootAvailable = prootOk,
             rootfsInstalled = ready,
             nodeInstalled = nodeOk,
             debianVersion = debVer,
             hasBundledRootfs = hasBundledAsset(ASSET_FULL_DEBIAN),
-            installedTools = tools
+            installedTools = tools,
+            componentStatuses = comp,
+            diskUsageMb = diskMb,
+            lastError = readLastError()
         )
     }
 
@@ -506,42 +563,34 @@ class LinuxContainerEngine(
         val shmem = prootShmem()
         prootLibDir.mkdirs()
         prootTmpDir.mkdirs()
-        createSymlinkForce(talloc.absolutePath, File(prootLibDir, "libtalloc.so.2"))
-        createSymlinkForce(talloc.absolutePath, File(prootLibDir, "libtalloc.so"))
+        LinuxContainerArchives.createSymlinkForce(talloc.absolutePath, File(prootLibDir, "libtalloc.so.2"))
+        LinuxContainerArchives.createSymlinkForce(talloc.absolutePath, File(prootLibDir, "libtalloc.so"))
         if (shmem != null) {
-            createSymlinkForce(shmem.absolutePath, File(prootLibDir, "libandroid-shmem.so"))
+            LinuxContainerArchives.createSymlinkForce(shmem.absolutePath, File(prootLibDir, "libandroid-shmem.so"))
         }
         return true
     }
 
-    private fun createSymlinkForce(target: String, linkFile: File) {
-        linkFile.parentFile?.mkdirs()
-        runCatching { if (linkFile.exists() || isSymlink(linkFile)) linkFile.delete() }
-        runCatching { Os.symlink(target, linkFile.absolutePath) }
-    }
-
-    private fun isSymlink(f: File): Boolean = runCatching {
-        val st = Os.lstat(f.absolutePath)
-        (st.st_mode and 0xF000) == 0xA000
-    }.getOrDefault(false)
-
-    private fun buildProotCommand(
+    internal fun buildProotCommand(
         guestCmd: List<String>,
         guestWorkDir: String = "/workspace",
-        extraBinds: List<String> = emptyList()
+        extraBinds: List<String> = emptyList(),
+        hostWorkspaceDir: File? = null,
+        targetRootfs: File = rootfsDir
     ): Pair<List<String>, Map<String, String>>? {
         val proot = prootBin() ?: return null
         val loader = prootLoader() ?: return null
         if (!ensureProotSupportLibs()) return null
         val nDir = nativeLibDir()?.absolutePath.orEmpty()
-        val wsDir = (ws?.activeDir() ?: fallbackBaseDir ?: baseDir).apply { if (!isDirectory) mkdirs() }.absolutePath
+        val wsDir = (hostWorkspaceDir ?: ws?.activeDir() ?: fallbackBaseDir ?: baseDir)
+            .apply { if (!isDirectory) mkdirs() }.absolutePath
 
         val args = ArrayList<String>().apply {
             add(proot.absolutePath)
             add("--link2symlink")
             add("-0")
             add("-r")
-            add(rootfsDir.absolutePath)
+            add(targetRootfs.absolutePath)
             add("-b"); add("/dev")
             add("-b"); add("/proc")
             add("-b"); add("/sys")
@@ -549,10 +598,8 @@ class LinuxContainerEngine(
             if (nDir.isNotBlank()) {
                 add("-b"); add("$nDir:/dra_libs")
             }
-            val pubDl = File("/storage/emulated/0/Download")
-            if (pubDl.isDirectory && pubDl.canRead()) {
-                add("-b"); add("${pubDl.absolutePath}:/downloads")
-            }
+            // Security (F-06a): NEVER bind host /storage/emulated/0/Download into PRoot.
+            // Public deliverables are exported explicitly by the main-process broker with secret scanning.
             extraBinds.forEach { b ->
                 add("-b"); add(b)
             }
@@ -581,16 +628,27 @@ class LinuxContainerEngine(
     fun execInLinux(
         bashScript: String,
         guestWorkDir: String = "/workspace",
+        hostWorkspaceDir: File? = null,
         extraEnv: Map<String, String> = emptyMap(),
         stdinText: String = "",
         timeoutSec: Int = 180,
+        cancelKey: String = "",
+        targetRootfs: File = rootfsDir,
+        skipReadyCheck: Boolean = false,
         onLine: ((String) -> Unit)? = null
     ): Pair<Int, String> {
-        if (!isRootfsReady()) {
-            return -1 to "Debian Linux container is not installed yet."
+        if (!skipReadyCheck && !isRootfsReady()) {
+            return -1 to "Debian Linux runtime is not installed yet."
         }
-        val built = buildProotCommand(listOf("/bin/bash", "-c", bashScript), guestWorkDir)
-            ?: return -1 to "PRoot runtime unavailable on this device."
+        if (cancelKey.isNotBlank() && isCancelKeyTriggered(cancelKey)) {
+            return -3 to "[Cancelled]"
+        }
+        val built = buildProotCommand(
+            guestCmd = listOf("/bin/bash", "-c", bashScript),
+            guestWorkDir = guestWorkDir,
+            hostWorkspaceDir = hostWorkspaceDir,
+            targetRootfs = targetRootfs
+        ) ?: return -1 to "PRoot runtime unavailable on this device."
         return runCatching {
             val pb = ProcessBuilder(built.first)
             pb.redirectErrorStream(true)
@@ -599,37 +657,64 @@ class LinuxContainerEngine(
             built.second.forEach { (k, v) -> pe[k] = v }
             extraEnv.forEach { (k, v) -> pe[k] = v }
             val proc = pb.start()
-            if (stdinText.isNotEmpty()) {
-                proc.outputStream.use { os ->
-                    os.write(stdinText.toByteArray(Charsets.UTF_8))
-                    os.flush()
-                }
-            } else {
-                runCatching { proc.outputStream.close() }
+            if (cancelKey.isNotBlank()) {
+                activeTurnProcesses[cancelKey] = proc
             }
-            val sb = StringBuilder()
-            val readerThread = Thread {
-                runCatching {
-                    proc.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
-                        seq.forEach { ln ->
-                            synchronized(sb) { sb.append(ln).append('\n') }
-                            onLine?.invoke(ln)
+            try {
+                if (stdinText.isNotEmpty()) {
+                    proc.outputStream.use { os ->
+                        os.write(stdinText.toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
+                } else {
+                    runCatching { proc.outputStream.close() }
+                }
+                val sb = StringBuilder()
+                val readerThread = Thread {
+                    runCatching {
+                        proc.inputStream.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                            seq.forEach { ln ->
+                                synchronized(sb) { sb.append(ln).append('\n') }
+                                onLine?.invoke(ln)
+                            }
                         }
                     }
+                }.apply { isDaemon = true; start() }
+
+                val deadlineMs = System.currentTimeMillis() + timeoutSec.toLong().coerceIn(5L, 600L) * 1000L
+                var timedOut = false
+                var cancelled = false
+                while (true) {
+                    if (proc.waitFor(150L, TimeUnit.MILLISECONDS)) break
+                    if (cancelKey.isNotBlank() && isCancelKeyTriggered(cancelKey)) {
+                        cancelled = true
+                        LinuxContainerArchives.killProcessTree(proc)
+                        break
+                    }
+                    if (System.currentTimeMillis() >= deadlineMs) {
+                        timedOut = true
+                        LinuxContainerArchives.killProcessTree(proc)
+                        break
+                    }
                 }
-            }.apply { isDaemon = true; start() }
-            val finished = proc.waitFor(timeoutSec.toLong().coerceIn(5L, 600L), TimeUnit.SECONDS)
-            if (!finished) {
-                proc.destroyForcibly()
-                readerThread.join(1000)
-                -2 to "${synchronized(sb) { sb.toString() }}\n[Timeout after ${timeoutSec}s]"
-            } else {
-                readerThread.join(2000)
-                proc.exitValue() to synchronized(sb) { sb.toString() }
+                readerThread.join(1200)
+                when {
+                    cancelled -> -3 to "${synchronized(sb) { sb.toString() }}\n[Cancelled]"
+                    timedOut -> -2 to "${synchronized(sb) { sb.toString() }}\n[Timeout after ${timeoutSec}s]"
+                    else -> proc.exitValue() to synchronized(sb) { sb.toString() }
+                }
+            } finally {
+                if (cancelKey.isNotBlank()) activeTurnProcesses.remove(cancelKey, proc)
             }
         }.getOrElse { e ->
             -1 to (e.message ?: e::class.java.simpleName)
         }
+    }
+
+    private fun isCancelKeyTriggered(cancelKey: String): Boolean {
+        if (cancelledKeys.contains(cancelKey)) return true
+        val prefix = cancelKey.substringBefore("::")
+        return prefix.isNotBlank() && cancelledKeys.contains(prefix)
     }
 
     @Volatile var mirrorMode: String = MIRROR_AUTO
@@ -640,9 +725,9 @@ class LinuxContainerEngine(
         else -> !PhoneHttp.hasOverseasRouting()
     }
 
-    fun applyMirrorsInsideRootfs(useCn: Boolean = preferChinaMirrors()) {
-        if (!rootfsDir.isDirectory) return
-        val aptFile = File(rootfsDir, "etc/apt/sources.list").apply { parentFile?.mkdirs() }
+    fun applyMirrorsInsideRootfs(useCn: Boolean = preferChinaMirrors(), root: File = rootfsDir) {
+        if (!root.isDirectory) return
+        val aptFile = File(root, "etc/apt/sources.list").apply { parentFile?.mkdirs() }
         val sources = if (useCn) {
             """
             deb https://mirrors.tuna.tsinghua.edu.cn/debian/ bookworm main contrib non-free non-free-firmware
@@ -658,22 +743,21 @@ class LinuxContainerEngine(
         }
         runCatching { aptFile.writeText(sources, Charsets.UTF_8) }
 
-        val npmrc = File(rootfsDir, "root/.npmrc").apply { parentFile?.mkdirs() }
+        val npmrc = File(root, "root/.npmrc").apply { parentFile?.mkdirs() }
         val npmReg = if (useCn) "https://registry.npmmirror.com" else "https://registry.npmjs.org"
         runCatching { npmrc.writeText("registry=$npmReg\nfund=false\naudit=false\n", Charsets.UTF_8) }
-        runCatching { File(rootfsDir, "etc/npmrc").writeText("registry=$npmReg\nfund=false\naudit=false\n", Charsets.UTF_8) }
+        runCatching { File(root, "etc/npmrc").writeText("registry=$npmReg\nfund=false\naudit=false\n", Charsets.UTF_8) }
 
-        val pipConf = File(rootfsDir, "root/.config/pip/pip.conf").apply { parentFile?.mkdirs() }
+        val pipConf = File(root, "root/.config/pip/pip.conf").apply { parentFile?.mkdirs() }
         val pipUrl = if (useCn) "https://mirrors.aliyun.com/pypi/simple/" else "https://pypi.org/simple/"
         runCatching { pipConf.writeText("[global]\nindex-url = $pipUrl\n", Charsets.UTF_8) }
 
         listOf(
             OfficialBackendId.CODEX,
             OfficialBackendId.DSH,
-            OfficialBackendId.ANTIGRAVITY,
-            OfficialBackendId.CLAUDE_CODE
+            OfficialBackendId.ANTIGRAVITY
         ).forEach { bid ->
-            val bh = hostBackendHome(bid)
+            val bh = hostBackendHome(bid, root)
             if (bh.isDirectory) {
                 runCatching { File(bh, ".npmrc").writeText("registry=$npmReg\nfund=false\naudit=false\n", Charsets.UTF_8) }
                 runCatching { File(bh, ".config/pip/pip.conf").apply { parentFile?.mkdirs() }.writeText("[global]\nindex-url = $pipUrl\n", Charsets.UTF_8) }
@@ -686,6 +770,7 @@ class LinuxContainerEngine(
         title: String = "Debian Linux",
         backendId: OfficialBackendId? = null,
         guestWorkDir: String = "/workspace",
+        hostWorkspaceDir: File? = null,
         extraEnv: Map<String, String> = emptyMap(),
         onChunk: (String) -> Unit,
         onExit: (Int) -> Unit
@@ -696,7 +781,7 @@ class LinuxContainerEngine(
         val innerScript = if (initialCommand.isNotBlank()) {
             "$initialCommand; exec /bin/bash"
         } else {
-            "echo 'Debian 12 (ARM64) ready · Type codex / dsh / agy / claude or any Linux command:'; exec /bin/bash"
+            "echo 'Debian 12 (ARM64) ready · Type codex / dsh / agy or any Linux command:'; exec /bin/bash"
         }
         val hasScriptPty = File(rootfsDir, "usr/bin/script").isFile
         val guestCmd = if (hasScriptPty) {
@@ -704,7 +789,7 @@ class LinuxContainerEngine(
         } else {
             listOf("/bin/bash", "-lc", innerScript)
         }
-        val built = buildProotCommand(guestCmd, guestWorkDir)
+        val built = buildProotCommand(guestCmd, guestWorkDir, hostWorkspaceDir = hostWorkspaceDir)
             ?: return Result.failure(IllegalStateException("PRoot runtime unavailable"))
         return runCatching {
             val pb = ProcessBuilder(built.first)
@@ -732,103 +817,195 @@ class LinuxContainerEngine(
         }
     }
 
+    /**
+     * Fail-closed atomic installation (F-01 / F-02 / F-03 / F-15 / U-18):
+     * 1. Pre-check ABI, PRoot libraries, and disk space (`usableSpace`).
+     * 2. Unpack into sibling staging directory `debian_arm64.stage.<ts>`.
+     * 3. Configure guest rootfs, mirrors, Node.js (checked!), DSH (checked for Full!), and full backend wrappers.
+     * 4. Run real self-test (`cat /etc/debian_version && uname -m && /usr/local/bin/node --version`) against staging.
+     * 5. Atomically rotate `current -> backup`, `stage -> current`, and write schema-2 ready marker ONLY on pass.
+     * On ANY failure: delete staging, preserve existing working `current`, and persist `lastError`.
+     */
     fun installDebianLinux(
         onProgress: (frac: Float, msg: String) -> Unit = { _, _ -> }
-    ): Result<LinuxContainerStatus> {
+    ): Result<LinuxContainerStatus> = synchronized(installMutex) {
         if (!isArm64Device()) {
-            return Result.failure(IllegalStateException("内置 PRoot Linux 目前仅支持 arm64-v8a 真机设备。"))
+            val msg = "INSUFFICIENT_ABI: 内置 PRoot Linux 仅支持 arm64-v8a 真机设备（当前设备仅可使用 Drawork 原生核与 BYOK）。"
+            persistLastError(msg)
+            return Result.failure(IllegalStateException(msg))
         }
         if (prootBin() == null || prootLoader() == null || prootTalloc() == null) {
-            return Result.failure(IllegalStateException("当前安装包缺少 PRoot 原生运行库。"))
+            val msg = "PROOT_MISSING: 当前安装包缺少 PRoot 原生运行库。"
+            persistLastError(msg)
+            return Result.failure(IllegalStateException(msg))
         }
+        baseDir.mkdirs()
+        val requiredBytes = minFreeBytesForTest ?: MIN_INSTALL_FREE_BYTES
+        val usable = baseDir.usableSpace
+        if (usable in 1 until requiredBytes) {
+            val needMb = requiredBytes / (1024 * 1024)
+            val haveMb = usable / (1024 * 1024)
+            val msg = "INSUFFICIENT_STORAGE: 剩余存储空间不足（需至少 ${needMb} MB，当前可用 ${haveMb} MB）。"
+            persistLastError(msg)
+            return Result.failure(IllegalStateException(msg))
+        }
+
+        val isFullEdition = runCatching { com.dra.app.BuildConfig.IS_FULL_EDITION }.getOrDefault(false)
+        val hasBundledRootfs = hasBundledAsset(ASSET_FULL_DEBIAN)
+        if (isFullEdition && (!hasBundledRootfs || !hasBundledAsset(ASSET_FULL_NODE) || !hasBundledAsset(ASSET_FULL_DSH))) {
+            val msg = "FULL_ASSETS_MISSING: Full 离线版缺少内置资产（rootfs/Node/DSH），已拒绝静默联网降级。"
+            persistLastError(msg)
+            return Result.failure(IllegalStateException(msg))
+        }
+
         val cacheDir = ctx?.cacheDir ?: baseDir
         cacheDir.mkdirs()
         val tmpTarXz = File(cacheDir, "dra_debian_arm64.tar.xz")
+        val stageDir = File(baseDir, "debian_arm64.stage.${System.currentTimeMillis()}")
+        var rootfsSha = "bundled"
         return try {
-            onProgress(0.03f, "准备 Debian 12 (ARM64) 容器环境…")
-            val hasBundled = hasBundledAsset(ASSET_FULL_DEBIAN)
-            if (hasBundled) {
-                onProgress(0.12f, "检测到 Full 离线内置 Debian 根文件系统，正在高速解压…")
-                if (rootfsDir.exists()) rootfsDir.deleteRecursively()
-                rootfsDir.mkdirs()
+            stageDir.mkdirs()
+            onProgress(0.03f, "准备 Debian 12 (ARM64) 用户态运行环境…")
+            if (hasBundledRootfs) {
+                onProgress(0.12f, "检测到 Full 离线内置 Debian 根文件系统，正在解压至暂存区…")
                 ctx!!.assets.open(ASSET_FULL_DEBIAN).use { raw ->
-                    unpackTarStream(XZInputStream(BufferedInputStream(raw, 65536)), rootfsDir) { filesDone ->
-                        val f = (0.12f + (filesDone / 18000f).coerceAtMost(0.56f))
+                    LinuxContainerArchives.unpackTarStream(XZInputStream(BufferedInputStream(raw, 65536)), stageDir) { filesDone ->
+                        val f = (0.12f + (filesDone / 18000f).coerceAtMost(0.54f))
                         if (filesDone % 400 == 0) onProgress(f, "离线解压 Debian 系统中 ($filesDone 文件)…")
                     }
                 }
             } else {
-                onProgress(0.06f, "正在解析最新 Debian 12 ARM64 镜像源（优先国内清华镜像）…")
-                val dlUrl = resolveDebianRootfsUrl()
-                    ?: return Result.failure(IllegalStateException("未能连接到 Debian ARM64 镜像源，请检查网络或代理。"))
-                downloadStreaming(dlUrl, tmpTarXz) { got, total ->
+                onProgress(0.06f, "正在解析 Debian 12 ARM64 镜像与官方 SHA256SUMS…")
+                val resolved = resolveDebianRootfsWithSha256()
+                    ?: throw IllegalStateException("未能连接到 Debian ARM64 镜像源或获取官方 SHA256SUMS，请检查网络或代理。")
+                rootfsSha = resolved.second
+                LinuxContainerArchives.downloadStreamingVerified(
+                    urlStr = resolved.first,
+                    dest = tmpTarXz,
+                    expectedSha256Hex = resolved.second,
+                    maxBytes = 220_000_000L
+                ) { got, total ->
                     val pct = if (total > 0) (got.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0.3f
                     val mb = "%.1f".format(got / 1048576.0)
                     val totMb = if (total > 0) "/%.1f MB".format(total / 1048576.0) else " MB"
-                    onProgress(0.08f + pct * 0.44f, "下载 Debian 12 ARM64 ($mb$totMb)…")
+                    onProgress(0.08f + pct * 0.44f, "下载并校验 Debian 12 ARM64 ($mb$totMb)…")
                 }
-                onProgress(0.54f, "正在解压 Debian 12 ARM64 根文件系统…")
-                if (rootfsDir.exists()) rootfsDir.deleteRecursively()
-                rootfsDir.mkdirs()
+                onProgress(0.54f, "SHA-256 校验通过，正在解压至暂存区…")
                 FileInputStream(tmpTarXz).use { fis ->
-                    unpackTarStream(XZInputStream(BufferedInputStream(fis, 65536)), rootfsDir) { filesDone ->
+                    LinuxContainerArchives.unpackTarStream(XZInputStream(BufferedInputStream(fis, 65536)), stageDir) { filesDone ->
                         val f = (0.54f + (filesDone / 18000f).coerceAtMost(0.24f))
                         if (filesDone % 400 == 0) onProgress(f, "解压 Debian 文件 ($filesDone)…")
                     }
                 }
             }
 
-            onProgress(0.80f, "配置 musl 兼容层、DNS、国内/海外镜像源与工作区挂载…")
-            configureGuestRootfs()
-            applyMirrorsInsideRootfs()
+            onProgress(0.78f, "配置 musl 兼容层、DNS 与镜像源…")
+            configureGuestRootfs(stageDir)
+            applyMirrorsInsideRootfs(root = stageDir)
 
-            onProgress(0.85f, "配置 Linux Node.js $NODE_VER 与 4 路隔离官方后端…")
-            installNodeIntoLinux { p, m -> onProgress(0.85f + p * 0.07f, m) }
-            unpackBundledDshCliIntoLinux { p, m -> onProgress(0.92f + p * 0.04f, m) }
-            linkPackagedFullBackendsIntoLinux()
+            onProgress(0.84f, "安装并校验 Linux Node.js $NODE_VER…")
+            val nodeOk = installNodeIntoLinux(root = stageDir) { p, m -> onProgress(0.84f + p * 0.06f, m) }
+            if (!nodeOk) {
+                throw IllegalStateException("NODE_INSTALL_FAILED: Node.js $NODE_VER 安装或校验失败。")
+            }
+
+            val dshBundled = hasBundledAsset(ASSET_FULL_DSH)
+            if (dshBundled) {
+                val dshOk = unpackBundledDshCliIntoLinux(root = stageDir) { p, m -> onProgress(0.90f + p * 0.04f, m) }
+                if (!dshOk) {
+                    throw IllegalStateException("DSH_UNPACK_FAILED: 内置官方 @deepseek-ai/dsh 解压失败。")
+                }
+            }
+            linkPackagedFullBackendsIntoLinux(root = stageDir)
             listOf(
                 OfficialBackendId.CODEX,
                 OfficialBackendId.DSH,
-                OfficialBackendId.ANTIGRAVITY,
-                OfficialBackendId.CLAUDE_CODE
-            ).forEach { ensureIsolatedBackendDirs(it) }
+                OfficialBackendId.ANTIGRAVITY
+            ).forEach { ensureIsolatedBackendDirs(it, root = stageDir) }
 
-            onProgress(0.96f, "正在启动 Debian PRoot 实机自检…")
-            readyMarker.writeText("debian-bookworm-arm64:${System.currentTimeMillis()}", Charsets.UTF_8)
-            val (rc, out) = execInLinux("cat /etc/debian_version && uname -m", timeoutSec = 25)
-            if (rc != 0) {
-                readyMarker.delete()
-                return Result.failure(IllegalStateException("Debian PRoot 自检失败 (rc=$rc): ${out.take(260)}"))
+            onProgress(0.95f, "正在执行 Debian + Node 实机自检…")
+            val selfTestCmd = if (dshBundled) {
+                "cat /etc/debian_version && uname -m && /usr/local/bin/node --version && /usr/local/bin/dsh --version"
+            } else {
+                "cat /etc/debian_version && uname -m && /usr/local/bin/node --version"
             }
-            onProgress(1.0f, "Debian ${out.lines().firstOrNull()?.trim().orEmpty()} 就绪！")
+            val (rc, out) = selfTestOverrideForTest?.invoke(stageDir)
+                ?: execInLinux(selfTestCmd, timeoutSec = 30, targetRootfs = stageDir, skipReadyCheck = true)
+            if (rc != 0 || !out.contains("v26.", ignoreCase = true) && selfTestOverrideForTest == null) {
+                throw IllegalStateException("SELF_TEST_FAILED (rc=$rc): ${out.take(260)}")
+            }
+
+            // Preserve existing user backend homes (OAuth logins) across upgrades when present
+            if (rootfsDir.isDirectory) {
+                val oldBackends = File(rootfsDir, "var/drawork/backends")
+                if (oldBackends.isDirectory) {
+                    runCatching { oldBackends.copyRecursively(File(stageDir, "var/drawork/backends"), overwrite = true) }
+                }
+            }
+
+            // Atomic swap: current -> backup, stage -> current
+            stopAllBackgroundSlots()
+            if (backupRootfsDir.exists()) backupRootfsDir.deleteRecursively()
+            if (rootfsDir.exists() && !rootfsDir.renameTo(backupRootfsDir)) {
+                rootfsDir.deleteRecursively()
+            }
+            if (!stageDir.renameTo(rootfsDir)) {
+                // Roll back backup if swap failed
+                if (backupRootfsDir.exists() && !rootfsDir.exists()) backupRootfsDir.renameTo(rootfsDir)
+                throw IllegalStateException("ATOMIC_SWAP_FAILED: 无法将暂存区切换为正式 rootfs。")
+            }
+
+            val markerJson = JsonCodec.write(
+                linkedMapOf(
+                    "schema" to 2,
+                    "abi" to "arm64-v8a",
+                    "rootfsSha256" to rootfsSha,
+                    "nodeVersion" to NODE_VER,
+                    "nodeSha256" to NODE_SHA256,
+                    "installedAt" to System.currentTimeMillis(),
+                    "components" to linkedMapOf(
+                        "dsh" to dshBundled,
+                        "codex" to File(rootfsDir, "usr/local/bin/codex").exists(),
+                        "agy" to File(rootfsDir, "usr/local/bin/agy").exists()
+                    )
+                )
+            )
+            HarnessCore.writeTextAtomic(readyMarker, markerJson)
+            runCatching { legacyReadyMarker.delete() }
+            persistLastError("")
+            onProgress(1.0f, "Debian ${out.lines().firstOrNull()?.trim().orEmpty()} + Node $NODE_VER 就绪！")
             Result.success(quickStatus())
         } catch (t: Throwable) {
+            runCatching { stageDir.deleteRecursively() }
+            val msg = t.message ?: t::class.java.simpleName
+            persistLastError(msg)
             Result.failure(t)
         } finally {
             runCatching { tmpTarXz.delete() }
         }
     }
 
-    fun uninstallDebianLinux() {
+    fun uninstallDebianLinux() = synchronized(installMutex) {
         stopAllBackgroundSlots()
         runCatching { readyMarker.delete() }
+        runCatching { legacyReadyMarker.delete() }
         runCatching { rootfsDir.deleteRecursively() }
+        runCatching { backupRootfsDir.deleteRecursively() }
+        persistLastError("")
     }
 
-    private fun configureGuestRootfs() {
-        // Guarantee Debian usrmerge symlink `lib -> usr/lib`
-        val libPath = File(rootfsDir, "lib")
-        val usrLib = File(rootfsDir, "usr/lib").apply { mkdirs() }
-        if (!isSymlink(libPath)) {
+    private fun configureGuestRootfs(root: File = rootfsDir) {
+        val libPath = File(root, "lib")
+        val usrLib = File(root, "usr/lib").apply { mkdirs() }
+        if (!LinuxContainerArchives.isSymlink(libPath)) {
             if (libPath.isDirectory) {
                 libPath.listFiles()?.forEach { f -> runCatching { f.copyRecursively(File(usrLib, f.name), overwrite = true) } }
                 libPath.deleteRecursively()
             }
-            createSymlinkForce("usr/lib", libPath)
+            LinuxContainerArchives.createSymlinkForce("usr/lib", libPath)
         }
-        // Inject Debian arm64 musl dynamic loader so musl CLIs (Claude Code, Codex) execute cleanly!
         val muslDst = File(usrLib, "ld-musl-aarch64.so.1")
-        val atomicDst = File(rootfsDir, "usr/lib/aarch64-linux-gnu/libatomic.so.1").apply { parentFile?.mkdirs() }
+        val atomicDst = File(root, "usr/lib/aarch64-linux-gnu/libatomic.so.1").apply { parentFile?.mkdirs() }
         ctx?.assets?.let { am ->
             runCatching {
                 am.open(ASSET_MUSL_LOADER).use { inp ->
@@ -845,21 +1022,19 @@ class LinuxContainerEngine(
                 atomicDst.setReadable(true, false)
             }
         }
-        // Standard directories & writable /etc/resolv.conf
-        File(rootfsDir, "root").mkdirs()
-        File(rootfsDir, "tmp").apply { mkdirs(); setWritable(true, false); setReadable(true, false); setExecutable(true, false) }
-        File(rootfsDir, "workspace").mkdirs()
-        File(rootfsDir, "dra_libs").mkdirs()
-        File(rootfsDir, "downloads").mkdirs()
-        val resolv = File(rootfsDir, "etc/resolv.conf")
+        File(root, "root").mkdirs()
+        File(root, "tmp").apply { mkdirs(); setWritable(true, false); setReadable(true, false); setExecutable(true, false) }
+        File(root, "workspace").mkdirs()
+        File(root, "dra_libs").mkdirs()
+        val resolv = File(root, "etc/resolv.conf")
         runCatching { resolv.delete() }
         resolv.parentFile?.mkdirs()
         resolv.writeText("nameserver 223.5.5.5\nnameserver 8.8.8.8\nnameserver 1.1.1.1\n", Charsets.UTF_8)
-        val hosts = File(rootfsDir, "etc/hosts")
+        val hosts = File(root, "etc/hosts")
         if (!hosts.isFile) {
             hosts.writeText("127.0.0.1 localhost\n::1 localhost\n", Charsets.UTF_8)
         }
-        File(rootfsDir, "root/.bashrc").writeText(
+        File(root, "root/.bashrc").writeText(
             """
             export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
             export TERM=xterm-256color
@@ -870,69 +1045,89 @@ class LinuxContainerEngine(
         )
     }
 
-    fun installNodeIntoLinux(onProgress: (frac: Float, msg: String) -> Unit = { _, _ -> }): Boolean {
-        val nodeBin = File(rootfsDir, "usr/local/bin/node")
+    fun installNodeIntoLinux(
+        root: File = rootfsDir,
+        onProgress: (frac: Float, msg: String) -> Unit = { _, _ -> }
+    ): Boolean {
+        val nodeBin = File(root, "usr/local/bin/node")
         if (nodeBin.isFile && nodeBin.length() > 10_000_000L) return true
         val cacheDir = ctx?.cacheDir ?: baseDir
         val tmpNode = File(cacheDir, "node_arm64.tar.gz")
-        val usrLocal = File(rootfsDir, "usr/local").apply { mkdirs() }
+        val usrLocal = File(root, "usr/local").apply { mkdirs() }
         return try {
             if (hasBundledAsset(ASSET_FULL_NODE)) {
                 onProgress(0.25f, "离线解压内置 Node.js $NODE_VER (Linux ARM64)…")
                 ctx!!.assets.open(ASSET_FULL_NODE).use { raw ->
-                    unpackTarStream(GZIPInputStream(BufferedInputStream(raw, 65536)), usrLocal, stripComponents = 1)
+                    LinuxContainerArchives.unpackTarStream(GZIPInputStream(BufferedInputStream(raw, 65536)), usrLocal, stripComponents = 1)
                 }
             } else {
                 val useCn = preferChinaMirrors()
                 val firstUrl = if (useCn) NODE_MIRROR_URL else NODE_OFFICIAL_URL
                 val secondUrl = if (useCn) NODE_OFFICIAL_URL else NODE_MIRROR_URL
-                onProgress(0.15f, if (useCn) "正在从国内镜像拉取 Node.js $NODE_VER…" else "Downloading Node.js $NODE_VER…")
+                onProgress(0.15f, if (useCn) "正在从国内镜像拉取并校验 Node.js $NODE_VER…" else "Downloading & verifying Node.js $NODE_VER…")
                 val okFirst = runCatching {
-                    downloadStreaming(firstUrl, tmpNode) { g, t ->
+                    LinuxContainerArchives.downloadStreamingVerified(
+                        urlStr = firstUrl,
+                        dest = tmpNode,
+                        expectedSha256Hex = NODE_SHA256,
+                        maxBytes = 120_000_000L
+                    ) { g, t ->
                         val p = if (t > 0) (g.toFloat() / t).coerceIn(0f, 1f) else 0.5f
                         onProgress(0.15f + p * 0.55f, "下载 Node.js $NODE_VER (${"%.1f".format(g / 1048576.0)} MB)…")
                     }
                     true
                 }.getOrDefault(false)
                 if (!okFirst) {
-                    downloadStreaming(secondUrl, tmpNode) { g, t ->
+                    LinuxContainerArchives.downloadStreamingVerified(
+                        urlStr = secondUrl,
+                        dest = tmpNode,
+                        expectedSha256Hex = NODE_SHA256,
+                        maxBytes = 120_000_000L
+                    ) { g, t ->
                         val p = if (t > 0) (g.toFloat() / t).coerceIn(0f, 1f) else 0.5f
                         onProgress(0.15f + p * 0.55f, "切换备用源下载 Node.js $NODE_VER (${"%.1f".format(g / 1048576.0)} MB)…")
                     }
                 }
-                onProgress(0.75f, "解压 Node.js 到 Debian /usr/local…")
+                onProgress(0.75f, "SHA-256 校验通过，解压 Node.js 到 /usr/local…")
                 FileInputStream(tmpNode).use { fis ->
-                    unpackTarStream(GZIPInputStream(BufferedInputStream(fis, 65536)), usrLocal, stripComponents = 1)
+                    LinuxContainerArchives.unpackTarStream(GZIPInputStream(BufferedInputStream(fis, 65536)), usrLocal, stripComponents = 1)
                 }
             }
             nodeBin.setExecutable(true, false)
-            File(rootfsDir, "usr/local/bin/npm").setExecutable(true, false)
-            File(rootfsDir, "usr/local/bin/npx").setExecutable(true, false)
+            File(root, "usr/local/bin/npm").setExecutable(true, false)
+            File(root, "usr/local/bin/npx").setExecutable(true, false)
             onProgress(1.0f, "Node.js $NODE_VER 就绪")
-            nodeBin.isFile
-        } catch (_: Throwable) {
+            nodeBin.isFile && nodeBin.length() > 10_000_000L
+        } catch (t: Throwable) {
+            appendBackendLog(OfficialBackendId.DSH, "Node install failed: ${t.message}")
             false
         } finally {
             runCatching { tmpNode.delete() }
         }
     }
 
-    fun unpackBundledDshCliIntoLinux(onProgress: (frac: Float, msg: String) -> Unit = { _, _ -> }): Boolean {
-        val dshBin = File(rootfsDir, "usr/local/bin/dsh")
-        val dshEntry = File(rootfsDir, "usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh/lib/bin.js")
-        if (dshBin.isFile && dshEntry.isFile) return true
+    fun unpackBundledDshCliIntoLinux(
+        root: File = rootfsDir,
+        onProgress: (frac: Float, msg: String) -> Unit = { _, _ -> }
+    ): Boolean {
+        val dshBin = File(root, "usr/local/bin/dsh")
+        val dshEntry = File(root, "usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh/lib/bin.js")
+        if (dshBin.isFile && dshEntry.isFile) {
+            ensureDshWebEs2024Compat(root)
+            return true
+        }
         if (!hasBundledAsset(ASSET_FULL_DSH)) return false
         return runCatching {
             onProgress(0.25f, "离线解压内置官方 @deepseek-ai/dsh CLI…")
-            val dest = File(rootfsDir, "usr/local/lib/drawork_dsh").apply { mkdirs() }
+            val dest = File(root, "usr/local/lib/drawork_dsh").apply { mkdirs() }
             ctx!!.assets.open(ASSET_FULL_DSH).use { raw ->
-                unpackTarStream(GZIPInputStream(BufferedInputStream(raw, 65536)), dest)
+                LinuxContainerArchives.unpackTarStream(GZIPInputStream(BufferedInputStream(raw, 65536)), dest)
             }
             if (dshEntry.isFile) {
                 dshBin.parentFile?.mkdirs()
                 dshBin.writeText("#!/bin/sh\nexec /usr/local/bin/node /usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh/lib/bin.js \"\$@\"\n", Charsets.UTF_8)
                 dshBin.setExecutable(true, false)
-                ensureDshWebEs2024Compat()
+                ensureDshWebEs2024Compat(root)
                 onProgress(1.0f, "官方 DSH 离线就绪")
                 true
             } else false
@@ -941,20 +1136,27 @@ class LinuxContainerEngine(
         }.getOrDefault(false)
     }
 
-    fun linkPackagedFullBackendsIntoLinux() {
+    fun linkPackagedFullBackendsIntoLinux(root: File = rootfsDir) {
         val nDir = nativeLibDir() ?: return
-        val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
+        val binDir = File(root, "usr/local/bin").apply { mkdirs() }
+        // Remove legacy v0.3.3 Claude wrapper if migrating an existing rootfs to v0.3.4+.
+        runCatching { File(binDir, "claude").takeIf { it.exists() }?.delete() }
         val pairs = listOf(
             "libcodex_cli.so" to "codex",
-            "libagy_cli.so" to "agy",
-            "libclaude_cli.so" to "claude"
+            "libagy_cli.so" to "agy"
         )
         for ((soName, guestCmd) in pairs) {
             val f = File(nDir, soName)
+            val wrapper = File(binDir, guestCmd)
             if (f.isFile && f.length() > 1_000_000L) {
-                val wrapper = File(binDir, guestCmd)
                 wrapper.writeText("#!/bin/sh\nexec /dra_libs/$soName \"\$@\"\n", Charsets.UTF_8)
                 wrapper.setExecutable(true, false)
+            } else if (wrapper.isFile && wrapper.length() < 512L) {
+                val txt = runCatching { wrapper.readText(Charsets.UTF_8) }.getOrDefault("")
+                if (txt.contains("/dra_libs/$soName")) {
+                    // Clean up dangling Full-Edition wrapper when running Lite Edition.
+                    runCatching { wrapper.delete() }
+                }
             }
         }
     }
@@ -962,7 +1164,10 @@ class LinuxContainerEngine(
     fun installBackendInLinux(
         id: OfficialBackendId,
         onProgress: (frac: Float, msg: String) -> Unit = { _, _ -> }
-    ): Result<String> {
+    ): Result<String> = synchronized(installMutex) {
+        if (!isArm64Device()) {
+            return Result.failure(IllegalStateException("当前架构不支持 Linux PRoot 官方后端（仅支持 arm64-v8a 真机）。"))
+        }
         if (!isRootfsReady()) {
             val initRes = installDebianLinux { f, m -> onProgress(f * 0.55f, m) }
             if (initRes.isFailure) return Result.failure(initRes.exceptionOrNull()!!)
@@ -972,7 +1177,6 @@ class LinuxContainerEngine(
             OfficialBackendId.CODEX -> "codex"
             OfficialBackendId.DSH -> "dsh"
             OfficialBackendId.ANTIGRAVITY -> "agy"
-            OfficialBackendId.CLAUDE_CODE -> "claude"
             OfficialBackendId.DRAWORK -> return Result.success("drawork")
         }
         val existingBin = File(rootfsDir, "usr/local/bin/$binName")
@@ -985,19 +1189,21 @@ class LinuxContainerEngine(
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
         return when (id) {
             OfficialBackendId.CODEX -> {
-                onProgress(0.60f, "下载官方 OpenAI Codex CLI (linux-arm64-musl)…")
-                val metaUrls = EngineNodeNpmHelpers.resolveNpmMetaUrls(OfficialBackendEngine.CODEX_NPM_PKG, OfficialBackendEngine.CODEX_NPM_VER_ARM64, preferMirror = true)
-                val tbUrl = resolveFirstNpmTarball(metaUrls, OfficialBackendEngine.CODEX_NPM_VER_ARM64)
-                    ?: return Result.failure(IllegalStateException("无法获取 @openai/codex 下载地址，请检查网络/代理"))
+                onProgress(0.60f, "下载并校验官方 Codex CLI (${PinnedBackendLock.CODEX_VERSION})…")
+                val urls = if (preferChinaMirrors()) {
+                    listOf(PinnedBackendLock.CODEX_CN_TARBALL, PinnedBackendLock.CODEX_TARBALL)
+                } else {
+                    listOf(PinnedBackendLock.CODEX_TARBALL, PinnedBackendLock.CODEX_CN_TARBALL)
+                }
                 val tmp = File(cacheDir, "codex_linux.tgz")
                 try {
-                    downloadStreaming(tbUrl, tmp) { g, t ->
+                    downloadFromMirrorsVerified(urls, tmp, expectedSriSha512 = PinnedBackendLock.CODEX_INTEGRITY, maxBytes = 180_000_000L) { g, t ->
                         val p = if (t > 0) g.toFloat() / t else 0.5f
                         onProgress(0.62f + p * 0.28f, "下载 Codex (${"%.1f".format(g / 1048576.0)} MB)…")
                     }
-                    onProgress(0.92f, "解压 Codex 到 Debian /usr/local/bin/codex…")
+                    onProgress(0.92f, "SRI 校验通过，解压 Codex 到 /usr/local/bin/codex…")
                     val dst = File(binDir, "codex")
-                    val got = OfficialBackendEngine.extractTarGzMembers(tmp, mapOf("vendor/aarch64-unknown-linux-musl/bin/codex" to dst))
+                    val got = OfficialBackendInstallers.extractTarGzMembers(tmp, mapOf("vendor/aarch64-unknown-linux-musl/bin/codex" to dst))
                     if (got.isEmpty() || !dst.isFile) return Result.failure(IllegalStateException("Codex 压缩包内缺少二进制"))
                     dst.setExecutable(true, false)
                     val (rc, v) = execInLinux("codex --version 2>&1", timeoutSec = 15)
@@ -1005,28 +1211,30 @@ class LinuxContainerEngine(
                         runCatching { dst.delete() }
                         return Result.failure(IllegalStateException("Codex 自检失败 (rc=$rc): ${v.trim().take(200)}"))
                     }
-                    Result.success(v.trim().ifBlank { "codex ready" })
+                    Result.success(v.trim().ifBlank { "codex ${PinnedBackendLock.CODEX_VERSION}" })
+                } catch (t: Throwable) {
+                    Result.failure(t)
                 } finally {
                     runCatching { tmp.delete() }
                 }
             }
 
             OfficialBackendId.ANTIGRAVITY -> {
-                onProgress(0.60f, "获取 Google Antigravity (linux_arm64) 官方清单元数据…")
-                val man = PhoneHttp.call("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json", maxBytes = 128_000L, connectTimeoutMs = 15_000, readTimeoutMs = 20_000)
-                if (!man.ok) return Result.failure(IllegalStateException("无法连接 Antigravity 官方更新源 (HTTP ${man.code})"))
-                val doc = JsonCodec.parseOrNull(man.text) as? Map<*, *> ?: return Result.failure(IllegalStateException("Antigravity 清单格式无效"))
-                val url = HarnessCore.mapStr(doc, "url")
-                if (!url.startsWith("https://")) return Result.failure(IllegalStateException("Antigravity 下载地址缺失"))
+                onProgress(0.60f, "下载并校验 Google Antigravity CLI (v${PinnedBackendLock.AGY_VERSION})…")
                 val tmp = File(cacheDir, "agy_linux.tar.gz")
                 try {
-                    downloadStreaming(url, tmp) { g, t ->
+                    LinuxContainerArchives.downloadStreamingVerified(
+                        urlStr = PinnedBackendLock.AGY_TARBALL,
+                        dest = tmp,
+                        expectedSha512Hex = PinnedBackendLock.AGY_SHA512,
+                        maxBytes = 200_000_000L
+                    ) { g, t ->
                         val p = if (t > 0) g.toFloat() / t else 0.5f
                         onProgress(0.64f + p * 0.26f, "下载 Antigravity agy (${"%.1f".format(g / 1048576.0)} MB)…")
                     }
-                    onProgress(0.92f, "解压 Antigravity 到 Debian /usr/local/bin/agy…")
+                    onProgress(0.92f, "SHA-512 校验通过，解压 Antigravity 到 /usr/local/bin/agy…")
                     val dst = File(binDir, "agy")
-                    val got = OfficialBackendEngine.extractTarGzMembers(tmp, mapOf("antigravity" to dst))
+                    val got = OfficialBackendInstallers.extractTarGzMembers(tmp, mapOf("antigravity" to dst))
                     if (got.isEmpty() || !dst.isFile) return Result.failure(IllegalStateException("antigravity 二进制缺失"))
                     dst.setExecutable(true, false)
                     val (rc, v) = execInLinux("agy --version 2>&1", timeoutSec = 15)
@@ -1034,34 +1242,9 @@ class LinuxContainerEngine(
                         runCatching { dst.delete() }
                         return Result.failure(IllegalStateException("Antigravity agy 自检失败 (rc=$rc): ${v.trim().take(200)}"))
                     }
-                    Result.success(v.trim().ifBlank { HarnessCore.mapStr(doc, "version", "1.6.0") })
-                } finally {
-                    runCatching { tmp.delete() }
-                }
-            }
-
-            OfficialBackendId.CLAUDE_CODE -> {
-                onProgress(0.60f, "下载官方 Claude Code (linux-arm64-musl)…")
-                val metaUrls = EngineNodeNpmHelpers.resolveNpmMetaUrls(OfficialBackendEngine.CLAUDE_NPM_PKG_ARM64, "latest", preferMirror = true)
-                val tbUrl = resolveFirstNpmTarball(metaUrls, "latest")
-                    ?: return Result.failure(IllegalStateException("无法获取 Claude Code 官方包地址"))
-                val tmp = File(cacheDir, "claude_linux.tgz")
-                try {
-                    downloadStreaming(tbUrl, tmp) { g, t ->
-                        val p = if (t > 0) g.toFloat() / t else 0.5f
-                        onProgress(0.62f + p * 0.28f, "下载 Claude Code (${"%.1f".format(g / 1048576.0)} MB)…")
-                    }
-                    onProgress(0.92f, "解压 Claude Code 到 Debian /usr/local/bin/claude…")
-                    val dst = File(binDir, "claude")
-                    val got = OfficialBackendEngine.extractTarGzMembers(tmp, mapOf("claude" to dst))
-                    if (got.isEmpty() || !dst.isFile) return Result.failure(IllegalStateException("claude 二进制缺失"))
-                    dst.setExecutable(true, false)
-                    val (rc, v) = execInLinux("claude --version 2>&1", timeoutSec = 15)
-                    if (rc != 0) {
-                        runCatching { dst.delete() }
-                        return Result.failure(IllegalStateException("Claude Code 自检失败 (rc=$rc): ${v.trim().take(200)}"))
-                    }
-                    Result.success(v.trim().ifBlank { "claude ready" })
+                    Result.success(v.trim().ifBlank { PinnedBackendLock.AGY_VERSION })
+                } catch (t: Throwable) {
+                    Result.failure(t)
                 } finally {
                     runCatching { tmp.delete() }
                 }
@@ -1069,51 +1252,100 @@ class LinuxContainerEngine(
 
             OfficialBackendId.DSH -> {
                 if (unpackBundledDshCliIntoLinux { p, m -> onProgress(0.60f + p * 0.35f, m) }) {
+                    val (rc, ver) = execInLinux("dsh --version 2>&1", timeoutSec = 20)
+                    if (rc != 0) return Result.failure(IllegalStateException("DSH 离线自检失败 (rc=$rc): ${ver.take(200)}"))
                     onProgress(1.0f, "官方 DeepSeek DSH CLI 已离线就绪")
-                    return Result.success("@deepseek-ai/dsh ready")
+                    return Result.success(ver.trim().ifBlank { "@deepseek-ai/dsh@${PinnedBackendLock.DSH_VERSION}" })
                 }
                 onProgress(0.60f, "确保 Linux Node.js $NODE_VER 就绪…")
                 if (!installNodeIntoLinux { p, m -> onProgress(0.60f + p * 0.15f, m) }) {
                     return Result.failure(IllegalStateException("Linux Node.js 安装失败"))
                 }
-                val npmReg = if (preferChinaMirrors()) "https://registry.npmmirror.com" else "https://registry.npmjs.org"
-                onProgress(0.76f, "正在 Debian 中安装官方 @deepseek-ai/dsh CLI…")
-                val (rc, out) = execForBackend(
-                    OfficialBackendId.DSH,
-                    "npm config set registry $npmReg && npm install -g @deepseek-ai/dsh@latest --ignore-scripts --no-audit --no-fund",
-                    timeoutSec = 240
-                ) { ln ->
-                    if (ln.isNotBlank()) onProgress(0.86f, "npm: ${ln.take(64)}")
+                val dshVer = PinnedBackendLock.DSH_VERSION
+                val dshTgz = File(cacheDir, "dsh_pkg.tgz")
+                val urls = if (preferChinaMirrors()) {
+                    listOf(PinnedBackendLock.DSH_CN_TARBALL, PinnedBackendLock.DSH_TARBALL)
+                } else {
+                    listOf(PinnedBackendLock.DSH_TARBALL, PinnedBackendLock.DSH_CN_TARBALL)
                 }
-                if (rc != 0 && !File(rootfsDir, "usr/local/bin/dsh").exists()) {
-                    return Result.failure(IllegalStateException("安装 @deepseek-ai/dsh 失败 (rc=$rc): ${out.takeLast(220)}"))
+                try {
+                    onProgress(0.70f, "下载并校验官方 @deepseek-ai/dsh@$dshVer…")
+                    downloadFromMirrorsVerified(urls, dshTgz, expectedSriSha512 = PinnedBackendLock.DSH_INTEGRITY, maxBytes = 80_000_000L)
+                    val guestTgz = File(rootfsDir, "tmp/dsh_pkg.tgz")
+                    dshTgz.copyTo(guestTgz, overwrite = true)
+                    val npmReg = if (preferChinaMirrors()) "https://registry.npmmirror.com" else "https://registry.npmjs.org"
+                    onProgress(0.80f, "正在 Debian 中安装固定版本 @deepseek-ai/dsh@$dshVer…")
+                    val (rc, out) = execForBackend(
+                        OfficialBackendId.DSH,
+                        "npm config set registry $npmReg && npm install -g /tmp/dsh_pkg.tgz --ignore-scripts --no-audit --no-fund && rm -f /tmp/dsh_pkg.tgz",
+                        timeoutSec = 240
+                    ) { ln ->
+                        if (ln.isNotBlank()) onProgress(0.88f, "npm: ${ln.take(64)}")
+                    }
+                    runCatching { guestTgz.delete() }
+                    if (rc != 0) {
+                        return Result.failure(IllegalStateException("安装 @deepseek-ai/dsh@$dshVer 失败 (rc=$rc): ${out.takeLast(220)}"))
+                    }
+                    ensureDshWebEs2024Compat()
+                    ensureDshHeadlessAuthPatch()
+                    val (vrc, vout) = execInLinux("dsh --version 2>&1", timeoutSec = 20)
+                    if (vrc != 0) {
+                        return Result.failure(IllegalStateException("DSH 自检失败 (rc=$vrc): ${vout.take(200)}"))
+                    }
+                    onProgress(1.0f, "官方 DeepSeek DSH CLI 已安装就绪")
+                    Result.success(vout.trim().ifBlank { "@deepseek-ai/dsh@$dshVer" })
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                } finally {
+                    runCatching { dshTgz.delete() }
                 }
-                ensureDshWebEs2024Compat()
-                onProgress(1.0f, "官方 DeepSeek DSH CLI 已安装就绪")
-                Result.success("@deepseek-ai/dsh ready")
             }
 
             OfficialBackendId.DRAWORK -> Result.success("drawork")
         }
     }
 
-    /**
-     * Inject a tiny same-origin ES2024 polyfill (`Promise.withResolvers`, `AbortSignal.any`, etc.)
-     * into DSH's static web dist so older Android 8-13 WebViews & MIUI browsers render DSH cleanly
-     * under DSH's strict `script-src 'self'` CSP without touching any DSH protocol/auth code.
-     */
-    fun ensureDshWebEs2024Compat() {
+    private fun downloadFromMirrorsVerified(
+        urls: List<String>,
+        dest: File,
+        expectedSha256Hex: String = "",
+        expectedSha512Hex: String = "",
+        expectedSriSha512: String = "",
+        maxBytes: Long = 200_000_000L,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ) {
+        var lastErr: Throwable? = null
+        for (u in urls) {
+            try {
+                LinuxContainerArchives.downloadStreamingVerified(
+                    urlStr = u,
+                    dest = dest,
+                    expectedSha256Hex = expectedSha256Hex,
+                    expectedSha512Hex = expectedSha512Hex,
+                    expectedSriSha512 = expectedSriSha512,
+                    maxBytes = maxBytes,
+                    onProgress = onProgress
+                )
+                return
+            } catch (t: Throwable) {
+                lastErr = t
+            }
+        }
+        throw lastErr ?: IllegalStateException("All download mirrors failed")
+    }
+
+    fun ensureDshWebEs2024Compat(root: File = rootfsDir) {
         val candidates = listOf(
-            File(rootfsDir, "usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist"),
-            File(rootfsDir, "usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist"),
-            File(rootfsDir, "usr/local/lib/node_modules/@deepseek-ai/dsh-web-frontend/dist")
+            File(root, "usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist"),
+            File(root, "usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist"),
+            File(root, "usr/local/lib/node_modules/@deepseek-ai/dsh-web-frontend/dist")
         )
         for (dist in candidates) {
             val idx = File(dist, "index.html")
             if (!idx.isFile) continue
             runCatching {
                 val polyFile = File(dist, "es2024-compat.js")
-                polyFile.writeText(DSH_ES2024_COMPAT_JS, Charsets.UTF_8)
+                polyFile.writeText(LinuxContainerArchives.DSH_ES2024_COMPAT_JS, Charsets.UTF_8)
                 val html = idx.readText(Charsets.UTF_8)
                 if (!html.contains("es2024-compat.js")) {
                     val headPos = html.indexOf("<head", ignoreCase = true)
@@ -1129,318 +1361,27 @@ class LinuxContainerEngine(
         }
     }
 
-    private fun resolveFirstNpmTarball(metaUrls: List<String>, wantedVer: String): String? {
-        for (u in metaUrls) {
-            val resp = PhoneHttp.call(u, maxBytes = 8_000_000L, connectTimeoutMs = 15_000, readTimeoutMs = 25_000)
-            if (!resp.ok) continue
-            val doc = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: continue
-            val verObj = EngineNodeNpmHelpers.extractNpmVersionObject(doc, wantedVer) ?: continue
-            val dist = verObj.second["dist"] as? Map<*, *> ?: continue
-            val tb = HarnessCore.mapStr(dist, "tarball")
-            if (EngineNodeNpmHelpers.isTrustedNpmTarball(tb)) return tb
-        }
-        return null
-    }
-
-    private fun resolveDebianRootfsUrl(): String? {
+    private fun resolveDebianRootfsWithSha256(): Pair<String, String>? {
         val bases = if (preferChinaMirrors()) listOf(TUNA_DEBIAN_BASE, LXC_DEBIAN_BASE) else listOf(LXC_DEBIAN_BASE, TUNA_DEBIAN_BASE)
         for (base in bases) {
             val resp = PhoneHttp.call(base, maxBytes = 256_000L, connectTimeoutMs = 10_000, readTimeoutMs = 15_000)
             if (!resp.ok) continue
             val latest = SNAPSHOT_RX.findAll(resp.text).map { it.value }.distinct().sorted().lastOrNull()
-            if (!latest.isNullOrBlank()) return "${base}${latest}/rootfs.tar.xz"
+            if (latest.isNullOrBlank()) continue
+            val sumsResp = PhoneHttp.call("${base}${latest}/SHA256SUMS", maxBytes = 64_000L, connectTimeoutMs = 10_000, readTimeoutMs = 15_000)
+            if (!sumsResp.ok) continue
+            val sha = parseDebianRootfsSha256(sumsResp.text)
+            if (sha.length == 64) {
+                return "${base}${latest}/rootfs.tar.xz" to sha
+            }
         }
         return null
     }
 
-    private fun downloadStreaming(urlStr: String, dest: File, onProgress: (Long, Long) -> Unit) {
-        dest.parentFile?.mkdirs()
-        val conn = PhoneHttp.openConnection(urlStr).apply {
-            connectTimeout = 20_000
-            readTimeout = 120_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Drawork/0.3.3 (Android)")
-        }
-        val code = conn.responseCode
-        if (code !in 200..299) {
-            conn.disconnect()
-            throw IllegalStateException("Download HTTP $code for $urlStr")
-        }
-        val total = conn.contentLengthLong
-        var done = 0L
-        var lastReport = 0L
-        BufferedInputStream(conn.inputStream, 65536).use { inp ->
-            BufferedOutputStream(FileOutputStream(dest), 65536).use { out ->
-                val buf = ByteArray(32768)
-                while (true) {
-                    val n = inp.read(buf)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    done += n
-                    val now = System.currentTimeMillis()
-                    if (now - lastReport >= 200L) {
-                        lastReport = now
-                        onProgress(done, total)
-                    }
-                }
-            }
-        }
-        conn.disconnect()
-        onProgress(done, total)
-    }
-
-    /**
-     * Pure-JVM streaming POSIX/GNU tar extractor preserving symlinks, hardlinks, and executable mode bits.
-     */
     internal fun unpackTarStream(
         tarStream: InputStream,
         destRoot: File,
         stripComponents: Int = 0,
         onFileCount: (Int) -> Unit = {}
-    ) {
-        val canonicalRoot = destRoot.canonicalPath
-        val header = ByteArray(512)
-        val scratch = ByteArray(65536)
-        var longName: String? = null
-        var longLink: String? = null
-        var fileCount = 0
-        val pendingHardLinks = ArrayList<Pair<File, File>>()
-
-        while (true) {
-            if (readFully(tarStream, header) < 512) break
-            if (header.all { it == 0.toByte() }) break
-            val rawName = parseTarStr(header, 0, 100)
-            val mode = parseTarOctal(header, 100, 8).toInt()
-            val size = parseTarOctal(header, 124, 12)
-            val typeFlag = header[156].toInt().toChar()
-            val rawLink = parseTarStr(header, 157, 100)
-            val prefix = parseTarStr(header, 345, 155)
-
-            if (typeFlag == 'L' || typeFlag == 'K') {
-                val len = size.toInt().coerceIn(0, 16384)
-                val b = ByteArray(len)
-                readFully(tarStream, b)
-                val s = String(b, Charsets.UTF_8).trimEnd('\u0000', '\n', '\r')
-                if (typeFlag == 'L') longName = s else longLink = s
-                val pad = ((512 - (size % 512)) % 512)
-                if (pad > 0) skipFully(tarStream, pad, scratch)
-                continue
-            }
-            if (typeFlag == 'x') {
-                val len = size.toInt().coerceIn(0, 32768)
-                val b = ByteArray(len)
-                readFully(tarStream, b)
-                val pax = String(b, Charsets.UTF_8)
-                var pos = 0
-                while (pos < pax.length) {
-                    val sp = pax.indexOf(' ', pos)
-                    if (sp <= pos) break
-                    val recLen = pax.substring(pos, sp).trim().toIntOrNull() ?: break
-                    val nextPos = (pos + recLen).coerceAtMost(pax.length)
-                    val kv = pax.substring(sp + 1, nextPos).trimEnd('\n', '\r')
-                    val eq = kv.indexOf('=')
-                    if (eq > 0) {
-                        val k = kv.substring(0, eq)
-                        val v = kv.substring(eq + 1)
-                        if (k == "path" && v.isNotBlank()) longName = v
-                        else if (k == "linkpath" && v.isNotBlank()) longLink = v
-                    }
-                    if (nextPos <= pos) break
-                    pos = nextPos
-                }
-                val pad = ((512 - (size % 512)) % 512)
-                if (pad > 0) skipFully(tarStream, pad, scratch)
-                continue
-            }
-
-            var fullName = longName?.also { longName = null }
-                ?: if (prefix.isNotBlank()) "$prefix/$rawName" else rawName
-            val linkTarget = longLink?.also { longLink = null } ?: rawLink
-
-            fullName = fullName.removePrefix("./").trimStart('/')
-            if (stripComponents > 0) {
-                val parts = fullName.split('/').filter { it.isNotEmpty() }
-                if (parts.size <= stripComponents) {
-                    if (size > 0L) skipFully(tarStream, size, scratch)
-                    val pad = ((512 - (size % 512)) % 512)
-                    if (pad > 0) skipFully(tarStream, pad, scratch)
-                    continue
-                }
-                fullName = parts.drop(stripComponents).joinToString("/")
-            }
-
-            // Skip /dev/* special device nodes & PAX extended headers
-            val skipEntry = fullName.isBlank() ||
-                fullName.startsWith("dev/") ||
-                typeFlag == 'x' || typeFlag == 'g' || typeFlag == 'c' || typeFlag == 'b' || typeFlag == '6'
-
-            if (skipEntry) {
-                if (size > 0L) skipFully(tarStream, size, scratch)
-                val pad = ((512 - (size % 512)) % 512)
-                if (pad > 0) skipFully(tarStream, pad, scratch)
-                continue
-            }
-
-            val outFile = File(destRoot, fullName)
-            val safeCheck = runCatching { outFile.parentFile?.canonicalPath }.getOrNull().orEmpty()
-            val insideRoot = safeCheck.isEmpty() || safeCheck == canonicalRoot || safeCheck.startsWith(canonicalRoot + File.separator) || outFile.absolutePath.startsWith(destRoot.absolutePath)
-
-            if (insideRoot) {
-                when (typeFlag) {
-                    '5' -> {
-                        if (!isSymlink(outFile)) outFile.mkdirs()
-                    }
-                    '2' -> {
-                        createSymlinkForce(linkTarget, outFile)
-                    }
-                    '1' -> {
-                        val cleanLink = linkTarget.removePrefix("./").trimStart('/')
-                        val strippedLink = if (stripComponents > 0) cleanLink.split('/').drop(stripComponents).joinToString("/") else cleanLink
-                        val targetFile = File(destRoot, strippedLink)
-                        pendingHardLinks += (targetFile to outFile)
-                    }
-                    '0', '\u0000' -> {
-                        outFile.parentFile?.mkdirs()
-                        if (isSymlink(outFile)) outFile.delete()
-                        FileOutputStream(outFile).use { fos ->
-                            var rem = size
-                            while (rem > 0L) {
-                                val chunk = tarStream.read(scratch, 0, minOf(rem, scratch.size.toLong()).toInt())
-                                if (chunk <= 0) break
-                                fos.write(scratch, 0, chunk)
-                                rem -= chunk
-                            }
-                        }
-                        if ((mode and 0x49) != 0) outFile.setExecutable(true, false)
-                        fileCount++
-                        onFileCount(fileCount)
-                    }
-                    else -> {
-                        if (size > 0L) skipFully(tarStream, size, scratch)
-                    }
-                }
-            } else if (size > 0L) {
-                skipFully(tarStream, size, scratch)
-            }
-            val pad = ((512 - (size % 512)) % 512)
-            if (pad > 0) skipFully(tarStream, pad, scratch)
-        }
-
-        for ((target, link) in pendingHardLinks) {
-            if (target.isFile) {
-                link.parentFile?.mkdirs()
-                runCatching { Os.link(target.absolutePath, link.absolutePath) }.onFailure {
-                    runCatching { target.copyTo(link, overwrite = true); if (target.canExecute()) link.setExecutable(true, false) }
-                }
-            }
-        }
-    }
-
-    private fun readFully(inp: InputStream, buf: ByteArray): Int {
-        var off = 0
-        while (off < buf.size) {
-            val n = inp.read(buf, off, buf.size - off)
-            if (n <= 0) break
-            off += n
-        }
-        return off
-    }
-
-    private fun skipFully(inp: InputStream, bytes: Long, scratch: ByteArray) {
-        var rem = bytes
-        while (rem > 0L) {
-            val n = inp.read(scratch, 0, minOf(rem, scratch.size.toLong()).toInt())
-            if (n <= 0) break
-            rem -= n
-        }
-    }
-
-    private fun parseTarStr(hdr: ByteArray, off: Int, len: Int): String {
-        var end = off
-        val max = (off + len).coerceAtMost(hdr.size)
-        while (end < max && hdr[end] != 0.toByte()) end++
-        return String(hdr, off, end - off, Charsets.UTF_8).trim()
-    }
-
-    private fun parseTarOctal(hdr: ByteArray, off: Int, len: Int): Long {
-        val s = parseTarStr(hdr, off, len).trim()
-        return if (s.isBlank()) 0L else (s.toLongOrNull(8) ?: 0L)
-    }
+    ) = LinuxContainerArchives.unpackTarStream(tarStream, destRoot, stripComponents, onFileCount)
 }
-
-private const val DSH_ES2024_COMPAT_JS = """
-(function(){
-  if (typeof Promise !== 'undefined' && !Promise.withResolvers) {
-    Promise.withResolvers = function() {
-      var resolve, reject;
-      var promise = new Promise(function(res, rej) { resolve = res; reject = rej; });
-      return { promise: promise, resolve: resolve, reject: reject };
-    };
-  }
-  if (typeof AbortSignal !== 'undefined' && !AbortSignal.any) {
-    AbortSignal.any = function(signals) {
-      var ctrl = new AbortController();
-      var list = Array.from(signals || []);
-      for (var i = 0; i < list.length; i++) {
-        var s = list[i];
-        if (!s) continue;
-        if (s.aborted) { ctrl.abort(s.reason); return ctrl.signal; }
-        (function(sig){
-          sig.addEventListener('abort', function(){ if (!ctrl.signal.aborted) ctrl.abort(sig.reason); }, { once: true });
-        })(s);
-      }
-      return ctrl.signal;
-    };
-  }
-  if (typeof AbortSignal !== 'undefined' && !AbortSignal.timeout) {
-    AbortSignal.timeout = function(ms) {
-      var ctrl = new AbortController();
-      setTimeout(function(){ ctrl.abort(new DOMException('TimeoutError', 'TimeoutError')); }, ms);
-      return ctrl.signal;
-    };
-  }
-  if (typeof Object.groupBy !== 'function') {
-    Object.groupBy = function(items, fn) {
-      var out = Object.create(null);
-      var idx = 0;
-      for (var item of items) { var k = fn(item, idx++); if (!out[k]) out[k] = []; out[k].push(item); }
-      return out;
-    };
-  }
-  if (!Array.prototype.toSorted) { Array.prototype.toSorted = function(cmp) { return this.slice().sort(cmp); }; }
-  if (!Array.prototype.toReversed) { Array.prototype.toReversed = function() { return this.slice().reverse(); }; }
-  if (!Array.prototype.findLast) { Array.prototype.findLast = function(fn, t) { for (var i = this.length - 1; i >= 0; i--) { if (fn.call(t, this[i], i, this)) return this[i]; } }; }
-  if (!Array.prototype.findLastIndex) { Array.prototype.findLastIndex = function(fn, t) { for (var i = this.length - 1; i >= 0; i--) { if (fn.call(t, this[i], i, this)) return i; } return -1; }; }
-  if (typeof Set !== 'undefined' && !Set.prototype.union) {
-    Set.prototype.union = function(o) { var r = new Set(this); o.forEach(function(v){ r.add(v); }); return r; };
-  }
-  if (typeof window !== 'undefined' && window.DraBridge && typeof window.DraBridge.openPopupUrl === 'function') {
-    var __draOrigOpen = window.open ? window.open.bind(window) : null;
-    var __draDispatchPopup = function(u) {
-      var s = u == null ? '' : String(u).trim();
-      if (!s || s === 'about:blank') return;
-      try { window.DraBridge.openPopupUrl(s); } catch (e) { if (__draOrigOpen) __draOrigOpen(s, '_blank'); }
-    };
-    window.open = function(url, target, features) {
-      var u = url == null ? '' : String(url).trim();
-      var proxy = {
-        closed: false,
-        opener: null,
-        focus: function() {},
-        close: function() { this.closed = true; },
-        location: {
-          _href: u,
-          get href() { return this._href; },
-          set href(v) { this._href = String(v || ''); __draDispatchPopup(this._href); },
-          replace: function(v) { this._href = String(v || ''); __draDispatchPopup(this._href); },
-          assign: function(v) { this._href = String(v || ''); __draDispatchPopup(this._href); }
-        }
-      };
-      if (u && u !== 'about:blank') {
-        __draDispatchPopup(u);
-      }
-      return proxy;
-    };
-  }
-})();
-"""

@@ -111,7 +111,7 @@ internal fun PhoneControlEngine.executeAppDeepLinkImpl(args: Map<String, Any?>):
             return launchApp(appKey, if (useFreeform) "freeform" else "full")
         }
 
-        val encodedQ = Uri.encode(query)
+        val encodedQ = Uri.encode(query) ?: java.net.URLEncoder.encode(query, "UTF-8")
         val schemeUri = when {
             query.isNotBlank() && spec.searchUriTemplate.isNotBlank() -> spec.searchUriTemplate.replace("{q}", encodedQ)
             else -> spec.homeUri
@@ -214,8 +214,8 @@ internal fun PhoneControlEngine.executeSystemApiActionImpl(args: Map<String, Any
                     if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
                     putExtra(Intent.EXTRA_TEXT, body)
                 }
-                val chooser = Intent.createChooser(send, title.ifBlank { "分享内容" }).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val ok = runCatching { ctx.startActivity(chooser); true }.getOrDefault(false)
+                val chooser = Intent.createChooser(send, title.ifBlank { "分享内容" })?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                val ok = chooser != null && runCatching { ctx.startActivity(chooser); true }.getOrDefault(false)
                 if (ok) ToolOutput(true, "system share", "已拉起系统原生分享面板 (${body.length} 字符)")
                 else ToolOutput(false, "share failed", "无法打开系统分享面板")
             }

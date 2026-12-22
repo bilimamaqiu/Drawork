@@ -262,10 +262,28 @@ class AppState(context: Context) {
     var updateResult by mutableStateOf<UpdateCheckResult?>(null)
     var showUpdateDialog by mutableStateOf(false)
     var autoCheckUpdates by mutableStateOf(uiPrefs.getBoolean("auto_check_updates", true))
+    var allowLanCleartextModels by mutableStateOf(
+        uiPrefs.getBoolean("allow_lan_cleartext_models", true).also { PhoneHttp.allowLanCleartextModels = it }
+    )
+    var publicMirrorEnabled by mutableStateOf(
+        uiPrefs.getBoolean("public_mirror_enabled", true).also { app.workspaces.publicMirrorEnabled = it }
+    )
 
     fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
         autoCheckUpdates = enabled
         uiPrefs.edit().putBoolean("auto_check_updates", enabled).apply()
+    }
+
+    fun setAllowLanCleartextModelsEnabled(enabled: Boolean) {
+        allowLanCleartextModels = enabled
+        PhoneHttp.allowLanCleartextModels = enabled
+        uiPrefs.edit().putBoolean("allow_lan_cleartext_models", enabled).apply()
+    }
+
+    fun updatePublicMirrorEnabled(enabled: Boolean) {
+        publicMirrorEnabled = enabled
+        app.workspaces.publicMirrorEnabled = enabled
+        uiPrefs.edit().putBoolean("public_mirror_enabled", enabled).apply()
     }
 
     fun checkForAppUpdates(openDialog: Boolean = true, manual: Boolean = true) {

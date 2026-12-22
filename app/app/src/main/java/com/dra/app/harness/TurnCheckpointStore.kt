@@ -15,25 +15,40 @@ data class TurnCheckpoint(
     val workspaceId: String,
     val ts: Long,
     val files: List<CheckpointFileEntry>,
-    val rolledBack: Boolean = false
+    val rolledBack: Boolean = false,
+    val skippedLargeFiles: List<String> = emptyList(),
+    val isPreAction: Boolean = false
 )
 
 /**
- * Persists pre-turn workspace file snapshots under `<filesDir>/checkpoints/`
- * so any AI turn's file creations, edits, or deletions can be rolled back in one tap.
+ * Persists pre-turn workspace file snapshots under `<filesDir>/checkpoints/turn_cp/`
+ * and FREE-mode pre-action backups separately under `<filesDir>/checkpoints/pre_action/` (P1-11),
+ * explicitly recording any `> 512 KB` files skipped from snapshotting (P1-10).
  */
 class TurnCheckpointStore internal constructor(private val dir: File) {
     constructor(ctx: Context) : this(File(ctx.filesDir, "checkpoints"))
 
     private val lock = Any()
+    private val turnDir: File get() = File(dir, "turn_cp")
+    private val preActionDir: File get() = File(dir, "pre_action")
 
     init {
         dir.mkdirs()
+        turnDir.mkdirs()
+        preActionDir.mkdirs()
     }
 
-    private fun fileFor(id: String): File {
+    private fun fileFor(id: String, isPreAction: Boolean): File {
         val safe = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(80).ifBlank { "cp" }
-        return File(dir, "cp_$safe.json")
+        val base = if (isPreAction) preActionDir else turnDir
+        return File(base, "cp_$safe.json")
+    }
+
+    private fun findExistingFile(id: String): File? {
+        val safe = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(80).ifBlank { "cp" }
+        val fname = "cp_$safe.json"
+        return listOf(File(turnDir, fname), File(preActionDir, fname), File(dir, fname))
+            .firstOrNull { it.isFile }
     }
 
     fun saveFromTrackedChanges(
@@ -43,29 +58,37 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
         tracked: List<TrackedFileChange>
     ): TurnCheckpoint? = synchronized(lock) {
         if (turnId.isBlank() || tracked.isEmpty()) return null
-        val entries = tracked.mapNotNull { tc ->
+        val entries = ArrayList<CheckpointFileEntry>()
+        val skipped = ArrayList<String>()
+        for (tc in tracked) {
             val p = tc.path.trim()
-            if (p.isBlank()) return@mapNotNull null
-            // Bound snapshot content to 512 KB per file so checkpoints stay nimble
+            if (p.isBlank()) continue
             val before = tc.beforeContent
-            if (before != null && before.length > 512_000) return@mapNotNull null
-            CheckpointFileEntry(
-                path = p,
-                existedBefore = before != null,
-                beforeContent = before.orEmpty()
+            if (before != null && before.length > 512_000) {
+                skipped.add(p)
+                continue
+            }
+            entries.add(
+                CheckpointFileEntry(
+                    path = p,
+                    existedBefore = before != null,
+                    beforeContent = before.orEmpty()
+                )
             )
         }
-        if (entries.isEmpty()) return null
+        if (entries.isEmpty() && skipped.isEmpty()) return null
         val cp = TurnCheckpoint(
             id = turnId,
             sessionId = sessionId,
             workspaceId = workspaceId.ifBlank { "default" },
             ts = System.currentTimeMillis(),
             files = entries,
-            rolledBack = false
+            rolledBack = false,
+            skippedLargeFiles = skipped.distinct(),
+            isPreAction = false
         )
         writeCheckpoint(cp)
-        pruneOldLocked()
+        pruneDirLocked(turnDir, maxKeep = 40)
         cp
     }
 
@@ -79,14 +102,20 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
         if (!workspaceRoot.isDirectory) return null
         val skipDirs = setOf(".git", ".drawork", "node_modules", "__pycache__", ".venv", "build")
         val entries = ArrayList<CheckpointFileEntry>()
+        val skipped = ArrayList<String>()
         val rootPathLen = workspaceRoot.absolutePath.length + 1
         workspaceRoot.walkTopDown()
             .onEnter { d -> d.name !in skipDirs }
-            .filter { it.isFile && it.length() in 0..256_000L }
-            .take(60)
+            .filter { it.isFile }
+            .take(80)
             .forEach { f ->
                 val rel = f.absolutePath.drop(rootPathLen).replace('\\', '/')
-                if (rel.isNotBlank()) {
+                if (rel.isBlank()) return@forEach
+                if (f.length() > 256_000L) {
+                    skipped.add(rel)
+                    return@forEach
+                }
+                if (entries.size < 60) {
                     val content = runCatching { f.readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
                     entries.add(CheckpointFileEntry(path = rel, existedBefore = true, beforeContent = content))
                 }
@@ -98,21 +127,26 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
             workspaceId = workspaceId.ifBlank { "default" },
             ts = System.currentTimeMillis(),
             files = entries,
-            rolledBack = false
+            rolledBack = false,
+            skippedLargeFiles = skipped.distinct(),
+            isPreAction = true
         )
         writeCheckpoint(cp)
-        pruneOldLocked()
+        pruneDirLocked(preActionDir, maxKeep = 20)
         cp
     }
 
     private fun writeCheckpoint(cp: TurnCheckpoint) {
-        dir.mkdirs()
+        val targetDir = if (cp.isPreAction) preActionDir else turnDir
+        targetDir.mkdirs()
         val payload = linkedMapOf<String, Any?>(
             "id" to cp.id,
             "sessionId" to cp.sessionId,
             "workspaceId" to cp.workspaceId,
             "ts" to cp.ts,
             "rolledBack" to cp.rolledBack,
+            "isPreAction" to cp.isPreAction,
+            "skippedLargeFiles" to cp.skippedLargeFiles,
             "files" to cp.files.map { f ->
                 linkedMapOf(
                     "path" to f.path,
@@ -121,17 +155,12 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
                 )
             }
         )
-        val target = fileFor(cp.id)
-        val tmp = File(dir, "${target.name}.tmp")
-        tmp.writeText(JsonCodec.write(payload), Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            target.writeText(JsonCodec.write(payload), Charsets.UTF_8)
-            runCatching { tmp.delete() }
-        }
+        val target = fileFor(cp.id, cp.isPreAction)
+        HarnessCore.writeTextAtomic(target, JsonCodec.write(payload))
     }
 
-    private fun pruneOldLocked(maxKeep: Int = 40) {
-        val all = dir.listFiles()?.filter { it.isFile && it.name.startsWith("cp_") && it.name.endsWith(".json") }
+    private fun pruneDirLocked(targetDir: File, maxKeep: Int) {
+        val all = targetDir.listFiles()?.filter { it.isFile && it.name.startsWith("cp_") && it.name.endsWith(".json") }
             ?.sortedByDescending { it.lastModified() }
             ?: return
         if (all.size > maxKeep) {
@@ -141,8 +170,7 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
 
     fun get(id: String): TurnCheckpoint? = synchronized(lock) {
         if (id.isBlank()) return null
-        val f = fileFor(id)
-        if (!f.isFile) return null
+        val f = findExistingFile(id) ?: return null
         val m = runCatching { JsonCodec.parseMap(f.readText()) }.getOrNull() ?: return null
         val files = (m["files"] as? List<*>)?.mapNotNull { raw ->
             val fm = raw as? Map<*, *> ?: return@mapNotNull null
@@ -154,25 +182,28 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
                 beforeContent = HarnessCore.mapStr(fm, "beforeContent")
             )
         } ?: emptyList()
-        if (files.isEmpty()) return null
+        val skipped = (m["skippedLargeFiles"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf { s -> s.isNotBlank() } }.orEmpty()
+        if (files.isEmpty() && skipped.isEmpty()) return null
         TurnCheckpoint(
             id = HarnessCore.mapStr(m, "id", id),
             sessionId = HarnessCore.mapStr(m, "sessionId"),
             workspaceId = HarnessCore.mapStr(m, "workspaceId", "default"),
             ts = (m["ts"] as? Number)?.toLong() ?: f.lastModified(),
             files = files,
-            rolledBack = HarnessCore.mapBool(m, "rolledBack", false)
+            rolledBack = HarnessCore.mapBool(m, "rolledBack", false),
+            skippedLargeFiles = skipped,
+            isPreAction = HarnessCore.mapBool(m, "isPreAction", f.parentFile?.name == "pre_action")
         )
     }
 
     fun hasActive(id: String): Boolean {
         val cp = get(id) ?: return false
-        return !cp.rolledBack && cp.files.isNotEmpty()
+        return !cp.rolledBack && (cp.files.isNotEmpty() || cp.skippedLargeFiles.isNotEmpty())
     }
 
     /**
-     * Reverts every file in the checkpoint back to its pre-turn state inside its workspace.
-     * Newly created files are deleted; modified or deleted files are restored to exact `beforeContent`.
+     * Reverts every snapshotted file in the checkpoint back to its pre-turn state inside its workspace.
+     * Fails honestly if any files were skipped (> 512 KB) or could not be restored (P1-10).
      */
     fun rollback(id: String, workspaces: WorkspaceManager): Result<Int> = synchronized(lock) {
         val zh = com.dra.app.ui.S.isZh()
@@ -205,6 +236,12 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
             return Result.failure(IllegalStateException(msg))
         }
         writeCheckpoint(cp.copy(rolledBack = true))
+        if (cp.skippedLargeFiles.isNotEmpty()) {
+            val skipTxt = cp.skippedLargeFiles.joinToString(", ")
+            val msg = if (zh) "已恢复 $restored 个文件；以下超大文件 (>512KB) 未纳入快照，请手动核查：$skipTxt"
+            else "Restored $restored file(s), but large file(s) >512KB were skipped from snapshot: $skipTxt"
+            return Result.failure(IllegalStateException(msg))
+        }
         Result.success(restored)
     }
 }

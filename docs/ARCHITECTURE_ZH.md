@@ -1,8 +1,8 @@
-# Drawork 架构与 Dra Kernel 内核深度解析（`v0.3.3`）
+# Drawork 架构与 Dra Kernel 内核深度解析（`v0.3.4`）
 
-Drawork 是一个完全运行在 64 位 Android 手机端（`arm64-v8a` 与 `x86_64`）的**本地 AI 执行内核 + 免 Root 4 路隔离官方多后端枢纽**。不同于只在云端运行、本地仅套聊天壳的 AI 客户端，Drawork 将完整的编排循环（**Dra Kernel**）、多语言原生运行时（**CPython 3.13.9**、**Node.js 26.10.0**、**Eclipse JGit**、**Sherpa-ONNX**）、免 Root **Debian 12 ARM64 PRoot** 官方客户端容器（独立隔离运行 **OpenAI Codex**、**DeepSeek DSH**、**Google Antigravity `agy`**、**Claude Code**）、硬件级 Fail-Closed 密钥库、文件快照回滚与双擎 Phone-use 操控全部封装于原生 Jetpack Compose 应用内。
+Drawork 是一个完全运行在 64 位 Android 手机端（`arm64-v8a` 与 `x86_64`）的**本地 AI 执行内核 + 免 Root 3 路隔离官方 CLI 多后端枢纽**（遵循 `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)` 协议）。不同于只在云端运行、本地仅套聊天壳的 AI 客户端，Drawork 将完整的编排循环（**Dra Kernel**）、多语言原生运行时（**CPython 3.13.9**、**Node.js 26.10.0**、**Eclipse JGit**、**Sherpa-ONNX**）、免 Root **Debian 12 ARM64 PRoot** 官方客户端容器（独立隔离运行 **OpenAI Codex**、**DeepSeek DSH**、**Google Antigravity `agy`**）、硬件级 Fail-Closed 密钥库、文件快照回滚与双擎 Phone-use 操控全部封装于原生 Jetpack Compose 应用内。
 
-> **机型支持**：已于 **Xiaomi M2012K11AC（Android 13）** 全量验证、**一加 15（Android 17）** 部分验证；**理论支持所有 Android 8.0–17 机型**（`API 26+` · `arm64-v8a` 与 `x86_64`）。
+> **机型支持**：已于 **Xiaomi M2012K11AC（Android 13）** 全量验证、**一加 15（Android 17）** 部分验证；**支持 Android 8.0–15（`minSdk = 26`，`targetSdk = 35`，`arm64-v8a` 与 `x86_64`）**。
 >
 > 📖 **English Documentation**: See [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -13,18 +13,18 @@ Drawork 是一个完全运行在 64 位 Android 手机端（`arm64-v8a` 与 `x86
 ```mermaid
 flowchart TB
     subgraph UI["Jetpack Compose 原生交互层（零终端黑框）"]
-        Chat["对话线程 / 输入框 / 5 品牌热切 / /multi / @子智能体"]
-        AuthUI["聊天内三步可视化授权卡 + 悬浮小窗 Popup WebView"]
+        Chat["对话线程 / 输入框 / 4 引擎热切 / /multi / @子智能体"]
+        AuthUI["聊天内三步可视化授权卡 + 悬浮小窗 (白名单 + Popup WebView)"]
         DiffUI["TurnFileChangesCard (Unified Diff + 一键回滚)"]
         ApprUI["ApprovalScreen (不可逆硬闸 + 外源污点徽章)"]
         Island["DynamicIslandBridge (自有单色 ic_stat_drawork + 厂商灵动岛)"]
     end
 
     subgraph Kernel["Dra Kernel（端侧 Agent 编排内核）"]
-        Loop["AgentLoop（流式多轮 / 中途插话 / 上下文压缩 / turnId+turnGen 护栏）"]
+        Loop["AgentLoop（流式多轮 / 中途插话 / 上下文压缩 / UsageFact / turnId+turnGen）"]
         Tier["SandboxPolicy + AccessTier + 不可逆硬闸 + Taint 污点标记"]
-        Ckpt["TurnCheckpointStore & KernelTaskStore + /sdcard/Download/Drawork/ 镜像"]
-        Mem["MemoryStore（BM25 全文检索 + [[双链]] 图谱）"]
+        Ckpt["TurnCheckpointStore (turn_cp / pre_action) & SessionStore (自动重建索引)"]
+        Mem["MemoryStore（三层 Global/Workspace/Session 隔离 + 密钥脱敏 + BM25）"]
         Sub["并发工具池（单轮 <=4 并发 + 硬件自适应子代理并发）"]
     end
 
@@ -32,18 +32,18 @@ flowchart TB
         Py["CPython 3.13.9 (libdraworkpy.so + libpython3.13.so JNI)"]
         Node["Node.js 26.10.0 (Javet V8Runtime + SHA-512 npm 沙箱)"]
         Git["Eclipse JGit + aarch64 toybox 0.8.6 + Sherpa-ONNX 离线语音"]
-        PhoneUse["双擎 Phone-use（42 项零权限 Intent + 无线 ADB / Shizuku 虚拟屏）"]
-        Sched["AutomationScheduler (AlarmManager + WorkManager) + LocalRunService"]
+        PhoneUse["双擎 Phone-use（42 项零权限 Intent + 隐形小窗 + 无线 ADB / Shizuku 虚拟屏）"]
+        Sched["AutomationScheduler (防重入 + AlarmManager + WorkManager) + LocalRunService"]
     end
 
     subgraph Backends["免 Root Debian 12 ARM64 PRoot 官方多后端枢纽"]
-        PRoot["LinuxContainerEngine（Node v26.15.0 + libatomic + /proc 进程树清理）"]
-        Slots["独立隔离目录：/var/drawork/backends/{codex, dsh, agy, claude}"]
+        PRoot["LinuxContainerEngine + Archives（原子切换 + /proc 进程树清理 + /workspace 映射）"]
+        Slots["独立隔离目录：/var/drawork/backends/{codex, dsh, agy}（不挂载宿主 /Download）"]
     end
 
     subgraph Security["零遥测硬件密钥库与供应链溯源"]
         Vault["ByokVaultCrypto (AndroidKeyStore AES-256-GCM v1:) + 0600 状态自动清扫"]
-        Prov["BINARY_PROVENANCE.md（138 项精确审计）+ full-backends-lock.json"]
+        Prov["BINARY_PROVENANCE.md（140 项精确审计）+ full-backends-lock.json"]
     end
 
     UI <--> Kernel
@@ -64,7 +64,7 @@ flowchart TB
 * **工作区互斥锁与开局检索**：每次 `runTurn` 获取当前工作区粒度的执行锁，通过 `MemoryAutoDistiller` 与本地 **BM25 `MemoryStore`** 自动召回长期记忆卡片和 `[[wikilink]]` 知识图谱，并注入本机硬件环境与工具定义。
 * **上下文压缩（`ContextCompactor`）**：发包前由 `compactHistoryMessages` 自动压缩长对话历史，强制将 `tailStart` 对齐至 `"user"` 轮次边界，保证工具调用（`tool_calls`）与工具结果（`tool_result`）成对完整，避免出现连续 `assistant` 消息导致的接口拒收；循环内部通过 `pruneStaleToolMessagesInPlace` 实时裁剪过时的大体积工具返回。
 * **高鲁棒流式循环**：
-  * 手机端直连 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 与 Gemini 原生协议，不经过任何中间代理服务器。
+  * 手机端直连 OpenAI Chat Completions、OpenAI Responses、通用 Messages API 与 Gemini 原生协议，不经过任何中间代理服务器；设置页支持按需开启局域网私网 HTTP（Ollama / vLLM）。
   * 内置流式瞬时断连重试（退避 `2s * round`，最多 2 次）、空回复唤醒纠偏（`emptyRecoveryCount < 2`），以及运行期中途纠偏指令注入（`lateSteers`）。
   * 当批内不含阻塞交互工具 `ask_user` 时，自动开启并发执行池（最多 `minOf(4, toolCalls.size)` 路并行）。
 
@@ -102,10 +102,10 @@ flowchart TB
   * `DynamicIslandBridge` 采用基于自有 `brand.png` 提取的纯白透明单色小图标 `ic_stat_drawork.png`，原生适配 Android 16+ `Notification.ProgressStyle`、小米 HyperOS、ColorOS、OriginOS、鸿蒙/MagicOS 与 OneUI。
   * `LocalRunService` 按 `sessionId` 以 `ConcurrentHashMap<String, SessionNoticeState>` 隔离并发会话通知与点击跳转（`stopSession`），并配合 `AutomationScheduler` 实现息屏定时唤醒。
 
-### 2.5 免 Root Debian 12 ARM64 多后端枢纽（`LinuxContainerEngine.kt` & `OfficialBackendEngine.kt`）
-* **零终端黑框 · 四路独立隔离**：在 `/var/drawork/backends/{codex,dsh,agy,claude}/home` 独立隔离运行原版 **Codex CLI（`0.178.0`）**、**DeepSeek DSH（`0.3.0-rc.4`）**、**Antigravity（`agy 1.6.0`）** 与 **Claude Code（`2.1.352`）**，配套专属 `Node v26.15.0`、`/proc` 子进程树级联清理、10 分钟空闲自动休眠，以及严格 fail-closed 的 `--version` 自检（`rc == 0`）与实时在线 `/models` API Key 验真。
-* **零重复增量思考流与诚实 CLI 报错**：通过 `emitReasoningIncrement()` 仅推送增量切片彻底根治 $O(N^2)$ 思考重复，经 `finalizeCliTurnResult()` 防止非零退出码 `stderr` 冒充助手正文，并同步驱动 `KernelTaskStore` 状态机。
-* **`Lite` / `Full` 双版交付**：`Lite`（`68.7 MB`）提供进度条与 `自动源 / 国内源 / 海外源` 按需安装；`Full`（`679 MB`，`arm64-v8a`）按 `scripts/full-backends-lock.json` 锁定版本与校验摘要全离线打包，首次启动自动初始化。
+### 2.5 免 Root Debian 12 ARM64 多后端枢纽（`LinuxContainerEngine.kt`、`LinuxContainerArchives.kt`、`OfficialBackend*.kt`）
+* **零终端黑框 · 三路用户态隔离**：在 `/var/drawork/backends/{codex,dsh,agy}/home` 独立运行原版 **Codex CLI（`0.178.0`）**、**DeepSeek DSH（`0.3.0-rc.4`，真实 `dsh --profile headless --json`）** 与 **Antigravity（`agy 1.6.0`）**，配套原子切换安装（`.debian_ready_v2` + 550 MB 空间预检）、不挂载宿主 `/Download`、`BackendPathMapper` `/workspace` 映射、`/proc` 进程树级联终止，以及严格 fail-closed 的 `--version`（`rc == 0`）与实时在线 `/models` API Key 验真。注：PRoot 属于应用 UID 内的用户态路径与 HOME 隔离，而非内核级虚拟机边界。
+* **零重复增量思考流、DSH 真实用量与诚实 CLI 报错**：通过 `emitReasoningIncrement()` 仅推送增量切片彻底根治 $O(N^2)$ 思考重复，解析 DSH `status.step_end.usage` 真实 Token 写入 `UsageFact`，解包嵌套 `reason.error.message` / `turn.failed` 诊断，并经 `finalizeCliTurnResult()` 防止非零退出码 `stderr` 冒充助手正文。
+* **`Lite` / `Full` 双版交付**：`Lite` 提供进度条与 `自动源 / 国内源 / 海外源` 按需安装；`Full`（`arm64-v8a`）按 `scripts/full-backends-lock.json` 锁定版本与校验摘要全离线打包（`Codex + DSH + agy + Node v26.15.0`），首次启动自动初始化。
 
 ---
 
@@ -116,13 +116,13 @@ flowchart TB
 | 评测维度 | 真机与 CI 实测数值 (`83d7db0d`) |
 | :--- | :--- |
 | **正式签名包冷启动与内存基线（`v0.2.7`）** | **`292 ms`**（`LaunchState: COLD`；`v0.2.6` 为 `265 ms`），**`94,171 KB`（约 `92.0 MB`）TOTAL PSS** |
-| **正式签名 APK 体积（`v0.3.3` 双版分架构）** | `Lite arm64` **`68.7 MB`** · `Full arm64`（离线 4 后端） **`679 MB`** · `Lite x86_64` **`71.3 MB`** · `Lite universal` **`157 MB`** |
-| **单元测试套件（`:app:testLiteDebugUnitTest`，`v0.3.3`）** | **12 组套件共 `102 / 102` 全绿**（中/英双语，含 `AuditSecurityAndStabilityTest`） |
+| **单元测试套件（`:app:testLiteDebugUnitTest`，`v0.3.4`）** | **21 组套件共 `154 / 154` 全绿**（中/英双语） |
+| **JaCoCo 强制门槛与零错误 Lint** | **`com/dra/app/harness >= 60%`** · **`com/dra/app/data/local >= 65%`** · **Android Lint `0` 错误**（`abortOnError = true`） |
 | **内嵌 CPython 与 Node.js 运行时** | `Python 3.13.9`（`15 / 15` 核心扩展就绪）+ `Node.js 26.10.0`（`Javet`，`BigInt` 约 `2s` 完成） |
-| **4 路隔离官方多后端实机验收（`v0.3.3`）** | `Debian 12.15` + `Node v26.15.0` + 实测 DSH 真人登录、`deepseek-flash` 秒回与 `0600` 状态自动清扫 |
+| **3 路隔离官方 CLI 后端实机验收（`v0.3.4`）** | `Debian 12.15` + `Node v26.15.0` + 真实 `dsh --profile headless --json`（`deepseek-account` 实机 `RC=0` 回复并回采真实 Token） |
 | **在线模型实测吞吐（`DeepSeek`）** | 首字延迟 **`TTFT: 435 – 532 ms`**，纯生成速度 **`234.6 – 346 tok/s`**，提示词缓存命中率 **`88% – 97%`** |
 | **内置本地工具集** | **8 大分组共 52 个内置工具** + **动态 MCP** + **声明式 `.zip` Skills** |
-| **预编译原生依赖精确审计** | **`138`** 项二进制资产全量精确建档于 [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md) |
+| **预编译原生依赖精确审计** | **`140`** 项二进制资产全量精确建档于 [`BINARY_PROVENANCE.md`](../BINARY_PROVENANCE.md) |
 
 ---
 
@@ -140,7 +140,9 @@ flowchart TB
 | `app/app/src/main/java/com/dra/app/harness/GlobalKernelConfig.kt` | 内核提示词构建、`ContextCompactor` 与旧工具输出裁剪 |
 | `app/app/src/main/java/com/dra/app/harness/EngineRuntimes.kt`（及 `EngineGitAndShell.kt`、`EngineNodeNpm.kt`） | CPython 3.13、Javet Node.js v26、npm SHA-512 安装、JGit、Toybox 与 `DiagReport` |
 | `app/app/src/main/java/com/dra/app/harness/EngineNet.kt`（及 `PhoneHttp.kt`、`VideoExtractors.kt`、`VideoDeconEngine.kt`） | HTTP 请求传输、多平台视频抓取与口播/时间轴拆解引擎 |
-| `app/app/src/main/java/com/dra/app/harness/ToolsCatalog.kt` | 8 大分组 51 个内置工具的 OpenAI JSON-Schema 定义 |
+| `app/app/src/main/java/com/dra/app/harness/ToolsCatalog.kt` | 8 大分组 52 个内置工具的 OpenAI JSON-Schema 定义 |
+| `app/app/src/main/java/com/dra/app/harness/OfficialBackendEngine.kt`（及 `OfficialBackendModels.kt`、`OfficialBackendInstallers.kt`、`OfficialBackendAuth.kt`） | 3 路官方 CLI 多后端执行引擎（`Codex`、`DSH`、`agy`）、`BackendPathMapper` 与 fail-closed 认证验真 |
+| `app/app/src/main/java/com/dra/app/harness/LinuxContainerEngine.kt`（及 `LinuxContainerArchives.kt`） | 免 Root Debian 12 ARM64 PRoot 原子切换、流式哈希校验与 `/proc` 进程树清理 |
 | `app/app/src/main/java/com/dra/app/harness/AccessTier.kt` | `GUARDED`/`FREE` 权限网关、不可逆高危硬闸、外源污点标记与 `DraLog` |
 | `app/app/src/main/java/com/dra/app/harness/TurnCheckpointStore.kt` | 轮次前/操作前文件快照持久化与一键回滚 |
 | `app/app/src/main/java/com/dra/app/harness/ModelByokGateway.kt`（及 `ByokStore.kt`、`ModelCapabilities.kt`） | 多协议大模型直连网关与 `AndroidKeyStore`（AES-256-GCM）加密存储 |

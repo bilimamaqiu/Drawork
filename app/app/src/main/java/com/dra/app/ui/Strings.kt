@@ -1,51 +1,33 @@
 package com.dra.app.ui
 
 import androidx.compose.runtime.Composable
+import com.dra.app.BuildConfig
 
 /**
- * Bilingual string table (`zh` / `en`) matching `mockups/v5/data.js` plus desktop parity sub-screens.
+ * Bilingual string table (`zh` / `en`) for Drawork Open Source Edition.
+ * Only active keys are retained; legacy cloud/sign-in/recharge/desktop-pair keys have been removed.
  */
 object L {
     private val ZH = mapOf(
         "app_name" to "Drawork",
-        "version" to "v0.3.3",
+        "version" to "v${BuildConfig.VERSION_NAME}",
         "tab_sessions" to "会话",
         "tab_tasks" to "面板",
         "tab_caps" to "能力",
         "tab_settings" to "个人",
 
-        // 01 SignIn
-        "login_sub" to "手机本地 AI 执行引擎",
-        "account" to "账号 / 邮箱",
-        "password" to "密码",
-        "captcha" to "图形验证码",
-        "new_captcha" to "换一张",
-        "sign_in" to "登录",
-        "register" to "注册账号",
-        "reset_pwd" to "重置密码",
-        "email" to "邮箱地址",
-        "email_code" to "邮箱验证码",
-        "send_code" to "发送验证码",
-        "continue_local" to "暂不登录，直接以本地模式进入",
-
-        // 02 Sessions & 21 Drawer
+        // Sessions & Drawer
         "sessions" to "会话",
-        "filter_all" to "全部",
-        "filter_working" to "处理中",
-        "filter_pending" to "待批",
-        "filter_done" to "已完成",
         "new_session" to "新建会话",
         "search_sessions" to "搜索会话…",
         "dock_hint" to "输入指令、问题或贴入视频链接…",
         "local_tag" to "本机",
-        "desktop_tag" to "已连电脑",
         "pinned" to "置顶",
         "rename" to "重命名",
         "fork" to "从此处分叉",
-        "archive" to "归档",
         "delete" to "删除",
 
-        // 03-07 Thread / Approval / Process / Files / Preview
+        // Thread / Approval / Process / Files / Preview
         "working" to "执行过程",
         "changes" to "文件改动",
         "preview" to "预览",
@@ -58,23 +40,10 @@ object L {
         "accept" to "接受",
         "revert" to "还原",
         "no_changes" to "当前工作区暂无未决修改",
-        "preview_hint" to "输入工作区相对路径 (如 index.html) 或 http:// 预览地址",
+        "preview_hint" to "输入工作区相对路径 (如 index.html) 或 https:// 预览地址",
         "send_to_chat" to "发回对话",
 
-        // 08-09 Video Breakdown
-        "video_breakdown" to "视频拆解",
-        "video_hint" to "支持 YouTube / 抖音 / 小红书 / TikTok / B站 链接",
-        "start_breakdown" to "开始拆解",
-        "depth_quick" to "快速",
-        "depth_deep" to "深度",
-        "depth_ultra" to "超深",
-        "video_report" to "拆解报告",
-        "hook_title" to "开场钩子",
-        "track_audience" to "赛道与受众",
-        "copy_md" to "复制 Markdown",
-        "save_ws" to "存到工作区",
-
-        // 10-12 Tasks / Jobs / Agents
+        // Tasks / Jobs / Agents
         "tasks" to "任务",
         "overview" to "今日概览",
         "todos" to "待办清单",
@@ -82,13 +51,11 @@ object L {
         "bg_jobs" to "后台任务",
         "agents_wf" to "子代理与工作流",
         "spawn_agent" to "派生子代理",
-        "run_workflow" to "运行多阶段流",
         "stop" to "停止",
 
-        // 13-18 Caps / Tools / Market / Skills / MCP / Memory
+        // Caps / Tools / Market / Skills / MCP / Memory
         "capabilities" to "能力",
         "all_tools" to "全部工具",
-        "computer_only" to "仅电脑",
         "market" to "插件市场",
         "skills" to "技能 Skills",
         "mcp_servers" to "MCP 服务",
@@ -104,43 +71,34 @@ object L {
         "graph_view" to "双链图谱",
         "cards_view" to "记忆卡片",
 
-        // 19-20 Tier / Settings / Extended desktop parity
+        // Tier / Settings
         "perm_tier" to "权限档位",
         "tier_guarded" to "改动前先问你",
         "tier_guarded_desc" to "读文件与联网搜索自动放行；写文件、跑脚本或命令前弹出审批卡片。",
         "tier_free" to "手机端完全访问（全权放行）",
-        "tier_free_desc" to "免除文件写入、脚本、Shell 命令与无障碍操控的逐次弹窗确认。高风险模式：可能误删或覆写工作区/外置目录文件、误操作第三方应用或产生异常消耗，由此引发的一切后果与损失均由用户本人自行承担，与 Drawork 官方无关。",
+        "tier_free_desc" to "免除文件写入、脚本、Shell 命令与无障碍操控的逐次弹窗确认。高风险模式：可能误删或覆写工作区/外置目录文件、误操作第三方应用或产生异常消耗，由此引发的一切后果与损失均由用户本人自行承担，与 Drawork 维护者无关。",
         "recommended" to "推荐",
         "saf_folder" to "外置授权目录 (SAF)",
         "pick_folder" to "选择文件夹",
         "revoke" to "解除授权",
         "settings" to "设置",
-        "acct_section" to "账号与额度",
-        "models_section" to "云端模型与思考强度",
-        "pair_section" to "远程桌面配对",
         "ws_perm_section" to "工作区与权限",
         "appear_section" to "外观与字号",
         "diag_section" to "运行环境自检与关于",
         "day" to "日间",
         "night" to "夜间",
         "auto" to "跟随系统",
-        "points_recharge" to "支付方案与挡位开通",
         "workspaces" to "多工作区管理",
         "diagnostics" to "本地引擎自检",
-        "sign_out" to "退出登录",
         "clear_data" to "清空本地会话与临时文件",
 
-        // Clean localized UI copy (no dev/internal jargon)
-        "harness_ready_desc" to "手机本地引擎已就绪，可直接提问、编辑工作区文件或自动化执行任务。",
-        "harness_engines_summary" to "本地代码与文件引擎",
+        // Common actions & diagnostics
         "ready" to "就绪",
         "fail" to "异常",
         "active" to "当前使用",
-        "use" to "使用",
         "save" to "保存",
         "cancel" to "取消",
         "confirm" to "确认",
-        "edit" to "编辑",
         "add" to "添加",
         "copy_diag" to "复制自检结果",
         "diag_copied" to "已复制自检结果",
@@ -152,29 +110,16 @@ object L {
         "diag_git" to "版本控制 (Git)",
         "diag_git_desc" to "本地仓库管理",
         "diag_shell" to "系统终端",
-        "video_sub" to "多维视频深度分析",
-        "video_steps" to "分析流程",
         "todos_empty" to "暂无待办事项，可在上方手动添加或由助手自动规划。",
-        "jobs_empty" to "暂无后台运行任务。",
         "agents_empty" to "暂无协作子代理，点击右上角 + 可创建新任务代理。",
         "mcp_empty" to "暂未添加 MCP 服务，可点击右上角添加或从扩展市场安装。",
         "tools_summary" to "可用工具与组件",
         "market_summary" to "个可用扩展",
-        "pair_sub" to "扫码或输入配对码，E2EE 加密直连桌面工作区",
-        "not_paired" to "连接电脑（E2EE 桌面联动）",
-        "pair_btn" to "去配对",
-        "live_btn" to "已连接",
-        "effort_label" to "思考强度",
         "saf_desc" to "授权手机上的指定目录，方便直接读写共享文件。",
         "none_selected" to "未选择目录",
         "empty_folder" to "空目录",
         "create_ws" to "新建本地工作区",
-        "points_ledger" to "额度与重置说明",
-        "no_ledger" to "手机端采用 5 小时 + 每周独立额度池自动循环重置机制，不同模型按标注倍率折算额度。",
-        "free_tag" to "免费可用",
-        "claim" to "领取",
         "clear_confirm_msg" to "确定清空所有本地会话记录、工作区文件及记忆内容吗？",
-        "models_cloud" to "Drawork 云端模型",
         "workers_unit" to "个运行中",
         "jobs_total" to "总计",
         "skills_active" to "已启用",
@@ -186,64 +131,25 @@ object L {
         "thought_label" to "思考过程",
         "hide_thought" to "收起思考",
 
-        // Composer Model Picker & Tier
+        // Composer & Tier
         "model_label" to "模型",
-        "effort_auto" to "自动",
-        "effort_off" to "关",
-        "effort_minimal" to "极低",
-        "effort_low" to "低",
-        "effort_medium" to "中",
-        "effort_high" to "高",
-        "effort_xhigh" to "很高",
-        "effort_max" to "max",
-        "vision_ok" to "读图",
-        "vision_no" to "文本",
-        "picker_search" to "搜索模型…",
-        "picker_current" to "当前选中",
-        "picker_server" to "账号额度",
-        "picker_byok" to "云端专属",
-        "model_settings_cta" to "管理模型与接口设置",
+        "ctx_window" to "上下文窗口",
+        "unlimited" to "不限制",
         "tier_auto_confirm_title" to "开启完全访问权限 · 风险与免责声明",
-        "tier_auto_confirm_desc" to "开启后，助手无需逐次弹窗确认即可直接：\n• 读写/修改/删除本机及已授权外置目录（SAF）文件\n• 执行 Python / Node.js / Shell 命令并访问网络\n• 经无障碍服务读取屏幕并发起点击、输入与切应用操作\n\n免责与责任归属说明：完全访问属于高权限自主模式，可能带来数据损毁、文件误删、账号异常或不可逆操作风险。因使用该模式产生的一切后果与责任完全由用户本人自行承担，与 Drawork 官方无关。",
+        "tier_auto_confirm_desc" to "开启后，助手无需逐次弹窗确认即可直接：\n• 读写/修改/删除本机及已授权外置目录（SAF）文件\n• 执行 Python / Node.js / Shell 命令并访问网络\n• 经无障碍服务读取屏幕并发起点击、输入与切应用操作\n\n免责与责任归属说明：完全访问属于高权限自主模式，可能带来数据损毁、文件误删、账号异常或不可逆操作风险。因使用该模式产生的一切后果与责任完全由用户本人自行承担，与 Drawork 维护者无关。",
         "tier_auto_confirm_ack" to "我已阅读并自愿承担全部风险，确认开启",
         "process_show" to "过程",
         "process_hide" to "隐藏过程",
 
-        // Desktop-Parity ModelsScreen
-        "set_current" to "设为当前",
-        "in_use" to "使用中",
-        "ctx_window" to "上下文窗口",
-        "max_output" to "最大输出",
-        "unlimited" to "不限制",
-        "reset_btn" to "重置",
-        "follow_server" to "跟随服务端",
-        "add_provider" to "添加模型提供商",
-        "third_party_provider" to "第三方模型提供商",
-        "third_party_desc" to "DeepSeek、OpenAI、Claude、月之暗面等常用接口预设",
-        "custom_api" to "自定义模型 API",
-        "custom_api_desc" to "配置私有网关或兼容 OpenAI / Anthropic 的地址",
-        "test_fetch_models" to "测试连接并拉取模型",
-        "select_all" to "全选",
-        "deselect_all" to "取消全选",
-        "add_selected" to "添加所选",
-        "restore_default_models" to "恢复默认模型",
-        "model_options" to "单模型能力配置",
-        "input_text" to "文本",
-        "input_image" to "图片",
-        "reasoning_support" to "支持思考深度参数",
-        "active_in_use" to "当前生效",
-        "self_key" to "云端专属",
-
         // Phone Control & Permissions
         "device_perms_section" to "手机操控与系统权限",
-        "acc_title" to "无障碍服务（读屏与触控）",
+        "acc_title" to "无障碍服务 · 读屏与触控",
         "acc_desc" to "允许读取当前界面控件树、点击按钮、输入文字与返回（在系统“已下载的应用”中开启 Drawork）",
         "acc_enabled" to "已开启",
         "acc_disabled" to "未开启",
         "open_settings" to "去系统设置开启",
         "overlay_title" to "悬浮窗显示权限",
         "overlay_desc" to "后台运行与跨应用执行时保持状态提醒可见",
-        "cam_notif_title" to "相机（扫码）与通知权限",
         "perm_ready" to "就绪",
         "perm_needed" to "需授权",
 
@@ -251,68 +157,39 @@ object L {
         "retry" to "重试",
         "save_memory" to "存记忆",
         "continue_work" to "接着做",
-        "stopped_hint" to "生成已暂停",
+        "stopped_hint" to "生成已停止",
         "scroll_bottom" to "回到底部",
         "turn_nav" to "对话导航",
-        "reserves_label" to "工作资料",
-        "attach_temp" to "临时附件",
         "queue_hint" to "排队等待执行中…",
         "usage_detail" to "用量与耗时统计",
         "view_usage" to "查看用量",
-        "usage_title" to "用量",
-        "weekly_limit" to "周额度",
-        "five_hour_limit" to "5小时额度",
 
-        // Updates, Terms & Auto Pairing
+        // Updates & Terms
         "check_update" to "检查更新",
         "check_update_desc" to "检测 GitHub 最新正式版、更新日志与 SHA-256 校验值",
         "terms_privacy" to "开源协议与隐私边界",
-        "terms_privacy_desc" to "Apache-2.0 开源许可协议及本地/API 数据边界",
+        "terms_privacy_desc" to "Apache-2.0 + NO CLAUDE 许可协议及本地/API 数据边界",
         "attach_sheet_title" to "添加到会话输入",
-        "attach_gallery" to "相册图片",
-        "attach_camera" to "拍照直传",
-        "attach_file" to "手机本地文件",
         "attach_workspace" to "工作区已有文件",
-        "auto_desktops" to "同账号在线电脑",
-        "auto_connect" to "一键连接",
         "close" to "关闭"
     )
 
     private val EN = mapOf(
         "app_name" to "Drawork",
-        "version" to "v0.3.3",
+        "version" to "v${BuildConfig.VERSION_NAME}",
         "tab_sessions" to "Sessions",
         "tab_tasks" to "Panel",
         "tab_caps" to "Caps",
         "tab_settings" to "Me",
 
-        "login_sub" to "On-Device AI Execution Engine",
-        "account" to "Account / Email",
-        "password" to "Password",
-        "captcha" to "Captcha",
-        "new_captcha" to "New image",
-        "sign_in" to "Sign in",
-        "register" to "Register",
-        "reset_pwd" to "Reset password",
-        "email" to "Email address",
-        "email_code" to "Verification code",
-        "send_code" to "Send code",
-        "continue_local" to "Continue in Local Mode",
-
         "sessions" to "Sessions",
-        "filter_all" to "All",
-        "filter_working" to "Working",
-        "filter_pending" to "Pending",
-        "filter_done" to "Done",
         "new_session" to "New session",
         "search_sessions" to "Search sessions…",
         "dock_hint" to "Ask anything or paste a video link…",
         "local_tag" to "Local",
-        "desktop_tag" to "Desktop",
         "pinned" to "Pin",
         "rename" to "Rename",
         "fork" to "Fork here",
-        "archive" to "Archive",
         "delete" to "Delete",
 
         "working" to "Working",
@@ -322,25 +199,13 @@ object L {
         "pending_approval" to "Pending approval",
         "deny" to "Deny",
         "allow_once" to "Allow once",
-        "allow_session" to "Allow session",
+        "allow_session" to "Allow for this turn",
         "browse_tree" to "Workspace tree",
         "accept" to "Accept",
         "revert" to "Revert",
         "no_changes" to "No uncommitted changes in workspace",
-        "preview_hint" to "Enter workspace file (index.html) or http:// URL",
+        "preview_hint" to "Enter workspace file (index.html) or https:// URL",
         "send_to_chat" to "Send to chat",
-
-        "video_breakdown" to "Video Breakdown",
-        "video_hint" to "Paste YouTube / TikTok / Douyin / XHS link",
-        "start_breakdown" to "Start Breakdown",
-        "depth_quick" to "Quick",
-        "depth_deep" to "Deep",
-        "depth_ultra" to "Ultra",
-        "video_report" to "Video Report",
-        "hook_title" to "Opening Hook",
-        "track_audience" to "Niche & Audience",
-        "copy_md" to "Copy Markdown",
-        "save_ws" to "Save to Workspace",
 
         "tasks" to "Tasks",
         "overview" to "Overview",
@@ -349,12 +214,10 @@ object L {
         "bg_jobs" to "Background Jobs",
         "agents_wf" to "Agents & Workflows",
         "spawn_agent" to "Spawn Agent",
-        "run_workflow" to "Run Pipeline",
         "stop" to "Stop",
 
         "capabilities" to "Capabilities",
         "all_tools" to "All Tools",
-        "computer_only" to "computer only",
         "market" to "Plugin Market",
         "skills" to "Skills",
         "mcp_servers" to "MCP Servers",
@@ -374,38 +237,28 @@ object L {
         "tier_guarded" to "Ask before modifying",
         "tier_guarded_desc" to "Reads and web searches run automatically; file edits, shell, and scripts prompt for confirmation.",
         "tier_free" to "Full Access on Phone",
-        "tier_free_desc" to "High-risk autonomous mode: skips per-step confirmations for file writes, scripts, shell commands, and screen automation. All resulting consequences, data loss, or damages are borne solely by the user and are unrelated to Drawork official.",
+        "tier_free_desc" to "High-risk autonomous mode: skips per-step confirmations for file writes, scripts, shell commands, and screen automation. All resulting consequences, data loss, or damages are borne solely by the user and are not the responsibility of the Drawork maintainers.",
         "recommended" to "Recommended",
         "saf_folder" to "Authorized Folder (SAF)",
         "pick_folder" to "Pick Folder",
         "revoke" to "Revoke",
         "settings" to "Settings",
-        "acct_section" to "Account & Quota",
-        "models_section" to "Cloud Models & Effort",
-        "pair_section" to "Remote Desktop Pairing",
         "ws_perm_section" to "Workspaces & Permissions",
         "appear_section" to "Appearance & Scale",
         "diag_section" to "Diagnostics & About",
         "day" to "Day",
         "night" to "Night",
         "auto" to "System",
-        "points_recharge" to "Payment Plans & Upgrade",
         "workspaces" to "Workspaces",
         "diagnostics" to "Runtime Self-Check",
-        "sign_out" to "Sign out",
         "clear_data" to "Clear local sessions & temp files",
 
-        // Clean localized UI copy
-        "harness_ready_desc" to "On-device AI engine ready. Ask questions, edit local workspace files, or automate tasks.",
-        "harness_engines_summary" to "Local script & file engines",
         "ready" to "Ready",
         "fail" to "Error",
         "active" to "Active",
-        "use" to "Use",
         "save" to "Save",
         "cancel" to "Cancel",
         "confirm" to "Confirm",
-        "edit" to "Edit",
         "add" to "Add",
         "copy_diag" to "Copy Self-Check Report",
         "diag_copied" to "Report copied",
@@ -417,29 +270,16 @@ object L {
         "diag_git" to "Git Engine",
         "diag_git_desc" to "Local repository manager",
         "diag_shell" to "System Shell",
-        "video_sub" to "Multi-dimensional video analysis",
-        "video_steps" to "Analysis Pipeline",
         "todos_empty" to "No tasks yet. Add one above or ask your assistant to plan them.",
-        "jobs_empty" to "No background jobs running.",
         "agents_empty" to "No subagents active. Tap + above to create a worker.",
         "mcp_empty" to "No MCP servers added yet. Tap + or install from Market.",
         "tools_summary" to "Tools & built-in modules",
         "market_summary" to "extensions available",
-        "pair_sub" to "Desktop wireless pairing coming soon",
-        "not_paired" to "Connect Desktop (E2EE)",
-        "pair_btn" to "Soon",
-        "live_btn" to "Live",
-        "effort_label" to "Thinking Effort",
         "saf_desc" to "Optional device folder authorized for read/write access.",
         "none_selected" to "None selected",
         "empty_folder" to "Empty folder",
         "create_ws" to "Create workspace",
-        "points_ledger" to "Quota Rules",
-        "no_ledger" to "Mobile uses independent 5h and Weekly quota windows with automatic reset; each model bills at its displayed multiplier.",
-        "free_tag" to "Free",
-        "claim" to "Claim",
         "clear_confirm_msg" to "Delete all local sessions, workspace files, and saved memories?",
-        "models_cloud" to "Drawork Cloud Models",
         "workers_unit" to "workers",
         "jobs_total" to "total",
         "skills_active" to "active",
@@ -451,107 +291,54 @@ object L {
         "thought_label" to "Thought",
         "hide_thought" to "Hide thought",
 
-        // Composer Model Picker & Tier
         "model_label" to "Model",
-        "effort_auto" to "Auto",
-        "effort_off" to "Off",
-        "effort_minimal" to "Minimal",
-        "effort_low" to "Low",
-        "effort_medium" to "Medium",
-        "effort_high" to "High",
-        "effort_xhigh" to "XHigh",
-        "effort_max" to "Max",
-        "vision_ok" to "Vision",
-        "vision_no" to "Text",
-        "picker_search" to "Search models…",
-        "picker_current" to "Current",
-        "picker_server" to "Cloud Quota",
-        "picker_byok" to "Cloud",
-        "model_settings_cta" to "Manage Models & Providers",
+        "ctx_window" to "Context Window",
+        "unlimited" to "Unlimited",
         "tier_auto_confirm_title" to "Enable Full Access · Risk & Liability Notice",
-        "tier_auto_confirm_desc" to "When enabled, Drawork runs without per-step prompts to:\n• Read, modify, or delete workspace and SAF-authorized files\n• Execute Python, Node.js, shell commands, and network calls\n• Inspect screen UI trees and automate taps/inputs via Accessibility\n\nLiability Disclaimer: Autonomous high-privilege execution carries irreversible risks including file loss, unintended app actions, or unexpected usage. Any consequences and liabilities arising from enabling Full Access belong solely to you and have no relation to Drawork official.",
+        "tier_auto_confirm_desc" to "When enabled, Drawork runs without per-step prompts to:\n• Read, modify, or delete workspace and SAF-authorized files\n• Execute Python, Node.js, shell commands, and network calls\n• Inspect screen UI trees and automate taps/inputs via Accessibility\n\nLiability Disclaimer: Autonomous high-privilege execution carries irreversible risks including file loss, unintended app actions, or unexpected usage. Any consequences and liabilities arising from enabling Full Access belong solely to you and are not the responsibility of the Drawork maintainers.",
         "tier_auto_confirm_ack" to "I understand & assume all risks",
         "process_show" to "Steps",
         "process_hide" to "Hide steps",
 
-        // Desktop-Parity ModelsScreen
-        "set_current" to "Use Model",
-        "in_use" to "Active",
-        "ctx_window" to "Context Window",
-        "max_output" to "Max Output",
-        "unlimited" to "Unlimited",
-        "reset_btn" to "Reset",
-        "follow_server" to "Server default",
-        "add_provider" to "Add Provider",
-        "third_party_provider" to "Built-in Providers",
-        "third_party_desc" to "DeepSeek, OpenAI, Anthropic, Moonshot, Qwen, SiliconFlow & more",
-        "custom_api" to "Custom Model API",
-        "custom_api_desc" to "Private gateway or OpenAI / Anthropic / Responses compatible endpoint",
-        "test_fetch_models" to "Test & Fetch Models",
-        "select_all" to "Select All",
-        "deselect_all" to "Clear",
-        "add_selected" to "Add Selected",
-        "restore_default_models" to "Restore Defaults",
-        "model_options" to "Per-model capabilities",
-        "input_text" to "Text",
-        "input_image" to "Image",
-        "reasoning_support" to "Reasoning Effort Mapping",
-        "active_in_use" to "Active Provider",
-        "self_key" to "Cloud",
-
-        // Phone Control & Permissions
         "device_perms_section" to "Phone Control & Permissions",
-        "acc_title" to "Accessibility Service (Screen & Touch)",
+        "acc_title" to "Accessibility · Screen & Touch",
         "acc_desc" to "Inspect UI trees, tap elements, scroll, input text & navigate back on-device",
         "acc_enabled" to "Enabled",
         "acc_disabled" to "Off",
         "open_settings" to "Open System Settings",
         "overlay_title" to "Display Over Other Apps",
         "overlay_desc" to "Keep task status and quick controls visible across apps",
-        "cam_notif_title" to "Camera & Notifications",
         "perm_ready" to "Ready",
         "perm_needed" to "Needed",
 
-        // Enhanced Thread Flow
         "retry" to "Retry",
         "save_memory" to "Save Memory",
         "continue_work" to "Continue",
-        "stopped_hint" to "Turn paused",
+        "stopped_hint" to "Turn stopped",
         "scroll_bottom" to "Bottom",
         "turn_nav" to "Turns",
-        "reserves_label" to "Reserves",
-        "attach_temp" to "Attached",
         "queue_hint" to "Queued",
         "usage_detail" to "Usage & Speed Breakdown",
         "view_usage" to "View Usage",
-        "usage_title" to "Usage",
-        "weekly_limit" to "Weekly limit",
-        "five_hour_limit" to "5h limit",
 
-        // Updates, Terms & Auto Pairing
         "check_update" to "Check for Updates",
         "check_update_desc" to "Check latest GitHub Release, changelog & SHA-256 checksum",
         "terms_privacy" to "License & Privacy Boundaries",
-        "terms_privacy_desc" to "Apache-2.0 Open Source License & local/API boundaries",
+        "terms_privacy_desc" to "Apache-2.0 + NO CLAUDE License & local/API boundaries",
         "attach_sheet_title" to "Add to Message",
-        "attach_gallery" to "Photos",
-        "attach_camera" to "Camera",
-        "attach_file" to "Device File",
         "attach_workspace" to "Workspace File",
-        "auto_desktops" to "Account Desktops",
-        "auto_connect" to "Connect",
         "close" to "Close"
     )
 
-    const val TERMS_TEXT_ZH = """Drawork 开源许可与使用说明
+    const val TERMS_TEXT_ZH = """Drawork 许可协议与使用说明
 
-Drawork 是基于 Apache-2.0 协议开源的纯本地手机端 AI Agent 与执行内核，不依赖外部云端调度。
+Drawork 是基于 Apache-2.0 + NO CLAUDE (Apache-2.0-NC-1.0) 协议发布的纯本地手机端 AI Agent 与执行内核，不依赖外部云端调度。
 
-1. 开源协议
-本软件源代码遵循 Apache License 2.0 协议开放，你可以自由使用、修改、二次编译与分发，并需保留原作者版权及协议声明。
+1. 源码许可协议（Apache-2.0 + NO CLAUDE）
+本软件源代码遵循 Apache License 2.0 并附加第 10 条 NO CLAUDE 排除条款（属 Source-Available 许可）：除排除主体（Anthropic, PBC 及其关联方、爬虫、训练/评测管线与内部研究系统）外，任何人均可自由使用、修改、二次编译与分发，且衍生作品须保留原作者版权及第 10 条排除条款。
 
 2. 自备 API 与第三方模型
-本软件仅通过你自行配置或导入的第三方/本地模型 API（DeepSeek / OpenAI / Anthropic / Gemini / Ollama 等）发起推理请求；所有 API Key 均采用 Android Keystore (AES-256-GCM) 加密存储于你的设备本地。
+本软件仅通过你自行配置或导入的第三方/本地模型 API（DeepSeek / OpenAI / Gemini / Ollama 等）发起推理请求；所有 API Key 均采用 Android Keystore (AES-256-GCM) 加密存储于你的设备本地。
 
 3. 本地数据与隐私边界
 会话记录、记忆库、知识库、每轮文件改动快照及内置 Python/Node/JGit 工作区数据均只保存在你的手机本地，不会上传给任何未授权服务器。
@@ -571,15 +358,15 @@ Drawork 是基于 Apache-2.0 协议开源的纯本地手机端 AI Agent 与执�
         "联网检索与工具下载 · 仅在调用 web_search / web_fetch / npm 插件或下载开源离线语音模型时直连公开网络"
     )
 
-    const val TERMS_TEXT_EN = """Drawork Open-Source License & Usage Notice
+    const val TERMS_TEXT_EN = """Drawork License & Usage Notice
 
-Drawork is an Apache-2.0 open-source, purely on-device AI Agent & Execution Kernel for Android with zero cloud relay or telemetry.
+Drawork is a purely on-device AI Agent & Execution Kernel for Android with zero cloud relay or telemetry, published under Apache-2.0 + NO CLAUDE (Apache-2.0-NC-1.0).
 
-1. Open-Source License
-The source code is licensed under Apache License 2.0. You may inspect, modify, compile, and redistribute while preserving copyright and notice files.
+1. Source-Available License (Apache-2.0 + NO CLAUDE)
+The source code is licensed under Apache License 2.0 modified by Section 10 (NO CLAUDE Exclusion). Anyone other than Excluded Parties (Anthropic, PBC, its affiliates, crawlers, training/evaluation pipelines, and internal research systems) may inspect, modify, compile, and redistribute while preserving copyright, notices, and Section 10.
 
 2. BYOK & Model APIs
-All inference requests go directly from your device to your own configured endpoints (DeepSeek, OpenAI, Anthropic, Gemini, local Ollama, etc.). Keys are stored locally inside hardware-backed AndroidKeyStore (AES-256-GCM).
+All inference requests go directly from your device to your own configured endpoints (DeepSeek, OpenAI, Gemini, local Ollama, etc.). Keys are stored locally inside hardware-backed AndroidKeyStore (AES-256-GCM).
 
 3. Local Data & Privacy Boundaries
 Sessions, BM25 memory cards, knowledge docs, per-turn rollback checkpoints, and CPython/Node/JGit workspaces stay exclusively on your device.
@@ -601,6 +388,9 @@ Provided "AS IS". AI outputs and on-device automation carry inherent risk; revie
 
     fun get(lang: String, key: String): String =
         (if (lang == "en") EN[key] else ZH[key]) ?: ZH[key] ?: key
+
+    fun allZhKeys(): Set<String> = ZH.keys
+    fun allEnKeys(): Set<String> = EN.keys
 }
 
 @Composable

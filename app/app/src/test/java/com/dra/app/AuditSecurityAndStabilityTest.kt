@@ -223,10 +223,10 @@ class AuditSecurityAndStabilityTest {
         val reasoningOut = StringBuilder()
         val steps = ArrayList<ProcessStep>()
 
-        // Anthropic/Claude tool_use input_json_delta with partial_json must NOT pollute visible reply
+        // Messages-API stream tool_use input_json_delta with partial_json must NOT pollute visible reply
         OfficialBackendEngine.parseUnifiedStreamJsonLine(
             line = """{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"cmd\":\"ls\"}"}}""",
-            backendTag = "claude",
+            backendTag = "agy",
             turnId = "t1",
             textOut = textOut,
             reasoningOut = reasoningOut,
@@ -237,7 +237,7 @@ class AuditSecurityAndStabilityTest {
         // Normal text_delta still streams properly
         OfficialBackendEngine.parseUnifiedStreamJsonLine(
             line = """{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello!"}}""",
-            backendTag = "claude",
+            backendTag = "agy",
             turnId = "t1",
             textOut = textOut,
             reasoningOut = reasoningOut,
@@ -354,7 +354,7 @@ class AuditSecurityAndStabilityTest {
 
         // Zero exit with plain stdout -> succeeds cleanly
         val okRes = OfficialBackendEngine.finalizeCliTurnResult(
-            backendLabel = "Claude Code",
+            backendLabel = "DSH",
             rc = 0,
             parsedText = "",
             rawOut = "All done!",

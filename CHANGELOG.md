@@ -1,6 +1,33 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v0.3.4`, `v0.3.3`, `v0.3.2`).
+
+## [0.3.4] - 2026-12-22
+
+### License & Backend Scope
+- **License Updated to `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)` (`LICENSE`)**: Source-available license built on Apache 2.0 with an explicit Section 10 exclusion prohibiting use with Anthropic/Claude models, APIs, SDKs, or agent workflows.
+- **Removed Claude Code Backend & Anthropic/Claude Presets (`OfficialBackendModels.kt`, `ByokPresets.kt`, `scripts/full-backends-lock.json`, `scripts/stage-full-backends.*`, `.github/workflows/release-apk.yml`)**: Drawork now ships **4 engines total** — the native **Drawork Kernel** + **3 isolated official CLI backends** (`OpenAI Codex`, `DeepSeek DSH`, and `Google Antigravity agy`). Generic wire-level `Messages API` protocol support remains de-branded for compatible third-party endpoints.
+
+### Fixed & Hardened (Full 3-Report Audit Remediation)
+- **Rootless Debian PRoot & Official Multi-Backend Engine Overhaul (`LinuxContainerEngine.kt`, `LinuxContainerArchives.kt`, `OfficialBackendEngine.kt`, `OfficialBackendModels.kt`, `OfficialBackendInstallers.kt`, `OfficialBackendAuth.kt`)**:
+  - Split `OfficialBackendEngine.kt` into 4 focused modules (`Models`, `Installers`, `Auth`, `Engine`).
+  - Added fail-closed staging/atomic directory swap, schema-v2 ready marker (`.debian_ready_v2`), install mutex, 550 MB free-space preflight guard, streaming SHA-256/SHA-512/SRI download verification, and removed host `/sdcard/Download` bind from PRoot (`F-06a`).
+  - Replaced bare-API DSH execution with genuine official **`dsh --profile headless --json`** CLI execution inside PRoot with per-turn `agent-default-model` overlay patches (`deepseek-account` vs `deepseek-official` + selected model), real permission preset mapping (`read-only` / `workspace-write` / `danger-full-access` + `--approval-policy never`), nested error unwrapping (`reason.error.message`), and provider-reported token usage extraction (`status.step_end.usage`).
+  - Added `BackendPathMapper` translating host workspace paths to guest `/workspace` across `Codex`, `DSH`, and `agy`; auto-pruned stale `/usr/local/bin/claude` and dangling `/dra_libs/lib*_cli.so` wrappers when switching between Full and Lite editions.
+- **Stop Safety, Persistence, Memory Isolation, Usage Transparency & Core P1 Fixes**:
+  - **Stop & Rollback**: Stopping a turn now preserves streamed partial text, persists checkpoints, and kills active CLI/PRoot/subagent process trees and in-flight HTTP calls.
+  - **Persistence & Checkpoints**: `SessionStore` auto-rebuilds `index.json` from `s_*.json` when missing or corrupt; `TurnCheckpointStore` splits `turn_cp/` and `pre_action/` snapshots and records `>512 KB` skipped files.
+  - **3-Tier Memory Isolation & Secret Redaction**: `MemoryStore` isolates `global` / `workspace` / `session` scopes and redacts credential patterns before writing.
+  - **Transparent Usage (`UsageFact`)**: Explicitly distinguishes `REPORTED` (exact API/DSH usage) vs `ESTIMATED` vs `UNKNOWN` tokens.
+  - **Security & Stability**: Opt-in LAN private-IP HTTP toggle & Downloads mirror secret scanner + toggle in Settings; fixed 50%-crash `WirelessAdbEngine.encodeAdbPublicKey` unsigned int overflow (`intValueExact()` → `.toInt()`) & real shell exit-code parsing; sparse XLSX DOM parser (`EngineFs`); async Share staging (`MainActivity`); `AutomationScheduler` `inFlightTaskIds` dedup; `PhoneUseEngine` `stealth_web` + `downloads_folder`; `FloatingMiniBrowser` origin allowlist & mixed-content block.
+- **MaterialTheme Bridge, WCAG Contrast, Accessibility & Localization (`Theme.kt`, `SettingsScreen.kt`, `ProfileAndAboutScreens.kt`, `values-night/colors.xml`, `values-en/strings.xml`)**:
+  - Bridged `DraTheme` into Material 3 `MaterialTheme(colorScheme)` so `Switch`, `OutlinedTextField`, and dialogs follow Day/Night tokens with zero default purple tint; fixed 5 WCAG AA contrast gaps, added `48dp` touch targets & TalkBack semantics, async workspace listing (`produceState`), editor `imePadding()`, and removed ~101 dead strings.
+- **Coverage, Zero-Error Lint & Automated CI Gates (`app/app/build.gradle.kts`, `.github/workflows/ci.yml`, `scripts/check-docs-consistency.*`)**:
+  - Expanded JVM unit suite from `102` to **`154 / 154`** passing tests with enforced JaCoCo thresholds (**`com/dra/app/harness >= 60%`**, **`com/dra/app/data/local >= 65%`**).
+  - Removed `lint-baseline.xml` and restored fail-closed `lint { abortOnError = true }` (**`0` errors** on `:app:lintLiteDebug`).
+  - Added automated `check-docs-consistency` CI gate verifying version, `140` audited binaries, lockfile, license, and zero Claude drift.
+
+---
 
 ## [0.3.3] - 2026-12-19
 

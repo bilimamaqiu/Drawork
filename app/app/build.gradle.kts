@@ -13,7 +13,7 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.3.3"
+        versionName = "0.3.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionName!!.split('.').let { p ->
             p[0].toInt() * 10000 + (p.getOrNull(1) ?: "0").toInt() * 100 + (p.getOrNull(2) ?: "0").toInt()
@@ -104,7 +104,13 @@ android {
         compose = true
         buildConfig = true
     }
-    lint { checkReleaseBuilds = false; abortOnError = false }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = true
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -192,4 +198,54 @@ tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoUnitTestRepo
             )
         }
     )
+}
+
+tasks.register("jacocoVerifyThresholds") {
+    dependsOn("jacocoUnitTestReport")
+    group = "verification"
+    description = "Fails the build if JaCoCo line coverage drops below minimum release gates (harness >= 60%, data/local >= 65%)."
+    doLast {
+        val xmlFile = layout.buildDirectory.file("reports/jacoco/jacocoUnitTestReport/jacocoUnitTestReport.xml").get().asFile
+        if (!xmlFile.isFile) {
+            throw GradleException("Missing JaCoCo XML report: ${xmlFile.absolutePath}")
+        }
+        val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            setFeature("http://xml.org/sax/features/external-general-entities", false)
+            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        }
+        val doc = factory.newDocumentBuilder().parse(xmlFile)
+        val thresholds = mapOf(
+            "com/dra/app/harness" to 0.60,
+            "com/dra/app/data/local" to 0.65
+        )
+        val pkgs = doc.getElementsByTagName("package")
+        val seen = mutableMapOf<String, Double>()
+        for (i in 0 until pkgs.length) {
+            val pkg = pkgs.item(i) as org.w3c.dom.Element
+            val pkgName = pkg.getAttribute("name")
+            if (pkgName !in thresholds) continue
+            val children = pkg.childNodes
+            for (j in 0 until children.length) {
+                val child = children.item(j)
+                if (child is org.w3c.dom.Element && child.tagName == "counter" && child.getAttribute("type") == "LINE") {
+                    val missed = child.getAttribute("missed").toDouble()
+                    val covered = child.getAttribute("covered").toDouble()
+                    val ratio = if (missed + covered > 0.0) covered / (missed + covered) else 0.0
+                    seen[pkgName] = ratio
+                }
+            }
+        }
+        val failures = mutableListOf<String>()
+        for ((pkgName, minRatio) in thresholds) {
+            val actual = seen[pkgName] ?: 0.0
+            logger.lifecycle("JaCoCo gate: $pkgName line coverage = ${"%.2f".format(actual * 100.0)}% (min ${"%.0f".format(minRatio * 100.0)}%)")
+            if (actual < minRatio) {
+                failures += "$pkgName line coverage ${"%.2f".format(actual * 100.0)}% < required ${"%.0f".format(minRatio * 100.0)}%"
+            }
+        }
+        if (failures.isNotEmpty()) {
+            throw GradleException("JaCoCo coverage gate FAILED:\n - " + failures.joinToString("\n - "))
+        }
+    }
 }

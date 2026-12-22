@@ -224,7 +224,8 @@ fun ThreadScreen(
         st.linuxInstalling,
         autoFollow
     ) {
-        val hasInlineCard = st.activeHeadlessAuth != null || st.backendBusyId != null || st.linuxInstalling
+        val authForThisSession = st.headlessAuthTargetSessionId.isBlank() || st.headlessAuthTargetSessionId == sess.id
+        val hasInlineCard = authForThisSession && (st.activeHeadlessAuth != null || st.backendBusyId != null || st.linuxInstalling)
         if (autoFollow && !userDragging && !listState.isScrollInProgress && (sess.messages.isNotEmpty() || live.running || hasInlineCard)) {
             delay(32)
             if (autoFollow && !userDragging && !listState.isScrollInProgress) {

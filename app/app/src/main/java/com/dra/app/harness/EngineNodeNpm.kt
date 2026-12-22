@@ -373,7 +373,9 @@ internal fun EngineRuntimes.runJsImpl(args: Map<String, Any?>): ToolOutput {
         ws.pullSafToMirrorIfNeeded()
         val t0 = System.currentTimeMillis()
         val modsDir = nodeModulesDir().absolutePath
-        val wsPath = ws.activeDir().apply { if (!isDirectory) mkdirs() }.absolutePath
+        val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
+        val wsPath = wsDir.absolutePath
+        val beforeSnap = snapshotDirForChangeTracking(wsDir)
         val wrapped = EngineNodeNpmHelpers.buildWrappedJsScript(
             code = code,
             modsDir = modsDir,
@@ -404,6 +406,7 @@ internal fun EngineRuntimes.runJsImpl(args: Map<String, Any?>): ToolOutput {
         } catch (e: Exception) {
             "ERROR: ${e.cause?.message ?: e.message ?: e.javaClass.simpleName}"
         }
+        recordTrackedDirMutations(wsDir, beforeSnap, t0)
         ws.syncMirrorToSafSince(t0)
         val mirrored = ws.syncDeliverablesToPublicSince(t0)
         return if (out.startsWith("ERROR:")) ToolOutput(false, "run_js error", out)

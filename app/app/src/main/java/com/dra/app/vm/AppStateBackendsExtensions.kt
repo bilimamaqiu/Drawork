@@ -33,8 +33,7 @@ fun AppState.refreshBackendsProbe(force: Boolean = false) {
                 listOf(
                     async { runCatching { app.backends.refreshCodexAccountAndModels() } },
                     async { runCatching { app.backends.refreshDshAccountAndModels() } },
-                    async { runCatching { app.backends.refreshAntigravityAccountAndModels() } },
-                    async { runCatching { app.backends.refreshClaudeAccountAndModels() } }
+                    async { runCatching { app.backends.refreshAntigravityAccountAndModels() } }
                 ).awaitAll()
             }
             val snap = app.backends.snapshotAll()
@@ -512,6 +511,9 @@ fun AppState.setSessionBackendAndModel(
         else backendStates[backendId]?.selectedModelId.orEmpty()
     }
     val prevBackend = activeBackendForSession(sid)
+    if (prevBackend != backendId && isSessionRunning(sid)) {
+        stopTurn(sid)
+    }
     sessionBackendOverrides[sid] = backendId to chosenModel
     if (prevBackend != backendId) {
         val oldAuth = activeHeadlessAuth
@@ -557,7 +559,6 @@ fun AppState.activeComposerBadgeLabel(sessionId: String?): String {
         OfficialBackendId.CODEX -> "Codex"
         OfficialBackendId.DSH -> "DSH"
         OfficialBackendId.ANTIGRAVITY -> "agy"
-        OfficialBackendId.CLAUDE_CODE -> "Claude"
         else -> backend.wireId
     }
     return if (model.isNotBlank()) "$tag · $model" else tag
@@ -566,7 +567,6 @@ fun AppState.activeComposerBadgeLabel(sessionId: String?): String {
 fun AppState.installCodexBackend() { startHeadlessBackendLogin(OfficialBackendId.CODEX) }
 fun AppState.installDshBackend() { startHeadlessBackendLogin(OfficialBackendId.DSH) }
 fun AppState.installAntigravityBackend() { startHeadlessBackendLogin(OfficialBackendId.ANTIGRAVITY) }
-fun AppState.installClaudeBackend() { startHeadlessBackendLogin(OfficialBackendId.CLAUDE_CODE) }
 
 fun AppState.startCodexDeviceAuth(onResult: (Result<Pair<String, String>>) -> Unit) {
     backendBusyId = "codex_auth"
@@ -661,19 +661,6 @@ fun AppState.loginAntigravityApiKey(apiKey: String, onDone: (Result<BackendClien
     backendBusyId = "agy_auth"
     scope.launch(Dispatchers.IO) {
         val res = app.backends.loginAntigravityWithApiKey(apiKey)
-        val snap = app.backends.snapshotAll()
-        withContext(Dispatchers.Main) {
-            backendStates = snap
-            backendBusyId = null
-            onDone(res)
-        }
-    }
-}
-
-fun AppState.loginClaudeApiKey(apiKey: String, onDone: (Result<BackendClientState>) -> Unit) {
-    backendBusyId = "claude_auth"
-    scope.launch(Dispatchers.IO) {
-        val res = app.backends.loginClaudeWithApiKey(apiKey)
         val snap = app.backends.snapshotAll()
         withContext(Dispatchers.Main) {
             backendStates = snap

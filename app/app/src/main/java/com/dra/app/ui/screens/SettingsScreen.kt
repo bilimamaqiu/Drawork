@@ -218,8 +218,8 @@ fun SettingsScreen(
                             if (zh) "已导入 $provCount 家提供商（$modelCount 个模型） · 当前：${st.activeModelDisplayLabel()}"
                             else "$provCount provider(s) ($modelCount models) · Active: ${st.activeModelDisplayLabel()}"
                         } else {
-                            if (zh) "接入 DeepSeek / OpenAI / Anthropic / Gemini / Ollama 或 JSON 导入"
-                            else "Add DeepSeek, OpenAI, Anthropic, Gemini, Ollama, or import JSON"
+                            if (zh) "接入 DeepSeek / OpenAI / Gemini / Ollama 或 JSON 导入"
+                            else "Add DeepSeek, OpenAI, Gemini, Ollama, or import JSON"
                         },
                         iconTint = if (hasByok) skin.ok else skin.accent,
                         iconBg = if (hasByok) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
@@ -702,6 +702,46 @@ fun SettingsScreen(
                             bg = skin.accentSoft,
                             fg = skin.accent
                         ) { st.requestBasicPhonePermissions() }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(
+                                value = if (zh) "局域网明文 HTTP 模型" else "LAN Cleartext HTTP Models",
+                                style = T.bodyBold,
+                                color = skin.ink
+                            )
+                            Txt(
+                                value = if (zh) "仅放行私网 IP（192.168.x / 10.x / localhost）连接本地 Ollama/LM Studio，公网始终强制 HTTPS"
+                                else "Allows HTTP only for private LAN/localhost (Ollama/LM Studio); public hosts always enforce HTTPS",
+                                style = T.micro,
+                                color = skin.sub
+                            )
+                        }
+                        Switch(
+                            checked = st.allowLanCleartextModels,
+                            onCheckedChange = { st.setAllowLanCleartextModelsEnabled(it) }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(
+                                value = if (zh) "同步导出产物到公开下载目录" else "Mirror Deliverables to Downloads",
+                                style = T.bodyBold,
+                                color = skin.ink
+                            )
+                            Txt(
+                                value = if (zh) "将生成物镜像到 Download/Drawork/（自动拦截含 API Key/私钥的敏感文件）"
+                                else "Mirrors deliverables to Download/Drawork/ (auto-blocks files containing API keys or private keys)",
+                                style = T.micro,
+                                color = skin.sub
+                            )
+                        }
+                        Switch(
+                            checked = st.publicMirrorEnabled,
+                            onCheckedChange = { st.updatePublicMirrorEnabled(it) }
+                        )
                     }
                 }
             }

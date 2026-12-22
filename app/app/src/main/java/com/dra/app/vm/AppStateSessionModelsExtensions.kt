@@ -143,7 +143,7 @@ fun AppState.localVersionName(): String =
     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }
         .getOrNull()
         .orEmpty()
-        .ifBlank { "0.3.3" }
+        .ifBlank { com.dra.app.BuildConfig.VERSION_NAME }
 
 fun AppState.isFullEdition(): Boolean = runCatching {
     com.dra.app.BuildConfig.IS_FULL_EDITION
@@ -212,6 +212,11 @@ fun AppState.forkSession(id: String) {
 }
 
 fun AppState.archiveSession(id: String) {
+    if (isSessionRunning(id)) stopTurn(id)
+    app.kernelTasks.listAll().filter { it.sessionId == id && it.state.isActive }.forEach { t ->
+        app.kernelTasks.transition(t.id, KernelTaskState.CANCELLED)
+    }
+    refreshKernelTasks()
     app.sessions.update(id) { it.copy(archived = true) }
     refreshSessions()
     if (sessions.isEmpty()) {
@@ -222,6 +227,11 @@ fun AppState.archiveSession(id: String) {
 }
 
 fun AppState.deleteSession(id: String) {
+    if (isSessionRunning(id)) stopTurn(id)
+    app.kernelTasks.listAll().filter { it.sessionId == id && it.state.isActive }.forEach { t ->
+        app.kernelTasks.transition(t.id, KernelTaskState.CANCELLED)
+    }
+    refreshKernelTasks()
     app.sessions.deleteIds(setOf(id))
     refreshSessions()
     if (sessions.isEmpty()) {
@@ -557,16 +567,122 @@ fun AppState.removeQueuedPrompt(sessionId: String, idx: Int) {
 
 
 fun AppState.stopTurn(sessionId: String = currentSessionId) {
-    // C-14: bump per-session turn generation so any late callbacks from the cancelled turn cannot corrupt UI/state.
-    nextTurnGeneration(sessionId)
+    val zh = com.dra.app.ui.S.lang(ctx) != "en"
+    val snapLive = liveOf(sessionId)
+    val sessSnap = app.sessions.get(sessionId)
+    val targetWsId = sessSnap?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
+    val stoppedTurnId = snapLive.currentTurnId
+    val streamedContent = snapLive.streamingText
+    val streamedReasoning = snapLive.streamingReasoning
+    val streamedSteps = sessSnap?.steps.orEmpty()
+        .filter { stoppedTurnId.isNotBlank() && it.turnId == stoppedTurnId }
+        .ifEmpty { snapLive.currentTurnSteps }
+    val hadActiveTurn = snapLive.running || stoppedTurnId.isNotBlank()
+
+    // C-14 / P0-1: bump generation before aborting so late callbacks from the cancelled turn cannot mutate state.
+    val stoppedGen = nextTurnGeneration(sessionId)
+
+    app.harness.abort(sessionId)
+    app.backends.abortTurn(sessionId)
+    app.gateway.cancelSession(sessionId)
+    app.gateway.cancelPrefix("${sessionId}::")
+    PhoneHttp.cancelTag(sessionId)
+    PhoneHttp.cancelTagPrefix("${sessionId}::")
+
+    // Transition active KernelTask for this session to PAUSED so one-tap Continue can resume cleanly.
+    app.kernelTasks.listAll()
+        .filter { it.sessionId == sessionId && it.state == KernelTaskState.RUNNING }
+        .forEach { t ->
+            app.kernelTasks.transition(t.id, KernelTaskState.PAUSED)
+        }
+    refreshKernelTasks()
+
+    val rawTurnChanges = if (hadActiveTurn) app.workspaces.takeTurnChanges(sessionId) else emptyList()
+    val hasPartialToPersist = hadActiveTurn && (
+        streamedContent.isNotBlank() ||
+            streamedReasoning.isNotBlank() ||
+            streamedSteps.isNotEmpty() ||
+            rawTurnChanges.isNotEmpty()
+        )
+
     updateLive(sessionId) { cur ->
         val vp = cur.videoProgress
         val nextVp = if (vp?.state == "running") {
-            vp.copy(state = "error", stageLabel = if (com.dra.app.ui.S.lang(ctx) == "en") "Stopped" else "已停止")
+            vp.copy(state = "error", stageLabel = if (zh) "已停止" else "Stopped")
         } else vp
-        cur.copy(pausedByStop = true, running = false, videoProgress = nextVp)
+        cur.copy(
+            pausedByStop = true,
+            running = false,
+            videoProgress = nextVp,
+            pendingSteers = emptyList(),
+            streamingText = if (hasPartialToPersist) cur.streamingText else "",
+            streamingReasoning = if (hasPartialToPersist) cur.streamingReasoning else "",
+            currentTurnId = if (hasPartialToPersist) cur.currentTurnId else "",
+            currentTurnSteps = if (hasPartialToPersist) cur.currentTurnSteps else emptyList()
+        )
     }
-    app.harness.abort(sessionId)
+
+    if (hasPartialToPersist) {
+        val effTurnId = stoppedTurnId.ifBlank { "stopped_${System.currentTimeMillis()}" }
+        scope.launch {
+            val savedCp = if (rawTurnChanges.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    app.checkpoints.saveFromTrackedChanges(effTurnId, sessionId, targetWsId, rawTurnChanges)
+                }
+            } else null
+            val changedFiles = rawTurnChanges.map { tc ->
+                TurnFileChange(
+                    path = tc.path,
+                    op = when (tc.status) {
+                        "A" -> "create"
+                        "D" -> "delete"
+                        else -> "modify"
+                    },
+                    adds = tc.additions,
+                    dels = tc.deletions,
+                    diffText = tc.diffText
+                )
+            }
+            val stoppedBody = AppState.buildFinalReplyText(
+                content = streamedContent,
+                reasoning = streamedReasoning,
+                error = "",
+                wasPaused = true,
+                steps = streamedSteps,
+                zh = zh
+            )
+            val stoppedMsg = ChatMessage(
+                id = "a_stop_${System.currentTimeMillis()}",
+                role = "assistant",
+                content = stoppedBody,
+                reasoning = streamedReasoning,
+                fileChanges = changedFiles,
+                steps = streamedSteps,
+                checkpointId = savedCp?.id.orEmpty()
+            )
+            withContext(Dispatchers.IO) {
+                app.sessions.update(sessionId) { cur ->
+                    cur.copy(messages = cur.messages + stoppedMsg)
+                }
+                app.sessions.flushNow()
+            }
+            refreshSessions()
+            fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+            updateLive(sessionId) { cur ->
+                if (currentTurnGeneration(sessionId) != stoppedGen) cur
+                else cur.copy(
+                    streamingText = "",
+                    streamingReasoning = "",
+                    currentTurnId = "",
+                    currentTurnSteps = emptyList(),
+                    streamFirstTokAt = 0L,
+                    streamEstTokens = 0,
+                    streamGenMs = 0L
+                )
+            }
+        }
+    }
+
     if (!anyRunning) {
         LocalRunService.stop(ctx)
         IslandOverlayService.hide(ctx)
@@ -579,6 +695,12 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
 
 fun AppState.continuePausedTurn(sessionId: String) {
     updateLive(sessionId) { it.copy(pausedByStop = false) }
+    val resumable = app.kernelTasks.listAll()
+        .firstOrNull { it.sessionId == sessionId && (it.state == KernelTaskState.PAUSED || it.state == KernelTaskState.FAILED) }
+    if (resumable != null) {
+        resumeKernelTask(resumable.id)
+        return
+    }
     val prompt = if (com.dra.app.ui.S.lang(ctx) == "en") "Please continue from where you stopped." else "请继续完成刚才中断的任务。"
     sendMessage(sessionId, prompt)
 }

@@ -55,17 +55,17 @@ class AccessTierAndSafetyTest {
         val zhModal = L.get("zh", "tier_auto_confirm_desc")
         val zhAck = L.get("zh", "tier_auto_confirm_ack")
         assertTrue(zhDesc.contains("用户本人自行承担"))
-        assertTrue(zhDesc.contains("与 Drawork 官方无关"))
+        assertTrue(zhDesc.contains("与 Drawork 维护者无关"))
         assertTrue(zhModal.contains("由用户本人自行承担"))
-        assertTrue(zhModal.contains("与 Drawork 官方无关"))
+        assertTrue(zhModal.contains("与 Drawork 维护者无关"))
         assertTrue(zhAck.contains("自愿承担"))
 
         val enDesc = L.get("en", "tier_free_desc")
         val enModal = L.get("en", "tier_auto_confirm_desc")
         assertTrue(enDesc.contains("solely by the user"))
-        assertTrue(enDesc.contains("unrelated to Drawork official"))
+        assertTrue(enDesc.contains("not the responsibility of the Drawork maintainers"))
         assertTrue(enModal.contains("belong solely to you"))
-        assertTrue(enModal.contains("no relation to Drawork official"))
+        assertTrue(enModal.contains("not the responsibility of the Drawork maintainers"))
     }
 
     @Test

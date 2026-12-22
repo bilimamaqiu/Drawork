@@ -2,6 +2,9 @@ package com.dra.app.ui
 
 import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -45,15 +48,15 @@ val DaySkin = Skin(
     quote = Color(0xFFF1F2F5),
     ink = Color(0xFF111111),
     ink2 = Color(0xFF27272A),
-    sub = Color(0xFF6B7280),
-    faint = Color(0xFF9CA3AF),
+    sub = Color(0xFF555D6A),
+    faint = Color(0xFF68707D),
     hair = Color(0xFFE5E7EB),
     hair2 = Color(0xFFD1D5DB),
     accent = Color(0xFF111111),
     accentSoft = Color(0xFFF1F2F5),
-    ok = Color(0xFF16A34A),
+    ok = Color(0xFF15803D),
     bad = Color(0xFFDC2626),
-    warn = Color(0xFFD97706),
+    warn = Color(0xFFB45309),
     band = Color(0xFF111111),
     bandInk = Color(0xFFFFFFFF),
     btn = Color(0xFF111111),
@@ -68,8 +71,8 @@ val NightSkin = Skin(
     quote = Color(0xFF25272D),
     ink = Color(0xFFF9FAFB),
     ink2 = Color(0xFFD1D5DB),
-    sub = Color(0xFF9CA3AF),
-    faint = Color(0xFF6B7280),
+    sub = Color(0xFFA6AEBA),
+    faint = Color(0xFF9199A6),
     hair = Color(0xFF26282E),
     hair2 = Color(0xFF353841),
     accent = Color(0xFFFFFFFF),
@@ -193,11 +196,56 @@ fun DraTheme(
     textScale: Float,
     content: @Composable () -> Unit
 ) {
+    val colorScheme = if (skin.dark) {
+        darkColorScheme(
+            primary = skin.accent,
+            onPrimary = skin.on,
+            primaryContainer = skin.accentSoft,
+            onPrimaryContainer = skin.ink,
+            secondary = skin.ink2,
+            onSecondary = skin.paper,
+            secondaryContainer = skin.card2,
+            onSecondaryContainer = skin.ink,
+            background = skin.paper,
+            onBackground = skin.ink,
+            surface = skin.card,
+            onSurface = skin.ink,
+            surfaceVariant = skin.card2,
+            onSurfaceVariant = skin.sub,
+            outline = skin.hair2,
+            outlineVariant = skin.hair,
+            error = skin.bad,
+            onError = Color(0xFF111111)
+        )
+    } else {
+        lightColorScheme(
+            primary = skin.accent,
+            onPrimary = skin.on,
+            primaryContainer = skin.accentSoft,
+            onPrimaryContainer = skin.ink,
+            secondary = skin.ink2,
+            onSecondary = skin.on,
+            secondaryContainer = skin.card2,
+            onSecondaryContainer = skin.ink,
+            background = skin.paper,
+            onBackground = skin.ink,
+            surface = skin.card,
+            onSurface = skin.ink,
+            surfaceVariant = skin.card2,
+            onSurfaceVariant = skin.sub,
+            outline = skin.hair2,
+            outlineVariant = skin.hair,
+            error = skin.bad,
+            onError = Color(0xFFFFFFFF)
+        )
+    }
     CompositionLocalProvider(
         LocalSkin provides skin,
         LocalLang provides lang,
         LocalTextScale provides textScale
     ) {
-        content()
+        MaterialTheme(colorScheme = colorScheme) {
+            content()
+        }
     }
 }

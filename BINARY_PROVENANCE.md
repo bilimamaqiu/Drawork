@@ -1,6 +1,6 @@
 # Binary Provenance & SHA-256 Verification Manifest
 
-Every prebuilt binary checked into this repository (**132** native `.so` files across `arm64-v8a` and `x86_64`, **1** `sherpa-onnx-2.0.3.aar`, and **1** `gradle-wrapper.jar` = **134 files**) is inventoried below with its exact size, upstream repository, provenance URL, license, and SHA-256 checksum.
+Every prebuilt binary checked into this repository (**136** native `.so` files across `arm64-v8a` and `x86_64`, **2** Linux runtime shared libraries in `assets/linux`, **1** `sherpa-onnx-2.0.3.aar`, and **1** `gradle-wrapper.jar` = **140 files**) is inventoried below with its exact size, upstream repository, provenance URL, license, and SHA-256 checksum.
 
 > Any contributor or security reviewer can verify local files against this manifest at any time using `scripts/verify-binaries.ps1` (Windows) or `scripts/verify-binaries.sh` (Linux/macOS/CI).
 
@@ -8,13 +8,15 @@ Every prebuilt binary checked into this repository (**132** native `.so` files a
 
 | Category | Count | Upstream / Origin | Notes |
 | :--- | ---: | :--- | :--- |
-| `libpython3.13.so` & 57 `libpyext_*.so` stdlib extensions (rm64-v8a + x86_64) | 116 | [python/cpython](https://github.com/python/cpython) / [chaquo/chaquopy](https://github.com/chaquo/chaquopy) | Embedded CPython 3.13 runtime for on-device `run_python` tool |
-| `lib{crypto,ssl,sqlite3}_python.so` & `*_chaquopy.so` (rm64-v8a + x86_64) | 12 | [chaquo/chaquopy](https://github.com/chaquo/chaquopy) | OpenSSL & SQLite3 native dependencies linked by CPython extensions |
-| `libc++_shared.so` (rm64-v8a + x86_64) | 2 | [Android NDK](https://developer.android.com/ndk/downloads) | Standard LLVM C++ runtime shared library |
-| `libdraworkpy.so` (rm64-v8a + x86_64) | 2 | [bilimamaqiu/Drawork](https://github.com/bilimamaqiu/Drawork) | Thin C JNI bridge (`top.blmmq.drawork.phone.Pyx`) embedding `libpython3.13.so` in-process |
+| `libpython3.13.so` & 57 `libpyext_*.so` stdlib extensions (`arm64-v8a` + `x86_64`) | 116 | [python/cpython](https://github.com/python/cpython) / [chaquo/chaquopy](https://github.com/chaquo/chaquopy) | Embedded CPython 3.13 runtime for on-device `run_python` tool |
+| `lib{crypto,ssl,sqlite3}_python.so` & `*_chaquopy.so` (`arm64-v8a` + `x86_64`) | 12 | [chaquo/chaquopy](https://github.com/chaquo/chaquopy) | OpenSSL & SQLite3 native dependencies linked by CPython extensions |
+| `libc++_shared.so` (`arm64-v8a` + `x86_64`) | 2 | [Android NDK](https://developer.android.com/ndk/downloads) | Standard LLVM C++ runtime shared library |
+| `libdraworkpy.so` (`arm64-v8a` + `x86_64`) | 2 | [bilimamaqiu/Drawork](https://github.com/bilimamaqiu/Drawork) | Thin C JNI bridge (`top.blmmq.drawork.phone.Pyx`) embedding `libpython3.13.so` in-process |
 | `sherpa-onnx-2.0.3.aar` | 1 | [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.3) | Offline ASR & MeloTTS inference AAR (models downloaded separately on demand) |
 | `gradle-wrapper.jar` | 1 | [gradle/gradle](https://services.gradle.org/distributions/gradle-8.14.3-bin.zip) | Reproducible Gradle 8.14.3 build wrapper |
-| **Total Tracked Binaries** | **134** | Verified on CI | Checked via `verify-binaries` |
+| Termux PRoot runtime (`libproot.so`, `libproot_loader.so`, `libproot_talloc.so`, `libandroid-shmem.so`, `arm64-v8a`) | 4 | [termux/proot](https://github.com/termux/proot) / [talloc](https://talloc.samba.org) | Rootless userspace chroot/bind-mount launcher for Debian 12 ARM64 backends |
+| Linux musl/GCC runtime helpers (`assets/linux/ld-musl-aarch64.so.1`, `assets/linux/libatomic.so.1`) | 2 | [Alpine Linux musl](https://musl.libc.org/) / [Debian GCC libatomic1](https://packages.debian.org/bookworm/libatomic1) | Dynamic loader & atomic support libraries for musl/ARM64 official CLI binaries |
+| **Total Tracked Binaries** | **140** | Verified on CI | Exact-set checked via `verify-binaries` |
 
 ## Quick Verification
 
@@ -28,7 +30,7 @@ bash scripts/verify-binaries.sh
 .\scripts\verify-binaries.ps1
 ```
 
-## Full File Checksums (134 Files)
+## Full File Checksums (140 Files)
 
 | File | Version | Bytes | Upstream | Source / Download | SHA-256 |
 | :--- | :--- | ---: | :--- | :--- | :--- |
@@ -170,3 +172,5 @@ bash scripts/verify-binaries.sh
 | `app/app/src/main/jniLibs/arm64-v8a/libproot_loader.so` | Termux PRoot Loader 5.1.107.105 | 18136 | https://github.com/termux/proot | https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.105_aarch64.deb | `1da54355333cca3fb6ee10e3b82a24df24fb230c99241ce83809bf9e240609b5` |
 | `app/app/src/main/jniLibs/arm64-v8a/libproot_talloc.so` | Termux libtalloc 2.5.0 | 33592 | https://talloc.samba.org | https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb | `742b438c4d09e276985a61d44164c9de207b6d8cc268f3018cb3001961bcb309` |
 | `app/gradle/wrapper/gradle-wrapper.jar` | 8.14.3 | 43764 | https://github.com/gradle/gradle | https://services.gradle.org/distributions/gradle-8.14.3-bin.zip | `7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172` |
+| `app/app/src/main/assets/linux/ld-musl-aarch64.so.1` | Alpine musl libc aarch64 | 711128 | https://musl.libc.org/ | https://dl-cdn.alpinelinux.org/alpine/ | `4fe353b2b485ffc2905b400ca8ab364b88d402ca11adec3553cb5f8928bb01b9` |
+| `app/app/src/main/assets/linux/libatomic.so.1` | Debian Bookworm libatomic1 aarch64 | 67520 | https://gcc.gnu.org/ | https://packages.debian.org/bookworm/libatomic1 | `c90c21008853899dfa102eeaa43b703c2bf41553dd56b13aac6da2803d5884b7` |

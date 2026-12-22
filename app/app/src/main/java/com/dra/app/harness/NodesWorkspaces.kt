@@ -401,10 +401,34 @@ data class TrackedFileChange(
     val workspaceId: String = "default"
 )
 
-class WorkspaceManager(private val ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("dra_workspaces", Context.MODE_PRIVATE)
-    val baseDir: File = File(ctx.filesDir, "workshop").apply { if (!isDirectory) mkdirs() }
-    private val wsContainer: File = File(ctx.filesDir, "workspaces").apply { if (!isDirectory) mkdirs() }
+class WorkspaceManager internal constructor(
+    private val ctx: Context?,
+    rootFilesDir: File
+) {
+    constructor(ctx: Context) : this(ctx, ctx.filesDir)
+    internal constructor(rootFilesDir: File) : this(null, rootFilesDir)
+
+    private val prefs = ctx?.getSharedPreferences("dra_workspaces", Context.MODE_PRIVATE)
+    private val memPrefs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    val baseDir: File = File(rootFilesDir, "workshop").apply { if (!isDirectory) mkdirs() }
+    private val wsContainer: File = File(rootFilesDir, "workspaces").apply { if (!isDirectory) mkdirs() }
+
+    private fun prefGet(key: String, def: String): String =
+        prefs?.getString(key, def) ?: memPrefs[key] ?: def
+
+    private fun prefPut(vararg pairs: Pair<String, String?>) {
+        val ed = prefs?.edit()
+        for ((k, v) in pairs) {
+            if (v == null) {
+                memPrefs.remove(k)
+                ed?.remove(k)
+            } else {
+                memPrefs[k] = v
+                ed?.putString(k, v)
+            }
+        }
+        ed?.apply()
+    }
 
     private val changes = LinkedHashMap<String, TrackedFileChange>()
     private val turnChangesBySession = LinkedHashMap<String, LinkedHashMap<String, TrackedFileChange>>()
@@ -446,7 +470,7 @@ class WorkspaceManager(private val ctx: Context) {
     fun listWorkspaces(): List<WorkspaceInfo> {
         val out = ArrayList<WorkspaceInfo>()
         out.add(WorkspaceInfo("default", "workshop", "workshop"))
-        val extra = JsonCodec.parseList(prefs.getString("extra_ws", "[]"))
+        val extra = JsonCodec.parseList(prefGet("extra_ws", "[]"))
         for (item in extra) {
             val m = item as? Map<*, *> ?: continue
             val id = HarnessCore.mapStr(m, "id")
@@ -456,8 +480,8 @@ class WorkspaceManager(private val ctx: Context) {
                 out.add(WorkspaceInfo(id, name, if (saf.isNotBlank()) name else "ws/$id", saf.isNotBlank(), saf))
             }
         }
-        val legacySaf = prefs.getString("saf_uri", "") ?: ""
-        val legacyName = prefs.getString("saf_name", "") ?: ""
+        val legacySaf = prefGet("saf_uri", "")
+        val legacyName = prefGet("saf_name", "")
         if (legacySaf.isNotBlank() && out.none { it.safUri == legacySaf }) {
             out.add(WorkspaceInfo("saf_main", legacyName.ifBlank { "Authorized Folder" }, legacyName.ifBlank { "folder" }, true, legacySaf))
         }
@@ -465,7 +489,7 @@ class WorkspaceManager(private val ctx: Context) {
     }
 
     fun activeWorkspaceId(): String =
-        scopedWs.get()?.takeIf { it.isNotBlank() } ?: (prefs.getString("active_ws", "default") ?: "default")
+        scopedWs.get()?.takeIf { it.isNotBlank() } ?: prefGet("active_ws", "default")
 
     fun infoForWorkspace(id: String): WorkspaceInfo =
         listWorkspaces().firstOrNull { it.id == id } ?: listWorkspaces().first()
@@ -481,15 +505,15 @@ class WorkspaceManager(private val ctx: Context) {
     }
 
     fun setActiveWorkspace(id: String) {
-        prefs.edit().putString("active_ws", id).apply()
+        prefPut("active_ws" to id)
     }
 
     fun workspaceGoal(wsId: String): String =
-        prefs.getString("goal_${wsId.trim().ifBlank { "default" }}", "").orEmpty()
+        prefGet("goal_${wsId.trim().ifBlank { "default" }}", "")
 
     fun setWorkspaceGoal(wsId: String, goal: String) {
         val key = "goal_${wsId.trim().ifBlank { "default" }}"
-        prefs.edit().putString(key, goal.trim().take(240)).apply()
+        prefPut(key to goal.trim().take(240))
     }
 
     fun addLocalWorkspace(name: String): WorkspaceInfo {
@@ -497,15 +521,15 @@ class WorkspaceManager(private val ctx: Context) {
         val id = "ws_" + System.currentTimeMillis().toString(36)
         val finalName = clean.ifBlank { id }
         File(wsContainer, id).mkdirs()
-        val list = JsonCodec.parseList(prefs.getString("extra_ws", "[]")).toMutableList()
+        val list = JsonCodec.parseList(prefGet("extra_ws", "[]")).toMutableList()
         list.add(mapOf("id" to id, "name" to finalName))
-        prefs.edit().putString("extra_ws", JsonCodec.write(list)).putString("active_ws", id).apply()
+        prefPut("extra_ws" to JsonCodec.write(list), "active_ws" to id)
         return WorkspaceInfo(id, finalName, "ws/$id")
     }
 
     fun bindSafFolder(uri: String, displayName: String): WorkspaceInfo {
         val cleanName = displayName.ifBlank { "Authorized Folder" }
-        val list = JsonCodec.parseList(prefs.getString("extra_ws", "[]")).mapNotNull { it as? Map<*, *> }.toMutableList()
+        val list = JsonCodec.parseList(prefGet("extra_ws", "[]")).mapNotNull { it as? Map<*, *> }.toMutableList()
         val existing = list.firstOrNull { HarnessCore.mapStr(it, "safUri") == uri }
         val wsId = if (existing != null) {
             HarnessCore.mapStr(existing, "id")
@@ -518,37 +542,39 @@ class WorkspaceManager(private val ctx: Context) {
             val idx = list.indexOfFirst { HarnessCore.mapStr(it, "id") == wsId }
             if (idx >= 0) list[idx] = mapOf("id" to wsId, "name" to cleanName, "safUri" to uri)
         }
-        prefs.edit()
-            .putString("extra_ws", JsonCodec.write(list))
-            .putString("saf_uri", uri)
-            .putString("saf_name", cleanName)
-            .putString("active_ws", wsId)
-            .apply()
+        prefPut(
+            "extra_ws" to JsonCodec.write(list),
+            "saf_uri" to uri,
+            "saf_name" to cleanName,
+            "active_ws" to wsId
+        )
         return WorkspaceInfo(wsId, cleanName, cleanName, true, uri)
     }
 
     fun clearSafFolder(targetId: String? = null) {
-        val list = JsonCodec.parseList(prefs.getString("extra_ws", "[]")).mapNotNull { it as? Map<*, *> }.filter { m ->
+        val list = JsonCodec.parseList(prefGet("extra_ws", "[]")).mapNotNull { it as? Map<*, *> }.filter { m ->
             val saf = HarnessCore.mapStr(m, "safUri")
             val id = HarnessCore.mapStr(m, "id")
             if (targetId != null) id != targetId else saf.isBlank()
         }
-        val ed = prefs.edit().putString("extra_ws", JsonCodec.write(list))
-        val curSaf = prefs.getString("saf_uri", "") ?: ""
+        val updates = ArrayList<Pair<String, String?>>()
+        updates.add("extra_ws" to JsonCodec.write(list))
+        val curSaf = prefGet("saf_uri", "")
         val removedCurrentLegacy = targetId == null || targetId == "saf_main" || listWorkspaces().firstOrNull { it.id == targetId }?.safUri == curSaf
         if (removedCurrentLegacy) {
             val fallbackSaf = list.firstOrNull { HarnessCore.mapStr(it, "safUri").isNotBlank() }
             if (fallbackSaf != null) {
-                ed.putString("saf_uri", HarnessCore.mapStr(fallbackSaf, "safUri"))
-                    .putString("saf_name", HarnessCore.mapStr(fallbackSaf, "name"))
+                updates.add("saf_uri" to HarnessCore.mapStr(fallbackSaf, "safUri"))
+                updates.add("saf_name" to HarnessCore.mapStr(fallbackSaf, "name"))
             } else {
-                ed.remove("saf_uri").remove("saf_name")
+                updates.add("saf_uri" to null)
+                updates.add("saf_name" to null)
             }
         }
         if (activeWorkspaceId() == targetId || (targetId == null && activeInfo().isSaf) || activeWorkspaceId() == "saf_main") {
-            ed.putString("active_ws", "default")
+            updates.add("active_ws" to "default")
         }
-        ed.apply()
+        prefPut(*updates.toTypedArray())
     }
 
     fun resolveDirectSafDir(safUri: String): File? {
@@ -588,8 +614,9 @@ class WorkspaceManager(private val ctx: Context) {
     fun pullSafToMirrorIfNeeded() {
         val cur = activeInfo()
         if (!cur.isSaf || resolveDirectSafDir(cur.safUri) != null) return
+        val c = ctx ?: return
         val mirror = File(wsContainer, cur.id).apply { if (!isDirectory) mkdirs() }
-        val kit = DocKit(ctx, cur.safUri, cur.name)
+        val kit = DocKit(c, cur.safUri, cur.name)
         val rootNode = kit.at("") ?: return
         runCatching {
             for (remote in rootNode.walkFiles().take(80)) {
@@ -610,9 +637,10 @@ class WorkspaceManager(private val ctx: Context) {
     fun syncMirrorToSafSince(sinceMs: Long) {
         val cur = activeInfo()
         if (!cur.isSaf || resolveDirectSafDir(cur.safUri) != null) return
+        val c = ctx ?: return
         val mirror = File(wsContainer, cur.id)
         if (!mirror.isDirectory) return
-        val kit = DocKit(ctx, cur.safUri, cur.name)
+        val kit = DocKit(c, cur.safUri, cur.name)
         val skip = setOf(".drawork", ".git", "node_modules", "__pycache__", "build")
         fun walk(dir: File, prefix: String) {
             for (f in dir.listFiles() ?: emptyArray()) {
@@ -673,9 +701,12 @@ class WorkspaceManager(private val ctx: Context) {
             resolveDirectSafDir(target.safUri)?.let { realDir ->
                 return FileNode(realDir, rel, target.name) to rel
             }
-            val kit = DocKit(ctx, target.safUri, target.name)
-            val node = kit.at(rel)
-            if (node != null) return node to rel
+            val c = ctx
+            if (c != null) {
+                val kit = DocKit(c, target.safUri, target.name)
+                val node = kit.at(rel)
+                if (node != null) return node to rel
+            }
         }
         val dir = if (target.id == "default") baseDir else File(wsContainer, target.id).apply { if (!isDirectory) mkdirs() }
         return FileNode(dir, rel, target.pathPrefix) to rel
@@ -720,7 +751,18 @@ class WorkspaceManager(private val ctx: Context) {
         return if (folder.isDirectory) folder else dl.takeIf { it.isDirectory }
     }
 
+    @Volatile var publicMirrorEnabled: Boolean = true
+
+    internal fun containsSensitiveMirrorContent(fileName: String, bytes: ByteArray): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        val textLike = ext in setOf("", "txt", "md", "json", "yaml", "yml", "csv", "tsv", "log", "env", "ini", "conf", "properties", "xml", "sh", "py", "js", "ts", "kt", "java")
+        if (!textLike || bytes.size > 2 * 1024 * 1024) return false
+        val sample = runCatching { String(bytes, 0, minOf(bytes.size, 256_000), Charsets.UTF_8) }.getOrDefault("")
+        return MemoryStore.containsSensitiveSecret(sample)
+    }
+
     fun mirrorBytesToPublicDownloads(pathOrRel: String, bytes: ByteArray, wsId: String = activeWorkspaceId()): String? {
+        if (!publicMirrorEnabled) return null
         if (bytes.size > 50 * 1024 * 1024) return null
         val publicRel = publicRelativePathFor(pathOrRel, wsId) ?: return null
         val (_, rel) = rootNode(pathOrRel)
@@ -729,6 +771,7 @@ class WorkspaceManager(private val ctx: Context) {
         val subDir = cleanRel.substringBeforeLast('/', "")
         val fileName = cleanRel.substringAfterLast('/')
         if (fileName.isBlank() || isSensitiveMirrorFileName(fileName)) return null
+        if (containsSensitiveMirrorContent(fileName, bytes)) return null
 
         // If target already IS in public external storage (e.g. /sdcard/Download/...), don't duplicate
         val rawNorm = pathOrRel.trim().lowercase().replace('\\', '/')
@@ -753,6 +796,7 @@ class WorkspaceManager(private val ctx: Context) {
         }
 
         // 2. Android 10+ Scoped Storage MediaStore.Downloads (works with ZERO storage permissions!)
+        val c = ctx ?: return null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val relCol = if (subDir.isBlank()) {
                 "${Environment.DIRECTORY_DOWNLOADS}/Drawork/$wsFolder/"
@@ -760,7 +804,7 @@ class WorkspaceManager(private val ctx: Context) {
                 "${Environment.DIRECTORY_DOWNLOADS}/Drawork/$wsFolder/$subDir/"
             }
             val msOk = runCatching {
-                val resolver = ctx.contentResolver
+                val resolver = c.contentResolver
                 val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
                 val sel = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?"
                 resolver.delete(collection, sel, arrayOf(relCol, fileName))

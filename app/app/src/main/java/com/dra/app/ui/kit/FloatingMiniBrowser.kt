@@ -325,7 +325,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                         settings.setSupportMultipleWindows(true)
                                         settings.domStorageEnabled = true
                                         settings.databaseEnabled = true
-                                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                         settings.allowFileAccess = false
                                         settings.allowFileAccessFromFileURLs = false
                                         settings.allowUniversalAccessFromFileURLs = false
@@ -339,6 +339,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                             @JavascriptInterface
                                             fun onPayload(jsonStr: String) {
                                                 mainHandler.post {
+                                                    if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
                                                     if (latestInteractMode == "browse") return@post
                                                     val p = parsePickedPayload(jsonStr.take(64_000)) ?: return@post
                                                     applyPickedPayload(p)
@@ -348,6 +349,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                             @JavascriptInterface
                                             fun onElementPicked(info: String) {
                                                 mainHandler.post {
+                                                    if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
                                                     if (latestInteractMode == "browse") return@post
                                                     st.previewPickedElement = info.take(240)
                                                 }
@@ -358,6 +360,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                 val u = rawUrl.trim()
                                                 if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) return
                                                 mainHandler.post {
+                                                    if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
                                                     popupUrl = u
                                                     popupCurrentUrl = u
                                                 }

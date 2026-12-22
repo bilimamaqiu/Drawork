@@ -74,9 +74,16 @@ fun FilesScreen(st: AppState, onPickImport: () -> Unit) {
         if (st.filesInitialRelPath.isNotBlank()) relPath = st.filesInitialRelPath
     }
 
-    val dirItems: List<FsNode> = remember(relPath, st.activeWorkspace.id, refreshTick) {
-        val (node, _) = st.app.workspaces.rootNode(relPath)
-        if (node.isDir()) node.kids() else emptyList()
+    val dirItems by produceState<List<FsNode>>(
+        initialValue = emptyList(),
+        relPath,
+        st.activeWorkspace.id,
+        refreshTick
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val (node, _) = st.app.workspaces.rootNode(relPath)
+            if (node.isDir()) node.kids() else emptyList()
+        }
     }
 
     Column(
@@ -418,7 +425,8 @@ private fun WorkspaceFileViewerDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .imePadding(),
             color = skin.paper
         ) {
             Column(Modifier.fillMaxSize()) {

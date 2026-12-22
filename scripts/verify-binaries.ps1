@@ -4,7 +4,7 @@ $Manifest = Join-Path $RepoRoot "BINARY_PROVENANCE.md"
 if (!(Test-Path $Manifest)) { throw "Missing BINARY_PROVENANCE.md" }
 
 $lines = Get-Content $Manifest -Encoding UTF8 | Where-Object { $_ -match '^\| `([^`]+)` \| .* \| `([0-9a-f]{64})` \|$' }
-if ($lines.Count -lt 130) { throw "Expected >=130 entries in BINARY_PROVENANCE.md, got $($lines.Count)" }
+if ($lines.Count -lt 140) { throw "Expected >=140 entries in BINARY_PROVENANCE.md, got $($lines.Count)" }
 
 $failures = 0
 $manifestSet = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -29,12 +29,14 @@ foreach ($ln in $lines) {
     }
 }
 
-# Exact-set scan (C-28): reject any unindexed .so / .aar / .jar in main jniLibs, libs, or wrapper
+# Exact-set scan: reject any unindexed .so / .so.* / .aar / .jar in main jniLibs, assets/linux, libs, or wrapper
 $repoPrefix = $RepoRoot.Path.TrimEnd('\') + '\'
-foreach ($scanRel in @("app\app\src\main\jniLibs", "app\app\libs", "app\gradle\wrapper")) {
+foreach ($scanRel in @("app\app\src\main\jniLibs", "app\app\src\main\assets\linux", "app\app\libs", "app\gradle\wrapper")) {
     $scanDir = Join-Path $RepoRoot $scanRel
     if (Test-Path $scanDir) {
-        Get-ChildItem -Path $scanDir -Recurse -File | Where-Object { $_.Extension -in '.so','.aar','.jar' } | ForEach-Object {
+        Get-ChildItem -Path $scanDir -Recurse -File | Where-Object {
+            $_.Name -match '\.(so(\.\d+)*|aar|jar)$'
+        } | ForEach-Object {
             $relPosix = $_.FullName.Substring($repoPrefix.Length) -replace '\\', '/'
             if (-not $manifestSet.Contains($relPosix)) {
                 Write-Host "UNINDEXED BINARY (missing from BINARY_PROVENANCE.md): $relPosix" -ForegroundColor Red

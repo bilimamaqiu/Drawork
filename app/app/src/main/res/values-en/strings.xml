@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Drawork</string>
+    <string name="acc_service_desc">Allows Drawork to read the current screen hierarchy and perform on-device taps, swipes, text input, and navigation on your behalf.</string>
+</resources>

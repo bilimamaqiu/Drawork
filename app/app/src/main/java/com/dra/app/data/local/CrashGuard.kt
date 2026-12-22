@@ -149,7 +149,7 @@ object CrashGuard {
             append(if (zh) "导出时间: " else "Exported at: ").append(fmt.format(Date())).append('\n')
             append(if (zh) "设备型号: " else "Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
                 .append(" (Android ").append(Build.VERSION.RELEASE).append(" / SDK ").append(Build.VERSION.SDK_INT).append(")\n")
-            append("ABI: ").append(Build.SUPPORTED_ABIS.joinToString(",")).append('\n')
+            append("ABI: ").append(Build.SUPPORTED_ABIS?.joinToString(",").orEmpty().ifBlank { "unknown" }).append('\n')
             if (target != null) {
                 append(if (zh) "\n--- 最近一次异常堆栈 ---\n" else "\n--- Latest Exception Trace ---\n")
                 append(if (zh) "时间: " else "Time: ").append(fmt.format(Date(target.ts))).append('\n')
@@ -182,7 +182,7 @@ object CrashGuard {
     ): String {
         val target = snap ?: loadPendingCrash(ctx) ?: recentCrashes(ctx).firstOrNull()
         val device = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
+        val abi = Build.SUPPORTED_ABIS?.firstOrNull().orEmpty().ifBlank { "unknown" }
         val title = if (target != null) {
             "[Bug v$versionName] ${sanitizeDiagnosticText(target.exceptionSummary).take(72)}"
         } else {

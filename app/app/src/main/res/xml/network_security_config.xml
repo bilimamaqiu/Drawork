@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android network_security_config cannot express RFC1918 IP wildcards (192.168.* / 10.*).
+  We permit cleartext at the OS transport layer ONLY so local LAN Ollama/LM Studio/Desktop Bridge
+  endpoints work, while PhoneHttp and ModelByokGateway enforce HTTPS fail-closed in application
+  code for ALL public/non-private hosts (and respect the user's allowLanCleartextModels toggle).
+-->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

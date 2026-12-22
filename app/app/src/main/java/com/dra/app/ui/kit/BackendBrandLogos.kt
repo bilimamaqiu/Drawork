@@ -23,12 +23,11 @@ import com.dra.app.harness.OfficialBackendId
 import com.dra.app.ui.LocalSkin
 
 /**
- * Authentic official brand icons for Drawork and all 4 supported official backends:
+ * Authentic official brand icons for Drawork and all 3 supported official backends:
  * - Drawork: genuine official R.drawable.brand emblem
  * - OpenAI Codex: official OpenAI Blossom vector (R.drawable.ic_brand_openai)
  * - DeepSeek DSH: official DeepSeek whale vector (R.drawable.ic_brand_deepseek)
  * - Google Antigravity (agy): genuine official Antigravity icon (R.drawable.ic_brand_antigravity)
- * - Anthropic Claude Code: official Anthropic Claude starburst vector (R.drawable.ic_brand_claude)
  */
 @Composable
 fun BackendBrandLogo(
@@ -110,28 +109,8 @@ fun BackendBrandLogo(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_brand_antigravity),
-                    contentDescription = "Google Antigravity",
+                    contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-
-        OfficialBackendId.CLAUDE_CODE -> {
-            val bg = if (dark) Color(0xFF291D18) else Color(0xFFFBF2EC)
-            val rim = Color(0xFFD97757).copy(alpha = if (dark) 0.36f else 0.24f)
-            Box(
-                modifier = modifier
-                    .size(size)
-                    .clip(shape)
-                    .background(bg)
-                    .border(0.7.dp, rim, shape)
-                    .padding(size * 0.16f),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_brand_claude),
-                    contentDescription = "Claude Code",
                     modifier = Modifier.fillMaxSize()
                 )
             }

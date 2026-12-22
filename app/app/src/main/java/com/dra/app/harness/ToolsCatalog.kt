@@ -1,8 +1,7 @@
 package com.dra.app.harness
 
 /**
- * Exact 42-tool roster across 8 groups matching `mockups/v5/data.js` (`TOOLS`)
- * and Drawork desktop parity, together with OpenAI JSON-Schema specs for the LLM.
+ * Complete 52-tool roster across 8 groups with OpenAI JSON-Schema specs for the LLM.
  */
 data class ToolSpec(
     val name: String,

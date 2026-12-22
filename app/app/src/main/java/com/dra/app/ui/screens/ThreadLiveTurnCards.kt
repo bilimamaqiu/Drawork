@@ -96,8 +96,8 @@ internal fun ThreadInlineJobsAgentsCard(
                                             color = skin.ink
                                         )
                                         Txt(
-                                            value = if (zh) "点击导入个人 API Key（支持 DeepSeek / OpenAI / Anthropic / Gemini / Ollama 等）"
-                                            else "Tap to add your own API key (DeepSeek, OpenAI, Anthropic, Gemini, Ollama, etc.)",
+                                            value = if (zh) "点击导入个人 API Key（支持 DeepSeek / OpenAI / Gemini / Ollama 等）"
+                                            else "Tap to add your own API key (DeepSeek, OpenAI, Gemini, Ollama, etc.)",
                                             style = T.micro,
                                             color = skin.sub
                                         )
@@ -287,7 +287,7 @@ internal fun ThreadStreamingTurnCard(
     zh: Boolean
 ) {
     val skin = LocalSkin.current
-                        Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth()) {
                             val streamBackend = st.activeBackendForSession(sess.id)
                             val streamModel = if (streamBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) {
                                 st.activeModelDisplayLabel()
@@ -360,7 +360,6 @@ internal fun ThreadStreamingTurnCard(
                                                 )
                                             }
                                         }
-                                        Pill(if (zh) "暂停" else "Pause", skin.warn.copy(0.14f), skin.warn) { st.pauseKernelTask(sess.id) }
                                         Pill(tr("stop"), skin.bad.copy(0.12f), skin.bad) { st.stopTurn(sess.id) }
                                     }
                                     if (turnSteps.isNotEmpty() && (processExpanded || st.showProcessInline)) {

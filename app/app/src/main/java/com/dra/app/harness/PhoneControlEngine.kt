@@ -50,8 +50,8 @@ class PhoneControlEngine(internal val ctx: Context) {
 
     fun permissionStatus(): DevicePermissionStatus {
         val cn = ComponentName(ctx, DraAccessibilityService::class.java)
-        val expectedFull = cn.flattenToString().lowercase()
-        val expectedShort = cn.flattenToShortString().lowercase()
+        val expectedFull = cn.flattenToString()?.lowercase().orEmpty()
+        val expectedShort = cn.flattenToShortString()?.lowercase().orEmpty()
         val myPkgPrefix = "${ctx.packageName.lowercase()}/"
         val accSetting = runCatching {
             val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
@@ -246,7 +246,7 @@ class PhoneControlEngine(internal val ctx: Context) {
 
     internal fun startFirstResolvableIntent(candidates: List<Intent>): Boolean {
         for (raw in candidates) {
-            val intent = Intent(raw).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = Intent(raw).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             val ok = runCatching {
                 ctx.startActivity(intent)
                 true
@@ -337,21 +337,22 @@ class PhoneControlEngine(internal val ctx: Context) {
     fun openNotificationSettings(): Boolean {
         val candidates = ArrayList<Intent>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            candidates.add(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+            candidates.add(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply { putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName) })
         }
         candidates.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
         return startFirstResolvableIntent(candidates)
     }
 
     fun openAccessibilitySettings(): Boolean {
-        val cn = ComponentName(ctx, DraAccessibilityService::class.java).flattenToString()
+        val cn = ComponentName(ctx, DraAccessibilityService::class.java).flattenToString().orEmpty()
         val argsBundle = Bundle().apply { putString(":settings:fragment_args_key", cn) }
         val candidates = listOf(
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                .putExtra(":settings:fragment_args_key", cn)
-                .putExtra(":settings:show_fragment_args", argsBundle),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                putExtra(":settings:fragment_args_key", cn)
+                putExtra(":settings:show_fragment_args", argsBundle)
+            },
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-            Intent().setComponent(ComponentName("com.android.settings", "com.android.settings.Settings\$AccessibilitySettingsActivity")),
+            Intent().apply { setComponent(ComponentName("com.android.settings", "com.android.settings.Settings\$AccessibilitySettingsActivity")) },
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")),
             Intent(Settings.ACTION_SETTINGS)
         )
@@ -433,9 +434,9 @@ class PhoneControlEngine(internal val ctx: Context) {
                 else ToolOutput(false, "set clipboard failed", "Unable to write system clipboard from background.")
             }
             "apps" -> {
-                val pm = ctx.packageManager
-                val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                val apps = pm.queryIntentActivities(main, 0).take(45).map { ri ->
+                val pm = ctx.packageManager ?: return ToolOutput(true, "installed apps (0)", "")
+                val main = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+                val apps = pm.queryIntentActivities(main, 0).orEmpty().take(45).map { ri ->
                     val label = ri.loadLabel(pm)?.toString().orEmpty()
                     "$label (${ri.activityInfo.packageName})"
                 }.distinct().sorted()
@@ -642,7 +643,7 @@ class PhoneControlEngine(internal val ctx: Context) {
             val u = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl else "https://$rawUrl"
             if (u == "https://") return ToolOutput(false, "browser_control missing url", "Provide a target 'url' to open.")
             val useFreeform = windowPref !in setOf("full", "fullscreen", "全屏")
-            val pageTitle = Uri.parse(u).host ?: "Drawork 小窗浏览器"
+            val pageTitle = Uri.parse(u)?.host ?: runCatching { java.net.URI(u).host }.getOrNull() ?: "Drawork 小窗浏览器"
             if (!useExternal && useFreeform) {
                 val floatingHandler = onOpenFloatingBrowser
                 if (floatingHandler != null) {
@@ -667,8 +668,8 @@ class PhoneControlEngine(internal val ctx: Context) {
                 addFlags(buildWindowLaunchFlags(useFreeform = useFreeform, multipleTask = false))
             }
             // Pin default/first concrete browser package so Android never pops up an "Open with" chooser prompt.
-            val resolved = pm.resolveActivity(extIntent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
-                ?: pm.queryIntentActivities(extIntent, PackageManager.MATCH_DEFAULT_ONLY).firstOrNull()?.activityInfo
+            val resolved = pm?.resolveActivity(extIntent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+                ?: pm?.queryIntentActivities(extIntent, PackageManager.MATCH_DEFAULT_ONLY)?.firstOrNull()?.activityInfo
             if (resolved != null && resolved.packageName != "android") {
                 extIntent.setClassName(resolved.packageName, resolved.name)
             }

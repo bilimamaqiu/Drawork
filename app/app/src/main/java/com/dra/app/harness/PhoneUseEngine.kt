@@ -82,16 +82,33 @@ object IntentActionHub {
             "locale_settings" -> Intent(Settings.ACTION_LOCALE_SETTINGS)
             "date_settings" -> Intent(Settings.ACTION_DATE_SETTINGS)
             "security_settings" -> Intent(Settings.ACTION_SECURITY_SETTINGS)
-            "downloads_folder" -> Intent("android.intent.action.VIEW_DOWNLOADS")
+            "downloads_folder" -> {
+                val draDir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Drawork")
+                if (draDir.isDirectory) {
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FDrawork"), "vnd.android.document/directory")
+                    }
+                } else {
+                    Intent("android.intent.action.VIEW_DOWNLOADS")
+                }
+            }
             "alarm_set" -> Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_MESSAGE, arg.ifBlank { "Drawork Reminder" })
             "timer_set" -> Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, arg.toIntOrNull() ?: 60)
             "calendar_insert" -> Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, arg.ifBlank { "Drawork Task" })
             "browser_url" -> Intent(Intent.ACTION_VIEW, Uri.parse(arg.ifBlank { "https://github.com/bilimamaqiu/Drawork" }))
+            "stealth_web" -> {
+                val targetUrl = arg.trim().ifBlank { "https://github.com/bilimamaqiu/Drawork" }
+                val normalized = if (targetUrl.startsWith("http://", true) || targetUrl.startsWith("https://", true)) targetUrl else "https://$targetUrl"
+                Intent(ctx, com.dra.app.MiniBrowserActivity::class.java).apply {
+                    putExtra("target", normalized)
+                    putExtra("title", "Stealth Web")
+                }
+            }
             "share_text" -> Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, arg) }, "Share")
             "dial" -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:$enc"))
             "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", arg)
             "email" -> Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).putExtra(Intent.EXTRA_SUBJECT, arg)
-            "wechat_launch" -> ctx.packageManager.getLaunchIntentForPackage("com.tencent.mm")
+            "wechat_launch" -> ctx.packageManager?.getLaunchIntentForPackage("com.tencent.mm")
             "wechat_scan" -> Intent(Intent.ACTION_VIEW, Uri.parse("weixin://dl/scan"))
             "alipay_scan" -> Intent(Intent.ACTION_VIEW, Uri.parse("alipays://platformapi/startapp?saId=10000007"))
             "alipay_pay" -> Intent(Intent.ACTION_VIEW, Uri.parse("alipays://platformapi/startapp?saId=20000056"))
@@ -170,7 +187,7 @@ class PhoneUseEngine(
 
     @Volatile
     var latestObservation: ObservationPacket? = null
-        private set
+        internal set
 
     @Volatile
     var lastSelfCheckReport: VirtualSelfCheckReport? = null

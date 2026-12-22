@@ -107,11 +107,6 @@ fun ProfileScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Pill(
-                                    text = if (st.isFullEdition()) "Full" else "Lite",
-                                    bg = skin.accentSoft,
-                                    fg = skin.accent
-                                )
                             }
                             Spacer(Modifier.height(2.dp))
                             Txt(
@@ -142,7 +137,6 @@ fun ProfileScreen(
                         listOf(
                             "deepseek" to "DeepSeek",
                             "openai" to "OpenAI",
-                            "anthropic" to "Claude",
                             "gemini" to "Gemini",
                             "ollama" to "Ollama"
                         ).forEach { (pid, title) ->
@@ -260,9 +254,14 @@ fun ProfileScreen(
 
             // 3. Compact Workspace & Full Access / Phone-use Quick Row
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     WarmCard(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { st.navigate(Route.Workspaces) }
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,7 +273,7 @@ fun ProfileScreen(
                         }
                     }
                     WarmCard(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { st.navigate(Route.Tier) }
                     ) {
                         val isFree = st.tier == AccessTier.FREE
@@ -375,8 +374,8 @@ fun ProfileScreen(
                     GroupDivider()
                     GroupedRow(
                         icon = Lu.Info,
-                        title = if (zh) "关于 & 开源协议" else "About & License",
-                        subtitle = "v$localVer · ${st.localEditionLabel()} · Apache-2.0",
+                        title = if (zh) "关于 & 许可协议" else "About & License",
+                        subtitle = "Apache-2.0 + NO CLAUDE",
                         iconTint = skin.ink,
                         iconBg = skin.card2
                     ) { st.navigate(Route.About) }
@@ -394,7 +393,6 @@ fun ProfileScreen(
         val (title, url, proto) = when (pid) {
             "deepseek" -> Triple("DeepSeek", "https://api.deepseek.com/v1", "openai-completions")
             "openai" -> Triple("OpenAI", "https://api.openai.com/v1", "openai-completions")
-            "anthropic" -> Triple("Anthropic Claude", "https://api.anthropic.com/v1", "anthropic-messages")
             "gemini" -> Triple("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "openai-completions")
             else -> Triple("Ollama (Local)", "http://127.0.0.1:11434/v1", "openai-completions")
         }
@@ -426,7 +424,6 @@ fun ProfileScreen(
                             when (pid) {
                                 "deepseek" -> listOf("deepseek-chat", "deepseek-reasoner")
                                 "openai" -> listOf("gpt-4.1", "gpt-5.4")
-                                "anthropic" -> listOf("claude-sonnet-4-6")
                                 "gemini" -> listOf("gemini-2.5-pro", "gemini-2.5-flash")
                                 else -> listOf("qwen2.5:7b")
                             }
@@ -505,7 +502,7 @@ fun AboutScreen(st: AppState) {
                             size = 64.dp
                         )
                         Txt(value = "Drawork", style = T.h2, color = skin.ink)
-                        Pill(text = "v$localVer · Apache-2.0", bg = skin.accentSoft, fg = skin.accent)
+                        Pill(text = "v$localVer · Apache-2.0 + NO CLAUDE", bg = skin.accentSoft, fg = skin.accent)
                         Txt(
                             value = if (zh) "端侧原生 Android AI 智能体与本地执行内核 —— 支持自备多模型并发对比、CPython 3.13 + Node.js v26 + JGit 工具链、离线语音与无障碍自动化。"
                             else "On-device Android AI Agent & Execution Kernel with multi-model concurrency, CPython 3.13 + Node.js v26 + JGit runtimes, offline voice & Accessibility automation.",
@@ -535,7 +532,7 @@ fun AboutScreen(st: AppState) {
                     GroupedRow(
                         icon = Lu.Brain,
                         title = if (zh) "个人模型与 API 管理" else "BYOK Model Providers",
-                        subtitle = if (zh) "支持 OpenAI / Anthropic / DeepSeek / Gemini / Ollama 与多模型并发" else "OpenAI, Anthropic, DeepSeek, Gemini, Ollama & /multi compare",
+                        subtitle = if (zh) "支持 OpenAI / DeepSeek / Gemini / Ollama 与多模型并发" else "OpenAI, DeepSeek, Gemini, Ollama & /multi compare",
                         iconTint = skin.accent,
                         iconBg = skin.accentSoft
                     ) { st.navigate(Route.Models) }

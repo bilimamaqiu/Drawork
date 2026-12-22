@@ -145,10 +145,10 @@ class SessionStore internal constructor(
 
     private fun load() = synchronized(lock) {
         list.clear()
+        val loadedIds = HashSet<String>()
         if (indexFile.isFile) {
             val rawIds = JsonCodec.parseList(runCatching { indexFile.readText() }.getOrDefault("[]"))
                 .mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotBlank() } }
-            val loadedIds = HashSet<String>()
             for (sid in rawIds) {
                 val sf = safeFileFor(sid)
                 if (!sf.isFile) continue
@@ -158,35 +158,37 @@ class SessionStore internal constructor(
                     loadedIds.add(it.id)
                 }
             }
-            // Recover any stray session files not listed in index.json
-            sessionsDir.listFiles()?.forEach { f ->
-                if (f.isFile && f.name.startsWith("s_") && f.name.endsWith(".json")) {
-                    val map = runCatching { JsonCodec.parseMap(f.readText()) }.getOrNull() ?: return@forEach
-                    val parsed = parseSession(map) ?: return@forEach
-                    if (parsed.id.isNotBlank() && parsed.id !in loadedIds) {
-                        list.add(parsed)
-                        loadedIds.add(parsed.id)
-                        indexDirty = true
-                    }
-                }
-            }
         } else if (legacyFile.isFile) {
             // One-time lossless migration from monolithic sessions.json
             val arr = JsonCodec.parseList(runCatching { legacyFile.readText() }.getOrDefault("[]"))
             for (raw in arr) {
                 val m = raw as? Map<*, *> ?: continue
-                parseSession(m)?.let { list.add(it) }
+                parseSession(m)?.let {
+                    list.add(it)
+                    loadedIds.add(it.id)
+                }
             }
-            if (list.isEmpty()) {
-                list.add(SessionEntry("sess_welcome", "New Local Session"))
+            if (list.isNotEmpty()) {
+                list.forEach { dirtyIds.add(it.id) }
+                indexDirty = true
+                flushLockedSync()
+                val backup = File(sessionsDir, "sessions.legacy.bak")
+                if (backup.exists()) backup.delete()
+                runCatching { legacyFile.renameTo(backup) }
             }
-            list.forEach { dirtyIds.add(it.id) }
-            indexDirty = true
-            flushLockedSync()
-            val backup = File(sessionsDir, "sessions.legacy.bak")
-            if (backup.exists()) backup.delete()
-            runCatching { legacyFile.renameTo(backup) }
-            return
+        }
+
+        // P0-2: ALWAYS scan sessionsDir for s_*.json files even when index.json is missing or corrupted
+        sessionsDir.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { f ->
+            if (f.isFile && f.name.startsWith("s_") && f.name.endsWith(".json")) {
+                val map = runCatching { JsonCodec.parseMap(f.readText()) }.getOrNull() ?: return@forEach
+                val parsed = parseSession(map) ?: return@forEach
+                if (parsed.id.isNotBlank() && parsed.id !in loadedIds) {
+                    list.add(parsed)
+                    loadedIds.add(parsed.id)
+                    indexDirty = true
+                }
+            }
         }
 
         if (list.isEmpty()) {
@@ -202,7 +204,8 @@ class SessionStore internal constructor(
             dirtyIds.add("sess_welcome")
             indexDirty = true
             flushLockedSync()
-        } else if (indexDirty) {
+        } else if (indexDirty || !indexFile.isFile) {
+            indexDirty = true
             flushLockedSync()
         }
     }
@@ -487,16 +490,21 @@ class SessionStore internal constructor(
             deletedIds.clear()
             indexDirty = false
         }
-        // Serialize disk writes with ioLock outside memory lock so UI reads never stall and files never corrupt
+        // Serialize disk writes with ioLock outside memory lock so UI reads never stall and files never corrupt.
+        // P1-18: re-check live deletion tombstones inside ioLock so an older flush can never resurrect a deleted session.
         synchronized(ioLock) {
             for (s in toWrite) {
-                runCatching { atomicWrite(safeFileFor(s.id), JsonCodec.write(serializeSession(s))) }
+                val stillAlive = synchronized(lock) { list.any { it.id == s.id } && s.id !in deletedIds }
+                if (stillAlive) {
+                    runCatching { atomicWrite(safeFileFor(s.id), JsonCodec.write(serializeSession(s))) }
+                }
             }
             for (delId in toDelete) {
                 runCatching { safeFileFor(delId).delete() }
             }
             if (writeIdx) {
-                runCatching { atomicWrite(indexFile, JsonCodec.write(orderIds)) }
+                val latestOrder = synchronized(lock) { list.map { it.id } }
+                runCatching { atomicWrite(indexFile, JsonCodec.write(latestOrder)) }
             }
         }
     }
@@ -508,8 +516,13 @@ class SessionStore internal constructor(
 
     fun get(id: String): SessionEntry? = synchronized(lock) { list.firstOrNull { it.id == id } }
 
+    private val idSeq = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun nextSessionId(): String =
+        "sess_${System.currentTimeMillis().toString(36)}_${idSeq.incrementAndGet().toString(36)}"
+
     fun create(title: String = "New Session", mode: String = "local", workspaceId: String = "default"): SessionEntry = synchronized(lock) {
-        val s = SessionEntry("sess_" + System.currentTimeMillis().toString(36), title, mode, workspaceId = workspaceId.ifBlank { "default" })
+        val s = SessionEntry(nextSessionId(), title, mode, workspaceId = workspaceId.ifBlank { "default" })
         list.add(0, s)
         deletedIds.remove(s.id)
         dirtyIds.add(s.id)
@@ -546,7 +559,7 @@ class SessionStore internal constructor(
     fun fork(id: String, newTitleSuffix: String = " (Fork)"): SessionEntry? = synchronized(lock) {
         val src = list.firstOrNull { it.id == id } ?: return null
         val copy = src.copy(
-            id = "sess_" + System.currentTimeMillis().toString(36),
+            id = nextSessionId(),
             title = src.title.take(36) + newTitleSuffix,
             pinned = false,
             archived = false,

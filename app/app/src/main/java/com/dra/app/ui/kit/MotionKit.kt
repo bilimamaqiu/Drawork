@@ -279,7 +279,7 @@ fun DraProgressBar(
 }
 
 /**
- * Claude-style warm paper shimmer skeleton lines shown while awaiting first token or fetching context.
+ * Warm paper shimmer skeleton lines shown while awaiting first token or fetching context.
  */
 @Composable
 fun DraSessionSkeleton(

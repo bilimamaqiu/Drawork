@@ -1,13 +1,13 @@
 <div align="center">
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
-  <img src="docs/media/hero_banner_zh.png" width="880" alt="Drawork — 手机原生 AI 执行内核 + 4 路隔离官方多后端" />
+  <img src="docs/media/hero_banner_zh.png" width="880" alt="Drawork — 手机原生 AI 执行内核 + 3 路隔离官方 CLI 后端" />
 </a>
 
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.3.3-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.3.3 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.3.4-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.3.4 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-0284c7?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -15,19 +15,19 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="总下载量" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%8D%95%E6%B5%8B-102%2F102%20%E5%85%A8%E7%BB%BF-10b981?style=flat-square" alt="102/102 单元测试全绿" /></a>
-  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/138%20%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6%E5%AE%A1%E8%AE%A1-8b5cf6?style=flat-square" alt="138 项二进制审计清单" /></a>
-  <a href="docs/quickstart/README.md"><img src="https://img.shields.io/badge/5%E5%88%86%E9%92%9F%E4%B8%8A%E6%89%8B-3b82f6?style=flat-square" alt="5 分钟上手" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%8D%95%E6%B5%8B-154%2F154%20%E5%85%A8%E7%BB%BF-10b981?style=flat-square" alt="154/154 单元测试全绿" /></a>
+  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/140%20%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6%E5%AE%A1%E8%AE%A1-8b5cf6?style=flat-square" alt="140 项二进制审计清单" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/%E5%AE%89%E5%85%A8%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B-64748b?style=flat-square" alt="安全模型" /></a>
 </p>
 
-<h3>把完整端侧 AI 执行内核 + 4 路隔离官方多后端，装进一部免 Root 安卓手机。</h3>
-<p><sub><b>Drawork</b> 开源推出的手机原生 AI 工作台（<code>Apache-2.0</code> · 纯净 BYOK 与官方原版客户端 · 唯一官方发布入口 <code>bilimamaqiu/Drawork</code>）。</sub></p>
+<h3>把完整端侧 AI 执行内核 + 3 路隔离官方 CLI 后端，装进一部免 Root 安卓手机。</h3>
+<p><sub><b>Drawork</b> 推出的源码可见手机原生 AI 工作台（<code>Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)</code> · 纯净 BYOK 与官方原版客户端 · 唯一官方发布入口 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
-  <a href="#下载安装与签名校验v033"><b>下载 Lite / Full 双版 APK</b></a> &nbsp;·&nbsp;
-  <a href="#一部手机五大官方引擎无缝热切"><b>5 引擎速览</b></a> &nbsp;·&nbsp;
-  <a href="#真机实录动态演示"><b>真机实录动图</b></a> &nbsp;·&nbsp;
+  <a href="#下载安装与签名校验v034"><b>下载 Lite / Full 双版 APK</b></a> &nbsp;·&nbsp;
+  <a href="#一部手机四大引擎无缝热切"><b>4 引擎速览</b></a> &nbsp;·&nbsp;
+  <a href="#真机实录动态演示"><b>真机实录</b></a> &nbsp;·&nbsp;
   <a href="#内核架构与实测证据链"><b>架构与实测证据</b></a>
 </p>
 
@@ -35,17 +35,17 @@
 
 ---
 
-## `v0.3.3` 新版实机界面一览
+## `v0.3.4` 新版实机界面一览
 
-> **不是云端聊天套壳，也没有劝退人的终端黑框。** Drawork 将端侧原生执行内核（**CPython 3.13 + Node.js 26 + JGit + 52 项本地工具 + 双擎 Phone-use**）与免 Root **Debian 12 ARM64** 隔离运行时融为一体，在一个原生 Jetpack Compose 界面里零卡顿切换 **Drawork、OpenAI Codex、DeepSeek DSH、Google Antigravity (`agy`)、Claude Code** 五大引擎。
+> **不是云端聊天套壳，也没有劝退人的终端黑框。** Drawork 将端侧原生执行内核（**CPython 3.13 + Node.js 26 + JGit + 52 项本地工具 + 双擎 Phone-use**）与免 Root **Debian 12 ARM64** 用户态容器融为一体，在一个原生 Jetpack Compose 界面里零卡顿切换 **Drawork、OpenAI Codex、DeepSeek DSH (`dsh --profile headless --json`)、Google Antigravity (`agy`)** 四大引擎。
 
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/media/v033_profile_backends.png" width="205" alt="全新个人中心与 5 大引擎图标" /><br /><sub><b>全新个人中心 · 5 引擎直显</b><br />真实官方图标、BYOK 快配与双源</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v033_backend_picker.png" width="205" alt="会话内 5 引擎热切与账号模型同步" /><br /><sub><b>会话内 5 引擎零卡顿热切</b><br />自动同步账号真实模型与思考深度</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v033_codex_auth_sheet.png" width="205" alt="无终端黑框官方账号授权" /><br /><sub><b>零终端黑框 · 官方无感授权</b><br />小窗/浏览器登录、联网验 Key 与电脑桥</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v033_chat_dsh.png" width="205" alt="DeepSeek DSH 真机实测对话" /><br /><sub><b>DSH 真机实测 · 原生体验</b><br />真实微标、思考折叠与单色通知图标</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v034_profile_backends.png" width="205" alt="全新个人中心与 4 大引擎图标" /><br /><sub><b>全新个人中心 · 4 引擎直显</b><br />Drawork / Codex / DSH / agy</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v034_backend_picker.png" width="205" alt="会话内 4 引擎热切与账号模型同步" /><br /><sub><b>会话内 4 引擎零卡顿热切</b><br />自动同步账号真实模型与思考深度</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v034_settings.png" width="205" alt="MaterialTheme 控件与安全开关" /><br /><sub><b>MaterialTheme 与细粒度开关</b><br />局域网 HTTP、下载镜像与协议</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v034_dark_profile.png" width="205" alt="OLED 夜间主题个人中心" /><br /><sub><b>OLED 夜间主题实机</b><br />全链路日夜对比度与 4 引擎卡片</sub></td>
   </tr>
 </table>
 </div>
@@ -54,48 +54,50 @@
 
 ## 双核亮点
 
-- **全栈端侧本地执行内核**：内置 **CPython 3.13.9 (JNI)**、**Node.js 26.10 (Javet V8)**、**Eclipse JGit**、**Sherpa-ONNX 离线语音识别/朗读**、**52 项本地工具 + 动态 MCP**、`/multi` 多模型并发同屏、`@子智能体` 与 `TurnCheckpointStore` 一键回滚。
-- **免 Root · 免 Termux · 无终端黑框的 4 路隔离官方后端**：内置无根 **Debian 12 ARM64 PRoot**，按 `/var/drawork/backends/{codex,dsh,agy,claude}` 独立隔离运行原版 **Codex CLI · DeepSeek DSH (`@deepseek-ai/dsh`) · Antigravity `agy` · Claude Code**；未登录直接发消息在聊天原地弹三步可视化授权卡，小窗/浏览器登录后自动拉取账号真实模型，安装与 API Key 均严格联网/自检验真（零假成功）。
-- **`Lite 轻量版` vs `Full 全内置离线版` + 国内/海外源一键切换**：日常选 **`Lite`（`68.7 MB`）**，按需带进度条与 `自动源 / 国内源 / 海外源` 安装后端；想一步到位直接装 **`Full` 全内置版（`679 MB`）**，离线打包 Debian 12 + Node 26.15 + 四家官方后端，首启自动完成初始化。
-- **双擎 Phone-use 与公开可见产出目录**：零系统权限开箱直用 **42 项 Android Intent / DeepLink 快捷动作 + 隐形 Web 小窗**，配对本机无线调试 / Shizuku 后升级后台虚拟屏；工作区与各后端产物自动镜像到 **`/sdcard/Download/Drawork/<workspace>/`**（Android 10–17 `MediaStore.Downloads` 零权限兜底），手机文件管理器直接可见。
-- **Fail-Closed 安全底座与硬件密钥库**：零后台遥测；BYOK 与全部官方后端凭据统一由 `ByokVaultCrypto`（**AndroidKeyStore AES-256-GCM `v1:`**，KeyStore 异常 fail-closed 仅存内存）保护，`backends_state.json` 锁定 `0600` 权限并冷启自动清扫临时令牌；外源网页/文档污点标记 + 不可逆动作单次人工硬闸防误操作。
+- **全栈端侧本地执行内核**：内置 **CPython 3.13.9 (JNI)**、**Node.js 26.10 (Javet V8)**、**Eclipse JGit**、**Sherpa-ONNX 离线语音识别/朗读**、**52 项本地工具 + 动态 MCP**、`/multi` 多模型并发同屏、`@子智能体`、三层隔离脱敏 `MemoryStore`、`SessionStore` 索引自愈、透明 `UsageFact`（区分真实上报/估算/未知）与 `TurnCheckpointStore` 一键回滚。
+- **免 Root · 免 Termux · 无终端黑框的 3 路隔离官方 CLI 后端**：内置免 Root **Debian 12 ARM64 PRoot**，按 `/var/drawork/backends/{codex,dsh,agy}` 独立隔离运行原版 **Codex CLI（`0.178.0`）· DeepSeek DSH（`@deepseek-ai/dsh@0.3.0-rc.4` 真实 `dsh --profile headless --json`）· Antigravity `agy`（`1.6.0`）**；原子切换安装、不挂载宿主 `/Download`、`/workspace` 路径映射、聊天内三步可视化授权卡，安装与 API Key 严格联网/自检验真。
+- **`Lite 轻量版` vs `Full 全内置离线版` + 国内/海外源一键切换**：日常选 **`Lite`**，按需带进度条与 `自动源 / 国内源 / 海外源` 安装后端；想一步到位直接装 **`Full` 全内置版**（`arm64-v8a`），离线打包 Debian 12 + Node 26.15 + 三家官方 CLI 后端，首启自动完成初始化。
+- **双擎 Phone-use 与可选公开下载镜像**：零系统权限开箱直用 **42 项 Android Intent / DeepLink 快捷动作 + 隐形小窗浏览器（白名单防混内容）**，配对本机无线调试 / Shizuku 后升级后台虚拟屏；按需开启公开目录镜像将非敏感产出导出至 **`/sdcard/Download/Drawork/<workspace>/`**（自动扫描并拦截含 API Key/私钥文件）。
+- **Fail-Closed 安全底座、硬件密钥库与自动化质量门禁**：零后台遥测；BYOK 与全部官方后端凭据由 `ByokVaultCrypto`（**AndroidKeyStore AES-256-GCM `v1:`**，fail-closed 内存兜底，`0600` 状态文件）保护；通过 **`154 / 154`** 单元测试、JaCoCo 强制覆盖门槛（`harness >= 60%`、`data/local >= 65%`）、**0 错误** Android Lint（`abortOnError = true`）与 **`140`** 项二进制精确审计。
 
 ---
 
-## 一部手机，五大官方引擎无缝热切
+## 一部手机，四大引擎无缝热切
 
 在任意对话内随时切换客户端引擎，保留各自隔离状态、真实官方品牌图标与跨后端上下文桥接：
 
 | 引擎 | 官方运行时 / 锁定包（`full-backends-lock.json`） | 隔离目录 | 登录与验真方式 | 最适合场景 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Drawork 原生核** | 原生 Kotlin + CPython 3.13 + Node 26 + JGit + 52 工具 | Android 应用沙箱 | 纯净 BYOK（`DeepSeek / OpenAI / Anthropic / Gemini / Ollama`） | 全套本地工具、Excel/PDF 生成、`/multi` 并发、`@子代理`、控机与回滚 |
-| **OpenAI Codex** | `@openai/codex@0.178.0`（官方 `aarch64` 原版） | `/var/drawork/backends/codex/home` | 官方浏览器 OAuth（`127.0.0.1:1455`）或联网验真 `OPENAI_API_KEY` | 官方 OpenAI 代码 Agent 与账号真实解锁模型 |
-| **DeepSeek DSH** | `@deepseek-ai/dsh@0.3.0-rc.4`（`linux-arm64-gnu`） | `/var/drawork/backends/dsh/home` | 小窗 Popup 官方账号登录（`x-dsh-auth-token`）或联网验真 `DEEPSEEK_API_KEY` | DeepSeek 官方 Harness 账号模型（`deepseek-flash` / `deepseek-v4-pro`） |
-| **Antigravity (`agy`)** | `@google/antigravity` / `agy@1.6.0` | `/var/drawork/backends/agy/home` | 官方浏览器 OAuth + PKCE 授权码或联网验真 `GEMINI_API_KEY` | 手机直跑官方 Google Antigravity CLI 工作流 |
-| **Claude Code** | `@anthropic-ai/claude-code@2.1.352` | `/var/drawork/backends/claude/home` | 官方浏览器 OAuth 或联网验真 `ANTHROPIC_API_KEY` | 手机直跑官方 Claude Code CLI 工作流 |
+| **Drawork 原生核** | 原生 Kotlin + CPython 3.13 + Node 26 + JGit + 52 工具 | Android 应用沙箱 | 纯净 BYOK（`DeepSeek / OpenAI / Gemini / Ollama` + 通用 Messages API） | 全套本地工具、Excel/PDF 生成、`/multi` 并发、`@子代理`、控机与回滚 |
+| **OpenAI Codex** | `@openai/codex@0.178.0-linux-arm64`（官方 `aarch64` 原版） | `/var/drawork/backends/codex/home` | 官方浏览器 OAuth（`127.0.0.1:1455`）或联网验真 `OPENAI_API_KEY` | 官方 OpenAI 代码 Agent 与账号真实解锁模型 |
+| **DeepSeek DSH** | `@deepseek-ai/dsh@0.3.0-rc.4`（真实 `dsh --profile headless --json`） | `/var/drawork/backends/dsh/home` | 小窗 Popup 官方账号登录（`deepseek-account`）或联网验真 `DEEPSEEK_API_KEY` | DeepSeek 官方 Harness CLI 与账号模型（`deepseek-flash` / `deepseek-v4-pro`） |
+| **Antigravity (`agy`)** | `agy@1.6.0`（`linux_arm64`） | `/var/drawork/backends/agy/home` | 官方浏览器 OAuth + PKCE 授权码或联网验真 `GEMINI_API_KEY` | 手机直跑官方 Google Antigravity CLI 工作流 |
+
+> [!NOTE]
+> **许可协议说明（`Apache-2.0-NC-1.0`）**：本项目基于 [Apache-2.0 + 第 10 条 NO CLAUDE 排除条款](LICENSE) 发布（源码可见 / Source-Available）。已全面移除 Anthropic / Claude 模型预设、后端与品牌资源，并明确禁止将本软件用于 Anthropic / Claude 相关 API、SDK 或工作流。
 
 ---
 
 ## 真机实录动态演示
 
-> **机型兼容分级说明**：**已验证** `Xiaomi M2012K11AC`（Android 13, `arm64-v8a`）、**部分验证** `一加 15`（Android 17）、**CI 编译已验证** `x86_64` 模拟器、**理论基础支持** `Android 8.0–17 (API 26+)`。详表见 [设备兼容矩阵](docs/device-matrix/README.md) 与 [已知限制](docs/known-limitations/README.md)。
+> **机型兼容分级说明**：**已验证** `Xiaomi M2012K11AC`（Android 13, `arm64-v8a`）、**部分验证** `一加 15`（Android 17）、**CI 编译已验证** `x86_64` 模拟器、**理论基础支持** `Android 8.0–15 (API 26+, targetSdk 35)`。详表见 [设备兼容矩阵](docs/device-matrix/README.md) 与 [已知限制](docs/known-limitations/README.md)。
 
 <div align="center">
 <table>
   <tr>
-    <th width="25%">1. 五大引擎瞬切（<code>v0.3.3</code>）</th>
+    <th width="25%">1. DSH 官方 CLI 实机工具调用（<code>v0.3.4</code>）</th>
     <th width="25%">2. 代码 Diff 审阅与一键回滚</th>
     <th width="25%">3. Node + Python 双子代理并行</th>
     <th width="25%">4. 不可逆高危操作强制硬闸</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/media/demo_multi_backend.gif" width="190" alt="5 引擎无缝热切演示" /></td>
+    <td align="center"><img src="docs/media/v034_chat_dsh.png" width="190" alt="DeepSeek DSH 官方 CLI 真机实测" /></td>
     <td align="center"><img src="docs/media/demo_python_rollback.gif" width="190" alt="Unified Diff 与一键回滚演示" /></td>
     <td align="center"><img src="docs/media/demo_subagents.gif" width="190" alt="并行子智能体演示" /></td>
     <td align="center"><img src="docs/media/demo_safety_gate.gif" width="190" alt="不可逆动作硬闸拦截演示" /></td>
   </tr>
   <tr>
-    <td>在 <b>Drawork</b>、<b>DSH</b>、<b>Codex</b> 间秒切真实品牌徽标、自动同步账号模型并无终端拉起官方登录。</td>
+    <td>原版 <b>DeepSeek DSH CLI</b> 在 PRoot 内执行真实 <code>/workspace</code> 巡检、原生表格渲染并回采真实 Token 消耗。</td>
     <td>端侧 <b>CPython 3.13</b> 生成带公式 <code>.xlsx</code> 报表，展开 <code>Unified Diff</code> 并经 <code>TurnCheckpointStore</code> 一键恢复。</td>
     <td>单轮并发派发 <b>Node.js 26</b>（<code>BigInt</code>）与 <b>CPython 3.13</b> 子代理约 2 秒完成核验。</td>
     <td>遇 <code>delete_file</code>、付款、外发或卸载自动隐藏“本轮全放行”，锁定为单次人工审批。</td>
@@ -111,7 +113,7 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center"><img src="docs/media/v033_capabilities.png" width="185" alt="能力中心与 52 本地工具" /><br /><sub><b>52 工具 · 9 MCP · 32 Skills</b></sub></td>
+    <td align="center"><img src="docs/media/v034_capabilities.png" width="185" alt="能力中心与 52 本地工具" /><br /><sub><b>52 工具 · 9 MCP · 32 插件</b></sub></td>
     <td align="center"><img src="docs/media/v033_phone_use.png" width="185" alt="Phone-use v2 与权限档位" /><br /><sub><b>Phone-use v2 与分级权限</b></sub></td>
     <td align="center"><img src="docs/media/ui_dark.png" width="185" alt="OLED 夜间主题" /><br /><sub><b>OLED 夜间主题与并发调度</b></sub></td>
     <td align="center"><img src="docs/media/ui_usage.png" width="185" alt="TTFT 与生成速度统计" /><br /><sub><b>TTFT 435–532ms · 346 tok/s</b></sub></td>
@@ -129,24 +131,24 @@
 
 ---
 
-## 下载安装与签名校验（`v0.3.3`）
+## 下载安装与签名校验（`v0.3.4`）
 
 > [!IMPORTANT]
 > **按需选择 `Lite 轻量版` 或 `Full 全内置离线版`**：
-> - **日常轻装首选 — `Lite`（`68.7 MB`）**：内置 **CPython 3.13 + Node 26 + JGit + Sherpa 离线语音 + 双擎 Phone-use + PRoot 引擎**；支持 `自动源 / 国内源 / 海外源` 一键切换，按需带进度条安装 Debian 与四家官方后端。
-> - **一装全配真离线版 — `Full`（`arm64-v8a` · `679 MB`）**：直接离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 DSH + Codex + `agy` + Claude Code**，首次打开全自动离线解压初始化，免折腾。
+> - **日常轻装首选 — `Lite`**：内置 **CPython 3.13 + Node 26 + JGit + Sherpa 离线语音 + 双擎 Phone-use + PRoot 引擎**；支持 `自动源 / 国内源 / 海外源` 一键切换，按需带进度条安装 Debian 与三家官方 CLI 后端。
+> - **一装全配真离线版 — `Full`（`arm64-v8a`）**：直接离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 DSH + Codex + `agy`**，首次打开全自动离线解压初始化，免折腾。
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（保留最近 3 个正式签名版本：`v0.3.3`、`v0.3.2`、`v0.3.0`；应用内 **个人 → 检查更新** 自动识别当前 `Lite` / `Full` 版本匹配更新）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（保留最近 3 个正式签名版本：`v0.3.4`、`v0.3.3`、`v0.3.2`；应用内 **个人 → 检查更新** 自动识别当前 `Lite` / `Full` 版本匹配更新）：
 
-| 安装包 | 版本定位与内置栈 | 适用设备 | 签名体积 | 一键直链 |
-| :--- | :--- | :--- | :---: | :--- |
-| **`Drawork-0.3.3-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 主流 64 位 Android 8.0–17 手机 | **`68.7 MB`** | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-arm64-stable.apk) |
-| **`Drawork-0.3.3-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy` + Claude** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | **`679 MB`** | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-full-arm64-stable.apk) |
-| **`Drawork-0.3.3-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | **`71.3 MB`** | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-x86_64-stable.apk) |
-| **`Drawork-0.3.3-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定架构时通用回退 | **`157 MB`** | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/Drawork-0.3.3-lite-universal-stable.apk) |
+| 安装包 | 版本定位与内置栈 | 适用设备 | 一键直链 |
+| :--- | :--- | :--- | :--- |
+| **`Drawork-0.3.4-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 主流 64 位 Android 8.0–15 手机 | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-lite-arm64-stable.apk) |
+| **`Drawork-0.3.4-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy`** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-full-arm64-stable.apk) |
+| **`Drawork-0.3.4-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-lite-x86_64-stable.apk) |
+| **`Drawork-0.3.4-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定架构时通用回退 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-lite-universal-stable.apk) |
 
 > [!NOTE]
-> 安装前可核对 [`v0.3.3 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.3/SHA256SUMS) 并通过 `apksigner verify --print-certs` 校验签名证书 SHA-256 为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 138 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 安装前可核对 [`v0.3.4 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/SHA256SUMS) 并通过 `apksigner verify --print-certs` 校验签名证书 SHA-256 为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 **140** 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 
@@ -156,40 +158,40 @@
 
 ```mermaid
 flowchart TB
-    UI["Jetpack Compose 原生交互层（零终端黑框）\n5 大品牌热切 · 聊天内三步授权卡 · 悬浮小窗 Popup WebView · Diff 一键回滚 · 自有单色通知图标"]
-    KERNEL["Dra Kernel 编排内核\nAgentLoop · /multi 并发 · @子智能体 · KernelTaskStore · TurnCheckpointStore · /sdcard/Download/Drawork/ 公开镜像"]
+    UI["Jetpack Compose 原生交互层（MaterialTheme 桥接 · 零终端黑框）\n4 引擎热切 · 聊天内三步授权卡 · 悬浮小窗 (白名单+Popup) · Diff 一键回滚 · 自有单色通知图标"]
+    KERNEL["Dra Kernel 编排内核\nAgentLoop · /multi 并发 · @子智能体 · SessionStore 索引自愈 · 三层记忆脱敏 · UsageFact · TurnCheckpointStore"]
     GATE["Fail-Closed 安全网关与硬件密钥库\nByokVaultCrypto (AndroidKeyStore AES-256-GCM v1:) · 0600 状态清扫 · AccessTier · 外源污点 · 不可逆硬闸"]
     RT["全量内嵌 64 位原生执行引擎\nCPython 3.13.9 (JNI) · Node.js 26.10 (Javet) · Eclipse JGit · Sherpa-ONNX · 双擎 Phone-use (42 Intent + 虚拟屏)"]
-    PROOT["免 Root Debian 12 ARM64 PRoot 容器\nNode v26.15.0 + 独立隔离槽：/var/drawork/backends/{codex, dsh, agy, claude}"]
+    PROOT["免 Root Debian 12 ARM64 PRoot 容器（不挂载宿主 /Download）\nNode v26.15.0 + 独立隔离槽：/var/drawork/backends/{codex, dsh, agy} + /workspace 映射"]
     UI <--> KERNEL
     KERNEL <--> GATE
     GATE <--> RT
     GATE <--> PROOT
-    RT -->|手机端直连个人 API| LLM(("DeepSeek / OpenAI / Anthropic\nGemini / Ollama / 自定义中转"))
-    PROOT -->|原版官方客户端认证与流式调用| CLI(("官方 Codex / DSH\nagy / Claude 账号"))
+    RT -->|手机端直连个人 API| LLM(("DeepSeek / OpenAI / Gemini\nOllama / 通用 Messages API"))
+    PROOT -->|原版官方客户端认证与流式调用| CLI(("官方 Codex / DSH\nagy 账号"))
 ```
 
 | 校验项 (`Xiaomi M2012K11AC · Android 13`) | 实机与 CI 直接观测结果 |
 | :--- | :--- |
-| **单元测试（`:app:testLiteDebugUnitTest`，`v0.3.3`）** | **12 组套件共 `102 / 102` 全绿**（中/英双语 Locale，含 `AuditSecurityAndStabilityTest`） |
-| **二进制精确审计（`verify-binaries`，`v0.3.3`）** | **`138 / 138` 项精确集合核验一致**（见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
-| **4 路隔离官方多后端实机验收（`v0.3.3`）** | **`Debian 12.15` + `Node v26.15.0` + `DSH 0.3.0-rc.4` + `Codex 0.178.0` + `agy 1.6.0` + `Claude 2.1.352`**（实测 DSH 真人登录、`deepseek-flash` 秒回、`backends_state.json` `0600` 首启自动清扫与状态栏单色图标） |
-| **正式签名包冷启动与内存基线 (`am start -W` / `meminfo`)** | **`292 ms` 冷启动** · **`94,171 KB`（约 `92.0 MB`）TOTAL PSS**（`v0.2.7` 签名包实测；`v0.2.6` 为 `265 ms`） |
-| **真机 UI 冒烟（`androidTest`）** | **`DraworkSmokeAndroidTest` `3 / 3` 通过**（`7.247s`） |
-| **云端 CI 与签发门禁（`af46759`）** | **`Android CI #45` + `Release APK #14`** 双绿，含证书指纹 fail-closed 校检 |
+| **单元测试（`:app:testLiteDebugUnitTest`，`v0.3.4`）** | **21 组套件共 `154 / 154` 全绿**（中/英双语 Locale） |
+| **JaCoCo 强制门槛与零错误 Lint（`v0.3.4`）** | **`com/dra/app/harness` `60.19%`（`>= 60%`）**、**`com/dra/app/data/local` `72.26%`（`>= 65%`）**、**`:app:lintLiteDebug` `0` 错误**（`abortOnError = true`） |
+| **二进制精确审计与一致性门禁（`v0.3.4`）** | **`140 / 140` 项精确集合核验一致**（[BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)）+ `check-docs-consistency` 通过 |
+| **3 路官方 CLI 后端实机验收（`v0.3.4`）** | **`Debian 12.15` + `Node v26.15.0` + 真实 `dsh --profile headless --json`**（实机 `deepseek-v4-pro` / `deepseek-flash` PRoot 工具执行 + `7.5K tok` 真实回采 + `SessionStore` 索引自愈通过） |
+| **真机 UI 冒烟（`DraworkSmokeAndroidTest`）** | **`5 / 5` 通过**（`2.951s`，含 `20/20` 标准基准 `98ms`、`30/30` Phone-use 基准、硬件 KeyStore 与双语设置热切） |
+| **正式签名包冷启动与内存基线 (`am start -W` / `meminfo`)** | **`292 ms` 冷启动** · **`94,171 KB`（约 `92.0 MB`）TOTAL PSS**（`v0.2.7` 签名包实测基线） |
 
 <details>
 <summary><strong>点击展开：对比云端聊天套壳 / Termux 手搓方案 · 查看全部 52 项本地内置工具清单</strong></summary>
 
 ### Drawork vs 云端套壳聊天软件 vs Termux 手搓命令行
 
-| 维度 | Drawork（`v0.3.3`） | 常见云端套壳聊天软件 | Termux 手搓 Linux + CLI |
+| 维度 | Drawork（`v0.3.4`） | 常见云端套壳聊天软件 | Termux 手搓 Linux + CLI |
 | :--- | :--- | :--- | :--- |
-| **端侧内核 + 4 路官方多后端** | CPython 3.13 + Node 26 + JGit + **隔离 Codex / DSH / `agy` / Claude** | 仅远程对话或云端沙箱 | 需手动折腾 PRoot/Node/依赖，无统一原生内核 |
-| **交互体验** | 原生 Compose 对话、5 品牌图标热切、聊天内可视化授权卡、Diff 与语音 | 仅聊天界面 | 纯终端黑框输入，手动复制 OAuth 链接 |
+| **端侧内核 + 3 路官方 CLI 后端** | CPython 3.13 + Node 26 + JGit + **隔离 Codex / DSH / `agy`** | 仅远程对话或云端沙箱 | 需手动折腾 PRoot/Node/依赖，无统一原生内核 |
+| **交互体验** | 原生 Compose 对话、4 引擎热切、聊天内可视化授权卡、Diff 与语音 | 仅聊天界面 | 纯终端黑框输入，手动复制 OAuth 链接 |
 | **凭据与隐私安全** | 硬件级 `AndroidKeyStore (AES-256-GCM v1:)` + `0600` 状态自动清扫 | 平台账号云端托管 | 明文配置文件落在 `$HOME` |
 | **防误删与防注入** | 轮前 `TurnCheckpointStore` 一键回滚、外源污点隔离与高危硬闸 | 缺少端侧硬闸与回滚 | 无内置回滚与提示词注入拦截 |
-| **安装门槛** | `Lite`（`68.7 MB` 双源按需装）与 `Full`（`679 MB` 全离线内置） | 依赖厂商云服务 | 多步命令行 `pkg` / `npm` 易撞墙失败 |
+| **安装门槛** | `Lite`（双源按需装）与 `Full`（全离线内置） | 依赖厂商云服务 | 多步命令行 `pkg` / `npm` 易撞墙失败 |
 
 ### 8 大分组共 52 项本地内置工具（+ 动态 MCP 扩展）
 
@@ -221,12 +223,13 @@ flowchart TB
 git clone https://github.com/bilimamaqiu/Drawork.git
 cd Drawork
 bash scripts/verify-binaries.sh
+bash scripts/check-docs-consistency.sh
 
 # 构建并验证 Lite 轻量版（默认日常开发与单测）
 cd app
-./gradlew :app:testLiteDebugUnitTest :app:lintLiteDebug :app:assembleLiteDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds :app:lintLiteDebug :app:assembleLiteDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
-# 可选：离线拉取锁定的 Debian 12 + 4 家官方后端并构建 Full 全内置版 (arm64-v8a)
+# 可选：离线拉取锁定的 Debian 12 + 3 家官方 CLI 后端并构建 Full 全内置版 (arm64-v8a)
 cd ..
 bash scripts/stage-full-backends.sh
 cd app

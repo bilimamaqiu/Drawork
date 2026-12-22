@@ -1,6 +1,6 @@
 {
-  "schema": 1,
-  "updatedAt": "2026-12-18",
+  "schema": 2,
+  "updatedAt": "2026-12-21",
   "codex": {
     "package": "@openai/codex",
     "version": "0.178.0-linux-arm64",
@@ -11,12 +11,6 @@
     "version": "1.6.0",
     "tarball": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.0-6289397793030144/linux-arm/cli_linux_arm64.tar.gz",
     "sha512": "ca6f71b519e4d00c010dc15895c49eddf51cd7701cd2a8c2629b2fa29d5e5f383600988d18f240531cf4318561315e2f133e51cb92d6e7b28043a152de8a4564"
-  },
-  "claude": {
-    "package": "@anthropic-ai/claude-code-linux-arm64-musl",
-    "version": "2.1.352",
-    "tarball": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64-musl/-/claude-code-linux-arm64-musl-2.1.352.tgz",
-    "integrity": "sha512-/JaUxi0WRPOk8XikqPzm+pQmWOCDxFvFlilh96K5SUuRvQVg799iWGr0ecqtgqE5zVsCBDEDYuyIhjdEYYYGeg=="
   },
   "dsh": {
     "package": "@deepseek-ai/dsh",
@@ -31,6 +25,7 @@
   },
   "debianRootfs": {
     "baseUrl": "https://images.linuxcontainers.org/images/debian/bookworm/arm64/default/",
+    "mirrorBaseUrl": "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/bookworm/arm64/default/",
     "verifyUpstreamSha256Sums": true
   }
 }

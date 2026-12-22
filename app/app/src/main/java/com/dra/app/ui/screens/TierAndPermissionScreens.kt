@@ -67,7 +67,7 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                         )
                         Txt(
                             value = if (puOn) (if (zh) "当前状态：${puTier.labelZh}" else "Active: ${puTier.labelEn}")
-                            else (if (zh) "默认关闭 · 支持 Shizuku 后台虚拟屏、五步向导、局部放大与 10 项基准" else "Default Off · Shizuku VirtualDisplay, 5-step wizard & 10 benchmarks"),
+                            else (if (zh) "默认关闭 · 支持 Shizuku 后台虚拟屏、五步向导、局部放大与 30 项基准" else "Default Off · Shizuku VirtualDisplay, 5-step wizard & 30 benchmarks"),
                             style = T.micro,
                             color = skin.sub
                         )
@@ -84,8 +84,25 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                 accentBorder = st.tier == AccessTier.GUARDED,
                 onClick = { st.setAccessTier(AccessTier.GUARDED) }
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val guardedSelected = st.tier == AccessTier.GUARDED
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(if (guardedSelected) skin.accent else Color.Transparent)
+                            .border(1.5.dp, if (guardedSelected) skin.accent else skin.hair2, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (guardedSelected) {
+                            Icon(Lu.Check, contentDescription = tr("active"), tint = skin.on, modifier = Modifier.size(11.dp))
+                        }
+                    }
                     Txt(value = tr("tier_guarded"), style = T.h3, color = skin.ink, modifier = Modifier.weight(1f))
+                    if (guardedSelected) Pill(text = tr("active"), bg = skin.ok.copy(0.15f), fg = skin.ok)
                     Pill(text = tr("recommended"), bg = skin.accentSoft, fg = skin.accent)
                 }
                 Spacer(Modifier.height(6.dp))
@@ -98,13 +115,34 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                     if (st.tier != AccessTier.FREE) showFreeConfirm = true
                 }
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val freeSelected = st.tier == AccessTier.FREE
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(if (freeSelected) skin.accent else Color.Transparent)
+                            .border(1.5.dp, if (freeSelected) skin.accent else skin.hair2, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (freeSelected) {
+                            Icon(Lu.Check, contentDescription = tr("active"), tint = skin.on, modifier = Modifier.size(11.dp))
+                        }
+                    }
                     Txt(value = tr("tier_free"), style = T.h3, color = skin.ink, modifier = Modifier.weight(1f))
-                    if (st.tier == AccessTier.FREE) Pill(text = tr("active"), bg = skin.ok.copy(0.15f), fg = skin.ok)
+                    if (freeSelected) Pill(text = tr("active"), bg = skin.ok.copy(0.15f), fg = skin.ok)
                     else Pill(text = if (zh) "高风险" else "High risk", bg = skin.bad.copy(0.12f), fg = skin.bad)
                 }
                 Spacer(Modifier.height(6.dp))
-                Txt(value = tr("tier_free_desc"), style = T.cap, color = skin.sub)
+                Txt(
+                    value = if (zh) "免除文件写入、脚本、Shell 命令与无障碍操控的逐次弹窗确认；每轮仍自动保留本地前置备份并记录审计日志。"
+                    else "Skips per-step confirmations for file writes, scripts, shell commands, and screen automation. Pre-turn local checkpoints and audit logs remain active.",
+                    style = T.cap,
+                    color = skin.sub
+                )
                 Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
@@ -115,8 +153,8 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Txt(
-                        value = if (zh) "责任声明：开启后发生的文件误删、应用误触、数据丢失等一切后果均由用户本人自行承担（系统每轮仍保留本地文件前置备份并记录审计日志）。"
-                        else "Disclaimer: You assume full responsibility for unintended edits or actions under Full Access (pre-turn local checkpoints and audit logs remain active).",
+                        value = if (zh) "高风险免责：因开启完全访问导致的文件误删、应用误触或数据丢失，由用户本人自行承担责任，与 Drawork 维护者无关。"
+                        else "High-risk disclaimer: You assume full responsibility for any unintended edits, app actions, or data loss under Full Access; it is not the responsibility of the Drawork maintainers.",
                         style = T.microBold,
                         color = skin.bad
                     )
@@ -193,9 +231,9 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                     }
                     Spacer(Modifier.width(8.dp))
                     Pill(
-                        text = if (perms.locationReady) tr("perm_ready") else tr("perm_needed"),
-                        bg = if (perms.locationReady) skin.ok.copy(0.15f) else skin.bad.copy(0.15f),
-                        fg = if (perms.locationReady) skin.ok else skin.bad
+                        text = if (perms.locationReady) tr("perm_ready") else (if (zh) "可选" else "Optional"),
+                        bg = if (perms.locationReady) skin.ok.copy(0.15f) else skin.card2,
+                        fg = if (perms.locationReady) skin.ok else skin.sub
                     )
                 }
                 Spacer(Modifier.height(8.dp))

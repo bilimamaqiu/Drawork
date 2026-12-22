@@ -62,7 +62,7 @@ fun CapsScreen(st: AppState) {
 
         LazyColumn(
             modifier = Modifier.weight(1f).padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 128.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -93,7 +93,7 @@ fun CapsScreen(st: AppState) {
                     val nodeTxt = if (nodeOk) tr("ready") else "--"
                     val accTxt = if (st.devicePerms.accessibilityReady) tr("ready") else tr("perm_needed")
                     Txt(
-                        value = "Python: $pyTxt · Node.js: $nodeTxt · ${tr("acc_title").substringBefore('（')}: $accTxt",
+                        value = "Python: $pyTxt · Node.js: $nodeTxt · ${tr("acc_title").substringBefore(" ·")}: $accTxt",
                         style = T.cap,
                         color = skin.bandInk.copy(alpha = 0.8f)
                     )
@@ -138,7 +138,7 @@ fun CapsScreen(st: AppState) {
                     GroupedRow(
                         icon = Lu.MousePointerClick,
                         title = tr("device_perms_section"),
-                        subtitle = if (st.devicePerms.accessibilityReady) tr("acc_enabled") else "${tr("acc_title")} (${tr("acc_disabled")})",
+                        subtitle = if (st.devicePerms.accessibilityReady) tr("acc_enabled") else "${tr("acc_title")} · ${tr("acc_disabled")}",
                         iconTint = if (st.devicePerms.accessibilityReady) skin.ok else skin.accent,
                         iconBg = if (st.devicePerms.accessibilityReady) skin.ok.copy(alpha = 0.14f) else skin.accentSoft
                     ) { st.navigate(Route.Tier) }
@@ -204,8 +204,7 @@ fun CapsScreen(st: AppState) {
 }
 
 /**
- * 14 ToolList — Complete 42-tool roster across 8 groups with live search, group filter,
- * and dimmed `computer only` badge on desktop-only tools when unpaired.
+ * 14 ToolList — Complete 52-tool roster across 8 groups with live search and group filter.
  */
 @Composable
 fun ToolListScreen(st: AppState) {
@@ -814,7 +813,7 @@ fun MarketScreen(st: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Pill(if (zh) "GitHub 仓库示例" else "GitHub Repo Example", skin.card2, skin.ink, skin.hair) {
-                            importSource = "anthropics/skills"
+                            importSource = "modelcontextprotocol/servers"
                         }
                         Pill(if (zh) "MCP URL 示例" else "MCP URL Example", skin.card2, skin.ink, skin.hair) {
                             importSource = "https://mcp.deepwiki.com/mcp"

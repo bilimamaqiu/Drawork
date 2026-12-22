@@ -11,8 +11,17 @@ data class MemoryItem(
     val tags: List<String> = emptyList(),
     val pinned: Boolean = false,
     val source: String = "manual", // manual, auto, kb
-    val updatedAt: Long = System.currentTimeMillis()
-)
+    val updatedAt: Long = System.currentTimeMillis(),
+    val scope: String = SCOPE_GLOBAL, // global | project | session
+    val workspaceId: String = "",
+    val sessionId: String = ""
+) {
+    companion object {
+        const val SCOPE_GLOBAL = "global"
+        const val SCOPE_PROJECT = "project"
+        const val SCOPE_SESSION = "session"
+    }
+}
 
 data class KbDoc(
     val id: String,
@@ -23,8 +32,11 @@ data class KbDoc(
 )
 
 /**
- * Local long-term knowledge & memory store with BM25 lexical ranking
- * and `[[wikilink]]` graph edge extraction, matching desktop `memory.js` + `kb.js`.
+ * Local long-term knowledge & memory store with 3-tier isolation:
+ * - `global`: explicit user preferences only (never project paths or secrets)
+ * - `project`: workspace-scoped rules, tech stack & distilled project facts (`workspaceId`)
+ * - `session`: session-scoped task summaries (`sessionId`)
+ * Includes BM25 lexical ranking, `[[wikilink]]` graph extraction, and pre-write secret filtering.
  */
 class MemoryStore(private val rootDir: File) {
     constructor(ctx: Context) : this(File(ctx.filesDir, "memory"))
@@ -43,33 +55,51 @@ class MemoryStore(private val rootDir: File) {
     private fun load() = synchronized(lock) {
         items.clear()
         kbDocs.clear()
-        if (memFile.isFile) {
-            val raw = JsonCodec.parseList(runCatching { memFile.readText() }.getOrDefault("[]"))
+        val memRaw = HarnessCore.readTextWithBackup(memFile)
+        if (memRaw.isNotBlank()) {
+            val raw = JsonCodec.parseList(memRaw)
             for (r in raw) {
                 val m = r as? Map<*, *> ?: continue
                 val tags = (m["tags"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
-                items.add(MemoryItem(
-                    id = HarnessCore.mapStr(m, "id"),
-                    title = HarnessCore.mapStr(m, "title"),
-                    content = HarnessCore.mapStr(m, "content"),
-                    tags = tags,
-                    pinned = HarnessCore.mapBool(m, "pinned"),
-                    source = HarnessCore.mapStr(m, "source", "manual"),
-                    updatedAt = (m["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
-                ))
+                val wsId = HarnessCore.mapStr(m, "workspaceId")
+                val sid = HarnessCore.mapStr(m, "sessionId")
+                val rawScope = HarnessCore.mapStr(m, "scope").ifBlank {
+                    when {
+                        sid.isNotBlank() -> MemoryItem.SCOPE_SESSION
+                        wsId.isNotBlank() || tags.contains("project") -> MemoryItem.SCOPE_PROJECT
+                        else -> MemoryItem.SCOPE_GLOBAL
+                    }
+                }
+                items.add(
+                    MemoryItem(
+                        id = HarnessCore.mapStr(m, "id"),
+                        title = HarnessCore.mapStr(m, "title"),
+                        content = HarnessCore.mapStr(m, "content"),
+                        tags = tags,
+                        pinned = HarnessCore.mapBool(m, "pinned"),
+                        source = HarnessCore.mapStr(m, "source", "manual"),
+                        updatedAt = (m["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                        scope = rawScope,
+                        workspaceId = wsId,
+                        sessionId = sid
+                    )
+                )
             }
         }
-        if (kbFile.isFile) {
-            val raw = JsonCodec.parseList(runCatching { kbFile.readText() }.getOrDefault("[]"))
+        val kbRaw = HarnessCore.readTextWithBackup(kbFile)
+        if (kbRaw.isNotBlank()) {
+            val raw = JsonCodec.parseList(kbRaw)
             for (r in raw) {
                 val m = r as? Map<*, *> ?: continue
-                kbDocs.add(KbDoc(
-                    id = HarnessCore.mapStr(m, "id"),
-                    name = HarnessCore.mapStr(m, "name"),
-                    chars = HarnessCore.mapInt(m, "chars"),
-                    chunks = HarnessCore.mapInt(m, "chunks"),
-                    importedAt = (m["importedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
-                ))
+                kbDocs.add(
+                    KbDoc(
+                        id = HarnessCore.mapStr(m, "id"),
+                        name = HarnessCore.mapStr(m, "name"),
+                        chars = HarnessCore.mapInt(m, "chars"),
+                        chunks = HarnessCore.mapInt(m, "chunks"),
+                        importedAt = (m["importedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                    )
+                )
             }
         }
     }
@@ -83,47 +113,111 @@ class MemoryStore(private val rootDir: File) {
                 "tags" to it.tags,
                 "pinned" to it.pinned,
                 "source" to it.source,
-                "updatedAt" to it.updatedAt
+                "updatedAt" to it.updatedAt,
+                "scope" to it.scope,
+                "workspaceId" to it.workspaceId,
+                "sessionId" to it.sessionId
             )
         }
-        memFile.writeText(JsonCodec.write(serialized))
+        HarnessCore.writeTextAtomic(memFile, JsonCodec.write(serialized))
         val kbs = kbDocs.map {
             linkedMapOf("id" to it.id, "name" to it.name, "chars" to it.chars, "chunks" to it.chunks, "importedAt" to it.importedAt)
         }
-        kbFile.writeText(JsonCodec.write(kbs))
+        HarnessCore.writeTextAtomic(kbFile, JsonCodec.write(kbs))
     }
 
     fun all(): List<MemoryItem> = synchronized(lock) {
         items.sortedWith(compareByDescending<MemoryItem> { it.pinned }.thenByDescending { it.updatedAt })
     }
 
+    /**
+     * Returns only memories visible to [workspaceId] (and optional [sessionId]):
+     * global preferences + same-workspace project memories + same-session summaries.
+     */
+    fun visibleFor(workspaceId: String, sessionId: String = ""): List<MemoryItem> = synchronized(lock) {
+        val ws = workspaceId.trim()
+        val sid = sessionId.trim()
+        items.filter { m ->
+            when (m.scope) {
+                MemoryItem.SCOPE_SESSION -> sid.isNotBlank() && m.sessionId == sid
+                MemoryItem.SCOPE_PROJECT -> ws.isNotBlank() && (m.workspaceId == ws || (m.workspaceId.isBlank() && m.source == "manual"))
+                else -> true
+            }
+        }.sortedWith(compareByDescending<MemoryItem> { it.pinned }.thenByDescending { it.updatedAt })
+    }
+
     fun allKbDocs(): List<KbDoc> = synchronized(lock) { kbDocs.toList() }
 
-    fun saveMemory(title: String, content: String, tags: List<String> = emptyList(), pinned: Boolean = false, source: String = "manual", id: String? = null): MemoryItem =
-        synchronized(lock) {
-            val existingIdx = if (!id.isNullOrBlank()) items.indexOfFirst { it.id == id }
-            else items.indexOfFirst { it.title.equals(title.trim(), ignoreCase = true) }
-            val item = if (existingIdx >= 0) {
-                val old = items[existingIdx]
-                old.copy(title = title.trim().ifBlank { old.title }, content = content.trim(), tags = if (tags.isNotEmpty()) tags else old.tags, pinned = pinned || old.pinned, updatedAt = System.currentTimeMillis()).also { items[existingIdx] = it }
-            } else {
-                MemoryItem(
-                    id = "mem_" + System.currentTimeMillis().toString(36) + "_" + (items.size + 1),
-                    title = title.trim().ifBlank { content.trim().take(28) },
-                    content = content.trim(),
-                    tags = tags,
-                    pinned = pinned,
-                    source = source
-                ).also { items.add(it) }
-            }
-            save()
-            item
+    fun saveMemory(
+        title: String,
+        content: String,
+        tags: List<String> = emptyList(),
+        pinned: Boolean = false,
+        source: String = "manual",
+        id: String? = null,
+        scope: String = MemoryItem.SCOPE_GLOBAL,
+        workspaceId: String = "",
+        sessionId: String = ""
+    ): MemoryItem = synchronized(lock) {
+        val sanitizedContent = redactSensitiveText(content.trim())
+        val normScope = when {
+            sessionId.isNotBlank() && scope == MemoryItem.SCOPE_SESSION -> MemoryItem.SCOPE_SESSION
+            workspaceId.isNotBlank() && scope == MemoryItem.SCOPE_PROJECT -> MemoryItem.SCOPE_PROJECT
+            else -> scope.ifBlank { MemoryItem.SCOPE_GLOBAL }
         }
+        val existingIdx = if (!id.isNullOrBlank()) {
+            items.indexOfFirst { it.id == id }
+        } else {
+            items.indexOfFirst {
+                it.title.equals(title.trim(), ignoreCase = true) &&
+                    it.scope == normScope &&
+                    it.workspaceId == workspaceId.trim() &&
+                    it.sessionId == sessionId.trim()
+            }
+        }
+        val item = if (existingIdx >= 0) {
+            val old = items[existingIdx]
+            old.copy(
+                title = title.trim().ifBlank { old.title },
+                content = sanitizedContent,
+                tags = if (tags.isNotEmpty()) tags else old.tags,
+                pinned = pinned || old.pinned,
+                updatedAt = System.currentTimeMillis(),
+                scope = normScope,
+                workspaceId = workspaceId.trim().ifBlank { old.workspaceId },
+                sessionId = sessionId.trim().ifBlank { old.sessionId }
+            ).also { items[existingIdx] = it }
+        } else {
+            MemoryItem(
+                id = "mem_" + System.currentTimeMillis().toString(36) + "_" + (items.size + 1),
+                title = title.trim().ifBlank { sanitizedContent.take(28) },
+                content = sanitizedContent,
+                tags = tags,
+                pinned = pinned,
+                source = source,
+                scope = normScope,
+                workspaceId = workspaceId.trim(),
+                sessionId = sessionId.trim()
+            ).also { items.add(it) }
+        }
+        save()
+        item
+    }
 
     fun deleteMemory(id: String): Boolean = synchronized(lock) {
         val removed = items.removeAll { it.id == id }
         if (removed) save()
         removed
+    }
+
+    fun deleteWorkspaceMemories(workspaceId: String): Int = synchronized(lock) {
+        val ws = workspaceId.trim()
+        if (ws.isBlank()) return 0
+        val before = items.size
+        items.removeAll { it.scope != MemoryItem.SCOPE_GLOBAL && it.workspaceId == ws }
+        val diff = before - items.size
+        if (diff > 0) save()
+        diff
     }
 
     fun togglePin(id: String): Boolean = synchronized(lock) {
@@ -134,7 +228,6 @@ class MemoryStore(private val rootDir: File) {
         true
     }
 
-    /** Extract `[[wikilink]]` graph edges between memory items. */
     fun graphEdges(): List<Triple<String, String, String>> = synchronized(lock) {
         val edges = ArrayList<Triple<String, String, String>>()
         val re = Regex("\\[\\[([^\\]]+)\\]\\]")
@@ -148,11 +241,21 @@ class MemoryStore(private val rootDir: File) {
         edges
     }
 
-    /** BM25 scoring across title + content + tags (supports CJK bi-grams + whitespace words). */
-    fun searchBm25(query: String, limit: Int = 8): List<Pair<MemoryItem, Double>> = synchronized(lock) {
+    /** BM25 scoring across title + content + tags, strictly respecting optional workspace/session scope. */
+    fun searchBm25(
+        query: String,
+        limit: Int = 8,
+        workspaceId: String? = null,
+        sessionId: String? = null
+    ): List<Pair<MemoryItem, Double>> = synchronized(lock) {
         val qTokens = tokenize(query)
-        if (qTokens.isEmpty() || items.isEmpty()) return emptyList()
-        val docsTokens = items.map { tokenize("${it.title} ${it.title} ${it.tags.joinToString(" ")} ${it.content}") }
+        val pool = if (workspaceId.isNullOrBlank() && sessionId.isNullOrBlank()) {
+            items
+        } else {
+            visibleFor(workspaceId.orEmpty(), sessionId.orEmpty())
+        }
+        if (qTokens.isEmpty() || pool.isEmpty()) return emptyList()
+        val docsTokens = pool.map { tokenize("${it.title} ${it.title} ${it.tags.joinToString(" ")} ${it.content}") }
         val avgDl = docsTokens.map { it.size }.average().coerceAtLeast(1.0)
         val nDocs = docsTokens.size
         val k1 = 1.5
@@ -163,7 +266,7 @@ class MemoryStore(private val rootDir: File) {
             df[qt] = docsTokens.count { qt in it }
         }
 
-        val scored = items.mapIndexed { idx, item ->
+        pool.mapIndexed { idx, item ->
             val dt = docsTokens[idx]
             val dl = dt.size.toDouble()
             var score = 0.0
@@ -180,18 +283,20 @@ class MemoryStore(private val rootDir: File) {
             .filter { it.second > 0.0 }
             .sortedByDescending { it.second }
             .take(limit)
-        scored
     }
 
-    fun ingestDocument(name: String, rawText: String): KbDoc {
+    fun ingestDocument(name: String, rawText: String, workspaceId: String = ""): KbDoc {
         val clean = rawText.trim()
         val chunks = clean.chunked(1800)
+        val scope = if (workspaceId.isNotBlank()) MemoryItem.SCOPE_PROJECT else MemoryItem.SCOPE_GLOBAL
         chunks.forEachIndexed { idx, chunk ->
             saveMemory(
                 title = if (chunks.size == 1) "KB: $name" else "KB: $name (${idx + 1}/${chunks.size})",
                 content = chunk,
                 tags = listOf("kb", name.substringAfterLast('.', "doc")),
-                source = "kb"
+                source = "kb",
+                scope = scope,
+                workspaceId = workspaceId
             )
         }
         return synchronized(lock) {
@@ -209,12 +314,30 @@ class MemoryStore(private val rootDir: File) {
     }
 
     companion object {
+        private val SECRET_PATTERNS = listOf(
+            Regex("""\bsk-[A-Za-z0-9_-]{16,}\b"""),
+            Regex("""\bAIza[0-9A-Za-z_-]{28,}\b"""),
+            Regex("""\bgh[pousr]_[A-Za-z0-9_]{24,}\b"""),
+            Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b"""),
+            Regex("""(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|x-dsh-auth-token)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{12,}['"]?"""),
+            Regex("""-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----""")
+        )
+
+        fun containsSensitiveSecret(raw: String): Boolean =
+            raw.isNotEmpty() && SECRET_PATTERNS.any { it.containsMatchIn(raw) }
+
+        fun redactSensitiveText(raw: String): String {
+            var cur = raw
+            for (rx in SECRET_PATTERNS) {
+                cur = rx.replace(cur, "[REDACTED]")
+            }
+            return cur
+        }
+
         fun tokenize(raw: String): List<String> {
             val s = raw.lowercase()
             val out = ArrayList<String>()
-            // Word tokens (Latin/numbers)
             Regex("[a-z0-9_]+").findAll(s).forEach { out.add(it.value) }
-            // CJK character & bi-gram tokens for accurate Chinese BM25 recall
             val cjk = Regex("[\\u4e00-\\u9fff]+").findAll(s).map { it.value }.toList()
             for (seg in cjk) {
                 if (seg.length == 1) out.add(seg)

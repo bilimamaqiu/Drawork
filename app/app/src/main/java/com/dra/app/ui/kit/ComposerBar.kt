@@ -744,7 +744,6 @@ private fun MobileModelEffortSheet(
     val codexSt = st.backendStates[com.dra.app.harness.OfficialBackendId.CODEX]
     val dshSt = st.backendStates[com.dra.app.harness.OfficialBackendId.DSH]
     val agySt = st.backendStates[com.dra.app.harness.OfficialBackendId.ANTIGRAVITY]
-    val claudeSt = st.backendStates[com.dra.app.harness.OfficialBackendId.CLAUDE_CODE]
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -806,7 +805,7 @@ private fun MobileModelEffortSheet(
                 }
             }
 
-            // Client switcher tabs: Drawork | Codex | DSH | agy | Claude
+            // Client switcher tabs: Drawork | Codex | DSH | agy
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -831,11 +830,6 @@ private fun MobileModelEffortSheet(
                         com.dra.app.harness.OfficialBackendId.ANTIGRAVITY,
                         "agy",
                         agySt?.signedIn == true
-                    ),
-                    Triple(
-                        com.dra.app.harness.OfficialBackendId.CLAUDE_CODE,
-                        "Claude",
-                        claudeSt?.signedIn == true
                     )
                 )
                 tabs.forEach { (bid, label, ready) ->
@@ -847,7 +841,7 @@ private fun MobileModelEffortSheet(
                             activeTab = bid
                             if (bid == com.dra.app.harness.OfficialBackendId.DRAWORK) {
                                 st.setSessionBackendAndModel(sessionId, bid, "")
-                            } else {
+                            } else if (ready) {
                                 val firstM = st.backendStates[bid]?.selectedModelId
                                     ?: st.backendStates[bid]?.models?.firstOrNull()?.id.orEmpty()
                                 st.setSessionBackendAndModel(sessionId, bid, firstM)
@@ -977,7 +971,7 @@ private fun MobileModelEffortSheet(
                                         color = skin.ink
                                     )
                                     Txt(
-                                        value = if (zh) "点击配置 OpenAI / Anthropic / DeepSeek / 中转站或 JSON 批量导入"
+                                        value = if (zh) "点击配置 OpenAI / DeepSeek / Gemini / 中转站或 JSON 批量导入"
                                         else "Configure personal API providers or import JSON",
                                         style = T.micro,
                                         color = skin.sub

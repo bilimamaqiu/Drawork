@@ -7,12 +7,35 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
+enum class UsageConfidence {
+    REPORTED,
+    ESTIMATED,
+    UNKNOWN
+}
+
+data class UsageFact(
+    val provider: String,
+    val backend: String,
+    val model: String,
+    val sessionId: String,
+    val workspaceId: String,
+    val turnId: String,
+    val inputTokens: Int,
+    val outputTokens: Int,
+    val cachedTokens: Int,
+    val costUsd: Double?,
+    val confidence: UsageConfidence,
+    val kind: String = "main", // main | wrapup | subagent | multi | auto
+    val ts: Long = System.currentTimeMillis()
+)
+
 data class ModelPricingRate(
     val inputUsdPer1M: Double,
     val outputUsdPer1M: Double,
-    val cachedInputUsdPer1M: Double = inputUsdPer1M * 0.25
+    val cachedInputUsdPer1M: Double = inputUsdPer1M * 0.25,
+    val known: Boolean = true
 ) {
-    val isFreeLocal: Boolean get() = inputUsdPer1M <= 0.0 && outputUsdPer1M <= 0.0 && cachedInputUsdPer1M <= 0.0
+    val isFreeLocal: Boolean get() = known && inputUsdPer1M <= 0.0 && outputUsdPer1M <= 0.0 && cachedInputUsdPer1M <= 0.0
 }
 
 data class BudgetDecision(
@@ -49,12 +72,6 @@ object ModelPricingCatalog {
                 ModelPricingRate(0.15, 0.60, 0.075)
             norm.contains("gpt-4") ->
                 ModelPricingRate(2.50, 10.00, 1.25)
-            norm.contains("claude") && norm.contains("opus") ->
-                ModelPricingRate(15.00, 75.00, 1.50)
-            norm.contains("claude") && norm.contains("haiku") ->
-                ModelPricingRate(0.80, 4.00, 0.08)
-            norm.contains("claude") ->
-                ModelPricingRate(3.00, 15.00, 0.30)
             norm.contains("gemini") && norm.contains("flash") ->
                 ModelPricingRate(0.10, 0.40, 0.025)
             norm.contains("gemini") ->
@@ -70,7 +87,90 @@ object ModelPricingCatalog {
             norm.contains("minimax") ->
                 ModelPricingRate(0.30, 1.20, 0.08)
             else ->
-                ModelPricingRate(0.50, 2.00, 0.125)
+                ModelPricingRate(0.0, 0.0, 0.0, known = false)
+        }
+    }
+
+    fun evaluateUsageFact(
+        provider: String,
+        backend: String,
+        modelId: String,
+        sessionId: String,
+        workspaceId: String,
+        turnId: String,
+        usage: LlmUsage,
+        kind: String = "main",
+        customRates: Map<String, ModelPricingRate> = emptyMap()
+    ): UsageFact {
+        val isExternalCli = backend.isNotBlank() && !backend.equals("drawork", true)
+        val rate = referenceRateFor(modelId, customRates)
+        val hasTokens = usage.promptTokens > 0 || usage.completionTokens > 0 || usage.totalTokens > 0
+        if (isExternalCli && !usage.usageReported) {
+            return UsageFact(
+                provider = provider,
+                backend = backend,
+                model = modelId,
+                sessionId = sessionId,
+                workspaceId = workspaceId,
+                turnId = turnId,
+                inputTokens = usage.promptTokens,
+                outputTokens = usage.completionTokens,
+                cachedTokens = usage.cachedTokens,
+                costUsd = null,
+                confidence = UsageConfidence.UNKNOWN,
+                kind = kind
+            )
+        }
+        if (!rate.known) {
+            return UsageFact(
+                provider = provider,
+                backend = backend,
+                model = modelId,
+                sessionId = sessionId,
+                workspaceId = workspaceId,
+                turnId = turnId,
+                inputTokens = usage.promptTokens,
+                outputTokens = usage.completionTokens,
+                cachedTokens = usage.cachedTokens,
+                costUsd = null,
+                confidence = UsageConfidence.UNKNOWN,
+                kind = kind
+            )
+        }
+        val usd = estimateUsageCostUsd(modelId, usage, customRates)
+        val conf = when {
+            rate.isFreeLocal -> UsageConfidence.REPORTED
+            usage.usageReported && hasTokens -> UsageConfidence.REPORTED
+            hasTokens -> UsageConfidence.ESTIMATED
+            else -> UsageConfidence.UNKNOWN
+        }
+        return UsageFact(
+            provider = provider,
+            backend = backend,
+            model = modelId,
+            sessionId = sessionId,
+            workspaceId = workspaceId,
+            turnId = turnId,
+            inputTokens = usage.promptTokens,
+            outputTokens = usage.completionTokens,
+            cachedTokens = usage.cachedTokens,
+            costUsd = if (conf == UsageConfidence.UNKNOWN) null else usd,
+            confidence = conf,
+            kind = kind
+        )
+    }
+
+    fun formatUsageCostLabel(fact: UsageFact, zh: Boolean): String = when (fact.confidence) {
+        UsageConfidence.REPORTED -> {
+            val usd = formatUsd(fact.costUsd ?: 0.0)
+            if (zh) "参考费用 $usd（基于接口返回 token）" else "Ref. $usd (reported usage)"
+        }
+        UsageConfidence.ESTIMATED -> {
+            val usd = formatUsd(fact.costUsd ?: 0.0)
+            if (zh) "本地估算 ~$usd" else "Local est. ~$usd"
+        }
+        UsageConfidence.UNKNOWN -> {
+            if (zh) "费用未知（未返回账单或未知单价）" else "Cost unknown (no reported usage/rate)"
         }
     }
 
@@ -80,7 +180,7 @@ object ModelPricingCatalog {
         customRates: Map<String, ModelPricingRate> = emptyMap()
     ): Double {
         val rate = referenceRateFor(modelId, customRates)
-        if (rate.isFreeLocal) return 0.0
+        if (!rate.known || rate.isFreeLocal) return 0.0
         val cached = usage.cachedTokens.coerceIn(0, usage.promptTokens.coerceAtLeast(0))
         val uncachedIn = (usage.promptTokens - cached).coerceAtLeast(0)
         val out = usage.completionTokens.coerceAtLeast(0)
@@ -96,7 +196,7 @@ object ModelPricingCatalog {
         customRates: Map<String, ModelPricingRate> = emptyMap()
     ): Double {
         val rate = referenceRateFor(modelId, customRates)
-        if (rate.isFreeLocal) return 0.0
+        if (!rate.known || rate.isFreeLocal) return 0.0
         val inTok = estimatedInputTokens.coerceAtLeast(1500)
         return (inTok * rate.inputUsdPer1M + estimatedOutputTokens.coerceAtLeast(256) * rate.outputUsdPer1M) / 1_000_000.0
     }

@@ -134,16 +134,6 @@ class ByokStore(ctx: Context) {
             defaultMaxTokens = 32_768
         ),
         ByokProvider(
-            id = "anthropic",
-            displayName = "Anthropic Claude",
-            baseUrl = "https://api.anthropic.com/v1",
-            apiProtocol = "anthropic-messages",
-            hint = "claude-opus-5-5 / sonnet-5-5 / haiku-5-5 / fable-5-2",
-            models = listOf("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"),
-            defaultContextWindow = 200_000,
-            defaultMaxTokens = 32_768
-        ),
-        ByokProvider(
             id = "gemini",
             displayName = "Google Gemini",
             baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -229,7 +219,7 @@ class ByokStore(ctx: Context) {
             baseUrl = "https://openrouter.ai/api/v1",
             apiProtocol = "openai-completions",
             hint = "Multi-provider router (openrouter/auto)",
-            models = listOf("openrouter/auto", "anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol"),
+            models = listOf("openrouter/auto", "deepseek/deepseek-chat", "openai/gpt-6.2-sol"),
             defaultContextWindow = 200_000,
             defaultMaxTokens = 16_384
         ),
@@ -422,7 +412,12 @@ class ByokStore(ctx: Context) {
                 hdrs["Authorization"] = "Bearer ${apiKey.trim()}"
             }
         }
-        val resp = PhoneHttp.call("$base/models", extraHeaders = hdrs, maxBytes = 2_000_000L)
+        val resp = PhoneHttp.call(
+            "$base/models",
+            extraHeaders = hdrs,
+            maxBytes = 2_000_000L,
+            allowPrivateLan = true
+        )
         if (!resp.ok) {
             return Result.failure(IllegalStateException(resp.err.ifBlank { "HTTP ${resp.code}: ${resp.text.take(200)}" }))
         }
@@ -448,7 +443,7 @@ class ByokStore(ctx: Context) {
         fun normBase(b: String): String = b.trim().trimEnd('/').replace(Regex("/(chat/completions|responses|messages|models)$", RegexOption.IGNORE_CASE), "")
 
         fun normalizeProtocol(raw: String): String = when (raw.trim().lowercase()) {
-            "anthropic", "anthropic-messages", "claude" -> "anthropic-messages"
+            "messages", "messages-api", "anthropic-messages", "anthropic" -> "anthropic-messages"
             "openai-responses", "responses" -> "openai-responses"
             else -> "openai-completions"
         }
@@ -655,4 +650,4 @@ class ByokStore(ctx: Context) {
     }
 }
 
-// ── Streaming LLM Gateway (Drawork Cloud AI + BYOK OpenAI & Anthropic) ────────
+// ── Streaming LLM Gateway (BYOK OpenAI / Responses / Messages-compatible) ─────

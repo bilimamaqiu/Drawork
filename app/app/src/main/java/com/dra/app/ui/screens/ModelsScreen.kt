@@ -78,7 +78,7 @@ private fun effortLevelLabel(level: String, zh: Boolean): String = when (level) 
 
 private fun protocolDisplayLabel(proto: String): String = when (proto) {
     "openai-responses" -> "OpenAI Responses"
-    "anthropic-messages" -> "Anthropic Messages"
+    "anthropic-messages" -> "Messages API"
     else -> "OpenAI Chat Completions"
 }
 
@@ -361,8 +361,8 @@ fun ModelsScreen(st: AppState) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Txt(
-                            value = if (zh) "添加 OpenAI、Anthropic、DeepSeek、Ollama 或任意兼容中转站并拉取模型，使用硬件级 AndroidKeyStore (AES-256-GCM) 加密保存。"
-                            else "Add OpenAI, Anthropic, DeepSeek, or custom gateways to connect directly with encrypted local API keys.",
+                            value = if (zh) "添加 OpenAI、DeepSeek、Gemini、Ollama 或任意兼容中转站并拉取模型，使用硬件级 AndroidKeyStore (AES-256-GCM) 加密保存。"
+                            else "Add OpenAI, DeepSeek, Gemini, Ollama, or custom gateways to connect directly with encrypted local API keys.",
                             style = T.micro,
                             color = skin.sub
                         )
@@ -1094,8 +1094,8 @@ fun ModelsScreen(st: AppState) {
                         Txt(value = if (zh) "第三方模型提供商（内置目录）" else "Preset Provider Directory", style = T.bodyBold, color = skin.ink)
                         Spacer(Modifier.height(3.dp))
                         Txt(
-                            value = if (zh) "从 OpenAI、Anthropic、DeepSeek、Moonshot、智谱、百炼、豆包、硅基流动、OpenRouter、Ollama 等预设中选择，只需填密钥。"
-                            else "Pick OpenAI, Anthropic, DeepSeek, OpenRouter, Ollama, etc. with prefilled endpoints.",
+                            value = if (zh) "从 DeepSeek、OpenAI、Gemini、Moonshot、智谱、百炼、豆包、硅基流动、OpenRouter、Ollama 等预设中选择，只需填密钥。"
+                            else "Pick DeepSeek, OpenAI, Gemini, OpenRouter, Ollama, etc. with prefilled endpoints.",
                             style = T.micro,
                             color = skin.sub
                         )
@@ -1104,8 +1104,8 @@ fun ModelsScreen(st: AppState) {
                         Txt(value = if (zh) "自定义模型 API（中转站 / 自部署）" else "Custom API Gateway", style = T.bodyBold, color = skin.ink)
                         Spacer(Modifier.height(3.dp))
                         Txt(
-                            value = if (zh) "连接任意兼容 OpenAI Chat / Responses 或 Anthropic Messages 协议的中转站与私有模型接口。"
-                            else "Connect any OpenAI or Anthropic compatible gateway or self-hosted endpoint.",
+                            value = if (zh) "连接任意兼容 OpenAI Chat / Responses 或 Messages API 协议的中转站与私有模型接口。"
+                            else "Connect any OpenAI Chat / Responses or Messages-API compatible gateway or self-hosted endpoint.",
                             style = T.micro,
                             color = skin.sub
                         )

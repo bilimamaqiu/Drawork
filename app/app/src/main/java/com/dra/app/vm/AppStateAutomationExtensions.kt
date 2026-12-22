@@ -104,7 +104,7 @@ fun AppState.runScheduledTaskNow(id: String) {
 fun AppState.addSubagentTemplate(name: String, role: String, defaultPrompt: String) {
     app.subagentTemplates.addCustom(name, role, defaultPrompt)
     subagentTemplates = app.subagentTemplates.list()
-        showToast(if (isZh()) "已保存子智能体模板 @$name" else "Saved subagent template @$name")
+    showToast(if (isZh()) "已保存子智能体模板 @$name" else "Saved subagent template @$name")
 }
 
 fun AppState.deleteSubagentTemplate(id: String) {

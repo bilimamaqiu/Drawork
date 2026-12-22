@@ -321,13 +321,61 @@ object FloatingBrowserBridge {
     }
 }
 
+internal fun isTrustedMiniBrowserBridgeOrigin(currentUrl: String?): Boolean {
+    val u = currentUrl?.trim().orEmpty()
+    if (u.isEmpty() || u.startsWith("about:", ignoreCase = true) || u.startsWith("file://", ignoreCase = true)) {
+        return true
+    }
+    val host = runCatching { java.net.URI(u).host?.lowercase().orEmpty() }.getOrDefault("")
+    if (host.isBlank()) return false
+    if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+    val allowedDomains = listOf(
+        "deepseek.com",
+        "openai.com",
+        "chatgpt.com",
+        "accounts.google.com",
+        "google.com"
+    )
+    return allowedDomains.any { host == it || host.endsWith(".$it") }
+}
+
+internal fun normalizeMiniBrowserUrlOrLocal(rawTarget: String, hasLocalWorkspaceNode: Boolean): String {
+    val clean = rawTarget.trim()
+    if (clean.isBlank()) return "about:blank"
+    val low = clean.lowercase()
+    if (low.startsWith("javascript:") || low.startsWith("data:") || low.startsWith("content:") || low.startsWith("intent:")) {
+        return "about:blank"
+    }
+    if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("about:")) {
+        return clean
+    }
+    if (hasLocalWorkspaceNode) return clean
+    // Bare domain / localhost auto-upgrade (U-16)
+    val bareHost = clean.substringBefore('/').substringBefore('?').substringBefore('#')
+    if (bareHost.equals("localhost", true) || bareHost.startsWith("localhost:", true) || bareHost.startsWith("127.0.0.1")) {
+        return "http://$clean"
+    }
+    val looksLikeDomain = Regex("""^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?(?:/.*)?$""").matches(clean)
+    val knownLocalExt = setOf("html", "htm", "md", "txt", "json", "js", "ts", "kt", "py", "css", "svg", "png", "jpg", "jpeg", "webp", "gif", "csv", "xml", "yml", "yaml")
+    val lastDotExt = clean.substringAfterLast('.', "").lowercase()
+    if (looksLikeDomain && (!clean.contains('/') && lastDotExt in knownLocalExt).not()) {
+        return "https://$clean"
+    }
+    return clean
+}
+
 /**
  * Shared smart content loader for Drawork's built-in debugging browser:
  * supports remote URLs, localhost dev servers, workspace HTML, images, Markdown, and source files.
  */
 fun loadPreviewTargetIntoWebView(wv: WebView, rawTarget: String, app: DraApp) {
-    val clean = rawTarget.trim()
-    val isRemoteOrAbout = clean.startsWith("http://", true) || clean.startsWith("https://", true) || clean.startsWith("about:")
+    val rawClean = rawTarget.trim()
+    val probeNode = if (!rawClean.startsWith("http://", true) && !rawClean.startsWith("https://", true) && !rawClean.startsWith("about:", true)) {
+        app.workspaces.nodeFor(rawClean)
+    } else null
+    val clean = normalizeMiniBrowserUrlOrLocal(rawClean, probeNode?.exists() == true)
+    val isRemoteOrAbout = clean.startsWith("http://", true) || clean.startsWith("https://", true) || clean.startsWith("about:", true)
+    wv.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
     wv.settings.allowFileAccess = !isRemoteOrAbout
     wv.settings.allowFileAccessFromFileURLs = false
     wv.settings.allowUniversalAccessFromFileURLs = false
@@ -335,7 +383,7 @@ fun loadPreviewTargetIntoWebView(wv: WebView, rawTarget: String, app: DraApp) {
         wv.loadUrl(clean)
         return
     }
-    val node = app.workspaces.nodeFor(clean)
+    val node = probeNode ?: app.workspaces.nodeFor(clean)
     val baseDir = app.workspaces.activeDir()
     val base = "file://${baseDir.absolutePath}/"
     val ext = clean.substringAfterLast('.', "").lowercase()

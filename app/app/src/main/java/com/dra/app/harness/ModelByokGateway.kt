@@ -154,6 +154,14 @@ class LlmGateway {
         closeAsync(conn, st)
     }
 
+    fun cancelPrefix(prefix: String) {
+        if (prefix.isBlank()) return
+        val matchedKeys = (activeConns.keys + activeStreams.keys).filter { it.startsWith(prefix) }.distinct()
+        for (k in matchedKeys) {
+            cancelSession(k)
+        }
+    }
+
     fun cancelActive() {
         val keys = activeConns.keys.toList()
         val conns = activeConns.values.toList()
@@ -309,12 +317,23 @@ class LlmGateway {
     ): LlmTurnResponse {
         val url = endpointUrl.trim()
         if (url.isBlank()) return LlmTurnResponse("", "", emptyList(), "Missing LLM endpoint URL.")
+        val safeEndpoint = HarnessCore.safeUrlWithPolicy(
+            raw = url,
+            allowLoopbackPort = -1,
+            allowPrivateLan = PhoneHttp.allowLanCleartextModels,
+            requireHttpsForPublic = true
+        ) ?: return LlmTurnResponse(
+            "",
+            "",
+            emptyList(),
+            "Blocked insecure or invalid LLM endpoint URL (public endpoints require HTTPS; private LAN HTTP requires LAN Cleartext toggle)."
+        )
 
         if (protocol == "anthropic-messages") {
-            return streamAnthropic(url, bearerOrKey, modelId, messages, tools, maxTokens, onTextDelta, onReasoningDelta, cancelKey)
+            return streamAnthropic(safeEndpoint, bearerOrKey, modelId, messages, tools, maxTokens, onTextDelta, onReasoningDelta, cancelKey)
         }
         if (protocol == "openai-responses") {
-            return callOpenAiResponses(url, bearerOrKey, modelId, messages, tools, effort, maxTokens, onTextDelta, onReasoningDelta, cancelKey)
+            return callOpenAiResponses(safeEndpoint, bearerOrKey, modelId, messages, tools, effort, maxTokens, onTextDelta, onReasoningDelta, cancelKey)
         }
 
         val t0 = System.currentTimeMillis()
@@ -338,7 +357,7 @@ class LlmGateway {
         val stalledByWatchdog = java.util.concurrent.atomic.AtomicBoolean(false)
         val cKey = cancelKey.ifBlank { "default" }
         return try {
-            conn = PhoneHttp.openConnection(url)
+            conn = PhoneHttp.openConnection(safeEndpoint)
             val activeConn = conn
             activeConns[cKey] = activeConn
             activeConn.requestMethod = "POST"
@@ -656,7 +675,8 @@ class LlmGateway {
             hdrs,
             connectTimeoutMs = 25_000,
             readTimeoutMs = 120_000,
-            cancelTag = cancelKey
+            cancelTag = cancelKey,
+            allowPrivateLan = true
         )
         if (!r.ok) return LlmTurnResponse("", "", emptyList(), "HTTP ${r.code}: ${r.err.ifBlank { r.text.take(250) }}")
         val doc = JsonCodec.parseMap(r.text)
@@ -783,7 +803,8 @@ class LlmGateway {
             hdrs,
             connectTimeoutMs = 25_000,
             readTimeoutMs = 120_000,
-            cancelTag = cancelKey
+            cancelTag = cancelKey,
+            allowPrivateLan = true
         )
         if (!r.ok) return LlmTurnResponse("", "", emptyList(), "HTTP ${r.code}: ${r.err.ifBlank { r.text.take(250) }}")
         val doc = JsonCodec.parseMap(r.text)

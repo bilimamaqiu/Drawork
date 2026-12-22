@@ -178,15 +178,25 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
     fun is64Bit(): Boolean {
         val a = (System.getProperty("os.arch") ?: "").lowercase()
         return a.contains("aarch64") || a.contains("arm64") || a.contains("x86_64") || a.contains("amd64") ||
-            Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
+            Build.SUPPORTED_64_BIT_ABIS?.isNotEmpty() == true
     }
 
-    // ── Python 3.13 (Single-thread 4MB-stack executor) ─────────────────────────
+    // ── Python 3.13 (Recoverable single-thread 4MB-stack executor, P1-6) ───────
     @Volatile private var pyCached: Pyx? = null
     @Volatile private var pyFailed = false
-    private val pyStuck = AtomicBoolean(false)
-    private val pyPool = Executors.newSingleThreadExecutor { r ->
-        Thread(null, r, "drawork-py", 4L * 1024 * 1024).apply { isDaemon = true }
+    @Volatile private var pyPool: ExecutorService = newPyExecutor()
+
+    private fun newPyExecutor(): ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(null, r, "drawork-py-${System.nanoTime()}", 4L * 1024 * 1024).apply { isDaemon = true }
+    }
+
+    @Synchronized
+    private fun recyclePyExecutorAfterTimeout() {
+        val old = pyPool
+        pyCached = null
+        pyFailed = false
+        pyPool = newPyExecutor()
+        runCatching { old.shutdownNow() }
     }
 
     private fun stdlibZipFile(): File? {
@@ -261,7 +271,6 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
     fun runPython(args: Map<String, Any?>): ToolOutput {
         val code = HarnessCore.mapStr(args, "code")
         if (code.isBlank()) return ToolOutput(false, "run_python empty code", "Error: 'code' is required.")
-        if (pyStuck.get()) return ToolOutput(false, "run_python stuck", "Python interpreter is blocked by an earlier interrupted script.")
         val tablePath = HarnessCore.mapStr(args, "path")
         val rawRowsJson = if (tablePath.isNotBlank()) {
             val n = ws.nodeFor(tablePath)
@@ -274,7 +283,9 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
         val textArg = HarnessCore.mapStr(args, "text")
         ws.pullSafToMirrorIfNeeded()
         val t0 = System.currentTimeMillis()
-        val activePath = ws.activeDir().apply { if (!isDirectory) mkdirs() }.absolutePath
+        val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
+        val activePath = wsDir.absolutePath
+        val beforeSnap = snapshotDirForChangeTracking(wsDir)
         val script = buildString {
             append("import json, os\n")
             append("_dra_ns = {\n")
@@ -297,9 +308,11 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 fut.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
                 fut.cancel(true)
-                pyStuck.set(true)
-                return ToolOutput(false, "run_python timeout (${timeoutMs / 1000}s)", "Python execution timed out after ${timeoutMs / 1000}s.")
+                recyclePyExecutorAfterTimeout()
+                recordTrackedDirMutations(wsDir, beforeSnap, t0)
+                return ToolOutput(false, "run_python timeout (${timeoutMs / 1000}s)", "Python execution timed out after ${timeoutMs / 1000}s (interpreter worker recycled for next run).")
             }
+            recordTrackedDirMutations(wsDir, beforeSnap, t0)
             ws.syncMirrorToSafSince(t0)
             val mirrored = ws.syncDeliverablesToPublicSince(t0)
             if (out.startsWith("ERROR:")) ToolOutput(false, "run_python error", out)
@@ -309,10 +322,44 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 ToolOutput(true, "run_python finished", "$baseBody$suffix")
             }
         } catch (e: InterruptedException) {
-            pyStuck.set(true)
-            ToolOutput(false, "run_python interrupted", "Python execution interrupted.")
+            recyclePyExecutorAfterTimeout()
+            ToolOutput(false, "run_python interrupted", "Python execution interrupted (interpreter worker recycled).")
         } catch (e: Exception) {
             ToolOutput(false, "run_python failed", "ERROR: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    internal fun snapshotDirForChangeTracking(root: File): Map<String, Pair<Long, String?>> {
+        val snap = LinkedHashMap<String, Pair<Long, String?>>()
+        val skip = setOf(".git", ".drawork", "node_modules", "__pycache__", "build", "checkpoints")
+        fun walk(dir: File, prefix: String, depth: Int) {
+            if (depth > 4 || snap.size >= 200) return
+            for (f in dir.listFiles() ?: emptyArray()) {
+                if (f.name in skip || f.name.startsWith(".")) continue
+                val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
+                if (f.isDirectory) walk(f, rel, depth + 1)
+                else if (f.isFile) {
+                    val txt = if (f.length() <= 512_000L) runCatching { f.readText(Charsets.UTF_8) }.getOrNull() else null
+                    snap[rel] = f.lastModified() to txt
+                }
+            }
+        }
+        if (root.isDirectory) walk(root, "", 0)
+        return snap
+    }
+
+    internal fun recordTrackedDirMutations(root: File, before: Map<String, Pair<Long, String?>>, sinceMs: Long) {
+        val after = snapshotDirForChangeTracking(root)
+        for ((rel, pair) in after) {
+            val prev = before[rel]
+            if (prev == null || pair.first >= sinceMs - 1_000L || prev.second != pair.second) {
+                ws.recordChange(ws.nodeFor(rel)?.label ?: rel, prev?.second, pair.second)
+            }
+        }
+        for ((rel, prev) in before) {
+            if (rel !in after) {
+                ws.recordChange(ws.nodeFor(rel)?.label ?: rel, prev.second, null)
+            }
         }
     }
 
@@ -398,14 +445,17 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
         val timeoutSec = HarnessCore.mapInt(args, "timeout_sec", 0)
         val timeoutMs = if (timeoutSec > 0) (timeoutSec * 1000L).coerceIn(2_000L, 120_000L) else activeShellTimeoutMs
         val fullAccess = SandboxPolicy.isCurrentThreadFullAccess()
+        val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
+        val beforeSnap = snapshotDirForChangeTracking(wsDir)
         return runBuiltinShellOrProcess(
             cmd = cmd,
-            rootDir = ws.activeDir(),
+            rootDir = wsDir,
             timeoutMs = timeoutMs,
             pyInlineExec = { code -> runPython(mapOf("code" to code)) },
             jsInlineExec = { code -> runJs(mapOf("code" to code)) },
             fullAccess = fullAccess
-        ).also { res ->
+        ).also { _ ->
+            recordTrackedDirMutations(wsDir, beforeSnap, t0)
             ws.syncMirrorToSafSince(t0)
             ws.syncDeliverablesToPublicSince(t0)
         }
@@ -537,7 +587,7 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
             brand = Build.BRAND.orEmpty(),
             androidRelease = Build.VERSION.RELEASE.orEmpty(),
             sdkInt = Build.VERSION.SDK_INT,
-            abi = System.getProperty("os.arch") ?: Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
+            abi = System.getProperty("os.arch") ?: Build.SUPPORTED_ABIS?.firstOrNull().orEmpty(),
             is64Bit = is64Bit(),
             cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
             totalRamMb = totalRamMb,

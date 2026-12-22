@@ -22,24 +22,27 @@ See also [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SUPPORT.md](SUPPORT.md), and
    ```bash
    git clone https://github.com/bilimamaqiu/Drawork.git
    cd Drawork
-   # Verify bundled prebuilt binaries against BINARY_PROVENANCE.md
+   # Verify bundled prebuilt binaries against BINARY_PROVENANCE.md (140 exact-set)
    bash scripts/verify-binaries.sh   # or .\scripts\verify-binaries.ps1 on Windows
+   # Verify docs, lockfile, license, and NO-CLAUDE consistency gate
+   bash scripts/check-docs-consistency.sh
    ```
 
-3. **Run Unit Tests & Lint**
+3. **Run Unit Tests, JaCoCo Thresholds & Zero-Error Lint**
    ```bash
    cd app
-   ./gradlew :app:testDebugUnitTest :app:lintDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+   ./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds :app:lintLiteDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
    ```
 
 4. **Build Debug APK**
    ```bash
    cd app
-   ./gradlew :app:assembleDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+   ./gradlew :app:assembleLiteDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
    ```
 
-## Code & Security Guidelines
+## Code, License & Security Guidelines
 
+- **License Compliance (`Apache-2.0-NC-1.0`)**: Contributions are licensed under [LICENSE](LICENSE) (`Apache-2.0 + Section 10 NO CLAUDE Exclusion`). Do not add Anthropic/Claude presets, icons, backends, or branding.
 - **Keep core files modular**: Aim for `<= 800` lines per core domain file (`vm/`, `harness/`, `ui/screens/`).
 - **Preserve fail-closed safety gates**: Irreversible UI actions, destructive shell/file calls, and untrusted external sources (`web_fetch`, `video_analyze`, external docs) must always stay protected by `AccessTier.evaluateRisk`.
 - **No `alpha`/`beta` production dependencies**: See [DEPENDENCIES.md](DEPENDENCIES.md) before adding or upgrading any Gradle library.
@@ -47,7 +50,8 @@ See also [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SUPPORT.md](SUPPORT.md), and
 
 ## Pull Request Checklist
 
-- All unit tests pass (`:app:testDebugUnitTest`) and `lintDebug` passes cleanly.
+- All unit tests pass (`:app:testLiteDebugUnitTest`), JaCoCo thresholds pass (`:app:jacocoVerifyThresholds`: `harness >= 60%`, `data/local >= 65%`), and `:app:lintLiteDebug` passes with **0 errors** (no lint baselines or suppressions).
+- `scripts/check-docs-consistency.sh` and `scripts/verify-binaries.sh` both pass cleanly.
 - New behaviors or bug fixes include unit tests under `app/app/src/test/java/com/dra/app/`.
 - Binary files (if ever updated) match exact SHA-256 entries in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 

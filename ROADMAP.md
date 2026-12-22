@@ -8,13 +8,13 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 
 | Track | Status | Scope |
 | :--- | :--- | :--- |
-| Signing, ABI Splits & Binary Provenance (`v0.2.2+`) | **Done** | Signed `arm64`/`x86_64`/`universal` APKs, `SHA256SUMS`, `138` exact-set verified binaries |
+| Signing, ABI Splits & Binary Provenance (`v0.2.2+`) | **Done** | Signed `arm64`/`x86_64`/`universal` APKs, `SHA256SUMS`, `140` exact-set verified binaries |
 | Persistent `KernelTaskStore`, `SandboxPolicy` & Skill SDK (`v0.2.5`) | **Done** | Pause/Resume/Cold-Boot Recovery, 3-Tier Sandbox, `.zip` Skill SDK |
 | Auto-Proxy, Token Telemetry, Bilingual Loops & Showcase (`v0.2.6`) | **Done** | System/Wi-Fi/VPN proxy cascade, EN 0-leak verification, `update.json` changelog fallback |
 | Verifiable Evidence, JaCoCo Coverage & Cost/Health Controls (`v0.2.7`) | **Done** | Budget caps & auto-pause, 4-probe health checkup, Project Space goals, `20 / 20` benchmarks, `docs/evidence/` |
-| Official Multi-Backend Clients (`Codex` + `DSH` + `agy` + `Claude`) & Dual `Lite`/`Full` Editions (`v0.3.2`) | **Done (`v0.3.2`)** | Headless per-backend isolated Debian 12 + Node 26.15 runtime (zero terminal UI), live inline chat auth card (`InlineBackendAuthCard`) with smart Mini-Browser/Browser routing, authentic 5-brand icons, `Lite` (mirror-selectable) vs `Full` (100% offline pre-bundled 4 backends), & 42-Intent Dual Phone-use |
-| Fail-Closed Backend Auth/Install, Credential Vault & Multi-Session Isolation (`v0.3.3`) | **Done (`v0.3.3`)** | Unified `ByokVaultCrypto` (`AES-256-GCM v1:`), `0600` `backends_state.json` boot auto-scrub, fail-closed CLI install & online API Key verification, zero reasoning duplication (`emitReasoningIncrement`), monochrome `ic_stat_drawork.png` status icon, per-`sessionId` `LocalRunService` & `turnId+turnGen` guards (`102 / 102` tests) |
-| Medium-Large File Split (`<= 800` lines) & CI Emulator Matrix | **Planned** | Split 5 remaining `1,000–1,500`-line files; Android 10–17 CI emulator UI runs |
+| Official Multi-Backend Clients & Dual `Lite`/`Full` Editions (`v0.3.2`–`v0.3.3`) | **Done (`v0.3.3`)** | Headless isolated Debian 12 + Node 26.15 runtime, inline chat auth card, `ByokVaultCrypto` `v1:`, monochrome `ic_stat_drawork.png`, per-session `LocalRunService` |
+| `Apache-2.0-NC-1.0`, Genuine DSH CLI, PRoot/Reliability Remediation & Coverage/Lint Gates (`v0.3.4`) | **Done (`v0.3.4`)** | `NO CLAUDE` license clause & Claude removal (4 engines: `Drawork / Codex / DSH / agy`), fail-closed PRoot atomic swap, real `dsh --profile headless --json`, `SessionStore` auto-rebuild, 3-tier memory, `UsageFact`, `MaterialTheme` bridge, `154 / 154` tests, `harness >= 60%` & `data/local >= 65%` JaCoCo gates, `0`-error Lint |
+| `v0.4.0` UX & Modularization Track | **Planned** | Zero-Config Demo (`Q1`), HTML Report Export (`Q3`), mDNS LAN Model Discovery (`Q4`), First-Launch Health Check (`Q6`), 4-Mode `Explore / Plan / Build / Operate`, remaining `<= 800`-line file splits & CI emulator matrix |
 
 > **Per-Version Known Limitations**: See [docs/known-limitations/README.md](docs/known-limitations/README.md) (e.g., 64-bit `arm64-v8a` / `x86_64` requirement, OEM background kills requiring battery whitelist for multi-minute turns, shared VPN `api.github.com` rate-limits handled via `update.json`).
 
@@ -26,6 +26,11 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 - **First-Run Onboarding & Offline Demos**: Pre-filled December 2026 model presets (DeepSeek, OpenAI, Anthropic, Gemini, Kimi, GLM, Qwen, MiniMax, Grok, Ollama), 3 curated starter tasks, and lightweight keyless demo previews.
 - **On-Disk Voice Cache Management & Feedback Loop**: Settings displays real disk MB usage for SenseVoice ASR & MeloTTS with one-tap deletion; built-in sanitized GitHub Issues feedback launcher and diagnostic redaction.
 - **Modular Refactor & Dependency Governance**: Split `AppState.kt`, `Thread.kt`, `SettingsAndParity.kt`, and `HarnessUnitTest.kt` into focused modules (`< 800` lines each); removed `androidx.security:security-crypto` alpha in favor of native `AndroidKeyStore (AES-256-GCM)`.
+
+## Completed in `v0.3.4`
+- **License & 4-Engine Scope**: Upgraded `LICENSE` to `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)` and removed Claude Code backend & Anthropic/Claude branding (retaining `Drawork`, `Codex`, `DSH`, and `agy`).
+- **PRoot Hardening & Genuine DSH CLI**: Atomic staging swap, schema-v2 ready marker, 550 MB space guard, `/Download` unbind, `BackendPathMapper` `/workspace` mapping, genuine `dsh --profile headless --json` with per-turn provider/model overlay & real reported usage, and `OfficialBackendEngine` modular split.
+- **Reliability, Security, UI & CI Gates**: Stop text preservation + process-tree termination, `SessionStore` auto-rebuild, 3-tier `MemoryStore` + redaction, `UsageFact`, opt-in LAN HTTP & Downloads mirror toggles, `WirelessAdbEngine` RSA overflow fix, `DraTheme -> MaterialTheme` bridge, WCAG AA contrast fixes, **`154 / 154`** unit tests, enforced JaCoCo gates (`harness >= 60%`, `data/local >= 65%`), zero-error Lint (`abortOnError = true`), and `check-docs-consistency` CI gate.
 
 ## Completed in `v0.3.3`
 - **Unified Backend Credential Vault & `0600` Boot Auto-Scrub (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`)**: Unified all backend secrets under `ByokVaultCrypto` (`AndroidKeyStore AES-256-GCM v1:`, fail-closed memory-only fallback), stopped persisting ephemeral `?token=...` URLs into `backends_state.json` (`0600` permissions + automatic cold-boot scrub), and blocked credential paths across sandbox & Shizuku guards.
@@ -69,7 +74,9 @@ Our core priority is **trust & verifiability** (reproducible benchmarks, transpa
 - **On-Device Instrumentation Smoke Suite (`androidTest`)**: Added `DraworkSmokeAndroidTest.kt` verifying cold startup, bilingual runtime switching, real `AndroidKeyStore` encryption roundtrips, and `AccessTier` risk gates; CI builds `:app:assembleDebugAndroidTest` on every push and PR.
 - **GitHub Storefront & Apache-2.0 Recognition**: Fixed full standard `LICENSE` detection (`Apache-2.0`), set repository About Website & Topics (`android-app`, `coding-agent`, `llm`), uploaded a `1280×640` Social Preview banner, and trimmed GitHub Releases strictly to the latest 3 signed historical releases (`v0.2.4`, `v0.2.3`, `v0.2.2`).
 
-## Upcoming Milestones
+## Upcoming Milestones (`v0.4.0+`)
+- **Zero-Config Interactive Demo (`Q1`) & First-Launch Health Check (`Q6`)**: Instant runnable sandbox demo before adding any API key, paired with a quick first-launch runtime & connectivity checkup.
+- **Rich HTML Export (`Q3`), mDNS LAN Model Discovery (`Q4`) & 4-Mode Workspace (`Explore / Plan / Build / Operate`)**: One-tap standalone HTML report exports, automatic Ollama/LM Studio discovery on LAN, and structured execution modes.
 - **Modularize Remaining Medium-Large Files (`1,000–1,500` lines)**: Split `MarkdownView.kt`, `ComposerBar.kt`, `SkillMarketMcp.kt`, `AgentLoop.kt`, and `ModelsScreen.kt` down to `<= 800` lines each.
-- **Expanded Android Emulator & OEM Matrix in CI**: Automated multi-API UI smoke runs across Android 10–17 (`arm64-v8a` / `x86_64`) plus automated dependency CVE checks on PRs.
+- **Expanded Android Emulator & OEM Matrix in CI**: Automated multi-API UI smoke runs across Android 10–15 (`arm64-v8a` / `x86_64`) plus automated dependency CVE checks on PRs.
 - **Community Curated Local Skills & MCP Presets**: Verified community recipe directory for zero-backend mobile workflows.

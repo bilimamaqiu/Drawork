@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.dra.app.ui.DraTheme
 import com.dra.app.ui.LocalSkin
 import com.dra.app.ui.S
@@ -148,12 +150,29 @@ class MainActivity : ComponentActivity() {
                     cd.getItemAt(i)?.uri?.let { rawUris.add(it) }
                 }
             }
-            // Persistable grant if offered; otherwise stage content:// URIs immediately into private cache before grant expires.
-            val stagedUris = stageIncomingShareUris(intent, rawUris.toList().take(6))
-            if (combinedText.isNotBlank() || stagedUris.isNotEmpty()) {
-                pendingShareText = combinedText
-                pendingShareUris = stagedUris
-                pendingShareNonce++
+            // F-08 / P1-16: Never copy content:// streams on the main thread (prevents first-frame stall / ANR).
+            // Take persistable URI permissions synchronously while Intent flags are active, then stage streams on Dispatchers.IO.
+            val uriList = rawUris.toList().take(6)
+            val intentFlags = intent.flags
+            if (uriList.isEmpty()) {
+                if (combinedText.isNotBlank()) {
+                    pendingShareText = combinedText
+                    pendingShareUris = emptyList()
+                    pendingShareNonce++
+                    return
+                }
+            } else {
+                val preGranted = takePersistableShareGrantsSync(intentFlags, uriList)
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val stagedUris = stageIncomingShareUris(intentFlags, uriList, preGranted)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        if (combinedText.isNotBlank() || stagedUris.isNotEmpty()) {
+                            pendingShareText = combinedText
+                            pendingShareUris = stagedUris
+                            pendingShareNonce++
+                        }
+                    }
+                }
                 return
             }
         }
@@ -168,35 +187,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun takePersistableShareGrantsSync(intentFlags: Int, uris: List<android.net.Uri>): Set<android.net.Uri> {
+        val takeFlags = intentFlags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val persistable = (intentFlags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0
+        if (!persistable || takeFlags == 0) return emptySet()
+        val granted = HashSet<android.net.Uri>()
+        for (uri in uris) {
+            if (uri.scheme != "content") continue
+            val ok = runCatching {
+                contentResolver.takePersistableUriPermission(uri, takeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
+            }.getOrDefault(false)
+            if (ok) granted.add(uri)
+        }
+        return granted
+    }
+
     /**
-     * C-20: Secures incoming share URIs before transient Intent read permissions expire.
-     * Takes persistable URI permission when available; otherwise copies non-persistable `content://`
-     * streams (up to 25 MB) immediately into private `cache/share_staging/`.
+     * C-20 / F-08: Runs strictly on Dispatchers.IO so slow providers or large PDFs never block UI first frame.
      */
-    private fun stageIncomingShareUris(intent: Intent, uris: List<android.net.Uri>): List<android.net.Uri> {
+    private fun stageIncomingShareUris(
+        intentFlags: Int,
+        uris: List<android.net.Uri>,
+        alreadyPersisted: Set<android.net.Uri>
+    ): List<android.net.Uri> {
         if (uris.isEmpty()) return emptyList()
-        val takeFlags = intent.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val persistable = (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0
         val stageDir = java.io.File(cacheDir, "share_staging").apply { mkdirs() }
-        // Prune stale staged files older than 24 hours
         val cutoff = System.currentTimeMillis() - 24L * 3600L * 1000L
         runCatching { stageDir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() } }
 
         val out = ArrayList<android.net.Uri>(uris.size)
         for (uri in uris) {
-            if (uri.scheme != "content") {
+            if (uri.scheme != "content" || uri in alreadyPersisted) {
                 out.add(uri)
                 continue
-            }
-            if (persistable && takeFlags != 0) {
-                val took = runCatching {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    true
-                }.getOrDefault(false)
-                if (took) {
-                    out.add(uri)
-                    continue
-                }
             }
             // Check MIME & size; skip eager copy for very large videos (> 25 MB) so UI thread never stalls
             val mime = runCatching { contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()

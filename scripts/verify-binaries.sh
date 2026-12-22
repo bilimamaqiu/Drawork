@@ -13,7 +13,8 @@ count=0
 failures=0
 declare -A manifest_paths=()
 
-while IFS= read -r line; do
+while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+  line="${raw_line%$'\r'}"
   if [[ "$line" =~ ^\|\ \`([^\`]+)\`\ \|\ [^|]+\ \|\ ([0-9]+)\ \|\ .*\ \|\ \`([0-9a-f]{64})\`\ \|$ ]]; then
     rel="${BASH_REMATCH[1]}"
     expected_size="${BASH_REMATCH[2]}"
@@ -42,8 +43,8 @@ while IFS= read -r line; do
   fi
 done < "$MANIFEST"
 
-# Exact-set scan (C-28): reject any unindexed .so / .aar / .jar checked into main jniLibs, libs, or wrapper
-for scan_root in "app/app/src/main/jniLibs" "app/app/libs" "app/gradle/wrapper"; do
+# Exact-set scan: reject any unindexed .so / .so.* / .aar / .jar checked into main jniLibs, assets/linux, libs, or wrapper
+for scan_root in "app/app/src/main/jniLibs" "app/app/src/main/assets/linux" "app/app/libs" "app/gradle/wrapper"; do
   if [[ -d "$REPO_ROOT/$scan_root" ]]; then
     while IFS= read -r -d '' found; do
       rel="${found#"$REPO_ROOT/"}"
@@ -51,12 +52,12 @@ for scan_root in "app/app/src/main/jniLibs" "app/app/libs" "app/gradle/wrapper";
         echo "UNINDEXED BINARY (missing from BINARY_PROVENANCE.md): $rel" >&2
         failures=$((failures + 1))
       fi
-    done < <(find "$REPO_ROOT/$scan_root" -type f \( -name '*.so' -o -name '*.aar' -o -name '*.jar' \) -print0)
+    done < <(find "$REPO_ROOT/$scan_root" -type f \( -name '*.so' -o -name '*.so.*' -o -name '*.aar' -o -name '*.jar' \) -print0)
   fi
 done
 
-if (( count < 130 )); then
-  echo "ERROR: Expected >=130 manifest entries, found $count" >&2
+if (( count < 140 )); then
+  echo "ERROR: Expected >=140 manifest entries, found $count" >&2
   exit 1
 fi
 

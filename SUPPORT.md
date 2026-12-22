@@ -14,5 +14,6 @@ Need help running **Drawork** on your Android device or building from source? St
 
 1. **In-App Environment Check**: **Me -> Full Self-Check** verifies local CPython 3.13, Node.js 26, JGit, and active hardware capabilities.
 2. **Overseas Network / Proxy Issues**: **Me -> Settings -> Overseas Proxy** supports explicit `host:port` or automatic Android system/Wi-Fi/VPN proxy detection.
-3. **Diagnostic Bundle**: **Me -> Settings -> Crash Logs & Diagnostics -> Copy** exports a redacted bundle (API keys stripped automatically) for bug reports.
-4. **In-App Updates**: **Me -> Check for Updates** checks GitHub Releases (with automatic `update.json` fallback) and displays `SHA256SUMS`.
+3. **LAN Self-Hosted Models (Ollama / vLLM)**: Enable **Me -> Settings -> Allow LAN Cleartext HTTP Models** to connect to private-IP `http://192.168.x.x` endpoints on your local Wi-Fi.
+4. **Diagnostic Bundle**: **Me -> Settings -> Crash Logs & Diagnostics -> Copy** exports a redacted bundle (API keys stripped automatically) for bug reports.
+5. **In-App Updates**: **Me -> Check for Updates** checks GitHub Releases (with automatic `update.json` fallback) and displays `SHA256SUMS`.

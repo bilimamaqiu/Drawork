@@ -108,7 +108,7 @@ object VideoDeconEngine {
     ): Pair<String, String> {
         val blob = "$title $desc ${tags.joinToString(" ")} ${transcript.take(600)}".lowercase()
         return when {
-            Regex("""(ai|llm|gpt|claude|agent|coding|python|react|app|tech|tutorial|教程|开发|软件|评测|数码)""").containsMatchIn(blob) ->
+            Regex("""(ai|llm|gpt|gemini|deepseek|agent|coding|python|react|app|tech|tutorial|教程|开发|软件|评测|数码)""").containsMatchIn(blob) ->
                 "科技 / AI工具与效率" to "关注技术提效、AI应用与实操工具的人群"
             Regex("""(finance|invest|stock|crypto|money|创业|商业|副业|赚钱|认知)""").containsMatchIn(blob) ->
                 "商业洞察 / 副业成长" to "关注个人变现、商业拆解与财富认知的受众"

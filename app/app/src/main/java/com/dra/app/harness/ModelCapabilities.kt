@@ -106,9 +106,6 @@ object ModelCap {
     private val MULTIMODAL_MODEL_PATTERNS = listOf(
         "gpt-6", "gpt-5", "gpt-4o", "chatgpt-4o", "gpt-4.1", "gpt-4.5", "gpt-4-turbo", "gpt-4-vision",
         "o1", "o3", "o4",
-        "claude-fable-5", "claude-opus-5", "claude-sonnet-5", "claude-haiku-5",
-        "claude-3", "claude-4", "claude-5", "claude-sonnet-4", "claude-opus-4", "claude-haiku-4",
-        "claude-fable",
         "gemini-4", "gemini",
         "deepseek-flash",
         "qwen3.8", "qwen4", "qwen-vl", "qwen2-vl", "qwen2.5-vl", "qwen3-vl", "qvq", "qwen-omni",

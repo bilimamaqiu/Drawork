@@ -189,7 +189,7 @@ object ContextCompactor {
         var tailStart = (history.size - keepRecentCount).coerceAtLeast(1)
         // Align tailStart onto a "user" message whenever possible so inserting the "assistant"
         // compacted summary NEVER produces two consecutive "assistant" turns (which strict
-        // Anthropic/DeepSeek/Gemini gateways reject).
+        // Messages/DeepSeek/Gemini gateways reject).
         while (tailStart < history.size - 1 && history[tailStart]["role"] != "user") {
             tailStart++
         }
@@ -287,22 +287,26 @@ object MemoryAutoDistiller {
         userText: String,
         assistantReply: String,
         changedFiles: List<String>,
-        workspaceName: String
+        workspaceName: String,
+        workspaceId: String = "",
+        sessionId: String = ""
     ): Int {
         var saved = 0
         val cleanUser = userText.trim()
-        if (cleanUser.length in 6..600 && PREF_TRIGGER_RE.containsMatchIn(cleanUser)) {
-            val snippet = cleanUser.replace(Regex("\\s+"), " ").take(180)
+        if (cleanUser.length in 6..600 && PREF_TRIGGER_RE.containsMatchIn(cleanUser) && !MemoryStore.containsSensitiveSecret(cleanUser)) {
+            val snippet = MemoryStore.redactSensitiveText(cleanUser.replace(Regex("\\s+"), " ").take(180))
             val keyTitle = "用户习惯偏好 · " + snippet.take(18)
             memory.saveMemory(
                 title = keyTitle,
                 content = snippet,
                 tags = listOf("auto-profile", "preference"),
                 pinned = false,
-                source = "auto"
+                source = "auto",
+                scope = MemoryItem.SCOPE_GLOBAL
             )
             saved++
         }
+        val effectiveWsId = workspaceId.ifBlank { workspaceName.trim() }
         if (changedFiles.isNotEmpty() && workspaceName.isNotBlank()) {
             val topFiles = changedFiles.distinct().take(10)
             val exts = topFiles.mapNotNull { it.substringAfterLast('.', "").lowercase().takeIf { e -> e.isNotBlank() && e.length <= 6 } }
@@ -311,26 +315,52 @@ object MemoryAutoDistiller {
                 append("工作区「$workspaceName」近期产出/修改文件: ").append(topFiles.joinToString(", "))
                 if (exts.isNotEmpty()) append(" | 涉及技术栈后缀: ").append(exts.joinToString("/"))
                 val replyHint = assistantReply.lineSequence().firstOrNull { it.trim().length >= 8 }?.trim()?.take(110).orEmpty()
-                if (replyHint.isNotBlank()) append(" | 最近进展: ").append(replyHint)
+                if (replyHint.isNotBlank() && !MemoryStore.containsSensitiveSecret(replyHint)) {
+                    append(" | 最近进展: ").append(MemoryStore.redactSensitiveText(replyHint))
+                }
             }
             memory.saveMemory(
                 title = "项目画像 · $workspaceName",
                 content = summary,
-                tags = listOf("auto-project", workspaceName.take(24)),
+                tags = listOf("auto-project", "project", workspaceName.take(24)),
                 pinned = false,
-                source = "auto"
+                source = "auto",
+                scope = MemoryItem.SCOPE_PROJECT,
+                workspaceId = effectiveWsId
             )
             saved++
+        }
+        if (sessionId.isNotBlank() && assistantReply.trim().length >= 40) {
+            val summaryLine = MemoryStore.redactSensitiveText(
+                assistantReply.lineSequence().firstOrNull { it.trim().length >= 12 }?.trim().orEmpty().take(160)
+            )
+            if (summaryLine.isNotBlank()) {
+                memory.saveMemory(
+                    title = "会话摘要 · ${sessionId.takeLast(8)}",
+                    content = summaryLine,
+                    tags = listOf("auto-session"),
+                    pinned = false,
+                    source = "auto",
+                    scope = MemoryItem.SCOPE_SESSION,
+                    workspaceId = effectiveWsId,
+                    sessionId = sessionId
+                )
+            }
         }
         return saved
     }
 
-    fun buildCrossSessionProfileBlock(memory: MemoryStore): String {
-        val autoItems = memory.all()
+    fun buildCrossSessionProfileBlock(
+        memory: MemoryStore,
+        workspaceId: String = "",
+        sessionId: String = ""
+    ): String {
+        val pool = if (workspaceId.isBlank() && sessionId.isBlank()) memory.all() else memory.visibleFor(workspaceId, sessionId)
+        val autoItems = pool
             .filter { it.source == "auto" || "auto-profile" in it.tags || "auto-project" in it.tags }
             .take(5)
         if (autoItems.isEmpty()) return ""
-        return autoItems.joinToString("\n") { "- ${it.title}: ${it.content.take(160)}" }
+        return autoItems.joinToString("\n") { "- [${it.scope}] ${it.title}: ${it.content.take(160)}" }
     }
 }
 

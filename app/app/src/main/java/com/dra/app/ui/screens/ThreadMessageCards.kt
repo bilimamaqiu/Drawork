@@ -550,7 +550,10 @@ internal fun ThreadAssistantMessageBubble(
                             Spacer(Modifier.height(8.dp))
                             val isSpeakingThis = st.speakingMsgId == m.id
                             Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(end = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {

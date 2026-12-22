@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,17 +76,29 @@ fun TopBar(
     onSecondRight: (() -> Unit)? = null
 ) {
     val skin = LocalSkin.current
+    val zh = com.dra.app.ui.LocalLang.current != "en"
+    val leftDesc = when (leftIcon) {
+        Lu.ArrowLeft -> if (zh) "返回" else "Back"
+        Lu.Menu -> if (zh) "打开菜单" else "Open menu"
+        else -> if (zh) "返回" else "Navigate"
+    }
+    val rightDesc = when (rightIcon) {
+        Lu.Ellipsis -> if (zh) "更多选项" else "More options"
+        Lu.Plus -> if (zh) "新建" else "Add"
+        Lu.Upload -> if (zh) "导入" else "Import"
+        else -> if (zh) "操作" else "Action"
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leftIcon != null && onLeft != null) {
-            CircleBtn(icon = leftIcon, onClick = onLeft)
+            CircleBtn(icon = leftIcon, contentDescription = leftDesc, onClick = onLeft)
         } else {
-            Spacer(Modifier.size(34.dp))
+            Spacer(Modifier.size(36.dp))
         }
         Spacer(Modifier.width(8.dp))
         Box(
@@ -104,11 +117,15 @@ fun TopBar(
         }
         Spacer(Modifier.width(8.dp))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (secondRightIcon != null && onSecondRight != null) {
-                CircleBtn(icon = secondRightIcon, onClick = onSecondRight)
+                CircleBtn(
+                    icon = secondRightIcon,
+                    contentDescription = if (zh) "新建会话" else "New session",
+                    onClick = onSecondRight
+                )
             }
             when {
                 !rightBadge.isNullOrBlank() -> Pill(
@@ -120,9 +137,10 @@ fun TopBar(
                 rightIcon != null && onRight != null -> CircleBtn(
                     icon = rightIcon,
                     solid = rightSolid,
+                    contentDescription = rightDesc,
                     onClick = onRight
                 )
-                else -> if (secondRightIcon == null) Spacer(Modifier.size(34.dp))
+                else -> if (secondRightIcon == null) Spacer(Modifier.size(36.dp))
             }
         }
     }
@@ -144,6 +162,7 @@ fun CircleBtn(
     Surface(
         onClick = onClick,
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .size(size)
             .pressDetent(targetScale = 0.92f, haptic = true),
         shape = CircleShape,

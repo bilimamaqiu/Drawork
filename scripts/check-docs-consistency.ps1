@@ -1,0 +1,61 @@
+param()
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$errors = 0
+
+function Fail([string]$msg) {
+    Write-Error "ERROR: $msg" -ErrorAction Continue
+    $script:errors++
+}
+
+# 1. LICENSE must contain Section 10 NO CLAUDE Exclusion
+$lic = Get-Content (Join-Path $root 'LICENSE') -Raw
+if ($lic -notmatch 'NO CLAUDE' -or $lic -notmatch 'Apache-2\.0-NC-1\.0') {
+    Fail 'LICENSE is missing Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)'
+}
+
+# 2. Zero forbidden Claude Code / Anthropic preset / private domain regressions in main Kotlin sources
+$mainSrc = Join-Path $root 'app\app\src\main\java'
+$badHits = Get-ChildItem -Path $mainSrc -Recurse -Filter '*.kt' | Select-String -Pattern 'OfficialBackendId\.CLAUDE_CODE|CLAUDE_CODE|api\.anthropic\.com|blmmq\.top'
+if ($badHits) {
+    $badHits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+    Fail 'Forbidden Claude Code / Anthropic preset / private domain reference found in main Kotlin sources'
+}
+
+# 3. Lockfile must match PinnedBackendLock in OfficialBackendModels.kt
+$lockPath = Join-Path $root 'scripts\full-backends-lock.json'
+$lockRaw = Get-Content $lockPath -Raw
+if ($lockRaw -match '(?i)claude') {
+    Fail 'scripts/full-backends-lock.json must not reference Claude'
+}
+$lock = $lockRaw | ConvertFrom-Json
+$modelsKt = Get-Content (Join-Path $mainSrc 'com\dra\app\harness\OfficialBackendModels.kt') -Raw
+if ($modelsKt -notmatch [regex]::Escape("CODEX_VERSION = `"$($lock.codex.version)`"")) { Fail "CODEX_VERSION mismatch ($($lock.codex.version))" }
+if ($modelsKt -notmatch [regex]::Escape("DSH_VERSION = `"$($lock.dsh.version)`"")) { Fail "DSH_VERSION mismatch ($($lock.dsh.version))" }
+if ($modelsKt -notmatch [regex]::Escape("AGY_VERSION = `"$($lock.agy.version)`"")) { Fail "AGY_VERSION mismatch ($($lock.agy.version))" }
+if ($modelsKt -notmatch [regex]::Escape("NODE_VERSION = `"$($lock.node.version)`"")) { Fail "NODE_VERSION mismatch ($($lock.node.version))" }
+
+# 4. Binary provenance count (must match verify-binaries.ps1 manifest rows)
+$provLines = (Select-String -Path (Join-Path $root 'BINARY_PROVENANCE.md') -Pattern '^\| `[^`]+` \| .* \| `[0-9a-f]{64}` \|$').Count
+if ($provLines -lt 140) {
+    Fail "BINARY_PROVENANCE.md lists $provLines verified binary entries (expected >= 140)"
+}
+$actualBins = $provLines
+
+# 5. Version name & test counts
+$gradle = Get-Content (Join-Path $root 'app\app\build.gradle.kts') -Raw
+$verMatch = [regex]::Match($gradle, 'versionName\s*=\s*"([^"]+)"')
+$appVer = if ($verMatch.Success) { $verMatch.Groups[1].Value } else { '' }
+if (-not $appVer) { Fail 'Unable to parse versionName from app/app/build.gradle.kts' }
+
+$unitTests = (Get-ChildItem -Path (Join-Path $root 'app\app\src\test\java') -Recurse -Filter '*.kt' | Select-String -Pattern '@Test').Count
+$androidTests = (Get-ChildItem -Path (Join-Path $root 'app\app\src\androidTest\java') -Recurse -Filter '*.kt' | Select-String -Pattern '@Test').Count
+if ($unitTests -lt 150) { Fail "Expected >= 150 unit @Test methods, found $unitTests" }
+if ($androidTests -lt 5) { Fail "Expected >= 5 androidTest @Test methods, found $androidTests" }
+
+if ($errors -gt 0) {
+    Write-Host "Docs/consistency gate FAILED with $errors error(s)." -ForegroundColor Red
+    exit 1
+}
+
+Write-Host "OK: Consistency gate passed (version=$appVer, binaries=$actualBins, unitTests=$unitTests, androidTests=$androidTests, lock=[node=$($lock.node.version), codex=$($lock.codex.version), dsh=$($lock.dsh.version), agy=$($lock.agy.version)])." -ForegroundColor Green

@@ -65,11 +65,17 @@ object DynamicIslandBridge {
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val zh = com.dra.app.ui.S.lang(ctx) != "en"
 
         if (nm.getNotificationChannel(CH_LIVE) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CH_LIVE, "Drawork 系统实况与灵动岛", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "在系统灵动岛、锁屏与通知栏展示实时步骤进度"
+                NotificationChannel(
+                    CH_LIVE,
+                    if (zh) "Drawork 系统实况与灵动岛" else "Drawork Live Progress",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = if (zh) "在系统灵动岛、锁屏与通知栏展示实时步骤进度"
+                    else "Shows live task steps on lockscreen, status bar, and OS Live Updates"
                     setShowBadge(true)
                     setSound(null, null)
                     enableVibration(false)
@@ -92,7 +98,8 @@ object DynamicIslandBridge {
                 val soundUri = MessageSoundEngine.resolveSoundUri(ctx, style)
                 nm.createNotificationChannel(
                     NotificationChannel(chId, MessageSoundEngine.channelTitleForStyle(style), NotificationManager.IMPORTANCE_HIGH).apply {
-                        description = "收到新消息、任务完成、定时提醒或需确认时发出提醒音与桌面角标"
+                        description = if (zh) "收到新消息、任务完成、定时提醒或需确认时发出提醒音与桌面角标"
+                        else "Alerts with sound and launcher badge on task completion, approvals, or schedules"
                         setShowBadge(true)
                         setSound(soundUri, audioAttr)
                         enableVibration(true)
@@ -105,8 +112,13 @@ object DynamicIslandBridge {
 
         if (nm.getNotificationChannel(CH_ALERT_SILENT) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CH_ALERT_SILENT, "Drawork 静音横幅提醒", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "关闭提示音时仍弹出任务完成与定时任务横幅提醒"
+                NotificationChannel(
+                    CH_ALERT_SILENT,
+                    if (zh) "Drawork 静音横幅提醒" else "Drawork Silent Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = if (zh) "关闭提示音时仍弹出任务完成与定时任务横幅提醒"
+                    else "Shows completion and scheduled banners when notification sound is muted"
                     setShowBadge(true)
                     setSound(null, null)
                     enableVibration(false)

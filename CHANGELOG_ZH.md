@@ -1,6 +1,33 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v0.3.4`、`v0.3.3`、`v0.3.2`）。
+
+## [0.3.4] - 2026-12-22
+
+### 协议升级与引擎范围调整
+- **开源协议升级为 `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)`（`LICENSE`）**：在 Apache 2.0 基础上新增第 10 条明确禁止将本软件用于 Anthropic / Claude 模型、API、SDK 或相关工作流（源码可见 / Source-Available 附加限制）。
+- **彻底移除 Claude Code 后端与 Anthropic / Claude 预设及图标（`OfficialBackendModels.kt`、`ByokPresets.kt`、`scripts/full-backends-lock.json`、`scripts/stage-full-backends.*`、`.github/workflows/release-apk.yml`）**：现提供 **4 大引擎**——原生 **Drawork 内核** + **3 路隔离官方 CLI 后端**（`OpenAI Codex`、`DeepSeek DSH`、`Google Antigravity agy`）；底层保留去品牌化的通用 `Messages API` 协议以兼容第三方端点。
+
+### 核心修复与三份审查报告全量闭环
+- **免 Root Debian PRoot 与多后端引擎深度重构（`LinuxContainerEngine.kt`、`LinuxContainerArchives.kt`、`OfficialBackendEngine.kt`、`OfficialBackendModels.kt`、`OfficialBackendInstallers.kt`、`OfficialBackendAuth.kt`）**：
+  - 将 `OfficialBackendEngine.kt` 拆分为 `Models` / `Installers` / `Auth` / `Engine` 四个职责清晰模块。
+  - 容器安装升级为 Fail-Closed 临时目录解压 + 原子切换 + `v2` 就绪标记、安装互斥锁、550 MB 剩余空间预检、流式 SHA-256/SHA-512/SRI 校验，并彻底移除 PRoot 对宿主 `/sdcard/Download` 的挂载（`F-06a`）。
+  - **真实 DeepSeek DSH 官方 CLI 闭环与发消息修复**：改由真实 `dsh --profile headless --json` 在 PRoot 内执行，按轮动态注入 `agent-default-model` 补丁路由（精准区分 `deepseek-account` 官方账号与 `deepseek-official` API Key 及用户所选模型），修正权限预设映射（`read-only` / `workspace-write` / `danger-full-access` + `--approval-policy never`），解包嵌套错误 `reason.error.message`，并直接回采 `status.step_end.usage` 真实 Token 消耗。
+  - 新增 `BackendPathMapper` 统一将宿主工作区映射为容器内 `/workspace`；自动清理升级遗留的 `/usr/local/bin/claude` 与 Lite 版下失效的 `/dra_libs/lib*_cli.so` 空壳脚本。
+- **停止保护、持久化自愈、三层记忆隔离、透明用量与 P1 修复**：
+  - **停止即保留 + 进程树级联清理**：点击停止保留已流式输出的正文、写入回滚检查点，并同步级联终止 CLI / PRoot / 子代理进程树与在途 HTTP 请求。
+  - **会话与检查点加固**：`SessionStore` 在 `index.json` 缺失或损坏时自动从 `s_*.json` 重建索引；`TurnCheckpointStore` 拆分 `turn_cp/` 与 `pre_action/` 并记录超 512 KB 跳过文件。
+  - **三层记忆隔离与密钥脱敏**：`MemoryStore` 实现 `global` / `workspace` / `session` 隔离，落盘前自动脱敏凭据特征。
+  - **用量来源透明化（`UsageFact`）**：明确区分 `REPORTED`（真实上报）、`ESTIMATED`（本地估算）与 `UNKNOWN`。
+  - **安全与稳定性 P1**：设置页新增「局域网明文 HTTP 模型」与「同步导出到公开下载目录」独立开关（带导出内容密钥扫描）；修复 `WirelessAdbEngine.encodeAdbPublicKey` 50% 概率触发 `intValueExact()` 溢出的线上崩溃及真实 Shell 退出码解析；稀疏 XLSX DOM 解析器（`EngineFs`）；异步外部 Share 暂存（`MainActivity`）；`AutomationScheduler` `inFlightTaskIds` 防重入；`PhoneUseEngine` 补齐 `stealth_web`/`downloads_folder`；`FloatingMiniBrowser` 域名白名单与混合内容拦截。
+- **MaterialTheme 桥接、WCAG 对比度、无障碍与死文案清扫（`Theme.kt`、`SettingsScreen.kt`、`ProfileAndAboutScreens.kt`、`values-night/colors.xml`、`values-en/strings.xml`）**：
+  - `DraTheme` 桥接至 Material 3 `MaterialTheme(colorScheme)`，消除开关与输入框默认紫色；修复 5 处 WCAG AA 对比度问题、补齐 `48dp` 触控热区与 TalkBack 语义、异步工作区文件枚举（`produceState`）、编辑器 `imePadding()`，并清理约 101 条废弃文案。
+- **覆盖率跃升、零错误 Lint 与 CI 一致性门禁（`app/app/build.gradle.kts`、`.github/workflows/ci.yml`、`scripts/check-docs-consistency.*`）**：
+  - 单元测试由 `102` 扩充至 **`154 / 154`** 全绿，启用 JaCoCo 强制门槛（**`com/dra/app/harness >= 60%`**、**`com/dra/app/data/local >= 65%`**）。
+  - 删除 `lint-baseline.xml` 并恢复 `lint { abortOnError = true }`（`:app:lintLiteDebug` **0 错误**）。
+  - 新增 `check-docs-consistency` CI 门禁，自动校验版本号、`140` 项审计二进制、锁文件、协议与零 Claude 漂移。
+
+---
 
 ## [0.3.3] - 2026-12-19
 

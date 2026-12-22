@@ -801,7 +801,7 @@ class PluginMarket(
         return ToolOutput(true, "已导入 ${added.size} 个插件", added.joinToString(", ") { it.title })
     }
 
-    private fun parseManifestEntries(jsonText: String, sourceUrl: String, fallbackSource: String): List<MarketEntry> {
+    internal fun parseManifestEntries(jsonText: String, sourceUrl: String, fallbackSource: String): List<MarketEntry> {
         val doc = JsonCodec.parseOrNull(jsonText) as? Map<*, *> ?: return emptyList()
         val out = ArrayList<MarketEntry>()
         val authorGlobal = (doc["owner"] as? Map<*, *>)?.let { HarnessCore.mapStr(it, "name") }
@@ -1470,9 +1470,9 @@ class McpManager(
                 ToolOutput(
                     true,
                     "mcp:device_env",
-                    "Android SDK: ${android.os.Build.VERSION.SDK_INT} (${android.os.Build.VERSION.RELEASE})\n" +
-                        "Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" +
-                        "ABI: ${android.os.Build.SUPPORTED_ABIS.joinToString()}\n" +
+                    "Android SDK: ${android.os.Build.VERSION.SDK_INT} (${android.os.Build.VERSION.RELEASE.orEmpty()})\n" +
+                        "Device: ${android.os.Build.MANUFACTURER.orEmpty()} ${android.os.Build.MODEL.orEmpty()}\n" +
+                        "ABI: ${android.os.Build.SUPPORTED_ABIS?.joinToString().orEmpty()}\n" +
                         "Locale: ${Locale.getDefault().toLanguageTag()}\n" +
                         "Active workspace: $wsName\n" +
                         "App storage free: ${freeMb}MB"

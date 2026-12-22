@@ -99,26 +99,26 @@ class AgentSpaceStore(baseDir: File) {
                     done = HarnessCore.mapBool(im, "done", false)
                 )
             }.orEmpty()
-                list.add(
-                    AgentSpace(
-                        id = id,
-                        title = HarnessCore.mapStr(m, "title", "未命名空间"),
-                        subtitle = HarnessCore.mapStr(m, "subtitle"),
-                        kind = HarnessCore.mapStr(m, "kind", "tracker"),
-                        badge = HarnessCore.mapStr(m, "badge", "空间"),
-                        linkedSessionId = HarnessCore.mapStr(m, "linkedSessionId"),
-                        previewPath = HarnessCore.mapStr(m, "previewPath"),
-                        pinned = HarnessCore.mapBool(m, "pinned", false),
-                        updatedAt = (m["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
-                        items = items
-                    )
+            list.add(
+                AgentSpace(
+                    id = id,
+                    title = HarnessCore.mapStr(m, "title", "未命名空间"),
+                    subtitle = HarnessCore.mapStr(m, "subtitle"),
+                    kind = HarnessCore.mapStr(m, "kind", "tracker"),
+                    badge = HarnessCore.mapStr(m, "badge", "空间"),
+                    linkedSessionId = HarnessCore.mapStr(m, "linkedSessionId"),
+                    previewPath = HarnessCore.mapStr(m, "previewPath"),
+                    pinned = HarnessCore.mapBool(m, "pinned", false),
+                    updatedAt = (m["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                    items = items
                 )
-            }
-            if (list.isNotEmpty() && list.all { it.id == "space_daily_focus" || it.id == "space_research_desk" }) {
-                list.clear()
-                save()
-            }
+            )
         }
+        if (list.isNotEmpty() && list.all { it.id == "space_daily_focus" || it.id == "space_research_desk" }) {
+            list.clear()
+            save()
+        }
+    }
 
     private fun save() {
         val raw = list.map { sp ->

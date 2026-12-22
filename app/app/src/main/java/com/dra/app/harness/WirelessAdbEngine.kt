@@ -66,9 +66,9 @@ class WirelessAdbEngine(private val ctx: Context?) {
             val raw = ByteArray(524)
             val bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
             bb.putInt(64)
-            val n0inv = pubModulus.modInverse(java.math.BigInteger.ONE.shiftLeft(32)).negate().intValueExact()
-            bb.putInt(n0inv)
             val two32 = java.math.BigInteger.ONE.shiftLeft(32)
+            val n0inv = pubModulus.modInverse(two32).negate().toInt()
+            bb.putInt(n0inv)
             var n = pubModulus
             for (i in 0 until 64) {
                 bb.putInt(n.mod(two32).toLong().toInt())
@@ -211,12 +211,15 @@ class WirelessAdbEngine(private val ctx: Context?) {
                 }
 
                 val localId = nextLocalId.incrementAndGet()
-                val svc = "shell:$command\u0000".toByteArray(Charsets.UTF_8)
+                val marker = "__DRA_ADB_RC_${localId}__"
+                val wrappedCmd = "($command); printf '\\n${marker}%d\\n' \"\$?\""
+                val svc = "shell:$wrappedCmd\u0000".toByteArray(Charsets.UTF_8)
                 dos.write(buildPacket(A_OPEN, localId, 0, svc))
                 dos.flush()
 
                 val out = ByteArrayOutputStream()
                 var remoteId = 0
+                var sawClose = false
                 val shellStart = System.currentTimeMillis()
                 while (System.currentTimeMillis() - shellStart < timeoutMs) {
                     val (cmd, a0, a1, data) = readPacket(dis)
@@ -228,15 +231,26 @@ class WirelessAdbEngine(private val ctx: Context?) {
                             dos.write(buildPacket(A_OKAY, localId, remoteId))
                             dos.flush()
                         }
-                        A_CLSE -> break
+                        A_CLSE -> { sawClose = true; break }
                         else -> break
                     }
                 }
-                0 to out.toString("UTF-8")
+                parseShellExitMarker(out.toString("UTF-8"), marker, sawClose)
             }
         }.getOrElse { e ->
             -1 to (e.message ?: e::class.java.simpleName)
         }
+    }
+
+    internal fun parseShellExitMarker(rawOut: String, marker: String, sawClose: Boolean): Pair<Int, String> {
+        val idx = rawOut.lastIndexOf(marker)
+        if (idx >= 0) {
+            val after = rawOut.substring(idx + marker.length).trim()
+            val code = after.takeWhile { it.isDigit() || it == '-' }.toIntOrNull()
+            val clean = rawOut.substring(0, idx).trimEnd('\r', '\n')
+            if (code != null) return code to clean
+        }
+        return if (sawClose) -1 to rawOut else -2 to "${rawOut}\n[ADB shell timeout]"
     }
 
     private data class AdbPacket(val cmd: Int, val arg0: Int, val arg1: Int, val data: ByteArray)

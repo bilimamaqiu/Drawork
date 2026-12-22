@@ -89,7 +89,7 @@ data class LlmEndpointConfig(
 )
 
 /**
- * Full local Drawork ReAct agent harness: executes the 42-tool roster, enforces
+ * Full local Drawork ReAct agent harness: executes the 52-tool roster, enforces
  * `AccessTier`, tracks file changes, runs subagents & workflows, and streams live UI updates.
  */
 class AgentHarness(
@@ -184,12 +184,22 @@ class AgentHarness(
         if (sessionId.isNullOrBlank()) {
             for (k in abortedSessions.keys) abortedSessions[k] = true
             abortedSessions["main"] = true
+            for ((subId, rec) in subagents) {
+                if (rec.status == "running") abortSubagent(subId)
+            }
             gateway.cancelActive()
             PhoneHttp.cancelAll()
         } else {
             abortedSessions[sessionId] = true
+            for ((subId, rec) in subagents) {
+                if (rec.sessionId == sessionId && rec.status == "running") {
+                    abortSubagent(subId)
+                }
+            }
             gateway.cancelSession(sessionId)
+            gateway.cancelPrefix("${sessionId}::")
             PhoneHttp.cancelTag(sessionId)
+            PhoneHttp.cancelTagPrefix("${sessionId}::")
         }
     }
 
@@ -270,12 +280,16 @@ class AgentHarness(
         val detectedLocalVideos = extractLocalVideoPaths(lastUserText)
         val hasVisionImages = ModelCap.hasImageContent(compactedHistory)
 
-        val pinnedList = memory.all().filter { it.pinned }.take(5)
+        val pinnedList = memory.visibleFor(targetWs, sessionId).filter { it.pinned }.take(5)
         val pinnedIds = pinnedList.map { it.id }.toHashSet()
         val memHints = pinnedList.joinToString("\n") { "- ${it.title}: ${it.content.take(180)}" }
-        val autoProfileHints = MemoryAutoDistiller.buildCrossSessionProfileBlock(memory)
+        val autoProfileHints = MemoryAutoDistiller.buildCrossSessionProfileBlock(
+            memory = memory,
+            workspaceId = targetWs,
+            sessionId = sessionId
+        )
         val autoRecalled = if (lastUserText.isNotBlank()) {
-            memory.searchBm25(lastUserText, 4)
+            memory.searchBm25(lastUserText, 4, workspaceId = targetWs, sessionId = sessionId)
                 .filter { (m, _) -> m.id !in pinnedIds }
                 .joinToString("\n") { (m, sc) ->
                     "- [relevance=${"%.2f".format(java.util.Locale.US, sc)}] ${m.title}: ${m.content.take(200)}"
@@ -817,6 +831,9 @@ class AgentHarness(
         if (wrapTotal > 0) sumTotalTok += wrapTotal
         if (wrapUp.usage.usageReported) anyUsageReported = true
         if (wrapUp.usage.genMs > 0L) sumGenMs += wrapUp.usage.genMs
+        if (wrapUp.usage.promptTokens > 0 || wrapUp.usage.completionTokens > 0 || wrapTotal > 0) {
+            budget?.recordRoundSpend(effectiveTaskId, targetWs, endpoint.modelId, wrapUp.usage)
+        }
         return returnTaskTurn(
             finalContent.toString(),
             finalReasoning.toString(),
@@ -1519,12 +1536,22 @@ class AgentHarness(
             val subTok = maxOf(res.usage.totalTokens, res.usage.promptTokens + res.usage.completionTokens)
                 .takeIf { it > 0 }
                 ?: (LlmGateway.estimateTokens(res.content) + LlmGateway.estimateTokens(res.reasoning))
-            if (subTok > 0) activeSessionSubagentTokens[sessionId]?.addAndGet(subTok)
+            if (subTok > 0) {
+                activeSessionSubagentTokens[sessionId]?.addAndGet(subTok)
+                budget?.recordRoundSpend(
+                    taskId = activeSessionTaskIds[sessionId].orEmpty(),
+                    workspaceId = ws.activeWorkspaceId(),
+                    modelId = endpoint.modelId,
+                    usage = res.usage.copy(
+                        totalTokens = maxOf(res.usage.totalTokens, subTok)
+                    )
+                )
+            }
             pushLive(true)
             if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
             if (res.toolCalls.isEmpty()) {
                 val out = finalText.toString().ifBlank { res.content }.ifBlank { res.error }
-                return (res.error.isBlank() || out.isNotBlank() && !out.startsWith("HTTP ")) to out
+                return res.error.isBlank() to out
             }
             val assistantMsg = LinkedHashMap<String, Any?>()
             assistantMsg["role"] = "assistant"

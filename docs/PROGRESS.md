@@ -2,13 +2,19 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `0.3.3` (`versionCode = 303`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`)
-- **Last Updated**: `2026-12-19`
-- **Maintained Release Window**: Latest **3** signed GitHub Releases (`v0.3.3`, `v0.3.2`, `v0.3.0`)
+- **Current Version**: `0.3.4` (`versionCode = 304`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`, License: `Apache-2.0-NC-1.0`)
+- **Last Updated**: `2026-12-22`
+- **Maintained Release Window**: Latest **3** signed GitHub Releases (`v0.3.4`, `v0.3.3`, `v0.3.2`)
 
 ---
 
 ## 1. Completed Milestones
+
+### `v0.3.4` (2026-12-22) — `Apache-2.0-NC-1.0` License, Claude Removal, Genuine DSH CLI, PRoot/Reliability/UI Remediation & Enforced Coverage/Lint Gates
+- **License & 4-Engine Scope**: Upgraded `LICENSE` to `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)` and removed Claude Code backend, `ic_brand_claude.xml`, and Anthropic/Claude presets across Kotlin, lockfile (`scripts/full-backends-lock.json`), staging scripts, workflows, banners, and docs (retaining 4 engines: `Drawork / Codex / DSH / agy` + generic de-branded `Messages API`).
+- **PRoot Hardening & Genuine DSH CLI (`LinuxContainerEngine.kt`, `LinuxContainerArchives.kt`, `OfficialBackend*.kt`)**: Split `OfficialBackendEngine.kt` into 4 modules; added atomic staging swap + `.debian_ready_v2` + 550 MB free-space guard + streaming hash verification; unbound host `/Download`; added `BackendPathMapper` (`/workspace`); switched DSH to genuine `dsh --profile headless --json` with per-turn `agent-default-model` overlay (`deepseek-account` vs `deepseek-official` + model), Android PRoot `danger-full-access` + `--approval-policy never`, nested error unwrapping, real `status.step_end.usage` token capture, and dangling `/dra_libs/lib*_cli.so` + legacy `/usr/local/bin/claude` cleanup.
+- **Reliability, Security & UI Fixes**: Stop text preservation + process-tree kill; `SessionStore` `index.json` auto-rebuild; split `TurnCheckpointStore` (`turn_cp/` + `pre_action/`); 3-tier `MemoryStore` + redaction; `UsageFact` (`REPORTED`/`ESTIMATED`/`UNKNOWN`); opt-in LAN HTTP & Downloads mirror secret-scan toggles; `WirelessAdbEngine` RSA `intValueExact()` overflow fix; `DraTheme -> MaterialTheme` bridge, WCAG AA contrast fixes, 48dp targets, dead-string cleanup.
+- **Enforced Quality Gates & Real-Device Verification (`Xiaomi M2012K11AC`)**: **`154 / 154`** unit tests green; enforced JaCoCo thresholds (**`com/dra/app/harness` `60.19% >= 60%`**, **`com/dra/app/data/local` `72.26% >= 65%`**); **`:app:lintLiteDebug` `0` errors** (`abortOnError = true`, `lint-baseline.xml` removed); **`140 / 140`** exact-set binaries; `check-docs-consistency` green; **`5 / 5`** `DraworkSmokeAndroidTest` (`2.951s`, `20/20` standard benchmarks `98ms`, `30/30` Phone-use benchmarks); live `dsh --profile headless --json` PRoot tool turn & `SessionStore` auto-rebuild verified on hardware.
 
 ### `v0.3.3` (2026-12-19) — Fail-Closed Backend Auth/Install, Zero Reasoning Duplication, Monochrome Own-Logo Notification Icon & Multi-Session Isolation
 - **Backend Credential Vault & Ephemeral Token Hardening (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`, `PhoneUseVirtualDisplay.kt`)**: Unified backend secrets onto `ByokVaultCrypto` (`AndroidKeyStore` AES-256-GCM `v1:` + fail-closed memory-only), stopped persisting ephemeral `deviceAuthUrl` (`?token=...`) / `deviceAuthCode` into `backends_state.json` (`0600`), and blocked `dra_backends_sec` / `backends_state.json` / `.credentials.yaml` in `SandboxPolicy`.
@@ -89,8 +95,9 @@
 
 ## 3. Release Verification Checklist (Mandatory Before Tagging)
 
-- [x] `scripts/verify-binaries.ps1` / exact-set provenance check (`138 / 138` binaries).
-- [x] `:app:testLiteDebugUnitTest` (`102 / 102` green across all 12 suites including `AuditSecurityAndStabilityTest` and `OfficialBackendsAndFullAccessTest`), `:app:lintLiteDebug`, and `:app:jacocoUnitTestReport` passed.
-- [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `SECURITY.md`, and `PROGRESS.md`.
-- [x] Signed APKs (`Drawork-0.3.3-lite-arm64-stable.apk` `68.7 MB` `sha256:34a127ea...`, `Drawork-0.3.3-full-arm64-stable.apk` `679 MB` `sha256:6ccacad7...`, `Drawork-0.3.3-lite-x86_64-stable.apk` `71.3 MB` `sha256:62d4dffb...`, `Drawork-0.3.3-lite-universal-stable.apk` `157 MB` `sha256:1973f0c7...`) + `SHA256SUMS` + `update.json` published via `.github/workflows/release-apk.yml` (`Release APK #14` `20m 10s`, `Android CI #45` `7m 10s` both green on `af46759`, fail-closed `apksigner` cert verified) and hardware-verified on `Xiaomi M2012K11AC` (`83d7db0d`: live DSH sign-in preserved, legacy `backends_state.json` auto-scrubbed to `0600`, monochrome `ic_stat_drawork.png` status bar icon verified, zero crashes).
-- [x] GitHub Releases & local `releases/` aligned to latest 3 signed releases (`v0.3.3`, `v0.3.2`, `v0.3.0`).
+- [x] `scripts/verify-binaries.ps1` / exact-set provenance check (`140 / 140` binaries).
+- [x] `scripts/check-docs-consistency.ps1` (version `0.3.4`, lockfile, `140` binaries, `Apache-2.0-NC-1.0`, zero Claude drift).
+- [x] `:app:testLiteDebugUnitTest` (`154 / 154` green), `:app:jacocoVerifyThresholds` (`harness 60.19% >= 60%`, `data/local 72.26% >= 65%`), and `:app:lintLiteDebug` (`0` errors, `abortOnError = true`).
+- [x] On-device verification on `Xiaomi M2012K11AC` (`83d7db0d`): `DraworkSmokeAndroidTest` **`5 / 5`** (`2.951s`), live `dsh --profile headless --json` PRoot tool turn (`deepseek-v4-pro` / `deepseek-flash`), `SessionStore` `index.json` auto-rebuild, bilingual 4-engine & Dark Mode visual checks.
+- [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `SECURITY.md`, `ROADMAP.md`, `ARCHITECTURE*.md`, `docs/evidence/`, `docs/device-matrix/`, `docs/quickstart/`, `docs/known-limitations/`, and `PROGRESS.md`.
+- [ ] Push `origin/main` and publish signed `v0.3.4` via `.github/workflows/release-apk.yml`, keeping GitHub Releases & local `releases/` aligned to latest 3 signed releases (`v0.3.4`, `v0.3.3`, `v0.3.2`).
