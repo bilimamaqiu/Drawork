@@ -8,10 +8,21 @@ function Fail([string]$msg) {
     $script:errors++
 }
 
-# 1. LICENSE must contain Section 10 NO CLAUDE Exclusion
+# 1. LICENSE must remain standard Apache-2.0 (for GitHub badge) + LICENSE-NO-CLAUDE & NOTICE carry NO CLAUDE Exclusion
 $lic = Get-Content (Join-Path $root 'LICENSE') -Raw
-if ($lic -notmatch 'NO CLAUDE' -or $lic -notmatch 'Apache-2\.0-NC-1\.0') {
-    Fail 'LICENSE is missing Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)'
+if ($lic -notmatch 'Apache License' -or $lic -notmatch 'Version 2\.0') {
+    Fail 'LICENSE must contain standard Apache License, Version 2.0'
+}
+$ncPath = Join-Path $root 'LICENSE-NO-CLAUDE'
+$noticePath = Join-Path $root 'NOTICE'
+if (-not (Test-Path $ncPath) -or -not (Test-Path $noticePath)) {
+    Fail 'LICENSE-NO-CLAUDE and NOTICE files are required alongside LICENSE'
+} else {
+    $nc = Get-Content $ncPath -Raw
+    $notice = Get-Content $noticePath -Raw
+    if ($nc -notmatch 'NO CLAUDE' -or $nc -notmatch 'Apache-2\.0-NC-1\.0' -or $notice -notmatch 'NO CLAUDE') {
+        Fail 'LICENSE-NO-CLAUDE / NOTICE missing NO CLAUDE Exclusion (Apache-2.0-NC-1.0)'
+    }
 }
 
 # 2. Zero forbidden Claude Code / Anthropic preset / private domain regressions in main Kotlin sources

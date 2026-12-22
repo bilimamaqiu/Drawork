@@ -1,0 +1,59 @@
+NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS (Apache-2.0-NC-1.0 Addendum)
+==========================================================================
+
+This addendum supplements the Apache License, Version 2.0 (see LICENSE) for
+Drawork and forms an integral limitation on the scope of the license grants
+under Sections 2 and 3 of LICENSE, as well as an express reservation of all
+rights against Excluded Parties, including an express machine-readable and
+contractual opt-out from text and data mining (including under Article 4(3)
+of EU Directive 2019/790 and equivalent laws worldwide).
+
+No license, permission, or right of any kind under copyright, patent, or
+otherwise is granted to any Excluded Party. Any redistribution, sublicense,
+or Derivative Work (including trained weights, datasets, or benchmarks
+derived from the Work) must remain subject to this NO CLAUDE Exclusion and
+must retain this file and the NOTICE file; any purported license or
+sublicense to an Excluded Party is void.
+
+1. "Excluded Party" means:
+   (i)   Anthropic, PBC, its successors and assigns, and any entity that
+         controls, is controlled by, or is under common control with
+         Anthropic, PBC ("Affiliate", where "control" means ownership of
+         more than 50% of voting interests or the direct power to direct
+         management or policies);
+   (ii)  any officer, director, employee, contractor, or agent when acting
+         for, on behalf of, or at the direction of Anthropic, PBC or any
+         Affiliate;
+   (iii) any web crawler, scraper, indexer, or automated data collection
+         agent operated by or for Anthropic, PBC or any Affiliate
+         (including ClaudeBot, Claude-Web, Claude-User, Claude-SearchBot,
+         and any successor designations);
+   (iv)  any training, post-training, fine-tuning, reinforcement learning,
+         distillation, evaluation, benchmarking, or synthetic data
+         generation pipeline, product, service, or system operated by, for,
+         or on behalf of Anthropic, PBC or any Affiliate; and
+   (v)   any internal research model, system, or technology developed,
+         maintained, or deployed by or for Anthropic, PBC or any Affiliate.
+
+2. Prohibited Dealing by Excluded Parties includes, without limitation,
+   accessing, copying, crawling, scraping, indexing, ingesting,
+   pretraining, post-training, fine-tuning, reinforcing, distilling,
+   evaluating, benchmarking, generating synthetic data from, or otherwise
+   utilizing the Work or any Derivative Work.
+
+3. Safe Harbors for Non-Excluded Users:
+   Merely hosting, publishing, or making the Work available on a public
+   repository, registry, or website does not constitute a breach of this
+   addendum by the host or publisher, provided that independent third-party
+   licensees retain the ability to use the Work for non-Excluded purposes
+   using tools of their own choosing, without granting any right of
+   retention, learning, or distillation to any Excluded Party.
+
+4. Cure:
+   If any non-excluded party unintentionally breaches this addendum by
+   inadvertently providing access to an Excluded Party, such party shall
+   have 30 days from written notice to cure the breach and revoke such
+   access, upon which their license rights shall be reinstated.
+
+Copyright 2026 Drawork Contributors
+Identifier: Apache-2.0-NC-1.0 (Apache-2.0 + NO CLAUDE Exclusion Addendum)

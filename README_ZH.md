@@ -17,12 +17,12 @@
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="总下载量" /></a>
   <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%8D%95%E6%B5%8B-154%2F154%20%E5%85%A8%E7%BB%BF-10b981?style=flat-square" alt="154/154 单元测试全绿" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/140%20%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6%E5%AE%A1%E8%AE%A1-8b5cf6?style=flat-square" alt="140 项二进制审计清单" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
+  <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/%E5%AE%89%E5%85%A8%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B-64748b?style=flat-square" alt="安全模型" /></a>
 </p>
 
 <h3>把完整端侧 AI 执行内核 + 3 路隔离官方 CLI 后端，装进一部免 Root 安卓手机。</h3>
-<p><sub><b>Drawork</b> 推出的源码可见手机原生 AI 工作台（<code>Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)</code> · 纯净 BYOK 与官方原版客户端 · 唯一官方发布入口 <code>bilimamaqiu/Drawork</code>）。</sub></p>
+<p><sub><b>Drawork</b> 推出的源码可见手机原生 AI 工作台（<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE 附加条款 (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · 纯净 BYOK 与官方原版客户端 · 唯一官方发布入口 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
   <a href="#下载安装与签名校验v034"><b>下载 Lite / Full 双版 APK</b></a> &nbsp;·&nbsp;
@@ -213,7 +213,7 @@ flowchart TB
 ## 文档、安全与开源社区
 
 - **上手与兼容**：[5 分钟快速上手](docs/quickstart/README.md) · [设备兼容矩阵](docs/device-matrix/README.md) · [已知限制与排查](docs/known-limitations/README.md)
-- **可信与架构**：[内核架构深挖](docs/ARCHITECTURE_ZH.md) · [实测证据链](docs/evidence/README.md) · [安全政策与威胁模型](SECURITY.md) · [依赖治理](DEPENDENCIES.md) · [开源致谢](THIRD_PARTY_NOTICES.md)
+- **可信与架构**：[内核架构深挖](docs/ARCHITECTURE_ZH.md) · [实测证据链](docs/evidence/README.md) · [开源协议 (`Apache-2.0`)](LICENSE) · [NO CLAUDE 附加条款 (`Apache-2.0-NC-1.0`)](LICENSE-NO-CLAUDE) · [NOTICE 声明](NOTICE) · [安全政策与威胁模型](SECURITY.md) · [依赖治理](DEPENDENCIES.md) · [开源致谢](THIRD_PARTY_NOTICES.md)
 - **社区与构建**：[支持与常见问题](SUPPORT.md) · [参与贡献](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [公开路线图](ROADMAP.md) · [更新日志](CHANGELOG_ZH.md)
 
 <details>

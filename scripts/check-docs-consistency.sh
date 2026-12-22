@@ -9,9 +9,14 @@ fail() {
   ERRORS=$((ERRORS + 1))
 }
 
-# 1. LICENSE must carry Section 10 NO CLAUDE Exclusion
-if ! grep -q "NO CLAUDE" "$ROOT_DIR/LICENSE" || ! grep -q "Apache-2.0-NC-1.0" "$ROOT_DIR/LICENSE"; then
-  fail "LICENSE is missing Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)"
+# 1. LICENSE must stay standard Apache-2.0 (for GitHub badge) + LICENSE-NO-CLAUDE & NOTICE carry NO CLAUDE Exclusion
+if ! grep -q "Apache License" "$ROOT_DIR/LICENSE" || ! grep -q "Version 2.0" "$ROOT_DIR/LICENSE"; then
+  fail "LICENSE must contain standard Apache License, Version 2.0"
+fi
+if [[ ! -f "$ROOT_DIR/LICENSE-NO-CLAUDE" || ! -f "$ROOT_DIR/NOTICE" ]]; then
+  fail "LICENSE-NO-CLAUDE and NOTICE files are required alongside LICENSE"
+elif ! grep -q "NO CLAUDE" "$ROOT_DIR/LICENSE-NO-CLAUDE" || ! grep -q "Apache-2.0-NC-1.0" "$ROOT_DIR/LICENSE-NO-CLAUDE" || ! grep -q "NO CLAUDE" "$ROOT_DIR/NOTICE"; then
+  fail "LICENSE-NO-CLAUDE / NOTICE missing NO CLAUDE Exclusion (Apache-2.0-NC-1.0)"
 fi
 
 # 2. Zero forbidden Claude Code backend / Anthropic preset / private domain regressions in main Kotlin sources
