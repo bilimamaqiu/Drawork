@@ -13,7 +13,7 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "0.3.4"
+        versionName = "0.3.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionName!!.split('.').let { p ->
             p[0].toInt() * 10000 + (p.getOrNull(1) ?: "0").toInt() * 100 + (p.getOrNull(2) ?: "0").toInt()

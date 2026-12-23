@@ -168,6 +168,14 @@ fun AppState.refreshSessions() {
 fun AppState.openSession(id: String) {
     rememberLastSession(id, syncWorkspace = true)
     navigate(Route.Home(0))
+    val bid = activeBackendForSession(id)
+    if (bid != OfficialBackendId.DRAWORK) {
+        val model = activeBackendModelForSession(id)
+        val wsId = app.sessions.get(id)?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
+        scope.launch(Dispatchers.IO) {
+            app.backends.prewarmBackend(bid, model, effortLevel, tier, wsId)
+        }
+    }
 }
 
 fun AppState.updateSessionWorkspaceScope(scopeVal: String) {
@@ -572,6 +580,8 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
     val sessSnap = app.sessions.get(sessionId)
     val targetWsId = sessSnap?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
     val stoppedTurnId = snapLive.currentTurnId
+    val stoppedBackendId = snapLive.turnBackendId.ifBlank { activeBackendForSession(sessionId).wireId }
+    val stoppedModelLabel = snapLive.turnModelLabel
     val streamedContent = snapLive.streamingText
     val streamedReasoning = snapLive.streamingReasoning
     val streamedSteps = sessSnap?.steps.orEmpty()
@@ -658,7 +668,9 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
                 reasoning = streamedReasoning,
                 fileChanges = changedFiles,
                 steps = streamedSteps,
-                checkpointId = savedCp?.id.orEmpty()
+                checkpointId = savedCp?.id.orEmpty(),
+                backendId = stoppedBackendId,
+                modelLabel = stoppedModelLabel
             )
             withContext(Dispatchers.IO) {
                 app.sessions.update(sessionId) { cur ->
@@ -677,7 +689,9 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
                     currentTurnSteps = emptyList(),
                     streamFirstTokAt = 0L,
                     streamEstTokens = 0,
-                    streamGenMs = 0L
+                    streamGenMs = 0L,
+                    turnBackendId = "",
+                    turnModelLabel = ""
                 )
             }
         }
@@ -695,8 +709,7 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
 
 fun AppState.continuePausedTurn(sessionId: String) {
     updateLive(sessionId) { it.copy(pausedByStop = false) }
-    val resumable = app.kernelTasks.listAll()
-        .firstOrNull { it.sessionId == sessionId && (it.state == KernelTaskState.PAUSED || it.state == KernelTaskState.FAILED) }
+    val resumable = recoverableKernelTaskFor(sessionId)
     if (resumable != null) {
         resumeKernelTask(resumable.id)
         return

@@ -1,6 +1,33 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v0.3.4`, `v0.3.3`, `v0.3.2`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v0.3.5`, `v0.3.4`, `v0.3.3`).
+
+## [0.3.5] - 2026-12-23
+
+### Performance & Persistent Warm Official Backends (~8.5x Faster)
+- **Persistent Warm Stdio Pool Across All 3 Official Backends (`OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**:
+  - **DeepSeek DSH (`dsh --profile sdk`)**: Replaced per-turn cold `dsh --profile headless` Node/Cordis boots (`5.02s` pure startup, `8.7–10.1s` total on Xiaomi `M2012K11AC`) with the official persistent stdio JSON-RPC 2.0 SDK server (`initialize` → `session/prompt` → live `session.event` + auto `approval/request` → `turn/end`), cutting real-device warm end-to-end turn latency to **`1.05s`** (~8.5x faster).
+  - **OpenAI Codex (`codex app-server`)**: Replaced non-streaming buffered `codex exec --json` with the official persistent stdio JSON-RPC 2.0 `app-server` (`395ms` handshake), delivering **live token-by-token `item/agentMessage/delta` and `item/reasoning/summaryTextDelta` streaming**, persistent `threadId` reuse per session, and exact `thread/tokenUsage/updated` reporting.
+  - **Google Antigravity (`agy --input-format stream-json --output-format stream-json`)**: Keeps `agy`'s embedded 268 MB Go Language Server resident across turns (`0ms` warm boot on subsequent turns) with `--disable-slash-commands`, automatic `5`-minute idle reaping, isolated stderr log draining, and seamless one-shot CLI fallback.
+- **Background Pre-Warming, Reasoning Effort Pass-Through & Fast Pre-Turn I/O (`AppStateBackendsExtensions.kt`, `AppStateSessionModelsExtensions.kt`, `AppStateChatExtensions.kt`)**:
+  - Automatically pre-warms the selected signed-in external backend in the background when switching engines or opening a session so the worker is already ready while you type.
+  - Propagates the composer's reasoning effort selector (`low` / `medium` / `high` / `none`) to both **Codex** (`turn/start` `effort` & fallback `-c model_reasoning_effort=...`) and **Antigravity** (`--effort ...`).
+  - Caches resolved CLI binary paths and caps pre-turn workspace snapshotting (`<= 128 KB/file`, `<= 1 MB` total) to remove synchronous pre-send lag.
+
+### Fixed
+- **Per-Message Frozen Backend Icons & Model Labels (`SessionStore.kt`, `ThreadMessageCards.kt`, `ThreadLiveTurnCards.kt`, `OfficialBackendModels.kt`)**:
+  - Persists `backendId` and `modelLabel` on every `ChatMessage` (and locks active turn metadata in `SessionLiveState` during streaming) so switching the active backend only affects future messages and never rewrites earlier bubbles' icons; legacy messages saved prior to `v0.3.5` automatically infer and freeze their original backend/model from persisted turn steps.
+- **Antigravity `v1.6.0` Stream-JSON Protocol & Android `EPERM` Warning Elimination (`OfficialBackendModels.kt`, `OfficialBackendEngine.kt`)**:
+  - Added full `agy 1.6.0` `"event"` NDJSON support (`init`, `text_delta`, `thinking_delta`, deduplicated `step_update`, nested `result` with `conversation_id`, `status`, `finished_reason`, and real `usage` tokens) plus `sanitizeFallbackRawCliOutput` so raw JSON frames and startup notices never leak into chat bubbles.
+  - Replaced Android-incompatible `--mode auto` / `--sandbox` (`EPERM` user namespace failure) with `--mode plan` (`READ_ONLY`) and `--mode accept-edits --dangerously-skip-permissions` (`FULL_ACCESS`).
+- **Stale `KernelTask` Failure Banner & Codex Transient Reconnect Errors (`KernelTaskStore.kt`, `AppStateKernelTasksExtensions.kt`, `Thread.kt`, `OfficialBackendModels.kt`)**:
+  - Fixed older `FAILED` tasks lingering forever as a red `Task failed · Step 0` banner after newer turns succeeded (`latestRecoverable` now checks only the session's latest task, `supersedePriorRecoverable` clears prior failed/paused tasks on new turns/completions, `Step 0` is omitted when `currentRound == 0`, and failure subtitles display the real `lastError`).
+  - Codex ignores transient `Reconnecting...` / WebSocket fallback notices and clears transient errors on `turn.completed` while capturing real token usage.
+- **License Recognition (`LICENSE`, `LICENSE-NO-CLAUDE`, `NOTICE`)**:
+  - Restored verbatim standard `Apache-2.0` root `LICENSE` for GitHub license badge recognition while preserving the binding `NO CLAUDE Exclusion (Apache-2.0-NC-1.0)` in `LICENSE-NO-CLAUDE` and `NOTICE`.
+- **Verification**: **`159 / 159`** passing unit tests across **22 suites**, enforced JaCoCo coverage (**`com/dra/app/harness = 61.20%`**, **`com/dra/app/data/local = 72.40%`**), **`0`-error** Android Lint, **`140 / 140`** binary provenance audit, and real-device `DraworkSmokeAndroidTest` **`5 / 5`** (`3.32s`, `20/20` benchmarks in `94ms`) on `Xiaomi M2012K11AC`.
+
+---
 
 ## [0.3.4] - 2026-12-22
 
@@ -44,45 +71,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
 - **DSH & Backend Credential Vault Hardening (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`, `PhoneUseVirtualDisplay.kt`)**:
   - Unified backend secret storage onto `ByokVaultCrypto` (`AndroidKeyStore` AES-256-GCM `v1:` envelope with fail-closed memory-only fallback), stopped persisting ephemeral `deviceAuthUrl` (`?token=...`) / `deviceAuthCode` into `backends_state.json` (`0600`), tightened `maskKey`, and added `dra_backends_sec`, `backends_state.json`, `.credentials.yaml`, `/.dsh/`, and `codex_home/auth.json` to `SandboxPolicy` and `PhoneUseUserService`.
 - **Verification**: **`102 / 102`** unit tests passing across **12 suites** (including new `v0.3.3` regression checks in `AuditSecurityAndStabilityTest`), **`138 / 138`** exact-set binary provenance checks (`BINARY_PROVENANCE.md`), Android Lint & JaCoCo green, and hardware-verified on `Xiaomi M2012K11AC`.
-
----
-
-## [0.3.2] - 2026-12-18
-
-### Added & Improved
-- **Headless Isolated Multi-Backend Engine (Zero Terminal UI!) (`LinuxContainerEngine.kt`, `OfficialBackendEngine.kt`, `AppStateBackendsExtensions.kt`, `BackendsScreen.kt`)**:
-  - **Built-in Rootless Debian 12 (ARM64 PRoot) + `musl` + `libatomic` + Node.js `v26.15.0`**: Runs official unmodified **OpenAI Codex (`0.178.0`)**, **DeepSeek DSH (`@deepseek-ai/dsh@0.3.0-rc.3`)**, **Google Antigravity (`agy 1.5.32 linux_arm64`)**, and **Claude Code (`2.1.351`)** natively inside Android App UID without root, Shizuku, or external Termux.
-  - **Strict Per-Backend Directory & Process Isolation**: Each backend runs inside its own dedicated `/var/drawork/backends/{codex,dsh,agy,claude}/home` (`CODEX_HOME`, `DSH_HOME`, `AGY_HOME`, `CLAUDE_CONFIG_DIR`, dedicated `TMPDIR`, independent background slot & port `17391` for DSH) with automatic 10-minute idle sleep.
-  - **Zero Terminal Screen + Live Inline Visual Auth Card (`InlineBackendAuthCard`) + Smart Browser Routing**: Completely hid raw Linux terminals from the main UI (read-only isolated logs available under **Diagnostics**). Sending a message on an unsigned official backend directly renders a live 3-step visual progress card inside chat, posts the real official OAuth / local DSH login URL (never nagging for BYOK API Keys!), auto-opens Drawork's Floating Mini-Browser (`DSH`, complete with same-origin ES2024 compatibility layer for Android 8–13 WebViews) or System Browser (`Codex` / `agy` / `Claude`), and auto-syncs your account's models on completion.
-- **100% Native Drawork Chat Styling with Authentic Official Brand Logos (`BackendBrandLogos.kt`, `ComposerBar.kt`, `Thread.kt`, `ThreadMessageCards.kt`)**:
-  - Restored Drawork's authentic feather-`D` logo and bundled genuine brand icons for **OpenAI Codex**, **DeepSeek DSH**, **Google Antigravity (`agy`)**, and **Anthropic Claude**.
-  - Switching backends inside any chat session updates frame-1 synchronously (zero freeze/refresh!) and reflects the active backend's official icon + account model across the Composer engine capsule, top session badge, welcome card, and assistant reply headers while keeping per-session backend isolation.
-- **Dual Edition Packages (`Lite` vs `Full All-in-One`) + Dual China/Global Mirrors (`stage-full-backends.sh`)**:
-  - **`Lite` (`arm64-v8a` / `x86_64` / `universal`)**: Lightweight install with on-demand progress-bar installation, auto-advancing setup, and 1-tap **Auto / China (`TUNA` + `npmmirror` + `Aliyun`) / Global (`LXC` + `deb.debian.org` + `npmjs`)** mirror switching.
-  - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official `@deepseek-ai/dsh` (`linux-arm64-gnu`) + `Codex` + `agy` + `Claude Code`** completely offline inside the APK and auto-initializes on first launch with zero manual steps.
-
-### Fixed & Verified
-- **Multi-Backend Live UX, Popup OAuth & IME Fixes (`FloatingMiniBrowser.kt`, `Kit.kt`, `OfficialBackendEngine.kt`, `ModelByokGateway.kt`, `AppStateChatExtensions.kt`, `AppStateMediaExtensions.kt`)**:
-  - Added stacked Popup WebView (`onCreateWindow` / `onCloseWindow` + `DraBridge.openPopupUrl`) so DeepSeek DSH's `window.open("about:blank")` official OAuth sign-in renders cleanly inside Drawork without leaving the app, and fixed Android 13 Chinese IME reversed typing in both DSH WebView phone input and `InputDock`.
-  - Stopped external-browser auto-yank when triggering `Codex` / `agy` / `Claude` login from Chat; fixed false-positive `"Signed in"` badges (`未登录 · 待授权` amber indicator + neutral sync button); added `/proc` PRoot child tree cleanup and live port `17391` daemon reuse; fixed post-login send crash (`multiModels.firstOrNull()`), added `dsh-account` (`x-dsh-auth-token`) protocol routing, and stripped transient `auth_*` / `e_*` notices from model history so signed-in turns reply cleanly.
-- **Security, Stability & Supply-Chain Hardening (`C-02`–`C-28` Audit Sweep)**:
-  - **Local Security & Privacy**: Sanitized `job_start` env vars & isolated background jobs per session (`C-02`); replaced runtime `require()` in `drawork-install.js` with static export verification (`C-03`); enforced canonical `scriptPath` bounds & explicit review gating on `SkillSdkEngine` (`C-04`); made `ByokStore` fail-closed into memory-only ephemeral keys when `AndroidKeyStore` is unavailable (`C-06`); excluded sensitive filenames (`.env*`, `*.pem`, `*.key`, `*.jks`, `*secret*`) from the public Download mirror (`C-10`); locked `VoiceMessageStorage` paths (`C-16`), expanded `CrashGuard` redaction (`C-17`), set `AutomationAlarmReceiver` `exported="false"` (`C-18`), fixed `ThreadMessageCards` `.files` authority (`C-19`), scoped `file_paths.xml` to `Download/Drawork/` (`C-21`), added dark `values-night/colors.xml` (`M-02`), and localized `CircleBtn` defaults (`M-03`).
-  - **Stability, Parsers & Network**: Added streaming ZIP/XLSX caps, Excel `r="A1"` cell refs & XML control-char filtering (`C-11`, `C-12`); crash-safe atomic writes with `.bak` recovery (`C-13`); per-session `turnGeneration` & Python timeout stuck-flag hardening (`C-14`); safe `VirtualDisplay` Bitmap recycling (`C-15`); incoming share `ClipData` + persistable/private cache staging (`C-20`); `LocalRunService` FGS error logging & immediate lock release (`C-22`); cross-origin redirect header stripping & IPv4-mapped IPv6 SSRF blocking (`C-24`); pre-write video download size caps & `.part` cleanup (`C-25`); `partial_json` stream isolation & HTTP 200 `{error:...}` bridge detection (`C-26`).
-  - **Supply Chain & CI**: Pinned Full-edition official CLI binaries with SRI/SHA digests in `scripts/full-backends-lock.json` (`C-08`), added `distributionSha256Sum` to `gradle-wrapper.properties`, exact-set scanning in `scripts/verify-binaries.*`, removed JaCoCo `continue-on-error` (`C-28`), and enforced fail-closed version & signing certificate SHA-256 verification in `release-apk.yml` (`C-09`).
-- **Verification**: **`98 / 98`** unit tests passing across **12 suites** (including `AuditSecurityAndStabilityTest`), **`138 / 138`** exact-set binary provenance checks (`BINARY_PROVENANCE.md`), and end-to-end live verification on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`) including real DeepSeek DSH sign-in, live `deepseek-flash` reply (`398 ms`), and all 4 official backends (`DSH`, `Codex`, `agy`, `Claude`).
-
----
-
-## [0.3.0] - 2026-12-16
-
-### Added & Improved
-- **Official Multi-Backend Client Architecture (`OfficialBackendEngine.kt`, `BackendsScreen.kt`, `ComposerBar.kt`, `SessionStore.kt`)**: Zero-ban-risk pluggable execution backends running unmodified official agent clients while Drawork continues owning workspace files, sandbox policies, checkpoints, and exports:
-  - **OpenAI Codex CLI (`@openai/codex@0.178.0-linux-arm64`)**: One-tap verified npm installation of the official static `musl` ARM64 binary via Shizuku (`shell` UID), official OpenAI Device-Code web auth (`codex login --device-auth`) or `OPENAI_API_KEY` login, automatic discovery of account-unlocked models (`models_cache.json` / `/v1/models`), real-time `codex exec --json` JSONL streaming, and isolated `$CODEX_HOME`.
-  - **DeepSeek Harness (`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`)**: Pure-JS official DSH kernel running natively inside Drawork's embedded Node.js 26 V8 isolate (plus optional Official Desktop DSH Host bridge), automatic DeepSeek account model listing & live balance checks (`https://api.deepseek.com`), and full 52-tool Drawork kernel orchestration.
-  - **Hot-Switchable Per-Session Backend Selector & Extensible Client Slots**: Switch between `Drawork Kernel`, `Codex CLI`, and `DSH` mid-conversation right from the composer pill or via `/codex` / `/dsh` with automatic conversation-context bridging; includes preview slots for `Claude Code CLI` & `Gemini CLI`.
-- **Public Download Mirror & File Discoverability (`NodesWorkspaces.kt`, `EngineFs.kt`, `EngineRuntimes.kt`, `ThreadFileChangesCard.kt`, `AppStateWorkspaceAndBrowserExtensions.kt`)**: Automatically mirrors user-created documents, spreadsheets, web files, code, and images (`write_file`, `edit_file`, `export_file`, `run_python`, `run_js`, `shell`, Codex output) to public **`/sdcard/Download/Drawork/<workspace>/`** (using direct external write when permitted or Android 10–17 Scoped `MediaStore.Downloads` with zero extra storage prompts), surfaces public paths directly on reply file cards, and routes **"Open With / Folder"** straight to the browsable system Download folder.
-- **Phone-use v2 P0 Fixes & P1 Completion (`PhoneUseVirtualDisplay.kt`, `PhoneUseProtocol.kt`, `PhoneUseEngine.kt`, `PhoneUseScreen.kt`)**: Replaces stubbed screencap fallback with real Binder `ParcelFileDescriptor` streaming (`screencap -d <displayId>` + scoped `uiautomator dump` XML UI tree parsing), adds **4-role `rigorous` verification (`Planner -> Safety -> Executor -> Auditor`)**, **`AppCapabilityRegistry`** across 14+ Android ecosystems, trace-to-Skill recording (`exportTraceAsSkillDraft`), and expands Phone-use benchmarks from 10 to **30** deterministic cases across all 5 app categories.
-
-### Fixed & Verified
-- **True Zero-Block Full Access (`SandboxPolicy.kt`, `EngineGitAndShell.kt`, `EngineRuntimes.kt`, `PhoneControlCatalog.kt`, `PhoneControlEngine.kt`, `AgentLoop.kt`, `AppState.kt`)**: Fixed false sandbox blocks when **Full Access (`全权`)** was active — `PRIVATE_APP_PATTERNS` / `BLOCKED_SHELL_FRAGMENTS` no longer misclassify Drawork's own `/data/user/0/com.dra.app.open/files/workshop` workspace as private keystore storage, `checkShellSandbox` and `PhoneControlGuard` respect Full Access pass-through, `freeRiskPromptEnabled` defaults off, and `WorkspaceManager` resolves real `/sdcard/` / `/storage/` external paths in Full Access while continuing to guard private keystore files (`dra_byok.xml`, `shared_prefs`, `databases`).
-- **Expanded Automated Verification (`OfficialBackendsAndFullAccessTest`, `PhoneUseV2Test`)**: **`86 / 86`** unit tests across `11` suites passing cleanly (`0` failures, `0` skipped) and verified on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`).

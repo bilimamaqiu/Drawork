@@ -1,6 +1,33 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v0.3.4`、`v0.3.3`、`v0.3.2`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v0.3.5`、`v0.3.4`、`v0.3.3`）。
+
+## [0.3.5] - 2026-12-23
+
+### 性能跃升 · 三端官方常驻热进程池（最高提速 8.5 倍）
+- **三路官方 CLI 全面升级为常驻热进程（`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`、`LinuxContainerEngine.kt`）**：
+  - **DeepSeek DSH（`dsh --profile sdk`）**：告别每轮 `dsh --profile headless` 冷启 PRoot + Node/Cordis（真机实测光冷启即占 `5.02s`、端到端 `8.7–10.1s`），改走官方常驻 stdio JSON-RPC 2.0 SDK 引擎（`initialize` → `session/prompt` → 实时 `session.event` + 自动 `approval/request` → `turn/end`），`Xiaomi M2012K11AC` 真机端到端热响应降至 **`1.05s`**（提速约 **8.5 倍**）。
+  - **OpenAI Codex（`codex app-server`）**：告别 `codex exec --json` 整段憋完才吐字的非流式体验，改走官方常驻 `codex app-server`（真机握手 `395ms`），支持 **`item/agentMessage/delta` 与 `item/reasoning/summaryTextDelta` 逐字真流式输出**、按会话复用 `threadId` 与真实 Token 消耗回采（`thread/tokenUsage/updated`）。
+  - **Google Antigravity（`agy --input-format stream-json --output-format stream-json`）**：常驻复用 268 MB 嵌入式 Go Language Server（后续轮次 **0ms 冷启**）并启用 `--disable-slash-commands`，分离 stderr 日志防止污染协议帧，5 分钟空闲自动回收，热进程异常时无缝回落至一次性 CLI。
+- **后台静默预热、「思考档位」全链路透传与轻量发前快照（`AppStateBackendsExtensions.kt`、`AppStateSessionModelsExtensions.kt`、`AppStateChatExtensions.kt`）**：
+  - 切换会话后端或打开外部后端历史会话时自动在后台预热对应热进程，打字期间完成热身、点击发送直接吐字。
+  - 底栏「思考:低/中/高/关」实时透传至 **Codex**（`turn/start` `effort` 与回落 `-c model_reasoning_effort=...`）及 **Antigravity**（`--effort ...`）。
+  - 缓存已探查的 CLI 二进制路径，并将发前工作区快照收敛为轻量上限（单文件 `<= 128 KB`、总计 `<= 1 MB`）。
+
+### 核心修复
+- **按消息永久固定后端图标与模型名（`SessionStore.kt`、`ThreadMessageCards.kt`、`ThreadLiveTurnCards.kt`、`OfficialBackendModels.kt`）**：
+  - 每条 `ChatMessage` 独立持久化 `backendId` 与 `modelLabel`（流式输出期同步在 `SessionLiveState` 锁定本轮后端），切换后端仅改变接下来发出的会话图标，不再连带把上方历史回复图标全部改写；升级前无 `backendId` 的旧消息自动根据持久化步骤反推并固定原后端与模型名。
+- **修复 `agy v1.6.0` 原始 JSON 泄露与 Android `EPERM` 警告（`OfficialBackendModels.kt`、`OfficialBackendEngine.kt`）**：
+  - 为 `parseUnifiedStreamJsonLine` 完整适配 `agy 1.6.0` 的 `"event"` 协议（`init`、`text_delta`、`thinking_delta`、增量去重 `step_update`、嵌套 `result` 含 `conversation_id`/`status`/`finished_reason`/`usage`），并新增 `sanitizeFallbackRawCliOutput` 彻底拦截原始 NDJSON 帧与启动告警。
+  - 将 Android 上必报 user namespace `EPERM` 的 `--mode auto` / `--sandbox` 替换为 `--mode plan`（只读）与 `--mode accept-edits --dangerously-skip-permissions`（全权），真机实测零警告。
+- **根治「任务失败 · 第 0 步」红条滞留与 Codex 瞬态重连误报（`KernelTaskStore.kt`、`AppStateKernelTasksExtensions.kt`、`Thread.kt`、`OfficialBackendModels.kt`）**：
+  - 修复旧失败任务导致后续 Codex / `agy` 正常回复仍常驻底部红条的问题：`latestRecoverable` 仅检查该会话最新一条任务，新增 `supersedePriorRecoverable` 在发起新轮或新轮成功时自动作废历史失败/中断项；`currentRound == 0` 时隐藏「第 0 步」并在横幅副标题展示真实 `lastError`。
+  - Codex 自动忽略 `Reconnecting...` / WebSocket 回退等瞬态提示，收到 `turn.completed` 时清零瞬态错误并回采真实用量。
+- **开源协议勋章与 NO CLAUDE 条款拆分（`LICENSE`、`LICENSE-NO-CLAUDE`、`NOTICE`）**：
+  - 根目录 `LICENSE` 恢复标准 `Apache-2.0` 原文以完整点亮 GitHub 协议勋章，同时通过 `LICENSE-NO-CLAUDE` 与 `Apache-2.0 Section 4(d)` 强制保留的 `NOTICE` 完整承接 `NO CLAUDE (Apache-2.0-NC-1.0)` 约束条款。
+- **验证结论**：单元测试扩容至 **`159 / 159`** 全绿（22 组套件），JaCoCo 覆盖率提升至 **`com/dra/app/harness = 61.20%`**、**`com/dra/app/data/local = 72.40%`**，`:app:lintLiteDebug` **0 错误**，`140 / 140` 二进制精确集合校验一致，`Xiaomi M2012K11AC` 真机 `DraworkSmokeAndroidTest` **`5 / 5`** 通过（`3.32s`，20 项基准 `94ms`）。
+
+---
 
 ## [0.3.4] - 2026-12-22
 
@@ -44,45 +71,3 @@
 - **DSH 与多后端凭据安全加固（`OfficialBackendEngine.kt`、`SandboxPolicy.kt`、`PhoneUseVirtualDisplay.kt`）**：
   - 后端凭据存储统一升级为 `ByokVaultCrypto`（`AndroidKeyStore` AES-256-GCM `v1:` 密文 + fail-closed 内存态防明文落盘），彻底禁止向 `backends_state.json` 持久化临时 `?token=...` 登录链接与授权码（`0600` 权限），收紧 `maskKey` 掩码，并在沙箱与 Shizuku 检查中补齐对 `dra_backends_sec`、`backends_state.json`、`.credentials.yaml`、`/.dsh/` 与 `codex_home/auth.json` 的硬拦。
 - **验证结论**：全量单元测试扩容至 **`102 / 102`**（12 组套件全绿，含 `v0.3.3` 专项回归），二进制精确集合校验 **`138 / 138`**，Lint/JaCoCo 全绿，并在 `Xiaomi M2012K11AC` 真机验收通过。
-
----
-
-## [0.3.2] - 2026-12-18
-
-### 新增与重磅重构
-- **彻底隐藏终端黑框 · 4 路完全隔离的后台多后端引擎（`LinuxContainerEngine.kt`、`OfficialBackendEngine.kt`、`AppStateBackendsExtensions.kt`、`BackendsScreen.kt`）**：
-  - **免 Root / 免 Termux / 免 Shizuku 内置 Debian 12（ARM64 PRoot）+ `musl` + `libatomic` + Node.js `v26.15.0`**：在标准 Android App 沙箱内原生运行未经修改的官方 **`OpenAI Codex (0.178.0)`**、**`DeepSeek DSH (@deepseek-ai/dsh@0.3.0-rc.3)`**、**`Google Antigravity (agy 1.5.32 linux_arm64)`** 与 **`Claude Code (2.1.351)`**。
-  - **独立目录与进程隔离**：每个后端严格隔离于 `/var/drawork/backends/{codex,dsh,agy,claude}/home`（独立 `CODEX_HOME`、`DSH_HOME`、`AGY_HOME`、`CLAUDE_CONFIG_DIR`、`TMPDIR` 与独立后台进程/端口 `17391`），彼此互不干扰，支持空闲 10 分钟自动休眠省电。
-  - **聊天流实时可视化授权卡片（`InlineBackendAuthCard`）+ 智能小窗/系统浏览器路由**：主界面完全移除终端页面（仅在「设置 → 诊断」保留只读后台日志）。切换到未登录的官方后端直接发消息时，**不再要求填写 API Key**，而是原地渲染三步实时可视化进度卡片（隔离槽位 → 捕获官方登录链接 → 网页授权并同步模型），同时将真实官方登录链接发入对话并自动智能拉起 Drawork 悬浮小窗（DSH，内置兼容旧版 Android WebView 的 ES2024 同源适配层）或系统浏览器（Codex / agy / Claude），登录完成后自动同步账号可用模型。
-- **100% Drawork 原生界面样式 + 5 枚真实官方品牌图标 + 零卡顿瞬切（`BackendBrandLogos.kt`、`ComposerBar.kt`、`Thread.kt`、`ThreadMessageCards.kt`）**：
-  - 恢复 Drawork 原生羽毛 `D` Logo，替换为 OpenAI、DeepSeek、Google Antigravity 与 Anthropic Claude 真实官方图标。
-  - 根治切换卡死/需刷新问题（`sessionBackendOverrides` 响应式状态首帧零延迟刷新 + IO 异步落盘 + 底部 Tab 稳定 `contentKey`）；不同会话独立绑定不同后端，输入框左侧胶囊、顶部状态微标、欢迎页与助手回复头自动同步为当前后端图标与账号模型名。
-- **双安装包架构（`Lite 轻量版` vs `Full 全内置离线版`）+ 国内/海外双镜像源一键切换**：
-  - **`Lite 轻量版`**：轻巧装机，按需安装时带实时进度条与自动推进，支持 `自动源 / 国内源（清华 TUNA + npmmirror + 阿里云） / 海外源` 一键切换。
-  - **`Full 全内置版`（`arm64-v8a`）**：一次安装全量离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 `@deepseek-ai/dsh (linux-arm64-gnu)` + `Codex` + `agy` + `Claude Code`**，首次打开全自动离线解压初始化，零手动安装步骤。
-
-### 修复与真机验证
-- **多后端实机登录、弹窗 OAuth 与输入法深度修复（`FloatingMiniBrowser.kt`、`Kit.kt`、`OfficialBackendEngine.kt`、`ModelByokGateway.kt`、`AppStateChatExtensions.kt`、`AppStateMediaExtensions.kt`）**：
-  - 为悬浮小窗补齐堆叠 Popup WebView（`onCreateWindow`/`onCloseWindow` + `DraBridge.openPopupUrl`），彻底打通 DeepSeek DSH 官方 `window.open("about:blank")` 授权页渲染；修复 DSH 登录框与聊天气泡输入框中文输入法光标被顶回最左导致倒序输入的问题。
-  - 修复对话内拉起 `Codex`/`agy`/`Claude` 登录时误自动跳出系统浏览器的问题；根治未登录误显示「已登录」状态（改为琥珀色「未登录 · 待授权」+ 中性刷新同步按钮）；增加 PRoot `/proc` 进程树清理与 `17391` 端口活体复用；修复登录后发消息空列表崩溃（`multiModels.firstOrNull()`）、新增 `dsh-account`（`x-dsh-auth-token`）协议直连，并从发给模型的历史中自动剔除瞬态 `auth_*`/`e_*` 提示消息。
-- **全面安全、稳定性与供应链加固（基于 2026-12-18 审计报告全量闭环）**：
-  - **本机安全与隐私**：`job_start` 环境变量脱敏与按会话隔离（`C-02`）；`drawork-install.js` 改为静态导出校验不执行待测代码（`C-03`）；`SkillSdkEngine` 强制 `scriptPath` 规范目录限制与显式审阅门禁（`C-04`）；`ByokStore` 在 KeyStore 不可用时 fail-closed 仅存内存绝不落明文（`C-06`）；公开下载目录镜像自动跳过 `.env`/私钥/证书/凭证敏感文件（`C-10`）；锁定语音目录路径（`C-16`）、扩展 `CrashGuard` 脱敏规则（`C-17`）、`AutomationAlarmReceiver` 改为 `exported="false"`（`C-18`）、修正 `ThreadMessageCards` `.files` 权限串（`C-19`）、`file_paths.xml` 收缩至 `Download/Drawork/`（`C-21`）、补齐夜间启动窗底色（`M-02`）与按钮无障碍双语默认描述（`M-03`）。
-  - **稳定性、解析器与网络**：Skill ZIP 与 XLSX 流式防炸弹上限、XLSX 规范 `r="A1"` 单元格坐标与非法 XML 控制字符剥离（`C-11`/`C-12`）；核心状态文件防先删后写原子持久化 + `.bak` 自动恢复（`C-13`）；每会话 `turnGeneration` 防竞态与 Python 超时标记（`C-14`）；`VirtualDisplay` 帧 Bitmap 安全回收（`C-15`）；外部 Share `ClipData` 收集与即时私有缓存暂存（`C-20`）；前台服务异常记日志与完成即释放 WakeLock/WifiLock（`C-22`）；跨源重定向脱敏头剥离与 IPv4 映射 IPv6 SSRF 拦截（`C-24`）；远程视频下载先检 `Content-Length`/预检上限与 `.part` 清理（`C-25`）；流式解析剥离 `partial_json` 且识别 HTTP 200 `{error:...}` 报错（`C-26`）。
-  - **供应链与发布门禁**：新增 `scripts/full-backends-lock.json` 锁定 Full 版官方 CLI 版本与 SRI/SHA 摘要（`C-08`）；为 `gradle-wrapper.properties` 加上 `distributionSha256Sum`、`verify-binaries` 升级为精确集合扫描、移除 CI JaCoCo `continue-on-error`（`C-28`）；`release-apk.yml` 强制 fail-closed 校验版本号一致与正式签名证书指纹（`C-09`）。
-- **验证结论**：全量单元测试通过 **`98 / 98`**（12 组套件，含 `AuditSecurityAndStabilityTest`），二进制来源精确集合核验 **`138 / 138`**（`BINARY_PROVENANCE.md`），并在 `Xiaomi M2012K11AC`（Android 13，`arm64-v8a`）真机实测通过官方 DSH 账号真人登录、余额模型同步、`deepseek-flash` 首句正常回复（`398 ms`）及全 4 路后端授权与零崩溃验证。
-
----
-
-## [0.3.0] - 2026-12-16
-
-### 新增与升级
-- **官方多后端 Agent 客户端架构（`OfficialBackendEngine.kt`、`BackendsScreen.kt`、`ComposerBar.kt`、`SessionStore.kt`）**：零封号风险接入真实官方客户端作为可插拔执行后端，同时工作区文件、沙箱审计、检查点回滚与导出交付仍由 Drawork 统一承接：
-  - **OpenAI Codex CLI（`@openai/codex@0.178.0-linux-arm64`）**：支持端内校验 npm 元数据一键安装官方静态 `musl arm64` 二进制至 Shizuku `shell` 目录、官方设备码网页授权（`codex login --device-auth`）或 `OPENAI_API_KEY` 登录、自动从 `$CODEX_HOME/models_cache.json` 与 `/v1/models` 拉取账号实际可用模型，并流式解析 `codex exec --json` JSONL 实时步骤。
-  - **DeepSeek Harness（`@deepseek-ai/dsh-sdk-minimal@0.3.0-rc.3`）**：支持在 Drawork 内置 Node.js 26 V8 纯 JS 运行官方 DSH 核心包（免 Shizuku 可用，亦支持绑定电脑端官方 DSH Host）、自动从 DeepSeek 官方接口拉取账号可用模型与真实账户余额，并联动 Drawork 52 项本地工具核。
-  - **会话内客户端热切换与扩展卡位**：在输入框顶部胶囊即可直接在 `Drawork 原生核`、`Codex CLI` 与 `DSH` 间随时切换并延续当前对话上下文（亦支持 `/codex`、`/dsh` 快捷指令），另已预留 `Claude Code CLI` 与 `Gemini CLI` 官方接入卡位。
-- **公开目录自动镜像 `/sdcard/Download/Drawork/`（`NodesWorkspaces.kt`、`EngineFs.kt`、`EngineRuntimes.kt`、`ThreadFileChangesCard.kt`、`AppStateWorkspaceAndBrowserExtensions.kt`）**：`write_file`、`edit_file`、`export_file` 及 `run_python` / `run_js` / `shell` / Codex 生成的文档、表格、网页、代码与图片，自动双轨同步一份到公开 **`/sdcard/Download/Drawork/<工作区>/`**（已授权所有文件权限时直写，Android 10–17 未授权亦自动走 `MediaStore.Downloads` 静默落盘）；回复文件卡片直接标出真实可见路径，点击「其他软件 / 文件夹」直达系统文件管理器可见目录。
-- **Phone-use v2 虚屏闭环与 P1 能力补全（`PhoneUseVirtualDisplay.kt`、`PhoneUseProtocol.kt`、`PhoneUseEngine.kt`、`PhoneUseScreen.kt`）**：通过 Shizuku Binder `ParcelFileDescriptor` 管道打通真实 `screencap -d` 虚拟屏截图与专屏 `uiautomator dump` XML UI 控件树解析；新增 **`Planner -> Safety -> Executor -> Auditor` 四角色严谨验证模式**、覆盖 14 个常见生态的 **`AppCapabilityRegistry`**、操作轨迹一键转存 Skill（`exportTraceAsSkillDraft`），并将内置自检基准由 10 项扩充至 **30 项（`run30Benchmarks`）**。
-
-### 修复与验证
-- **真正零拦截的「全权」体验与外部路径放行（`SandboxPolicy.kt`、`EngineGitAndShell.kt`、`EngineRuntimes.kt`、`PhoneControlCatalog.kt`、`PhoneControlEngine.kt`、`AgentLoop.kt`、`AppState.kt`）**：根治开启全权仍被拦截的问题——修正 `PRIVATE_APP_PATTERNS` 与 `BLOCKED_SHELL_FRAGMENTS` 误把 `/data/user/0/com.dra.app.open/files/workshop` 自有工作区当作私有密钥库的问题，使 `checkShellSandbox` 与 `PhoneControlGuard` 正确尊重全权模式直通，默认关闭全权强制倒计时确认，并支持在全权下读写 `/sdcard/`、`/storage/` 真实外部路径（同时严守 `dra_byok.xml` / `shared_prefs` / `databases` 密钥防泄露防误删底线）。
-- **自动化测试与实机验收（`OfficialBackendsAndFullAccessTest`、`PhoneUseV2Test`）**：全量单元测试扩容至 **`86 / 86`（11 组套件）全绿**，并在 `Xiaomi M2012K11AC`（Android 13，`arm64-v8a`）完成实机冷启动、内存、官方 Codex 二进制与 `v0.3.0` UI/目录实测。

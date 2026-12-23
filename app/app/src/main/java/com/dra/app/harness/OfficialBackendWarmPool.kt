@@ -1,0 +1,1224 @@
+package com.dra.app.harness
+
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.File
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Persistent warm stdio runtime pool for Drawork's 3 official CLI backends:
+ * - **DeepSeek DSH**: `dsh --profile sdk` (official stdio JSON-RPC 2.0 runtime; cuts turn latency from ~8.7s to ~1.05s)
+ * - **OpenAI Codex**: `codex app-server` (official stdio JSON-RPC 2.0 server with live `item/agentMessage/delta` streaming)
+ * - **Antigravity (agy)**: `agy --input-format stream-json --output-format stream-json -p=""` (keeps the 268MB Go Language Server warm)
+ *
+ * Workers are lazily started or pre-warmed in the background on backend switch, auto-reaped after 5 minutes idle,
+ * cleanly killed on cancel/sign-out, and always fall back transparently to one-shot CLI if a warm worker cannot boot.
+ */
+internal class OfficialBackendWarmPool(
+    private val engine: OfficialBackendEngine
+) {
+    companion object {
+        private const val IDLE_TTL_MS = 5 * 60 * 1000L
+        private const val EOF_SENTINEL = "\u0000__DRA_WARM_EOF__"
+
+        fun normalizeEffortForCodex(raw: String): String = when (raw.trim().lowercase()) {
+            "none", "off" -> "none"
+            "minimal" -> "minimal"
+            "low" -> "low"
+            "medium", "med" -> "medium"
+            "high" -> "high"
+            "xhigh", "max" -> "xhigh"
+            else -> ""
+        }
+
+        fun normalizeEffortForAgy(raw: String): String = when (raw.trim().lowercase()) {
+            "none", "off" -> "none"
+            "low", "minimal" -> "low"
+            "medium", "med" -> "medium"
+            "high" -> "high"
+            "xhigh" -> "xhigh"
+            "max" -> "max"
+            else -> ""
+        }
+
+        fun buildAgyStreamInputLine(promptText: String): String = JsonCodec.write(
+            linkedMapOf(
+                "type" to "user",
+                "message" to linkedMapOf(
+                    "role" to "user",
+                    "content" to promptText
+                )
+            )
+        )
+
+        /**
+         * Parses a single JSON-RPC 2.0 notification line from `dsh --profile sdk`.
+         * Returns `TurnNotificationResult` indicating emitted text delta and whether the turn terminated.
+         */
+        fun parseDshSdkNotification(
+            doc: Map<*, *>,
+            targetSessionId: String,
+            textOut: StringBuilder,
+            reasoningOut: StringBuilder,
+            steps: MutableList<ProcessStep>,
+            turnId: String,
+            errorOut: OfficialBackendEngine.AtomicStringBox,
+            usageOut: OfficialBackendModels.UsageAccumulator
+        ): Pair<String?, Boolean> {
+            val method = HarnessCore.mapStr(doc, "method")
+            val params = doc["params"] as? Map<*, *> ?: return null to false
+            val sid = HarnessCore.mapStr(params, "sessionId")
+            if (sid.isNotBlank() && sid != targetSessionId) return null to false
+
+            if (method == "session.status") {
+                val st = HarnessCore.mapStr(params, "status").lowercase()
+                return null to (st == "idle")
+            }
+            if (method != "session.event") return null to false
+            val ev = params["event"] as? Map<*, *> ?: return null to false
+            val evType = HarnessCore.mapStr(ev, "type").lowercase()
+            val data = ev["data"] as? Map<*, *> ?: emptyMap<String, Any?>()
+
+            return when (evType) {
+                "assistant/attempt" -> {
+                    val stream = data["stream"] as? Map<*, *>
+                    (stream?.get("usage") as? Map<*, *>)?.let { usageOut.addFromMap(it) }
+                    null to false
+                }
+                "assistant/message" -> {
+                    (data["usage"] as? Map<*, *>)?.let { usageOut.addFromMap(it) }
+                    val msg = data["message"] as? Map<*, *>
+                    val blocks = msg?.get("content") as? List<*> ?: emptyList<Any?>()
+                    val deltaSb = StringBuilder()
+                    for (blk in blocks) {
+                        val bm = blk as? Map<*, *> ?: continue
+                        val bt = HarnessCore.mapStr(bm, "type").lowercase()
+                        when (bt) {
+                            "reasoning", "thinking" -> {
+                                val r = HarnessCore.mapStr(bm, "text").ifBlank { HarnessCore.mapStr(bm, "thinking") }
+                                if (r.isNotBlank()) {
+                                    if (reasoningOut.isNotEmpty()) reasoningOut.append("\n")
+                                    reasoningOut.append(r)
+                                }
+                            }
+                            "text" -> {
+                                val t = HarnessCore.mapStr(bm, "text")
+                                if (t.isNotBlank()) {
+                                    if (textOut.isNotEmpty() && !textOut.endsWith("\n")) {
+                                        textOut.append("\n")
+                                        deltaSb.append("\n")
+                                    }
+                                    textOut.append(t)
+                                    deltaSb.append(t)
+                                }
+                            }
+                        }
+                    }
+                    (if (deltaSb.isNotEmpty()) deltaSb.toString() else null) to false
+                }
+                "tool/call" -> {
+                    val callId = HarnessCore.mapStr(data, "callId").ifBlank { "tc_${steps.size + 1}" }
+                    val name = HarnessCore.mapStr(data, "name", "tool")
+                    val args = HarnessCore.mapStr(data, "arguments").take(160)
+                    upsertStep(
+                        steps,
+                        ProcessStep(
+                            id = "dsh_$callId",
+                            title = "DSH: $name",
+                            detail = args,
+                            toolName = "dsh_$name",
+                            done = false,
+                            ok = true,
+                            turnId = turnId
+                        )
+                    )
+                    null to false
+                }
+                "tool/result" -> {
+                    val msg = data["message"] as? Map<*, *>
+                    val callId = HarnessCore.mapStr(msg, "toolCallId").ifBlank { HarnessCore.mapStr(data, "callId") }
+                    val isErr = HarnessCore.mapBool(msg, "isError", false) || data["error"] != null
+                    val key = if (callId.isNotBlank()) "dsh_$callId" else (steps.lastOrNull { !it.done }?.id ?: "dsh_tr_${steps.size + 1}")
+                    val existing = steps.firstOrNull { it.id == key }
+                    val detailTxt = when (val c = msg?.get("content")) {
+                        is String -> c
+                        is List<*> -> c.mapNotNull { (it as? Map<*, *>)?.get("text")?.toString() }.joinToString(" ")
+                        else -> OfficialBackendModels.extractNestedErrorMessage(data["error"])
+                    }.ifBlank { existing?.detail.orEmpty() }.take(160)
+                    upsertStep(
+                        steps,
+                        ProcessStep(
+                            id = key,
+                            title = existing?.title ?: "DSH: tool",
+                            detail = detailTxt,
+                            toolName = existing?.toolName ?: "dsh_tool",
+                            done = true,
+                            ok = !isErr,
+                            turnId = turnId
+                        )
+                    )
+                    null to false
+                }
+                "turn/end" -> {
+                    val reason = data["reason"] as? Map<*, *>
+                    val kind = HarnessCore.mapStr(reason, "kind").lowercase()
+                    if (kind.isNotBlank() && kind != "completed" && errorOut.value.isBlank()) {
+                        val rMsg = OfficialBackendModels.extractNestedErrorMessage(reason?.get("error"))
+                            .ifBlank { HarnessCore.mapStr(reason, "message") }
+                            .ifBlank { "DSH turn ended: $kind" }
+                        errorOut.value = rMsg
+                    }
+                    steps.replaceAll { if (!it.done) it.copy(done = true, ok = errorOut.value.isBlank()) else it }
+                    null to true
+                }
+                else -> null to false
+            }
+        }
+
+        /**
+         * Parses a single JSON-RPC 2.0 notification line from `codex app-server`.
+         * Streams token deltas live via `item/agentMessage/delta` and `item/reasoning/...Delta`.
+         */
+        fun parseCodexAppServerNotification(
+            doc: Map<*, *>,
+            targetThreadId: String,
+            textOut: StringBuilder,
+            reasoningOut: StringBuilder,
+            steps: MutableList<ProcessStep>,
+            turnId: String,
+            errorOut: OfficialBackendEngine.AtomicStringBox,
+            usageOut: OfficialBackendModels.UsageAccumulator,
+            sawAgentDeltaBox: OfficialBackendEngine.AtomicBooleanBox
+        ): Pair<String?, Boolean> {
+            val method = HarnessCore.mapStr(doc, "method")
+            val params = doc["params"] as? Map<*, *> ?: return null to false
+            val tid = HarnessCore.mapStr(params, "threadId")
+            if (targetThreadId.isNotBlank() && tid.isNotBlank() && tid != targetThreadId) return null to false
+
+            return when (method) {
+                "item/agentMessage/delta" -> {
+                    val delta = HarnessCore.mapStr(params, "delta")
+                    if (delta.isNotEmpty()) {
+                        sawAgentDeltaBox.value = true
+                        textOut.append(delta)
+                        delta to false
+                    } else null to false
+                }
+                "item/reasoning/summaryTextDelta", "item/reasoning/textDelta" -> {
+                    val delta = HarnessCore.mapStr(params, "delta")
+                    if (delta.isNotEmpty()) reasoningOut.append(delta)
+                    null to false
+                }
+                "item/reasoning/summaryPartAdded" -> {
+                    if (reasoningOut.isNotEmpty() && !reasoningOut.endsWith("\n")) reasoningOut.append("\n")
+                    null to false
+                }
+                "thread/tokenUsage/updated" -> {
+                    val tu = params["tokenUsage"] as? Map<*, *>
+                    val last = (tu?.get("last") as? Map<*, *>) ?: (tu?.get("total") as? Map<*, *>)
+                    if (last != null) {
+                        val inp = HarnessCore.mapInt(last, "inputTokens", 0)
+                        val out = HarnessCore.mapInt(last, "outputTokens", 0)
+                        val cached = HarnessCore.mapInt(last, "cachedInputTokens", 0)
+                        val tot = HarnessCore.mapInt(last, "totalTokens", inp + out)
+                        if (inp > 0 || out > 0 || tot > 0) {
+                            usageOut.promptTokens = inp
+                            usageOut.completionTokens = out
+                            usageOut.cachedTokens = cached
+                            usageOut.totalTokens = if (tot > 0) tot else (inp + out)
+                            usageOut.reported = true
+                        }
+                    }
+                    null to false
+                }
+                "item/started", "item/completed" -> {
+                    val item = params["item"] as? Map<*, *> ?: return null to false
+                    val done = method == "item/completed"
+                    val itType = HarnessCore.mapStr(item, "type").lowercase()
+                    val itId = HarnessCore.mapStr(item, "id").ifBlank { "cx_${steps.size + 1}" }
+                    when (itType) {
+                        "agentmessage", "agent_message" -> {
+                            val txt = HarnessCore.mapStr(item, "text")
+                            if (done && txt.isNotBlank() && !sawAgentDeltaBox.value) {
+                                if (textOut.isNotEmpty()) textOut.append("\n\n")
+                                textOut.append(txt)
+                                txt to false
+                            } else null to false
+                        }
+                        "commandexecution", "command_execution" -> {
+                            val cmd = HarnessCore.mapStr(item, "command")
+                            val exit = (item["exitCode"] as? Number)?.toInt() ?: (item["exit_code"] as? Number)?.toInt() ?: 0
+                            val agg = HarnessCore.mapStr(item, "aggregatedOutput").ifBlank { HarnessCore.mapStr(item, "aggregated_output") }.take(160)
+                            upsertStep(
+                                steps,
+                                ProcessStep(
+                                    id = "codex_$itId",
+                                    title = "Codex shell: ${cmd.take(40)}",
+                                    detail = agg.ifBlank { cmd },
+                                    toolName = "codex_shell",
+                                    done = done,
+                                    ok = !done || exit == 0,
+                                    turnId = turnId
+                                )
+                            )
+                            null to false
+                        }
+                        "filechange", "file_change" -> {
+                            val changes = (item["changes"] as? List<*>)?.mapNotNull { c ->
+                                (c as? Map<*, *>)?.let { cm -> HarnessCore.mapStr(cm, "path") }
+                            }.orEmpty()
+                            upsertStep(
+                                steps,
+                                ProcessStep(
+                                    id = "codex_fc_$itId",
+                                    title = "Codex files: ${changes.size}",
+                                    detail = changes.joinToString(", ").take(160),
+                                    toolName = "codex_files",
+                                    done = done,
+                                    ok = true,
+                                    turnId = turnId
+                                )
+                            )
+                            null to false
+                        }
+                        "mcptoolcall", "mcp_tool_call" -> {
+                            val t = HarnessCore.mapStr(item, "tool").ifBlank { HarnessCore.mapStr(item, "name") }
+                            upsertStep(
+                                steps,
+                                ProcessStep(
+                                    id = "codex_mcp_$itId",
+                                    title = "Codex MCP: $t",
+                                    detail = t,
+                                    toolName = "codex_mcp",
+                                    done = done,
+                                    ok = !done || HarnessCore.mapStr(item, "status") != "failed",
+                                    turnId = turnId
+                                )
+                            )
+                            null to false
+                        }
+                        else -> null to false
+                    }
+                }
+                "turn/completed" -> {
+                    val turn = params["turn"] as? Map<*, *>
+                    val status = HarnessCore.mapStr(turn, "status").lowercase()
+                    val errMsg = OfficialBackendModels.extractNestedErrorMessage(turn?.get("error"))
+                    if (status == "failed" || errMsg.isNotBlank()) {
+                        errorOut.value = errMsg.ifBlank { "Codex turn $status" }
+                    } else if (status == "interrupted") {
+                        errorOut.value = "Cancelled"
+                    } else {
+                        errorOut.value = ""
+                    }
+                    steps.replaceAll { if (!it.done) it.copy(done = true, ok = errorOut.value.isBlank()) else it }
+                    null to true
+                }
+                else -> null to false
+            }
+        }
+
+        private fun upsertStep(list: MutableList<ProcessStep>, st: ProcessStep) {
+            val idx = list.indexOfFirst { it.id == st.id }
+            if (idx >= 0) list[idx] = st else list.add(st)
+        }
+    }
+
+    private class WarmWorker(
+        val id: OfficialBackendId,
+        val configKey: String,
+        val proc: Process,
+        val writer: BufferedWriter,
+        val lines: LinkedBlockingQueue<String>,
+        @Volatile var lastUsedAt: Long = System.currentTimeMillis(),
+        val rpcSeq: AtomicInteger = AtomicInteger(1),
+        val codexThreads: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
+        val warmedSessions: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    ) {
+        fun isAlive(): Boolean = runCatching { proc.isAlive }.getOrDefault(false)
+
+        fun sendLine(jsonLine: String): Boolean = runCatching {
+            synchronized(writer) {
+                writer.write(jsonLine)
+                writer.newLine()
+                writer.flush()
+            }
+            true
+        }.getOrDefault(false)
+
+        fun destroy() {
+            runCatching { writer.close() }
+            LinuxContainerArchives.killProcessTree(proc)
+        }
+    }
+
+    private val backendLocks = mapOf(
+        OfficialBackendId.CODEX to Any(),
+        OfficialBackendId.DSH to Any(),
+        OfficialBackendId.ANTIGRAVITY to Any()
+    )
+    private val workers = ConcurrentHashMap<OfficialBackendId, WarmWorker>()
+    private val activeCancelKeyByBackend = ConcurrentHashMap<OfficialBackendId, String>()
+
+    internal var processSpawnerForTest: ((OfficialBackendId, String, List<String>) -> Process?)? = null
+
+    private fun lockFor(id: OfficialBackendId): Any = backendLocks[id] ?: this
+
+    fun shutdown(id: OfficialBackendId) {
+        workers.remove(id)?.destroy()
+    }
+
+    fun shutdownAll() {
+        for (id in workers.keys.toList()) {
+            workers.remove(id)?.destroy()
+        }
+    }
+
+    fun abortIfMatching(sessionIdOrCancelKey: String) {
+        if (sessionIdOrCancelKey.isBlank()) return
+        for ((bid, activeKey) in activeCancelKeyByBackend.entries.toList()) {
+            if (activeKey == sessionIdOrCancelKey || activeKey.startsWith("$sessionIdOrCancelKey::")) {
+                workers.remove(bid)?.destroy()
+            }
+        }
+    }
+
+    fun reapIdleWorkers() {
+        val now = System.currentTimeMillis()
+        for ((id, w) in workers.entries.toList()) {
+            if (!w.isAlive() || (now - w.lastUsedAt) > IDLE_TTL_MS) {
+                if (workers.remove(id, w)) w.destroy()
+            }
+        }
+    }
+
+    /**
+     * Proactively boots and handshakes the warm stdio server for [backendId] in the background
+     * (e.g. when the user switches to Codex/DSH/Antigravity) so the very first message has ~0ms cold start.
+     */
+    fun prewarm(
+        backendId: OfficialBackendId,
+        modelId: String,
+        effortLevel: String,
+        sandboxMode: SandboxMode,
+        wsDir: File
+    ) {
+        reapIdleWorkers()
+        val st = engine.stateOf(backendId)
+        if (!st.signedIn || st.authMode == "desktop_host") return
+        when (backendId) {
+            OfficialBackendId.DSH -> synchronized(lockFor(backendId)) {
+                ensureDshSdkWorkerLocked(modelId, sandboxMode, wsDir)
+            }
+            OfficialBackendId.CODEX -> synchronized(lockFor(backendId)) {
+                ensureCodexAppServerLocked(wsDir)
+            }
+            OfficialBackendId.ANTIGRAVITY -> synchronized(lockFor(backendId)) {
+                ensureAgyWarmWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, sessionKey = "")
+            }
+            OfficialBackendId.DRAWORK -> Unit
+        }
+    }
+
+    private fun spawnWarmProcess(
+        id: OfficialBackendId,
+        bin: String,
+        args: List<String>,
+        wsDir: File,
+        extraEnv: Map<String, String>
+    ): Process? {
+        processSpawnerForTest?.let { return it.invoke(id, bin, args) }
+        val lx = engine.linuxRef
+        val nativeDir = engine.nativeLibDirPath()
+        val isPackagedLib = nativeDir.isNotBlank() && bin.startsWith(nativeDir) && File(bin).isFile
+        if (lx != null && lx.isRootfsReady() && (bin.startsWith("linux:") || isPackagedLib)) {
+            val guestExe = when {
+                bin.startsWith("linux:") -> bin.removePrefix("linux:")
+                isPackagedLib -> "/dra_libs/${File(bin).name}"
+                else -> bin
+            }
+            val mappedArgs = BackendPathMapper.mapCommandArgsForLinux(args, wsDir)
+            val guestEnv = LinkedHashMap<String, String>()
+            extraEnv.forEach { (k, v) ->
+                if (k != "HOME" && k != "CODEX_HOME" && k != "TERM" && k != "PATH" && k != "LD_LIBRARY_PATH") {
+                    guestEnv[k] = v
+                }
+            }
+            return lx.spawnBackendProcess(
+                id = id,
+                guestCmd = listOf(guestExe) + mappedArgs,
+                guestWorkDir = BackendPathMapper.GUEST_WORKSPACE,
+                hostWorkspaceDir = wsDir,
+                extraEnv = guestEnv
+            ).getOrNull()
+        }
+        if (isPackagedLib) {
+            return runCatching {
+                val pb = ProcessBuilder(listOf(bin) + args)
+                if (wsDir.isDirectory) pb.directory(wsDir)
+                pb.redirectErrorStream(false)
+                val pe = pb.environment()
+                extraEnv.forEach { (k, v) -> pe[k] = v }
+                pb.start()
+            }.getOrNull()
+        }
+        return null
+    }
+
+    private fun wrapProcess(id: OfficialBackendId, configKey: String, proc: Process): WarmWorker {
+        val lines = LinkedBlockingQueue<String>(2048)
+        val writer = BufferedWriter(OutputStreamWriter(proc.outputStream, Charsets.UTF_8))
+        Thread({
+            runCatching {
+                BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).useLines { seq ->
+                    seq.forEach { ln -> lines.offer(ln) }
+                }
+            }
+            lines.offer(EOF_SENTINEL)
+        }, "dra-warm-out-${id.wireId}").apply { isDaemon = true; start() }
+        Thread({
+            runCatching {
+                BufferedReader(InputStreamReader(proc.errorStream, Charsets.UTF_8)).useLines { seq ->
+                    seq.forEach { ln -> engine.linuxRef?.appendBackendLog(id, ln) }
+                }
+            }
+        }, "dra-warm-err-${id.wireId}").apply { isDaemon = true; start() }
+        return WarmWorker(id, configKey, proc, writer, lines)
+    }
+
+    private fun ensureDshSdkWorkerLocked(
+        modelId: String,
+        sandboxMode: SandboxMode,
+        wsDir: File
+    ): WarmWorker? {
+        val dshBin = if (processSpawnerForTest != null) {
+            "linux:/usr/local/bin/dsh"
+        } else {
+            val lx = engine.linuxRef ?: return null
+            val bin = engine.detectLinuxGuestBin(OfficialBackendId.DSH)
+            if (!lx.isRootfsReady() || bin.isBlank()) return null
+            lx.ensureDshHeadlessAuthPatch()
+            bin
+        }
+
+        val st = engine.stateOf(OfficialBackendId.DSH)
+        val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
+        val apiKey = engine.getSecret("deepseek_api_key")
+        val hasAccountToken = OfficialBackendAuth.extractDshAccountTokenFromIsolatedHome(engine).isNotBlank()
+        val dshProvider = when {
+            st.authMode == "api_key" && apiKey.isNotBlank() -> "deepseek-official"
+            hasAccountToken || st.authMode == "account" -> "deepseek-account"
+            apiKey.isNotBlank() -> "deepseek-official"
+            else -> "deepseek-account"
+        }
+        val key = "$dshProvider|$effectiveModel|${wsDir.absolutePath}|${sandboxMode.wireId}"
+        val existing = workers[OfficialBackendId.DSH]
+        if (existing != null && existing.isAlive() && existing.configKey == key) {
+            existing.lastUsedAt = System.currentTimeMillis()
+            return existing
+        }
+        existing?.destroy()
+        workers.remove(OfficialBackendId.DSH)
+
+        val extraEnv = LinkedHashMap<String, String>()
+        if (dshProvider == "deepseek-official" && apiKey.isNotBlank()) {
+            extraEnv["DEEPSEEK_API_KEY"] = apiKey
+        }
+        val proc = spawnWarmProcess(
+            id = OfficialBackendId.DSH,
+            bin = dshBin,
+            args = listOf("--profile", "sdk"),
+            wsDir = wsDir,
+            extraEnv = extraEnv
+        ) ?: return null
+
+        val worker = wrapProcess(OfficialBackendId.DSH, key, proc)
+        val initId = worker.rpcSeq.getAndIncrement()
+        val initReq = JsonCodec.write(
+            linkedMapOf(
+                "jsonrpc" to "2.0",
+                "id" to initId,
+                "method" to "initialize",
+                "params" to linkedMapOf(
+                    "cwd" to BackendPathMapper.GUEST_WORKSPACE,
+                    "provider" to dshProvider,
+                    "model" to effectiveModel,
+                    "approvalRequests" to true
+                )
+            )
+        )
+        if (!worker.sendLine(initReq)) {
+            worker.destroy()
+            return null
+        }
+        val deadline = System.currentTimeMillis() + 25_000L
+        while (System.currentTimeMillis() < deadline) {
+            val ln = worker.lines.poll(250, TimeUnit.MILLISECONDS) ?: continue
+            if (ln == EOF_SENTINEL) {
+                worker.destroy()
+                return null
+            }
+            val t = ln.trim()
+            if (!t.startsWith("{")) continue
+            val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+            val respId = (doc["id"] as? Number)?.toInt()
+            if (respId == initId) {
+                if (doc["error"] != null) {
+                    worker.destroy()
+                    return null
+                }
+                worker.lastUsedAt = System.currentTimeMillis()
+                workers[OfficialBackendId.DSH] = worker
+                return worker
+            }
+        }
+        worker.destroy()
+        return null
+    }
+
+    fun tryRunDshTurn(
+        modelId: String,
+        prompt: String,
+        bridge: String,
+        sandboxMode: SandboxMode,
+        sessionId: String,
+        turnId: String,
+        cancelKey: String,
+        wsDir: File,
+        onTextDelta: (String) -> Unit,
+        onReasoningDelta: (String) -> Unit,
+        onStep: (ProcessStep) -> Unit
+    ): BackendTurnResult? = synchronized(lockFor(OfficialBackendId.DSH)) {
+        val t0 = System.currentTimeMillis()
+        activeCancelKeyByBackend[OfficialBackendId.DSH] = cancelKey
+        try {
+            val worker = ensureDshSdkWorkerLocked(modelId, sandboxMode, wsDir) ?: return null
+            val st = engine.stateOf(OfficialBackendId.DSH)
+            val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
+            val sdkSid = "dra_${sessionId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(48).ifBlank { "default" }}"
+            val isFirstTurnInWarmSession = worker.warmedSessions.add(sdkSid)
+            // Drain any trailing post-turn notifications from a previous turn before dispatching.
+            worker.lines.clear()
+            val promptBody = buildString {
+                if (isFirstTurnInWarmSession && bridge.isNotBlank()) append(bridge).append("\n\n")
+                append(prompt)
+            }
+            onStep(ProcessStep("dsh_cli_$turnId", "DeepSeek DSH CLI ($effectiveModel)", "dsh sdk warm ($effectiveModel)", "backend:dsh", false, true, turnId = turnId))
+
+            val promptReqId = worker.rpcSeq.getAndIncrement()
+            val promptReq = JsonCodec.write(
+                linkedMapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to promptReqId,
+                    "method" to "session/prompt",
+                    "params" to linkedMapOf(
+                        "sessionId" to sdkSid,
+                        "contentBlocks" to listOf(linkedMapOf("type" to "text", "text" to promptBody))
+                    )
+                )
+            )
+            if (!worker.sendLine(promptReq)) {
+                shutdown(OfficialBackendId.DSH)
+                return null
+            }
+
+            val textSb = StringBuilder()
+            val reasonSb = StringBuilder()
+            val steps = ArrayList<ProcessStep>()
+            val errBox = OfficialBackendEngine.AtomicStringBox()
+            val usageAcc = OfficialBackendModels.UsageAccumulator()
+            var prevReasonLen = 0
+            val emittedSteps = HashMap<String, ProcessStep>()
+            var promptAccepted = false
+            var sawRunning = false
+            var turnDone = false
+
+            val deadline = System.currentTimeMillis() + 240_000L
+            while (!turnDone && System.currentTimeMillis() < deadline) {
+                if (engine.isCancelKeyActive(cancelKey)) {
+                    shutdown(OfficialBackendId.DSH)
+                    val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                }
+                val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                if (ln == EOF_SENTINEL) {
+                    shutdown(OfficialBackendId.DSH)
+                    if (textSb.isEmpty() && errBox.value.isBlank()) return null
+                    break
+                }
+                val t = ln.trim()
+                if (!t.startsWith("{")) continue
+                val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+                val msgId = doc["id"]
+                val method = HarnessCore.mapStr(doc, "method")
+
+                // Server->client approval request
+                if (msgId != null && method == "approval/request") {
+                    val outcome = if (sandboxMode == SandboxMode.READ_ONLY) "rejected" else "allowed-once"
+                    worker.sendLine(
+                        JsonCodec.write(
+                            linkedMapOf(
+                                "jsonrpc" to "2.0",
+                                "id" to msgId,
+                                "result" to linkedMapOf("outcome" to outcome)
+                            )
+                        )
+                    )
+                    continue
+                }
+                if (msgId != null && method.isBlank()) {
+                    val numId = (msgId as? Number)?.toInt()
+                    if (numId == promptReqId) {
+                        if (doc["error"] != null) {
+                            errBox.value = OfficialBackendModels.extractNestedErrorMessage(doc["error"])
+                                .ifBlank { "DSH session/prompt failed" }
+                            turnDone = true
+                        } else {
+                            promptAccepted = true
+                        }
+                    }
+                    continue
+                }
+                if (method == "session.status") {
+                    val p = doc["params"] as? Map<*, *>
+                    if (HarnessCore.mapStr(p, "sessionId") == sdkSid) {
+                        val stVal = HarnessCore.mapStr(p, "status").lowercase()
+                        if (stVal == "running") sawRunning = true
+                        if (stVal == "idle" && sawRunning) {
+                            turnDone = true
+                            continue
+                        }
+                    }
+                }
+                val (chunk, ended) = parseDshSdkNotification(doc, sdkSid, textSb, reasonSb, steps, turnId, errBox, usageAcc)
+                for (stItem in steps) {
+                    if (emittedSteps[stItem.id] != stItem) {
+                        emittedSteps[stItem.id] = stItem
+                        onStep(stItem)
+                    }
+                }
+                if (chunk != null) onTextDelta(chunk)
+                prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (ended) turnDone = true
+            }
+
+            worker.lastUsedAt = System.currentTimeMillis()
+            val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            val ok = errBox.value.isBlank() && turnDone
+            onStep(
+                ProcessStep(
+                    id = "dsh_cli_$turnId",
+                    title = "DeepSeek DSH CLI ($effectiveModel)",
+                    detail = if (ok) "Completed (${elapsed}ms · warm)" else errBox.value.ifBlank { "Timeout" }.take(96),
+                    toolName = "backend:dsh",
+                    done = true,
+                    ok = ok,
+                    turnId = turnId
+                )
+            )
+            if (!turnDone && textSb.isEmpty() && errBox.value.isBlank()) {
+                shutdown(OfficialBackendId.DSH)
+                return null
+            }
+            return OfficialBackendModels.finalizeCliTurnResult(
+                backendLabel = "DeepSeek DSH CLI",
+                rc = if (ok) 0 else 1,
+                parsedText = textSb.toString(),
+                rawOut = "",
+                reasoning = reasonSb.toString(),
+                steps = steps,
+                changedPublic = emptyList(),
+                elapsedMs = elapsed,
+                sessionIdHint = sdkSid,
+                explicitError = errBox.value,
+                usage = usageAcc.toLlmUsage(elapsed),
+                protocolCompletedCleanly = ok
+            )
+        } finally {
+            activeCancelKeyByBackend.remove(OfficialBackendId.DSH, cancelKey)
+        }
+    }
+
+    private fun ensureCodexAppServerLocked(wsDir: File): WarmWorker? {
+        val bin = if (processSpawnerForTest != null) "linux:/usr/local/bin/codex" else engine.detectCodexBinPath(false)
+        if (bin.isBlank()) return null
+        val key = "$bin|${wsDir.absolutePath}"
+        val existing = workers[OfficialBackendId.CODEX]
+        if (existing != null && existing.isAlive() && existing.configKey == key) {
+            existing.lastUsedAt = System.currentTimeMillis()
+            return existing
+        }
+        existing?.destroy()
+        workers.remove(OfficialBackendId.CODEX)
+
+        val proc = spawnWarmProcess(
+            id = OfficialBackendId.CODEX,
+            bin = bin,
+            args = listOf("app-server"),
+            wsDir = wsDir,
+            extraEnv = engine.codexEnv()
+        ) ?: return null
+
+        val worker = wrapProcess(OfficialBackendId.CODEX, key, proc)
+        val initId = worker.rpcSeq.getAndIncrement()
+        val initReq = JsonCodec.write(
+            linkedMapOf(
+                "jsonrpc" to "2.0",
+                "id" to initId,
+                "method" to "initialize",
+                "params" to linkedMapOf(
+                    "clientInfo" to linkedMapOf("name" to "drawork", "version" to "0.3.5")
+                )
+            )
+        )
+        if (!worker.sendLine(initReq)) {
+            worker.destroy()
+            return null
+        }
+        val deadline = System.currentTimeMillis() + 10_000L
+        while (System.currentTimeMillis() < deadline) {
+            val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+            if (ln == EOF_SENTINEL) {
+                worker.destroy()
+                return null
+            }
+            val t = ln.trim()
+            if (!t.startsWith("{")) continue
+            val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+            val respId = (doc["id"] as? Number)?.toInt()
+            if (respId == initId) {
+                if (doc["error"] != null) {
+                    worker.destroy()
+                    return null
+                }
+                worker.sendLine("""{"jsonrpc":"2.0","method":"initialized"}""")
+                worker.lastUsedAt = System.currentTimeMillis()
+                workers[OfficialBackendId.CODEX] = worker
+                return worker
+            }
+        }
+        worker.destroy()
+        return null
+    }
+
+    fun tryRunCodexTurn(
+        modelId: String,
+        effortLevel: String,
+        prompt: String,
+        bridge: String,
+        sandboxMode: SandboxMode,
+        sessionId: String,
+        turnId: String,
+        cancelKey: String,
+        wsDir: File,
+        onTextDelta: (String) -> Unit,
+        onReasoningDelta: (String) -> Unit,
+        onStep: (ProcessStep) -> Unit
+    ): BackendTurnResult? = synchronized(lockFor(OfficialBackendId.CODEX)) {
+        val t0 = System.currentTimeMillis()
+        activeCancelKeyByBackend[OfficialBackendId.CODEX] = cancelKey
+        try {
+            val worker = ensureCodexAppServerLocked(wsDir) ?: return null
+            val st = engine.stateOf(OfficialBackendId.CODEX)
+            val effectiveModel = modelId.ifBlank { st.selectedModelId }
+            val effort = normalizeEffortForCodex(effortLevel)
+            val runsInLinux = engine.linuxRef?.isRootfsReady() == true
+            val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
+            val sandboxFlag = when {
+                sandboxMode == SandboxMode.READ_ONLY -> "read-only"
+                runsInLinux || sandboxMode == SandboxMode.FULL_ACCESS -> "danger-full-access"
+                else -> "workspace-write"
+            }
+
+            val threadKey = "$sessionId|$sandboxFlag"
+            var threadId = worker.codexThreads[threadKey].orEmpty()
+            var isNewThread = false
+            worker.lines.clear()
+            if (threadId.isBlank()) {
+                isNewThread = true
+                val startThreadReqId = worker.rpcSeq.getAndIncrement()
+                val startParams = linkedMapOf<String, Any?>(
+                    "cwd" to visibleWsPath,
+                    "approvalPolicy" to "never",
+                    "sandbox" to sandboxFlag
+                )
+                if (effectiveModel.isNotBlank()) startParams["model"] = effectiveModel
+                val sent = worker.sendLine(
+                    JsonCodec.write(
+                        linkedMapOf(
+                            "jsonrpc" to "2.0",
+                            "id" to startThreadReqId,
+                            "method" to "thread/start",
+                            "params" to startParams
+                        )
+                    )
+                )
+                if (!sent) {
+                    shutdown(OfficialBackendId.CODEX)
+                    return null
+                }
+                val tDeadline = System.currentTimeMillis() + 12_000L
+                while (System.currentTimeMillis() < tDeadline) {
+                    val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                    if (ln == EOF_SENTINEL) {
+                        shutdown(OfficialBackendId.CODEX)
+                        return null
+                    }
+                    val doc = JsonCodec.parseOrNull(ln.trim()) as? Map<*, *> ?: continue
+                    if ((doc["id"] as? Number)?.toInt() == startThreadReqId) {
+                        if (doc["error"] != null) {
+                            shutdown(OfficialBackendId.CODEX)
+                            return null
+                        }
+                        val res = doc["result"] as? Map<*, *>
+                        val th = res?.get("thread") as? Map<*, *>
+                        threadId = HarnessCore.mapStr(th, "id")
+                            .ifBlank { HarnessCore.mapStr(res, "threadId") }
+                            .ifBlank { HarnessCore.mapStr(res, "id") }
+                        break
+                    }
+                }
+                if (threadId.isBlank()) {
+                    shutdown(OfficialBackendId.CODEX)
+                    return null
+                }
+                worker.codexThreads[threadKey] = threadId
+            }
+
+            onStep(
+                ProcessStep(
+                    "codex_boot_$turnId",
+                    "Codex CLI (${effectiveModel.ifBlank { "default" }})",
+                    "codex app-server warm" + if (effort.isNotBlank()) " · effort=$effort" else "",
+                    "backend:codex",
+                    false,
+                    true,
+                    turnId = turnId
+                )
+            )
+
+            val turnText = buildString {
+                if (isNewThread && bridge.isNotBlank()) append(bridge).append("\n\n")
+                append(prompt)
+            }
+            val turnReqId = worker.rpcSeq.getAndIncrement()
+            val turnParams = linkedMapOf<String, Any?>(
+                "threadId" to threadId,
+                "input" to listOf(linkedMapOf("type" to "text", "text" to turnText)),
+                "approvalPolicy" to "never"
+            )
+            if (effectiveModel.isNotBlank()) turnParams["model"] = effectiveModel
+            if (effort.isNotBlank()) turnParams["effort"] = effort
+            if (!worker.sendLine(
+                    JsonCodec.write(
+                        linkedMapOf(
+                            "jsonrpc" to "2.0",
+                            "id" to turnReqId,
+                            "method" to "turn/start",
+                            "params" to turnParams
+                        )
+                    )
+                )
+            ) {
+                shutdown(OfficialBackendId.CODEX)
+                return null
+            }
+
+            val textSb = StringBuilder()
+            val reasonSb = StringBuilder()
+            val steps = ArrayList<ProcessStep>()
+            val errBox = OfficialBackendEngine.AtomicStringBox()
+            val usageAcc = OfficialBackendModels.UsageAccumulator()
+            val sawAgentDelta = OfficialBackendEngine.AtomicBooleanBox()
+            var prevReasonLen = 0
+            val emittedSteps = HashMap<String, ProcessStep>()
+            var turnDone = false
+
+            val deadline = System.currentTimeMillis() + 240_000L
+            while (!turnDone && System.currentTimeMillis() < deadline) {
+                if (engine.isCancelKeyActive(cancelKey)) {
+                    shutdown(OfficialBackendId.CODEX)
+                    val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                }
+                val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                if (ln == EOF_SENTINEL) {
+                    shutdown(OfficialBackendId.CODEX)
+                    if (textSb.isEmpty() && errBox.value.isBlank()) return null
+                    break
+                }
+                val t = ln.trim()
+                if (!t.startsWith("{")) continue
+                val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+                val msgId = doc["id"]
+                val method = HarnessCore.mapStr(doc, "method")
+
+                // Auto-handle server->client approval requests so turn never hangs
+                if (msgId != null && method.isNotBlank()) {
+                    val decision = if (sandboxMode == SandboxMode.READ_ONLY) "decline" else "accept"
+                    worker.sendLine(
+                        JsonCodec.write(
+                            linkedMapOf(
+                                "jsonrpc" to "2.0",
+                                "id" to msgId,
+                                "result" to linkedMapOf("decision" to decision)
+                            )
+                        )
+                    )
+                    continue
+                }
+                if (msgId != null && method.isBlank()) {
+                    if ((msgId as? Number)?.toInt() == turnReqId && doc["error"] != null) {
+                        val rpcErr = OfficialBackendModels.extractNestedErrorMessage(doc["error"])
+                        if (textSb.isEmpty()) {
+                            // Schema/config mismatch on warm server -> fall back cleanly to one-shot `codex exec`
+                            shutdown(OfficialBackendId.CODEX)
+                            return null
+                        }
+                        errBox.value = rpcErr
+                        turnDone = true
+                    }
+                    continue
+                }
+                val (chunk, ended) = parseCodexAppServerNotification(
+                    doc, threadId, textSb, reasonSb, steps, turnId, errBox, usageAcc, sawAgentDelta
+                )
+                for (stItem in steps) {
+                    if (emittedSteps[stItem.id] != stItem) {
+                        emittedSteps[stItem.id] = stItem
+                        onStep(stItem)
+                    }
+                }
+                if (chunk != null) onTextDelta(chunk)
+                prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (ended) turnDone = true
+            }
+
+            worker.lastUsedAt = System.currentTimeMillis()
+            val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            val ok = errBox.value.isBlank() && turnDone
+            onStep(
+                ProcessStep(
+                    id = "codex_boot_$turnId",
+                    title = "Codex CLI (${effectiveModel.ifBlank { "default" }})",
+                    detail = if (ok) "Completed in ${elapsed}ms · warm" else errBox.value.ifBlank { "Timeout" }.take(96),
+                    toolName = "backend:codex",
+                    done = true,
+                    ok = ok,
+                    turnId = turnId
+                )
+            )
+            if (!turnDone && textSb.isEmpty() && errBox.value.isBlank()) {
+                shutdown(OfficialBackendId.CODEX)
+                return null
+            }
+            return OfficialBackendModels.finalizeCliTurnResult(
+                backendLabel = "Codex",
+                rc = if (ok) 0 else 1,
+                parsedText = textSb.toString(),
+                rawOut = "",
+                reasoning = reasonSb.toString(),
+                steps = steps,
+                changedPublic = emptyList(),
+                elapsedMs = elapsed,
+                sessionIdHint = threadId,
+                explicitError = errBox.value,
+                usage = usageAcc.toLlmUsage(elapsed),
+                protocolCompletedCleanly = ok
+            )
+        } finally {
+            activeCancelKeyByBackend.remove(OfficialBackendId.CODEX, cancelKey)
+        }
+    }
+
+    private fun ensureAgyWarmWorkerLocked(
+        modelId: String,
+        effortLevel: String,
+        sandboxMode: SandboxMode,
+        wsDir: File,
+        sessionKey: String
+    ): WarmWorker? {
+        val bin = if (processSpawnerForTest != null) {
+            "linux:/usr/local/bin/agy"
+        } else {
+            engine.detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, OfficialBackendEngine.AGY_BIN_REL, "libagy_cli.so", false)
+        }
+        if (bin.isBlank()) return null
+        val st = engine.stateOf(OfficialBackendId.ANTIGRAVITY)
+        val effectiveModel = modelId.ifBlank { st.selectedModelId }
+        val effort = normalizeEffortForAgy(effortLevel)
+        val runsInLinux = engine.linuxRef?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
+        val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
+        val baseKey = "$bin|$effectiveModel|$effort|${sandboxMode.wireId}|${wsDir.absolutePath}"
+        val existing = workers[OfficialBackendId.ANTIGRAVITY]
+        if (existing != null && existing.isAlive()) {
+            // Reuse if pre-warmed (no session bound yet) or bound to the same Drawork session
+            val sameBase = existing.configKey == baseKey
+            val sameOrUnboundSession = sessionKey.isBlank() || existing.warmedSessions.isEmpty() || existing.warmedSessions.contains(sessionKey)
+            if (sameBase && sameOrUnboundSession) {
+                existing.lastUsedAt = System.currentTimeMillis()
+                return existing
+            }
+        }
+        existing?.destroy()
+        workers.remove(OfficialBackendId.ANTIGRAVITY)
+
+        val args = ArrayList<String>().apply {
+            add("--input-format"); add("stream-json")
+            add("--output-format"); add("stream-json")
+            add("--disable-slash-commands")
+            add("--add-dir"); add(visibleWsPath)
+            if (effectiveModel.isNotBlank()) { add("--model"); add(effectiveModel) }
+            if (effort.isNotBlank()) { add("--effort"); add(effort) }
+            when (sandboxMode) {
+                SandboxMode.READ_ONLY -> { add("--mode"); add("plan") }
+                SandboxMode.WORKSPACE_WRITE -> { add("--mode"); add("accept-edits") }
+                SandboxMode.FULL_ACCESS -> {
+                    add("--mode"); add("accept-edits")
+                    add("--dangerously-skip-permissions")
+                }
+            }
+            add("-p=")
+        }
+        val proc = spawnWarmProcess(
+            id = OfficialBackendId.ANTIGRAVITY,
+            bin = bin,
+            args = args,
+            wsDir = wsDir,
+            extraEnv = engine.agyEnv()
+        ) ?: return null
+
+        val worker = wrapProcess(OfficialBackendId.ANTIGRAVITY, baseKey, proc)
+        workers[OfficialBackendId.ANTIGRAVITY] = worker
+        return worker
+    }
+
+    fun tryRunAgyTurn(
+        modelId: String,
+        effortLevel: String,
+        prompt: String,
+        bridge: String,
+        sandboxMode: SandboxMode,
+        sessionId: String,
+        turnId: String,
+        cancelKey: String,
+        wsDir: File,
+        onTextDelta: (String) -> Unit,
+        onReasoningDelta: (String) -> Unit,
+        onStep: (ProcessStep) -> Unit
+    ): BackendTurnResult? = synchronized(lockFor(OfficialBackendId.ANTIGRAVITY)) {
+        val t0 = System.currentTimeMillis()
+        activeCancelKeyByBackend[OfficialBackendId.ANTIGRAVITY] = cancelKey
+        try {
+            val worker = ensureAgyWarmWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, sessionId) ?: return null
+            val st = engine.stateOf(OfficialBackendId.ANTIGRAVITY)
+            val effectiveModel = modelId.ifBlank { st.selectedModelId }
+            val effort = normalizeEffortForAgy(effortLevel)
+            val isFirstTurnInWarmSession = worker.warmedSessions.add(sessionId)
+            worker.lines.clear()
+            val fullPrompt = buildString {
+                if (isFirstTurnInWarmSession && bridge.isNotBlank()) append(bridge).append("\n\n")
+                append(prompt)
+            }
+            onStep(
+                ProcessStep(
+                    "agy_boot_$turnId",
+                    "Antigravity (${effectiveModel.ifBlank { "auto" }})",
+                    "agy stream-json warm" + if (effort.isNotBlank()) " · effort=$effort" else "",
+                    "backend:agy",
+                    false,
+                    true,
+                    turnId = turnId
+                )
+            )
+            if (!worker.sendLine(buildAgyStreamInputLine(fullPrompt))) {
+                shutdown(OfficialBackendId.ANTIGRAVITY)
+                return null
+            }
+
+            val textSb = StringBuilder()
+            val reasonSb = StringBuilder()
+            val steps = ArrayList<ProcessStep>()
+            val sidBox = OfficialBackendEngine.AtomicStringBox()
+            val errBox = OfficialBackendEngine.AtomicStringBox()
+            val usageAcc = OfficialBackendModels.UsageAccumulator()
+            val agyState = OfficialBackendModels.AgyStreamState()
+            var prevReasonLen = 0
+            val emittedSteps = HashMap<String, ProcessStep>()
+            var turnDone = false
+
+            val deadline = System.currentTimeMillis() + 240_000L
+            while (!turnDone && System.currentTimeMillis() < deadline) {
+                if (engine.isCancelKeyActive(cancelKey)) {
+                    shutdown(OfficialBackendId.ANTIGRAVITY)
+                    val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                }
+                val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                if (ln == EOF_SENTINEL) {
+                    shutdown(OfficialBackendId.ANTIGRAVITY)
+                    if (textSb.isEmpty() && errBox.value.isBlank()) return null
+                    break
+                }
+                val chunk = OfficialBackendModels.parseUnifiedStreamJsonLine(
+                    ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
+                )
+                for (stItem in steps) {
+                    if (emittedSteps[stItem.id] != stItem) {
+                        emittedSteps[stItem.id] = stItem
+                        onStep(stItem)
+                    }
+                }
+                if (chunk != null) onTextDelta(chunk)
+                prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+
+                val trimmed = ln.trim()
+                if (trimmed.startsWith("{")) {
+                    val doc = JsonCodec.parseOrNull(trimmed) as? Map<*, *>
+                    val ev = HarnessCore.mapStr(doc, "event").ifBlank { HarnessCore.mapStr(doc, "type") }.lowercase()
+                    if (ev == "result" || ev == "final") turnDone = true
+                }
+            }
+
+            worker.lastUsedAt = System.currentTimeMillis()
+            val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            val ok = errBox.value.isBlank() && (agyState.completedCleanly || (turnDone && textSb.isNotBlank()))
+            onStep(
+                ProcessStep(
+                    "agy_boot_$turnId",
+                    "Antigravity (${effectiveModel.ifBlank { "auto" }})",
+                    if (ok) "Completed (${elapsed}ms · warm)" else errBox.value.ifBlank { "Failed" }.take(96),
+                    "backend:agy",
+                    true,
+                    ok,
+                    turnId = turnId
+                )
+            )
+            if (!turnDone && textSb.isEmpty() && errBox.value.isBlank()) {
+                shutdown(OfficialBackendId.ANTIGRAVITY)
+                return null
+            }
+            return OfficialBackendModels.finalizeCliTurnResult(
+                backendLabel = "Antigravity",
+                rc = if (ok) 0 else 1,
+                parsedText = textSb.toString(),
+                rawOut = "",
+                reasoning = reasonSb.toString(),
+                steps = steps,
+                changedPublic = emptyList(),
+                elapsedMs = elapsed,
+                sessionIdHint = sidBox.value,
+                explicitError = errBox.value,
+                usage = usageAcc.toLlmUsage(elapsed),
+                protocolCompletedCleanly = agyState.completedCleanly
+            )
+        } finally {
+            activeCancelKeyByBackend.remove(OfficialBackendId.ANTIGRAVITY, cancelKey)
+        }
+    }
+}

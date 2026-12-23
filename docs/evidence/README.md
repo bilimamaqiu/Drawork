@@ -1,4 +1,4 @@
-# Verified Runtime & Test Evidence (`v0.3.4`)
+# Verified Runtime & Test Evidence (`v0.3.5`)
 
 Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo/Lint execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
 
@@ -18,7 +18,7 @@ Every number in this document comes from actual command runs on physical hardwar
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
 | **Workspace Artifact Registry & `.zip` Skill SDK** | Unit (`WorkspaceAndSkillSdkTest`) | `3` unit tests | **Verified** (`0` failures) |
 | **Official Multi-Backends (`Codex / DSH / agy`) & Full Access Boundary** | Unit (`OfficialBackendsAndFullAccessTest`, `V034LinuxAndBackendsTest`) | Genuine DSH headless JSONL, usage, error unwrapping, PRoot staging & path mapping | **Verified** (`0` failures) |
-| **v0.3.4 Core Reliability, Security, ReAct Loop & Deep Harness Suites** | Unit (`AuditSecurityAndStabilityTest` + 8 `V034*Test` suites) | **`154 / 154`** total unit tests passing across `21` suites | **Verified** (`0` failures) |
+| **v0.3.5 Warm Official Backend Pool, Per-Message Icons, `agy v1.6.0` & Reliability Suites** | Unit (`AuditSecurityAndStabilityTest` + 8 `V034*Test` suites) | **`159 / 159`** total unit tests passing across `22` suites | **Verified** (`0` failures) |
 | **Android Lint (`:app:lintLiteDebug`)** | Static Analysis (`abortOnError = true`, no baseline) | **`0` errors** (`lint-baseline.xml` removed) | **Verified** in CI & local |
 | **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.sh`) | **`140 / 140`** SHA-256 exact-set matches | **Verified** in CI & local |
 | **Docs / Lockfile / License / NO-CLAUDE Consistency Gate** | Script (`scripts/check-docs-consistency.sh`) | Version, lockfile, `140` binaries, license & zero Claude drift | **Verified** in CI & local |
@@ -27,12 +27,12 @@ Every number in this document comes from actual command runs on physical hardwar
 
 ## 2. Enforced Automated Unit Test Coverage (`JaCoCo 0.8.12`)
 
-Measured and enforced by `./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds` across **`154 / 154`** passing unit tests (`0` fail, `0` err, `0` skip):
+Measured and enforced by `./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds` across **`159 / 159`** passing unit tests (`0` fail, `0` err, `0` skip):
 
 | Package | Line Coverage | Enforced CI Gate | Notes |
 | :--- | :---: | :---: | :--- |
-| `com.dra.app.harness` (Kernel, PRoot, Official Backends, BYOK, Sandbox, Budget, Phone-use v2, Updater) | **`60.19%`** | **`>= 60%` PASS** | Fail-closed CI threshold enforced in `build.gradle.kts` |
-| `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **`72.26%`** | **`>= 65%` PASS** | Auto-rebuild, split checkpoints, activity ledger |
+| `com.dra.app.harness` (Kernel, PRoot, Warm Backend Pool, Official Backends, BYOK, Sandbox, Budget, Phone-use v2, Updater) | **`61.20%`** | **`>= 60%` PASS** | Fail-closed CI threshold enforced in `build.gradle.kts` |
+| `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **`72.40%`** | **`>= 65%` PASS** | Auto-rebuild, per-message backend persistence, split checkpoints |
 | `com.dra.app.ui` (`Theme`, `Strings`, `Routes`) | **`67.01%`** | — | Bilingual localization & `MaterialTheme` tokens |
 | `com.dra.app.ui.kit` / `ui.screens` / `vm` | Compose UI | On-device `androidTest` | Verified via `5 / 5` `DraworkSmokeAndroidTest` & live ADB runs |
 
@@ -44,21 +44,21 @@ Measured and enforced by `./gradlew :app:testLiteDebugUnitTest :app:jacocoVerify
 
 Observed directly via USB ADB on **`Xiaomi M2012K11AC`** (`Android 13 / SDK 33`, `arm64-v8a`):
 
-### Live `androidTest` Instrumentation Run (`v0.3.4`, `5 / 5` Passing)
+### Live `androidTest` Instrumentation Run (`v0.3.5`, `5 / 5` Passing)
 
 ```text
 > adb -s 83d7db0d shell am instrument -w -e class com.dra.app.DraworkSmokeAndroidTest com.dra.app.open.debug.test/androidx.test.runner.AndroidJUnitRunner
-com.dra.app.DraworkSmokeAndroidTest:.INSTRUMENTATION_STATUS: BENCHMARK_SUMMARY=20/20 (98ms)
+com.dra.app.DraworkSmokeAndroidTest:.INSTRUMENTATION_STATUS: BENCHMARK_SUMMARY=20/20 (94ms)
 INSTRUMENTATION_STATUS_CODE: 0
 ....
 
-Time: 2.951
+Time: 3.322
 
 OK (5 tests)
 ```
 
-- Covers: cold launch + bilingual Settings switch (`中文 <-> English`), `20 / 20` Standard Kernel Benchmarks (`98 ms`), `30 / 30` Phone-use v2 Benchmarks, hardware `AndroidKeyStore` AES-GCM roundtrip, and `AccessTier` irreversible/taint hard-gates.
-- Live `v0.3.4` hardware checks also verified: genuine `dsh --profile headless --json` executing `/workspace` tools (`ls -la`, `find`, `ls -A`) under `deepseek-v4-pro` / `deepseek-flash` with exact `7.5K tok` reported usage, and `SessionStore` auto-rebuilding `index.json` on cold launch after deleting `files/sessions/index.json`.
+- Covers: cold launch + bilingual Settings switch (`中文 <-> English`), `20 / 20` Standard Kernel Benchmarks (`94 ms`), `30 / 30` Phone-use v2 Benchmarks, hardware `AndroidKeyStore` AES-GCM roundtrip, and `AccessTier` irreversible/taint hard-gates.
+- Live `v0.3.5` hardware checks also verified: persistent warm `dsh --profile sdk` (`1.05s` warm end-to-end turn vs `8.7–10.1s` cold `headless`), `codex app-server` `395ms` handshake + token streaming, and `agy 1.6.0 --mode accept-edits` eliminating Android `EPERM` user-namespace warnings.
 
 ### Cold Start Latency & Memory Baseline (`v0.2.7` Signed Release)
 

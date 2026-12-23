@@ -250,14 +250,15 @@ class LinuxContainerEngine(
     }
 
     /**
-     * Official `@deepseek-ai/dsh-headless` disables saved credential store by default unless
-     * `$DSH_HOME/profiles/headless/cordis.patch.yml` explicitly re-enables credentials/deepseek-account.
+     * Official `@deepseek-ai/dsh-headless` and `@deepseek-ai/dsh-sdk-app` disable saved credential
+     * store by default unless `$DSH_HOME/profiles/{headless,sdk}/cordis.patch.yml` explicitly re-enables
+     * `credentials` / `deepseek-account` / `llm-deepseek-account`.
      */
     fun ensureDshHeadlessAuthPatch(dshHomeHost: File = hostBackendHome(OfficialBackendId.DSH)) {
         runCatching {
             val headlessDir = File(dshHomeHost, ".dsh/profiles/headless").apply { mkdirs() }
-            val patchFile = File(headlessDir, "cordis.patch.yml")
-            val required = """
+            val headlessPatch = File(headlessDir, "cordis.patch.yml")
+            val headlessRequired = """
                 - id: credentials
                   disabled: false
                 - id: authorization
@@ -265,8 +266,25 @@ class LinuxContainerEngine(
                 - id: deepseek-account
                   disabled: false
             """.trimIndent() + "\n"
-            if (!patchFile.isFile || !patchFile.readText(Charsets.UTF_8).contains("deepseek-account")) {
-                patchFile.writeText(required, Charsets.UTF_8)
+            if (!headlessPatch.isFile || !headlessPatch.readText(Charsets.UTF_8).contains("deepseek-account")) {
+                headlessPatch.writeText(headlessRequired, Charsets.UTF_8)
+            }
+
+            val sdkDir = File(dshHomeHost, ".dsh/profiles/sdk").apply { mkdirs() }
+            val sdkPatch = File(sdkDir, "cordis.patch.yml")
+            val sdkRequired = """
+                - id: credentials
+                  config:
+                    disabled: false
+                - id: llm-deepseek-account
+                  config:
+                    disabled: false
+                - id: deepseek-account
+                  config:
+                    disabled: false
+            """.trimIndent() + "\n"
+            if (!sdkPatch.isFile || !sdkPatch.readText(Charsets.UTF_8).contains("llm-deepseek-account")) {
+                sdkPatch.writeText(sdkRequired, Charsets.UTF_8)
             }
         }
     }
@@ -453,6 +471,36 @@ class LinuxContainerEngine(
                 onExit(rc)
             }, "dra-iso-${id.wireId}").apply { isDaemon = true; start() }
             slot
+        }
+    }
+
+    /**
+     * Spawns a long-lived isolated backend process inside Debian PRoot with separate stdout (pure JSON/JSON-RPC)
+     * and stderr (drained to backend logs so warnings never corrupt structured protocol frames).
+     */
+    internal fun spawnBackendProcess(
+        id: OfficialBackendId,
+        guestCmd: List<String>,
+        guestWorkDir: String = "/workspace",
+        hostWorkspaceDir: File? = null,
+        extraEnv: Map<String, String> = emptyMap()
+    ): Result<Process> {
+        if (!isRootfsReady()) return Result.failure(IllegalStateException("Debian Linux runtime is not installed yet."))
+        val built = buildProotCommand(
+            guestCmd = guestCmd,
+            guestWorkDir = guestWorkDir,
+            hostWorkspaceDir = hostWorkspaceDir
+        ) ?: return Result.failure(IllegalStateException("PRoot runtime unavailable on this device."))
+        val mergedEnv = LinkedHashMap<String, String>(built.second)
+        mergedEnv.putAll(isolatedEnvFor(id))
+        mergedEnv.putAll(extraEnv)
+        return runCatching {
+            val pb = ProcessBuilder(built.first)
+            pb.redirectErrorStream(false)
+            val pe = pb.environment()
+            pe.clear()
+            mergedEnv.forEach { (k, v) -> pe[k] = v }
+            pb.start()
         }
     }
 

@@ -112,6 +112,7 @@ fun AppState.installLinuxContainer(onDone: ((Boolean) -> Unit)? = null) {
 fun AppState.uninstallLinuxContainer() {
     if (linuxInstalling) return
     scope.launch(Dispatchers.IO) {
+        app.backends.shutdownAllWarmBackends()
         app.linux.uninstallDebianLinux()
         val lxSt = app.linux.quickStatus()
         withContext(Dispatchers.Main) {
@@ -137,7 +138,8 @@ fun AppState.startHeadlessBackendLogin(
                 id = "auth_wait_${System.currentTimeMillis()}",
                 role = "assistant",
                 content = if (isZh()) "⏳ 内置隔离环境正在初始化，完成后将自动获取 **${id.titleZh}** 官方登录链接并发送到这里。"
-                else "⏳ Isolated runtime is initializing; the official **${id.titleEn}** sign-in link will appear here automatically."
+                else "⏳ Isolated runtime is initializing; the official **${id.titleEn}** sign-in link will appear here automatically.",
+                backendId = id.wireId
             )
             app.sessions.update(targetSid) { it.copy(messages = it.messages + waitMsg) }
             refreshSessions()
@@ -166,6 +168,8 @@ fun AppState.startHeadlessBackendLogin(
                 it.copy(
                     running = true,
                     runStartedAt = System.currentTimeMillis(),
+                    turnBackendId = id.wireId,
+                    turnModelLabel = "",
                     streamingText = if (isZh()) "正在独立隔离环境中启动 **${id.titleZh}** 并生成官方登录链接…"
                     else "Starting **${id.titleEn}** in an isolated slot to obtain the official sign-in link…"
                 )
@@ -217,7 +221,8 @@ fun AppState.startHeadlessBackendLogin(
                         val errMsg = ChatMessage(
                             id = "auth_err_${System.currentTimeMillis()}",
                             role = "assistant",
-                            content = if (isZh()) "未能拉起 **${id.titleZh}** 登录环境：$err" else "Could not prepare **${id.titleEn}**: $err"
+                            content = if (isZh()) "未能拉起 **${id.titleZh}** 登录环境：$err" else "Could not prepare **${id.titleEn}**: $err",
+                            backendId = id.wireId
                         )
                         app.sessions.update(targetSid) { it.copy(messages = it.messages + errMsg) }
                         refreshSessions()
@@ -258,7 +263,8 @@ fun AppState.startHeadlessBackendLogin(
                                 id = "auth_ok_${System.currentTimeMillis()}",
                                 role = "assistant",
                                 content = if (isZh()) "✅ **${id.titleZh}** 已登录（已同步 ${bSt?.models?.size ?: 0} 个模型），请重新发送你的消息即可开始对话。"
-                                else "✅ **${id.titleEn}** is signed in (${bSt?.models?.size ?: 0} models synced). Send your message to continue."
+                                else "✅ **${id.titleEn}** is signed in (${bSt?.models?.size ?: 0} models synced). Send your message to continue.",
+                                backendId = id.wireId
                             )
                             app.sessions.update(targetSid) { it.copy(messages = it.messages + okMsg) }
                             refreshSessions()
@@ -304,7 +310,8 @@ fun AppState.startHeadlessBackendLogin(
                             val linkMsg = ChatMessage(
                                 id = "auth_link_${System.currentTimeMillis()}",
                                 role = "assistant",
-                                content = md
+                                content = md,
+                                backendId = id.wireId
                             )
                             app.sessions.update(targetSid) { it.copy(messages = it.messages + linkMsg) }
                             refreshSessions()
@@ -340,7 +347,8 @@ fun AppState.startHeadlessBackendLogin(
                         val errMsg = ChatMessage(
                             id = "auth_err_${System.currentTimeMillis()}",
                             role = "assistant",
-                            content = if (isZh()) "未能获取 **${id.titleZh}** 官方登录链接：$err" else "Failed to get **${id.titleEn}** sign-in link: $err"
+                            content = if (isZh()) "未能获取 **${id.titleZh}** 官方登录链接：$err" else "Failed to get **${id.titleEn}** sign-in link: $err",
+                            backendId = id.wireId
                         )
                         app.sessions.update(targetSid) { it.copy(messages = it.messages + errMsg) }
                         refreshSessions()
@@ -546,6 +554,17 @@ fun AppState.setSessionBackendAndModel(
         }
         app.sessions.update(sid) { cur ->
             cur.copy(backendId = backendId.wireId, backendModelId = chosenModel)
+        }
+        // Pre-warm the selected official backend in the background while the user types so first token arrives instantly.
+        if (backendId != OfficialBackendId.DRAWORK) {
+            val wsId = app.sessions.get(sid)?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
+            app.backends.prewarmBackend(
+                backendId = backendId,
+                modelId = chosenModel,
+                effortLevel = effortLevel,
+                accessTier = tier,
+                workspaceId = wsId
+            )
         }
     }
 }

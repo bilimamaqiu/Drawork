@@ -100,6 +100,13 @@ fun AppState.sendMessage(
         else -> activeBackendForSession(sid)
     }
     val effectiveBackendModel = activeBackendModelForSession(sid)
+    val effectiveModelLabel = when {
+        isMultiTurn -> if (zh) "多模型 (${multiModels.size})" else "Multi-model (${multiModels.size})"
+        effectiveBackend == OfficialBackendId.DRAWORK -> activeModelDisplayLabel()
+        else -> effectiveBackendModel
+            .ifBlank { backendStates[effectiveBackend]?.selectedModelId.orEmpty() }
+            .ifBlank { app.backends.stateOf(effectiveBackend).selectedModelId }
+    }
     val cleanUserPrompt = when {
         slashCodex -> displayBody.removePrefix("/codex").trim().ifBlank { displayBody }
         slashDsh -> displayBody.removePrefix("/dsh").trim().ifBlank { displayBody }
@@ -148,7 +155,13 @@ fun AppState.sendMessage(
     }
     if (epRes != null && epRes.isFailure) {
         val errTxt = epRes.exceptionOrNull()?.message ?: if (zh) "请先导入个人 API Key 后再发起对话。" else "Please add a BYOK API Key first."
-        val botMsg = ChatMessage("e_${System.currentTimeMillis()}", "assistant", errTxt)
+        val botMsg = ChatMessage(
+            id = "e_${System.currentTimeMillis()}",
+            role = "assistant",
+            content = errTxt,
+            backendId = effectiveBackend.wireId,
+            modelLabel = effectiveModelLabel
+        )
         app.sessions.update(sid) { it.copy(messages = it.messages + botMsg) }
         refreshSessions()
         return
@@ -179,6 +192,8 @@ fun AppState.sendMessage(
             sandboxMode = tier
         )
     }
+    // Supersede any older FAILED / INTERRUPTED / PAUSED tasks in this session so stale failure banners never linger.
+    app.kernelTasks.supersedePriorRecoverable(sid, exceptTaskId = activeKernelTask.id)
     refreshKernelTasks()
     val detectedVideos = HarnessCore.extractVideoUrls(text)
     val hasLocalVideoAttachment = Regex("""\.(?:mp4|mov|mkv|webm|m4v|3gp|avi|flv)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
@@ -198,7 +213,9 @@ fun AppState.sendMessage(
             currentTurnId = turnId,
             currentTurnSteps = emptyList(),
             videoFastLook = null,
-            videoProgress = initialVideoProgress
+            videoProgress = initialVideoProgress,
+            turnBackendId = effectiveBackend.wireId,
+            turnModelLabel = effectiveModelLabel
         )
     }
 
@@ -578,6 +595,7 @@ fun AppState.sendMessage(
                     sessionId = sid,
                     turnId = turnId,
                     workspaceId = targetWsId,
+                    effortLevel = effortLevel,
                     onTextDelta = { chunk -> turnCallbacks.onStreamDelta(chunk) },
                     onReasoningDelta = { rc -> turnCallbacks.onReasoningDelta(rc) },
                     onStep = { step -> turnCallbacks.onProcessStep(step) }
@@ -630,7 +648,9 @@ fun AppState.sendMessage(
                     currentTurnSteps = emptyList(),
                     pendingSteers = emptyList(),
                     streamFirstTokAt = 0L,
-                    streamEstTokens = 0
+                    streamEstTokens = 0,
+                    turnBackendId = "",
+                    turnModelLabel = ""
                 )
             }
             if (!anyRunning) {
@@ -679,7 +699,9 @@ fun AppState.sendMessage(
             reasoning = res.reasoning,
             fileChanges = turnChangedFiles,
             steps = turnStepsSnapshot,
-            checkpointId = savedCheckpoint?.id.orEmpty()
+            checkpointId = savedCheckpoint?.id.orEmpty(),
+            backendId = effectiveBackend.wireId,
+            modelLabel = effectiveModelLabel
         )
         val ptsDelta = 0.0
         // Persist the finalized message BEFORE clearing streamingText so ThreadScreen swaps atomically without blank flash.
@@ -733,6 +755,9 @@ fun AppState.sendMessage(
                 error = res.error
             )
         }
+        if (res.error.isBlank()) {
+            app.kernelTasks.supersedePriorRecoverable(sid, exceptTaskId = activeKernelTask.id)
+        }
         completedNormally = true
         refreshSessions()
         refreshKernelTasks()
@@ -747,7 +772,9 @@ fun AppState.sendMessage(
                 pendingSteers = emptyList(),
                 streamFirstTokAt = 0L,
                 streamEstTokens = 0,
-                streamGenMs = 0L
+                streamGenMs = 0L,
+                turnBackendId = "",
+                turnModelLabel = ""
             )
         }
         EmergencyStopOverlay.resetFlag()
@@ -869,7 +896,9 @@ fun AppState.sendMessage(
             val errMsg = ChatMessage(
                 id = "e_${System.currentTimeMillis()}",
                 role = "assistant",
-                content = if (zh) "⚠️ 任务中断（$errDetail），已自动释放会话状态，可点击下方「继续执行」或重试。" else "⚠️ Turn interrupted ($errDetail). Session released cleanly; tap Continue or retry."
+                content = if (zh) "⚠️ 任务中断（$errDetail），已自动释放会话状态，可点击下方「继续执行」或重试。" else "⚠️ Turn interrupted ($errDetail). Session released cleanly; tap Continue or retry.",
+                backendId = effectiveBackend.wireId,
+                modelLabel = effectiveModelLabel
             )
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -902,7 +931,7 @@ fun AppState.sendMessage(
             if (currentTurnGeneration(sid) == turnGen && (!completedNormally || liveOf(sid).currentTurnId == turnId)) {
                 updateLive(sid) {
                     if (it.currentTurnId == turnId || (!completedNormally && it.running)) {
-                        it.copy(running = false, streamingText = "", streamingReasoning = "", currentTurnId = "", currentTurnSteps = emptyList())
+                        it.copy(running = false, streamingText = "", streamingReasoning = "", currentTurnId = "", currentTurnSteps = emptyList(), turnBackendId = "", turnModelLabel = "")
                     } else it
                 }
                 EmergencyStopOverlay.resetFlag()

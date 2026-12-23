@@ -47,6 +47,36 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v0.3.5",
+            version = "0.3.5",
+            name = "Drawork v0.3.5",
+            publishedAt = "2026-12-23",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v0.3.5",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **Persistent Warm Official Backend Pool & 8.5x Faster Responses (`OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**:
+                  - Replaced per-turn cold CLI launches with persistent warm stdio servers across all 3 official backends: **DeepSeek DSH** (`dsh --profile sdk` JSON-RPC 2.0, hardware-measured end-to-end drop from `8.7–10.1s` to **`1.05s`**), **OpenAI Codex** (`codex app-server` JSON-RPC 2.0 with live token-by-token `item/agentMessage/delta` streaming and `threadId` reuse), and **Google Antigravity** (`agy --input-format stream-json --output-format stream-json --disable-slash-commands` keeping the Go Language Server warm across turns).
+                  - Added automatic background pre-warming on backend switch and session open, end-to-end reasoning effort pass-through (`思考:低/中/高` → Codex `effort` / `-c model_reasoning_effort` & `agy --effort`), resolved-binary path caching, lightweight workspace snapshots, 5-minute idle worker auto-reap, and automatic one-shot CLI fallback.
+                - **Per-Message Frozen Backend Icons (`SessionStore.kt`, `ThreadMessageCards.kt`, `ThreadLiveTurnCards.kt`, `AppStateChatExtensions.kt`)**:
+                  - Persisted `backendId` and `modelLabel` on every `ChatMessage` (and locked active turn metadata in `SessionLiveState`) so switching the session's active backend only changes future sends and never mutates icons of earlier bubbles; legacy messages auto-infer their original backend/model from persisted turn steps.
+                - **Antigravity (`agy v1.6.0`) Protocol, Zero-EPERM Mode & Stale Failure Banner Fixes (`OfficialBackendModels.kt`, `KernelTaskStore.kt`, `Thread.kt`)**:
+                  - Updated `parseUnifiedStreamJsonLine` for `agy 1.6.0` `"event"` stream-json schema (`init`, `text_delta`, `thinking_delta`, deduplicated `step_update`, nested `result` + `conversation_id` + `status` + `usage`), switched Android `agy` modes away from `--mode auto` / `--sandbox` (`EPERM`) to `--mode plan` / `--mode accept-edits --dangerously-skip-permissions`, and stripped raw NDJSON/startup warning lines from fallback output.
+                  - Fixed stale `KernelTask` failure banner (`任务失败 · 第 0 步`) lingering across newer successful turns (`supersedePriorRecoverable` + latest-task-only check + real `lastError` subtitle), and cleared transient Codex `Reconnecting...` notices on `turn.completed` with real usage capture (`159 / 159` unit tests passing, JaCoCo `harness 61.20%` & `data/local 72.40%`, `0`-error Lint).
+
+                ### 中文更新日志
+                - **三端官方常驻热进程池与 8.5 倍提速（`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`、`LinuxContainerEngine.kt`）**：
+                  - 彻底告别每发一句都冷启一次 CLI：全面升级三家官方常驻 stdio 热引擎——**DeepSeek DSH**（`dsh --profile sdk` JSON-RPC 2.0，真机端到端耗时由 `8.7–10.1s` 降至 **`1.05s`**）、**OpenAI Codex**（`codex app-server` 支持 `item/agentMessage/delta` 逐字真流式输出与会话线程复用）、**Google Antigravity**（`agy --input-format stream-json --output-format stream-json --disable-slash-commands` 常驻免重复冷启 Go Language Server）。
+                  - 切换后端或打开历史会话时自动后台静默预热；底栏「思考:低/中/高」全链路透传至 Codex 与 `agy`；缓存二进制路径并收紧发前工作区快照开销；5 分钟空闲自动回收并保留一次性 CLI 自动兜底。
+                - **按消息永久固定后端图标与模型名（`SessionStore.kt`、`ThreadMessageCards.kt`、`ThreadLiveTurnCards.kt`、`AppStateChatExtensions.kt`）**：
+                  - 每条 `ChatMessage` 独立持久化 `backendId` 与 `modelLabel`（流式阶段同步锁定当前轮后端），切换后端仅影响接下来发出的会话，不再连带篡改上方历史回复图标；升级前旧消息按步骤记录自动反推原后端并固定。
+                - **修复 `agy v1.6.0` 原始 JSON / `EPERM` 警告与 Codex 滞留报错红条（`OfficialBackendModels.kt`、`KernelTaskStore.kt`、`Thread.kt`）**：
+                  - 完整适配 `agy 1.6.0` 的 `"event"` 协议（`init` / `text_delta` / `thinking_delta` / `step_update` / 嵌套 `result` 与真实 Token 用量），Android 全路径改用 `--mode plan` / `--mode accept-edits --dangerously-skip-permissions` 消除 user namespace `EPERM` 警告，并禁止原始 NDJSON 与启动警告漏入聊天气泡。
+                  - 修复旧失败任务导致后续 Codex / `agy` 正常回复仍常驻「任务失败 · 第 0 步」红条的问题（仅展示最新一轮可恢复任务，新轮启动或成功后自动作废旧失败项，并直接展示真实错误摘要），同步修复 Codex 瞬态重连事件在 `turn.completed` 后误报失败的问题（`159 / 159` 单测全绿，JaCoCo `harness 61.20%` / `data/local 72.40%`，`0` 错误 Lint）。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.3.4",
             version = "0.3.4",
             name = "Drawork v0.3.4",

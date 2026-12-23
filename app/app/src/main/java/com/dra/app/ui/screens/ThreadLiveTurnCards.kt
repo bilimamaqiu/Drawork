@@ -288,13 +288,17 @@ internal fun ThreadStreamingTurnCard(
 ) {
     val skin = LocalSkin.current
     Column(Modifier.fillMaxWidth()) {
-                            val streamBackend = st.activeBackendForSession(sess.id)
-                            val streamModel = if (streamBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) {
-                                st.activeModelDisplayLabel()
-                            } else {
-                                st.activeBackendModelForSession(sess.id)
-                                    .ifBlank { st.backendStates[streamBackend]?.selectedModelId.orEmpty() }
-                                    .ifBlank { streamBackend.titleEn }
+                            val streamBackend = live.turnBackendId.takeIf { it.isNotBlank() }
+                                ?.let { com.dra.app.harness.OfficialBackendId.fromWireId(it) }
+                                ?: st.activeBackendForSession(sess.id)
+                            val streamModel = live.turnModelLabel.ifBlank {
+                                if (streamBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                                    st.activeModelDisplayLabel()
+                                } else {
+                                    st.activeBackendModelForSession(sess.id)
+                                        .ifBlank { st.backendStates[streamBackend]?.selectedModelId.orEmpty() }
+                                        .ifBlank { streamBackend.titleEn }
+                                }
                             }
                             Row(
                                 modifier = Modifier.padding(bottom = 6.dp),

@@ -818,6 +818,7 @@ internal object OfficialBackendAuth {
     }
 
     fun signOut(engine: OfficialBackendEngine, id: OfficialBackendId) {
+        engine.shutdownWarmBackend(id)
         val binPath = engine.stateOf(id).binOrPkgPath
         engine.linuxRef?.stopBackgroundSlot(id)
         when (id) {

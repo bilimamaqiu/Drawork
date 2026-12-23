@@ -93,7 +93,9 @@ data class SessionLiveState(
     val pendingSteers: List<String> = emptyList(),
     val streamFirstTokAt: Long = 0L,
     val streamEstTokens: Int = 0,
-    val streamGenMs: Long = 0L
+    val streamGenMs: Long = 0L,
+    val turnBackendId: String = "",
+    val turnModelLabel: String = ""
 )
 
 data class MarketInstallState(

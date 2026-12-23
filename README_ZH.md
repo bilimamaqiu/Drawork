@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.3.4-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.3.4 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_APK-v0.3.5-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="下载 v0.3.5 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-0284c7?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -15,7 +15,7 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="总下载量" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%8D%95%E6%B5%8B-154%2F154%20%E5%85%A8%E7%BB%BF-10b981?style=flat-square" alt="154/154 单元测试全绿" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%8D%95%E6%B5%8B-159%2F159%20%E5%85%A8%E7%BB%BF-10b981?style=flat-square" alt="159/159 单元测试全绿" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/140%20%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6%E5%AE%A1%E8%AE%A1-8b5cf6?style=flat-square" alt="140 项二进制审计清单" /></a>
   <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/%E5%AE%89%E5%85%A8%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B-64748b?style=flat-square" alt="安全模型" /></a>
@@ -25,7 +25,7 @@
 <p><sub><b>Drawork</b> 推出的源码可见手机原生 AI 工作台（<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE 附加条款 (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · 纯净 BYOK 与官方原版客户端 · 唯一官方发布入口 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
-  <a href="#下载安装与签名校验v034"><b>下载 Lite / Full 双版 APK</b></a> &nbsp;·&nbsp;
+  <a href="#下载安装与签名校验v035"><b>下载 Lite / Full 双版 APK</b></a> &nbsp;·&nbsp;
   <a href="#一部手机四大引擎无缝热切"><b>4 引擎速览</b></a> &nbsp;·&nbsp;
   <a href="#真机实录动态演示"><b>真机实录</b></a> &nbsp;·&nbsp;
   <a href="#内核架构与实测证据链"><b>架构与实测证据</b></a>
@@ -35,7 +35,7 @@
 
 ---
 
-## `v0.3.4` 新版实机界面一览
+## `v0.3.5` 新版实机界面一览
 
 > **不是云端聊天套壳，也没有劝退人的终端黑框。** Drawork 将端侧原生执行内核（**CPython 3.13 + Node.js 26 + JGit + 52 项本地工具 + 双擎 Phone-use**）与免 Root **Debian 12 ARM64** 用户态容器融为一体，在一个原生 Jetpack Compose 界面里零卡顿切换 **Drawork、OpenAI Codex、DeepSeek DSH (`dsh --profile headless --json`)、Google Antigravity (`agy`)** 四大引擎。
 
@@ -131,24 +131,24 @@
 
 ---
 
-## 下载安装与签名校验（`v0.3.4`）
+## 下载安装与签名校验（`v0.3.5`）
 
 > [!IMPORTANT]
 > **按需选择 `Lite 轻量版` 或 `Full 全内置离线版`**：
 > - **日常轻装首选 — `Lite`**：内置 **CPython 3.13 + Node 26 + JGit + Sherpa 离线语音 + 双擎 Phone-use + PRoot 引擎**；支持 `自动源 / 国内源 / 海外源` 一键切换，按需带进度条安装 Debian 与三家官方 CLI 后端。
 > - **一装全配真离线版 — `Full`（`arm64-v8a`）**：直接离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 DSH + Codex + `agy`**，首次打开全自动离线解压初始化，免折腾。
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（保留最近 3 个正式签名版本：`v0.3.4`、`v0.3.3`、`v0.3.2`；应用内 **个人 → 检查更新** 自动识别当前 `Lite` / `Full` 版本匹配更新）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（保留最近 3 个正式签名版本：`v0.3.5`、`v0.3.4`、`v0.3.3`；应用内 **个人 → 检查更新** 自动识别当前 `Lite` / `Full` 版本匹配更新）：
 
 | 安装包 | 版本定位与内置栈 | 适用设备 | 一键直链 |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-0.3.4-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 主流 64 位 Android 8.0–15 手机 | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-lite-arm64-stable.apk) |
-| **`Drawork-0.3.4-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy`** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-full-arm64-stable.apk) |
-| **`Drawork-0.3.4-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-lite-x86_64-stable.apk) |
-| **`Drawork-0.3.4-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定架构时通用回退 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/Drawork-0.3.4-lite-universal-stable.apk) |
+| **`Drawork-0.3.5-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 主流 64 位 Android 8.0–15 手机 | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.5/Drawork-0.3.5-lite-arm64-stable.apk) |
+| **`Drawork-0.3.5-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy`** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.5/Drawork-0.3.5-full-arm64-stable.apk) |
+| **`Drawork-0.3.5-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.5/Drawork-0.3.5-lite-x86_64-stable.apk) |
+| **`Drawork-0.3.5-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定架构时通用回退 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.5/Drawork-0.3.5-lite-universal-stable.apk) |
 
 > [!NOTE]
-> 安装前可核对 [`v0.3.4 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.4/SHA256SUMS) 并通过 `apksigner verify --print-certs` 校验签名证书 SHA-256 为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 **140** 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 安装前可核对 [`v0.3.5 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v0.3.5/SHA256SUMS) 并通过 `apksigner verify --print-certs` 校验签名证书 SHA-256 为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 **140** 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 
@@ -173,11 +173,11 @@ flowchart TB
 
 | 校验项 (`Xiaomi M2012K11AC · Android 13`) | 实机与 CI 直接观测结果 |
 | :--- | :--- |
-| **单元测试（`:app:testLiteDebugUnitTest`，`v0.3.4`）** | **21 组套件共 `154 / 154` 全绿**（中/英双语 Locale） |
-| **JaCoCo 强制门槛与零错误 Lint（`v0.3.4`）** | **`com/dra/app/harness` `60.19%`（`>= 60%`）**、**`com/dra/app/data/local` `72.26%`（`>= 65%`）**、**`:app:lintLiteDebug` `0` 错误**（`abortOnError = true`） |
-| **二进制精确审计与一致性门禁（`v0.3.4`）** | **`140 / 140` 项精确集合核验一致**（[BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)）+ `check-docs-consistency` 通过 |
-| **3 路官方 CLI 后端实机验收（`v0.3.4`）** | **`Debian 12.15` + `Node v26.15.0` + 真实 `dsh --profile headless --json`**（实机 `deepseek-v4-pro` / `deepseek-flash` PRoot 工具执行 + `7.5K tok` 真实回采 + `SessionStore` 索引自愈通过） |
-| **真机 UI 冒烟（`DraworkSmokeAndroidTest`）** | **`5 / 5` 通过**（`2.951s`，含 `20/20` 标准基准 `98ms`、`30/30` Phone-use 基准、硬件 KeyStore 与双语设置热切） |
+| **单元测试（`:app:testLiteDebugUnitTest`，`v0.3.5`）** | **22 组套件共 `159 / 159` 全绿**（中/英双语 Locale） |
+| **JaCoCo 强制门槛与零错误 Lint（`v0.3.5`）** | **`com/dra/app/harness` `61.20%`（`>= 60%`）**、**`com/dra/app/data/local` `72.40%`（`>= 65%`）**、**`:app:lintLiteDebug` `0` 错误**（`abortOnError = true`） |
+| **二进制精确审计与一致性门禁（`v0.3.5`）** | **`140 / 140` 项精确集合核验一致**（[BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)）+ `check-docs-consistency` 通过 |
+| **3 路官方常驻热进程池（`v0.3.5` 真机实测）** | **常驻 `dsh --profile sdk`（`1.05s` vs 旧版 `8.7–10.1s`）、`codex app-server`（`395ms` 握手 + 逐字真流式）、`agy --input-format stream-json`（零 `EPERM` 警告、按消息锁定图标）** |
+| **真机 UI 冒烟（`DraworkSmokeAndroidTest`）** | **`5 / 5` 通过**（`3.32s`，含 `20/20` 标准基准 `94ms`、`30/30` Phone-use 基准、硬件 KeyStore 与双语设置热切） |
 | **正式签名包冷启动与内存基线 (`am start -W` / `meminfo`)** | **`292 ms` 冷启动** · **`94,171 KB`（约 `92.0 MB`）TOTAL PSS**（`v0.2.7` 签名包实测基线） |
 
 <details>

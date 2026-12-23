@@ -56,6 +56,8 @@ class OfficialBackendEngine internal constructor(
     internal val linuxRef: LinuxContainerEngine? get() = linux
     internal val virtualDisplayRef: PhoneUseVirtualDisplayEngine? get() = virtualDisplay
     internal fun cacheRootDir(): File = ctx?.cacheDir ?: ws.baseDir
+    internal fun nativeLibDirPath(): String = ctx?.applicationInfo?.nativeLibraryDir.orEmpty()
+    internal fun isCancelKeyActive(cancelKey: String): Boolean = isKeyCancelled(cancelKey)
 
     private val lock = Any()
     private val secMem = ConcurrentHashMap<String, String>()
@@ -66,6 +68,8 @@ class OfficialBackendEngine internal constructor(
     private val states = LinkedHashMap<OfficialBackendId, BackendClientState>()
     private val activeDirectProcesses = ConcurrentHashMap<String, Process>()
     private val cancelledKeys = ConcurrentHashMap.newKeySet<String>()
+    private val resolvedBinCache = ConcurrentHashMap<OfficialBackendId, String>()
+    internal val warmPool = OfficialBackendWarmPool(this)
 
     companion object {
         const val CODEX_NPM_PKG = PinnedBackendLock.CODEX_PACKAGE
@@ -91,8 +95,10 @@ class OfficialBackendEngine internal constructor(
             steps: MutableList<ProcessStep>,
             turnId: String,
             sessionIdOut: AtomicStringBox,
-            errorOut: AtomicStringBox? = null
-        ) = OfficialBackendModels.parseCodexJsonlStreamLine(line, textOut, reasoningOut, steps, turnId, sessionIdOut, errorOut)
+            errorOut: AtomicStringBox? = null,
+            usageOut: OfficialBackendModels.UsageAccumulator? = null,
+            completedOut: AtomicBooleanBox? = null
+        ) = OfficialBackendModels.parseCodexJsonlStreamLine(line, textOut, reasoningOut, steps, turnId, sessionIdOut, errorOut, usageOut, completedOut)
 
         internal fun parseDshJsonlStreamLine(
             line: String,
@@ -113,8 +119,14 @@ class OfficialBackendEngine internal constructor(
             reasoningOut: StringBuilder,
             steps: MutableList<ProcessStep>,
             turnId: String,
-            backendTag: String
-        ) = OfficialBackendModels.parseUnifiedStreamJsonLine(line, textOut, reasoningOut, steps, turnId, backendTag)
+            backendTag: String,
+            sessionIdOut: AtomicStringBox? = null,
+            errorOut: AtomicStringBox? = null,
+            usageOut: OfficialBackendModels.UsageAccumulator? = null,
+            agyState: OfficialBackendModels.AgyStreamState? = null
+        ) = OfficialBackendModels.parseUnifiedStreamJsonLine(
+            line, textOut, reasoningOut, steps, turnId, backendTag, sessionIdOut, errorOut, usageOut, agyState
+        )
 
         internal fun extractBridgePayloadError(parsed: Map<*, *>?) = OfficialBackendModels.extractBridgePayloadError(parsed)
         internal fun emitReasoningIncrement(reasonSb: StringBuilder, prevLen: Int, onReasoningDelta: (String) -> Unit) =
@@ -131,9 +143,10 @@ class OfficialBackendEngine internal constructor(
             elapsedMs: Long,
             sessionIdHint: String = "",
             explicitError: String = "",
-            usage: LlmUsage = LlmUsage(elapsedMs = elapsedMs)
+            usage: LlmUsage = LlmUsage(elapsedMs = elapsedMs),
+            protocolCompletedCleanly: Boolean = false
         ) = OfficialBackendModels.finalizeCliTurnResult(
-            backendLabel, rc, parsedText, rawOut, reasoning, steps, changedPublic, elapsedMs, sessionIdHint, explicitError, usage
+            backendLabel, rc, parsedText, rawOut, reasoning, steps, changedPublic, elapsedMs, sessionIdHint, explicitError, usage, protocolCompletedCleanly
         )
 
         internal fun extractTarGzMembers(tgzFile: File, targetSuffixes: Map<String, File>) =
@@ -145,6 +158,7 @@ class OfficialBackendEngine internal constructor(
     }
 
     class AtomicStringBox(var value: String = "")
+    class AtomicBooleanBox(var value: Boolean = false)
 
     init {
         stateFile.parentFile?.mkdirs()
@@ -248,6 +262,7 @@ class OfficialBackendEngine internal constructor(
     fun abortTurn(sessionIdOrCancelKey: String) {
         if (sessionIdOrCancelKey.isBlank()) return
         cancelledKeys.add(sessionIdOrCancelKey)
+        warmPool.abortIfMatching(sessionIdOrCancelKey)
         linux?.cancelTurnProcesses(sessionIdOrCancelKey)
         PhoneHttp.cancelTag(sessionIdOrCancelKey)
         val matched = activeDirectProcesses.entries.filter { (k, _) ->
@@ -258,6 +273,34 @@ class OfficialBackendEngine internal constructor(
             activeDirectProcesses.remove(k, proc)
             LinuxContainerArchives.killProcessTree(proc)
         }
+    }
+
+    fun prewarmBackend(
+        backendId: OfficialBackendId,
+        modelId: String = "",
+        effortLevel: String = "",
+        accessTier: String = "guarded",
+        workspaceId: String = ""
+    ) {
+        if (backendId == OfficialBackendId.DRAWORK) return
+        val sandboxMode = SandboxMode.fromRaw(AccessTier.normalize(accessTier))
+        val targetWsId = workspaceId.ifBlank { ws.activeWorkspaceId() }
+        runCatching {
+            ws.withScope(targetWsId, "") {
+                val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
+                warmPool.prewarm(backendId, modelId, effortLevel, sandboxMode, wsDir)
+            }
+        }
+    }
+
+    fun shutdownWarmBackend(id: OfficialBackendId) {
+        resolvedBinCache.remove(id)
+        warmPool.shutdown(id)
+    }
+
+    fun shutdownAllWarmBackends() {
+        resolvedBinCache.clear()
+        warmPool.shutdownAll()
     }
 
     fun clearAbort(sessionIdOrCancelKey: String) {
@@ -405,8 +448,11 @@ class OfficialBackendEngine internal constructor(
         nativeLibName: String,
         checkShell: Boolean = isAnyShellRunnerReady()
     ): String {
-        detectLinuxGuestBin(id).takeIf { it.isNotBlank() }?.let { return it }
-        detectNativeLibFile(nativeLibName)?.let { return it.absolutePath }
+        resolvedBinCache[id]?.takeIf { cached ->
+            cached.isNotBlank() && (cached.startsWith("linux:") || runCatching { File(cached).isFile }.getOrDefault(false))
+        }?.let { return it }
+        detectLinuxGuestBin(id).takeIf { it.isNotBlank() }?.let { resolvedBinCache[id] = it; return it }
+        detectNativeLibFile(nativeLibName)?.let { resolvedBinCache[id] = it.absolutePath; return it.absolutePath }
         val candidates = ArrayList<String>()
         candidates += "${PhoneUseUserService.BACKEND_ROOT_DIR}/$relBin"
         if (id == OfficialBackendId.CODEX) {
@@ -416,12 +462,18 @@ class OfficialBackendEngine internal constructor(
             candidates += "/data/data/com.termux/files/usr/bin/agy"
         }
         for (p in candidates) {
-            if (runCatching { File(p).isFile }.getOrDefault(false)) return p
+            if (runCatching { File(p).isFile }.getOrDefault(false)) {
+                resolvedBinCache[id] = p
+                return p
+            }
         }
         if (checkShell) {
             for (p in candidates) {
                 val (rc, out) = runCommandAcrossRunners(listOf(p, "--version"), timeoutSec = 10, backendId = id)
-                if (rc == 0 && out.isNotBlank()) return p
+                if (rc == 0 && out.isNotBlank()) {
+                    resolvedBinCache[id] = p
+                    return p
+                }
             }
         }
         return stateOf(id).binOrPkgPath.takeIf { it.isNotBlank() && stateOf(id).installed }.orEmpty()
@@ -698,7 +750,8 @@ class OfficialBackendEngine internal constructor(
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
         onStep: (ProcessStep) -> Unit,
-        workspaceId: String = ""
+        workspaceId: String = "",
+        effortLevel: String = ""
     ): BackendTurnResult {
         val sandboxMode = SandboxMode.fromRaw(AccessTier.normalize(accessTier))
         val targetWsId = workspaceId.ifBlank { ws.activeWorkspaceId() }
@@ -717,17 +770,17 @@ class OfficialBackendEngine internal constructor(
                 OfficialBackendId.CODEX -> if (stateOf(backendId).authMode == "desktop_host") {
                     runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
                 } else {
-                    runCodexTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
+                    runCodexTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
                 }
                 OfficialBackendId.DSH -> if (stateOf(backendId).authMode == "desktop_host") {
                     runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
                 } else {
-                    runDshCliTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
+                    runDshCliTurn(modelId, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
                 }
                 OfficialBackendId.ANTIGRAVITY -> if (stateOf(backendId).authMode == "desktop_host") {
                     runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
                 } else {
-                    runAntigravityTurn(modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
+                    runAntigravityTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
                 }
                 OfficialBackendId.DRAWORK -> BackendTurnResult(false, "", error = "Drawork uses the native kernel directly.")
             }
@@ -737,14 +790,18 @@ class OfficialBackendEngine internal constructor(
     private fun snapshotWorkspaceFiles(wsDir: File): Map<String, Pair<Long, String?>> {
         val snap = LinkedHashMap<String, Pair<Long, String?>>()
         val skip = setOf(".git", ".drawork", "node_modules", "__pycache__", "build", "checkpoints")
+        var totalBytesRead = 0L
+        val maxPreReadBytes = 1_000_000L
+        val maxPreReadFiles = 60
         fun walk(dir: File, prefix: String, depth: Int) {
-            if (depth > 5) return
+            if (depth > 4) return
             for (f in dir.listFiles() ?: emptyArray()) {
                 if (f.name in skip || f.name.startsWith(".")) continue
                 val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
                 if (f.isDirectory) walk(f, rel, depth + 1)
-                else if (f.isFile && f.length() <= 512_000L) {
+                else if (f.isFile && f.length() <= 128_000L && totalBytesRead < maxPreReadBytes && snap.size < maxPreReadFiles) {
                     val txt = runCatching { f.readText(Charsets.UTF_8) }.getOrNull()
+                    if (txt != null) totalBytesRead += f.length()
                     snap[rel] = f.lastModified() to txt
                 } else if (f.isFile) {
                     snap[rel] = f.lastModified() to null
@@ -841,6 +898,7 @@ class OfficialBackendEngine internal constructor(
         prompt: String,
         bridge: String,
         sandboxMode: SandboxMode,
+        sessionId: String,
         turnId: String,
         cancelKey: String,
         onTextDelta: (String) -> Unit,
@@ -865,6 +923,25 @@ class OfficialBackendEngine internal constructor(
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
+        // Fast path: persistent warm `dsh --profile sdk` JSON-RPC runtime (~1.05s vs ~8.7s cold start)
+        val warmRes = warmPool.tryRunDshTurn(
+            modelId = modelId,
+            prompt = prompt,
+            bridge = bridge,
+            sandboxMode = sandboxMode,
+            sessionId = sessionId,
+            turnId = turnId,
+            cancelKey = cancelKey,
+            wsDir = wsDir,
+            onTextDelta = onTextDelta,
+            onReasoningDelta = onReasoningDelta,
+            onStep = onStep
+        )
+        if (warmRes != null) {
+            val changedPublic = ArrayList<String>()
+            if (!warmRes.cancelled) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
+            return warmRes.copy(changedPublicPaths = changedPublic.distinct())
+        }
         val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
 
         // Resolve provider route: DeepSeek Account (`deepseek-account`) vs API Key (`deepseek-official`).
@@ -994,9 +1071,11 @@ class OfficialBackendEngine internal constructor(
 
     private fun runAntigravityTurn(
         modelId: String,
+        effortLevel: String,
         prompt: String,
         bridge: String,
         sandboxMode: SandboxMode,
+        sessionId: String,
         turnId: String,
         cancelKey: String,
         onTextDelta: (String) -> Unit,
@@ -1011,26 +1090,59 @@ class OfficialBackendEngine internal constructor(
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
+        // Fast path: persistent warm `agy --input-format stream-json` process (eliminates 4–6s Go Language Server boot)
+        val warmRes = warmPool.tryRunAgyTurn(
+            modelId = modelId,
+            effortLevel = effortLevel,
+            prompt = prompt,
+            bridge = bridge,
+            sandboxMode = sandboxMode,
+            sessionId = sessionId,
+            turnId = turnId,
+            cancelKey = cancelKey,
+            wsDir = wsDir,
+            onTextDelta = onTextDelta,
+            onReasoningDelta = onReasoningDelta,
+            onStep = onStep
+        )
+        if (warmRes != null) {
+            val changedPublic = ArrayList<String>()
+            if (!warmRes.cancelled) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
+            return warmRes.copy(changedPublicPaths = changedPublic.distinct())
+        }
         val runsInLinux = linux?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
 
         val effectiveModel = modelId.ifBlank { st.selectedModelId }
+        val agyEffort = OfficialBackendWarmPool.normalizeEffortForAgy(effortLevel)
         val cmd = ArrayList<String>().apply {
             add(bin)
             add("-p")
             add("-")
             add("--output-format")
             add("stream-json")
+            add("--disable-slash-commands")
             add("--add-dir")
             add(visibleWsPath)
             if (effectiveModel.isNotBlank()) {
                 add("--model")
                 add(effectiveModel)
             }
+            if (agyEffort.isNotBlank()) {
+                add("--effort")
+                add(agyEffort)
+            }
+            // On Android (PRoot, direct native binary, Shizuku, or Wireless ADB), unprivileged Linux user namespaces
+            // are unavailable (`EPERM`), so `--mode auto` and `--sandbox` always fail namespace creation and emit
+            // fallback warnings. Use `plan` for read-only and `accept-edits` + `--dangerously-skip-permissions`
+            // for full access while PRoot confines the mounted directory to `$wsDir:/workspace`.
             when (sandboxMode) {
-                SandboxMode.READ_ONLY -> add("--sandbox")
+                SandboxMode.READ_ONLY -> { add("--mode"); add("plan") }
                 SandboxMode.WORKSPACE_WRITE -> { add("--mode"); add("accept-edits") }
-                SandboxMode.FULL_ACCESS -> { add("--mode"); add("auto"); add("--dangerously-skip-permissions") }
+                SandboxMode.FULL_ACCESS -> {
+                    add("--mode"); add("accept-edits")
+                    add("--dangerously-skip-permissions")
+                }
             }
         }
         val fullPrompt = buildString {
@@ -1042,6 +1154,10 @@ class OfficialBackendEngine internal constructor(
         val textSb = StringBuilder()
         val reasonSb = StringBuilder()
         val steps = ArrayList<ProcessStep>()
+        val sidBox = AtomicStringBox()
+        val errBox = AtomicStringBox()
+        val usageAcc = OfficialBackendModels.UsageAccumulator()
+        val agyState = OfficialBackendModels.AgyStreamState()
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
         val (rc, rawOut) = runCommandAcrossRunners(
@@ -1054,7 +1170,9 @@ class OfficialBackendEngine internal constructor(
             backendId = OfficialBackendId.ANTIGRAVITY,
             cancelKey = cancelKey,
             onLine = { ln ->
-                val chunk = parseUnifiedStreamJsonLine(ln, textSb, reasonSb, steps, turnId, "agy")
+                val chunk = parseUnifiedStreamJsonLine(
+                    ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
+                )
                 for (stItem in steps) {
                     if (emittedSteps[stItem.id] != stItem) {
                         emittedSteps[stItem.id] = stItem
@@ -1069,7 +1187,8 @@ class OfficialBackendEngine internal constructor(
         if (rc != -3) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
 
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-        onStep(ProcessStep("agy_boot_$turnId", "Antigravity (${effectiveModel.ifBlank { "auto" }})", if (rc == 0) "Completed (${elapsed}ms)" else if (rc == -3) "Cancelled" else "Exit $rc", "backend:agy", true, rc == 0, turnId = turnId))
+        val agyOk = errBox.value.isBlank() && (rc == 0 || (agyState.completedCleanly && textSb.isNotBlank() && rc != -3 && rc != -2))
+        onStep(ProcessStep("agy_boot_$turnId", "Antigravity (${effectiveModel.ifBlank { "auto" }})", if (agyOk) "Completed (${elapsed}ms)" else if (rc == -3) "Cancelled" else "Exit $rc", "backend:agy", true, agyOk, turnId = turnId))
         return finalizeCliTurnResult(
             backendLabel = "Antigravity",
             rc = rc,
@@ -1078,15 +1197,21 @@ class OfficialBackendEngine internal constructor(
             reasoning = reasonSb.toString(),
             steps = steps,
             changedPublic = changedPublic.distinct(),
-            elapsedMs = elapsed
+            elapsedMs = elapsed,
+            sessionIdHint = sidBox.value,
+            explicitError = errBox.value,
+            usage = usageAcc.toLlmUsage(elapsed),
+            protocolCompletedCleanly = agyState.completedCleanly
         )
     }
 
     private fun runCodexTurn(
         modelId: String,
+        effortLevel: String,
         prompt: String,
         bridge: String,
         sandboxMode: SandboxMode,
+        sessionId: String,
         turnId: String,
         cancelKey: String,
         onTextDelta: (String) -> Unit,
@@ -1105,6 +1230,26 @@ class OfficialBackendEngine internal constructor(
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
+        // Fast path: persistent warm `codex app-server` JSON-RPC with live token-by-token `item/agentMessage/delta` streaming
+        val warmRes = warmPool.tryRunCodexTurn(
+            modelId = modelId,
+            effortLevel = effortLevel,
+            prompt = prompt,
+            bridge = bridge,
+            sandboxMode = sandboxMode,
+            sessionId = sessionId,
+            turnId = turnId,
+            cancelKey = cancelKey,
+            wsDir = wsDir,
+            onTextDelta = onTextDelta,
+            onReasoningDelta = onReasoningDelta,
+            onStep = onStep
+        )
+        if (warmRes != null) {
+            val changedPublic = ArrayList<String>()
+            if (!warmRes.cancelled) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
+            return warmRes.copy(changedPublicPaths = changedPublic.distinct())
+        }
         val runsInLinux = linux?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
 
@@ -1116,6 +1261,7 @@ class OfficialBackendEngine internal constructor(
             else -> "workspace-write"
         }
         val effectiveModel = modelId.ifBlank { st.selectedModelId }
+        val codexEffort = OfficialBackendWarmPool.normalizeEffortForCodex(effortLevel)
         val cmd = ArrayList<String>().apply {
             add(bin)
             add("exec")
@@ -1125,6 +1271,10 @@ class OfficialBackendEngine internal constructor(
             add(visibleWsPath)
             add("-s")
             add(sandboxFlag)
+            if (codexEffort.isNotBlank()) {
+                add("-c")
+                add("model_reasoning_effort=$codexEffort")
+            }
             if (effectiveModel.isNotBlank()) {
                 add("-m")
                 add(effectiveModel)
@@ -1143,6 +1293,8 @@ class OfficialBackendEngine internal constructor(
         val steps = ArrayList<ProcessStep>()
         val sidBox = AtomicStringBox()
         val errBox = AtomicStringBox()
+        val usageAcc = OfficialBackendModels.UsageAccumulator()
+        val completedBox = AtomicBooleanBox()
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
 
@@ -1156,7 +1308,7 @@ class OfficialBackendEngine internal constructor(
             backendId = OfficialBackendId.CODEX,
             cancelKey = cancelKey,
             onLine = { ln ->
-                val chunk = parseCodexJsonlStreamLine(ln, textSb, reasonSb, steps, turnId, sidBox, errBox)
+                val chunk = parseCodexJsonlStreamLine(ln, textSb, reasonSb, steps, turnId, sidBox, errBox, usageAcc, completedBox)
                 for (stItem in steps) {
                     if (emittedSteps[stItem.id] != stItem) {
                         emittedSteps[stItem.id] = stItem
@@ -1172,14 +1324,15 @@ class OfficialBackendEngine internal constructor(
         if (rc != -3) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
 
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+        val codexOk = errBox.value.isBlank() && (rc == 0 || (completedBox.value && textSb.isNotBlank() && rc != -3 && rc != -2))
         onStep(
             ProcessStep(
                 id = "codex_boot_$turnId",
                 title = "Codex CLI (${effectiveModel.ifBlank { "default" }})",
-                detail = if (rc == 0 && errBox.value.isBlank()) "Completed in ${elapsed}ms" else if (rc == -3) "Cancelled" else "Exit $rc",
+                detail = if (codexOk) "Completed in ${elapsed}ms" else if (rc == -3) "Cancelled" else "Exit $rc",
                 toolName = "backend:codex",
                 done = true,
-                ok = rc == 0 && errBox.value.isBlank(),
+                ok = codexOk,
                 turnId = turnId
             )
         )
@@ -1193,7 +1346,9 @@ class OfficialBackendEngine internal constructor(
             changedPublic = changedPublic.distinct(),
             elapsedMs = elapsed,
             sessionIdHint = sidBox.value,
-            explicitError = errBox.value
+            explicitError = errBox.value,
+            usage = usageAcc.toLlmUsage(elapsed),
+            protocolCompletedCleanly = completedBox.value
         )
     }
 

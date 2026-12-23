@@ -1,14 +1,26 @@
 package com.dra.app
 
+import com.dra.app.data.local.ChatMessage
+import com.dra.app.data.local.SessionStore
 import com.dra.app.harness.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class V034LinuxAndBackendsTest {
 
@@ -226,10 +238,382 @@ class V034LinuxAndBackendsTest {
         val steps = mutableListOf<ProcessStep>()
         val sid = OfficialBackendEngine.AtomicStringBox()
         val err = OfficialBackendEngine.AtomicStringBox()
+        val completed = OfficialBackendEngine.AtomicBooleanBox()
         OfficialBackendModels.parseCodexJsonlStreamLine(
             """{"type":"turn.failed","error":{"message":"rate limit exceeded"}}""",
-            textOut, reasonOut, steps, "t_cx", sid, err
+            textOut, reasonOut, steps, "t_cx", sid, err, null, completed
         )
         assertEquals("rate limit exceeded", err.value)
+        assertFalse(completed.value)
+    }
+
+    @Test
+    fun codexJsonl_ignoresTransientReconnectErrorsAndCapturesTurnCompletedUsage() {
+        val textOut = StringBuilder()
+        val reasonOut = StringBuilder()
+        val steps = mutableListOf<ProcessStep>()
+        val sid = OfficialBackendEngine.AtomicStringBox()
+        val err = OfficialBackendEngine.AtomicStringBox()
+        val usage = OfficialBackendModels.UsageAccumulator()
+        val completed = OfficialBackendEngine.AtomicBooleanBox()
+
+        listOf(
+            """{"type":"thread.started","thread_id":"thr_codex_99"}""",
+            """{"type":"error","message":"Reconnecting... 1/5 (stream disconnected)"}""",
+            """{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Hi! How can I help?"}}""",
+            """{"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":400,"output_tokens":18}}"""
+        ).forEach { ln ->
+            OfficialBackendModels.parseCodexJsonlStreamLine(ln, textOut, reasonOut, steps, "t_cx2", sid, err, usage, completed)
+        }
+
+        assertEquals("thr_codex_99", sid.value)
+        assertEquals("Hi! How can I help?", textOut.toString())
+        assertEquals("", err.value)
+        assertTrue(completed.value)
+        val u = usage.toLlmUsage(900L)
+        assertTrue(u.usageReported)
+        assertEquals(1200, u.promptTokens)
+        assertEquals(400, u.cachedTokens)
+        assertEquals(18, u.completionTokens)
+
+        val finalized = OfficialBackendModels.finalizeCliTurnResult(
+            backendLabel = "Codex",
+            rc = 0,
+            parsedText = textOut.toString(),
+            rawOut = "WARNING: proceeding, even though we could not create PATH aliases: Read-only file system (os error 30)\n",
+            reasoning = "",
+            steps = steps,
+            changedPublic = emptyList(),
+            elapsedMs = 900L,
+            sessionIdHint = sid.value,
+            explicitError = err.value,
+            usage = u,
+            protocolCompletedCleanly = completed.value
+        )
+        assertTrue(finalized.ok)
+        assertEquals("", finalized.error)
+        assertEquals("Hi! How can I help?", finalized.content)
+    }
+
+    @Test
+    fun agyV16StreamJson_parsesEventSchemaIgnoresInitAndSanitizesEpermWarning() {
+        val textOut = StringBuilder()
+        val reasonOut = StringBuilder()
+        val steps = mutableListOf<ProcessStep>()
+        val sid = OfficialBackendEngine.AtomicStringBox()
+        val err = OfficialBackendEngine.AtomicStringBox()
+        val usage = OfficialBackendModels.UsageAccumulator()
+        val agyState = OfficialBackendModels.AgyStreamState()
+
+        val rawLines = listOf(
+            "warning: --mode auto is not available: cannot create the sandbox's user namespace: fork/exec /dra_libs/libagy_cli.so: operation not permitted (EPERM); continuing in the default mode.",
+            """{"event":"init","conversation_id":"52673ebf-8814-47f1-a275-541e76ce87bc","init":{"model":"gemini-4-hydrogen-low","cwd":"/workspace","tools":["ask_question","read_file"]}}""",
+            """{"event":"step_update","step_update":{"step_index":1,"thinking":"Checking greeting...","tool_name":"read_file","status":"running","summary":"README.md"}}""",
+            """{"event":"step_update","step_update":{"step_index":1,"thinking":"Checking greeting... ready.","tool_name":"read_file","status":"completed","summary":"README.md"}}""",
+            """{"event":"text_delta","text_delta":"Hi! "}""",
+            """{"event":"text_delta","text_delta":"How can I help?"}""",
+            """{"event":"result","conversation_id":"52673ebf-8814-47f1-a275-541e76ce87bc","result":{"response":"Hi! How can I help?","duration_seconds":2.21,"num_turns":1,"usage":{"input_tokens":10006,"output_tokens":46,"thinking_tokens":29,"cache_read_tokens":0,"total_tokens":10052}}}"""
+        )
+        rawLines.forEach { ln ->
+            OfficialBackendModels.parseUnifiedStreamJsonLine(ln, textOut, reasonOut, steps, "t_agy_1", "agy", sid, err, usage, agyState)
+        }
+
+        assertEquals("52673ebf-8814-47f1-a275-541e76ce87bc", sid.value)
+        assertEquals("Hi! How can I help?", textOut.toString())
+        assertEquals("Checking greeting... ready.", reasonOut.toString())
+        assertEquals("", err.value)
+        assertTrue(agyState.completedCleanly)
+        assertEquals(1, steps.size)
+        assertTrue(steps.first().done && steps.first().ok)
+
+        val u = usage.toLlmUsage(2210L)
+        assertTrue(u.usageReported)
+        assertEquals(10006, u.promptTokens)
+        assertEquals(46, u.completionTokens)
+        assertEquals(10052, u.totalTokens)
+
+        // Result-only payload (without text_delta) still extracts response cleanly
+        val textOnly = StringBuilder()
+        val rsnOnly = StringBuilder()
+        val stepsOnly = mutableListOf<ProcessStep>()
+        val stOnly = OfficialBackendModels.AgyStreamState()
+        OfficialBackendModels.parseUnifiedStreamJsonLine(
+            """{"event":"result","result":{"response":"Hello from agy result!"}}""",
+            textOnly, rsnOnly, stepsOnly, "t_agy_2", "agy", null, null, null, stOnly
+        )
+        assertEquals("Hello from agy result!", textOnly.toString())
+        assertTrue(stOnly.completedCleanly)
+
+        // Error result payload captured verbatim from real agy v1.6.0 hardware run
+        val errOnly = OfficialBackendEngine.AtomicStringBox()
+        val stErr = OfficialBackendModels.AgyStreamState()
+        OfficialBackendModels.parseUnifiedStreamJsonLine(
+            """{"event":"result","result":{"conversation_id":"conv_err_1","status":"ERROR","response":"","error":"authentication failed or timed out","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"finished_reason":"error"}}""",
+            StringBuilder(), StringBuilder(), mutableListOf(), "t_agy_err", "agy", sid, errOnly, null, stErr
+        )
+        assertEquals("conv_err_1", sid.value)
+        assertEquals("authentication failed or timed out", errOnly.value)
+        assertFalse(stErr.completedCleanly)
+
+        // Raw NDJSON protocol frames & EPERM warnings are NEVER surfaced as fallback assistant replies
+        val sanitized = OfficialBackendModels.sanitizeFallbackRawCliOutput(rawLines.joinToString("\n"))
+        assertEquals("", sanitized)
+    }
+
+    @Test
+    fun perMessageBackendResolutionAndPersistenceKeepHistoricalIconsFrozen() {
+        // Explicit per-message backendId + modelLabel always wins regardless of active session backend
+        val (codexId, codexModel) = OfficialBackendModels.resolveMessageBackendAndModel("codex", "gpt-6-luna")
+        assertEquals(OfficialBackendId.CODEX, codexId)
+        assertEquals("gpt-6-luna", codexModel)
+
+        // Legacy messages (empty backendId) infer original backend + model from persisted steps
+        val legacyAgySteps = listOf(
+            ProcessStep("agy_boot_t1", "Antigravity (gemini-4-hydrogen-low)", "Completed", "backend:agy", true, true, turnId = "t1")
+        )
+        val (inferredAgy, inferredAgyModel) = OfficialBackendModels.resolveMessageBackendAndModel("", "", legacyAgySteps)
+        assertEquals(OfficialBackendId.ANTIGRAVITY, inferredAgy)
+        assertEquals("gemini-4-hydrogen-low", inferredAgyModel)
+
+        val legacyCodexSteps = listOf(
+            ProcessStep("codex_boot_t2", "Codex CLI (gpt-6-luna)", "Completed", "backend:codex", true, true, turnId = "t2")
+        )
+        val (inferredCodex, inferredCodexModel) = OfficialBackendModels.resolveMessageBackendAndModel("", "", legacyCodexSteps)
+        assertEquals(OfficialBackendId.CODEX, inferredCodex)
+        assertEquals("gpt-6-luna", inferredCodexModel)
+
+        val legacyDshSteps = listOf(
+            ProcessStep("dsh_cli_t3", "DeepSeek DSH CLI (deepseek-v4-pro)", "Completed", "backend:dsh", true, true, turnId = "t3")
+        )
+        val (inferredDsh, inferredDshModel) = OfficialBackendModels.resolveMessageBackendAndModel("", "", legacyDshSteps)
+        assertEquals(OfficialBackendId.DSH, inferredDsh)
+        assertEquals("deepseek-v4-pro", inferredDshModel)
+
+        // Legacy message with no external backend steps defaults to Drawork
+        val (inferredDra, inferredDraModel) = OfficialBackendModels.resolveMessageBackendAndModel("", "", emptyList())
+        assertEquals(OfficialBackendId.DRAWORK, inferredDra)
+        assertEquals("", inferredDraModel)
+
+        // SessionStore persists and reloads per-message backendId & modelLabel losslessly
+        val dir = Files.createTempDirectory("dra_sess_msg_backend_").toFile()
+        try {
+            val store1 = SessionStore(dir, debounceMs = 10L)
+            val s = store1.create("Multi-backend thread")
+            store1.update(s.id) { cur ->
+                cur.copy(
+                    backendId = "codex",
+                    backendModelId = "gpt-6-luna",
+                    messages = listOf(
+                        ChatMessage("m1", "assistant", "From agy", backendId = "agy", modelLabel = "gemini-4-hydrogen-low"),
+                        ChatMessage("m2", "assistant", "From codex", backendId = "codex", modelLabel = "gpt-6-luna")
+                    )
+                )
+            }
+            store1.flushNow()
+
+            val store2 = SessionStore(dir, debounceMs = 10L)
+            val reloaded = store2.get(s.id)!!
+            assertEquals("agy", reloaded.messages[0].backendId)
+            assertEquals("gemini-4-hydrogen-low", reloaded.messages[0].modelLabel)
+            assertEquals("codex", reloaded.messages[1].backendId)
+            assertEquals("gpt-6-luna", reloaded.messages[1].modelLabel)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun kernelTaskStore_hidesStaleFailuresOnceNewerTurnRunsOrCompletes() {
+        val dir = Files.createTempDirectory("dra_kt_stale_").toFile()
+        try {
+            val store = KernelTaskStore(dir)
+            val sid = "sess_multi_backend"
+            val oldFailed = store.createTask(sid, "default", "turn_1", "hi", false, "guarded", taskId = "kt_old_fail")
+            store.transition(oldFailed.id, KernelTaskState.FAILED, error = "Transient failure")
+            assertEquals(oldFailed.id, store.latestRecoverable(sid)?.id)
+
+            // Wait 2ms so createdAt strictly advances for the newer turn
+            Thread.sleep(3L)
+            val newerOk = store.createTask(sid, "default", "turn_2", "hi", false, "guarded", taskId = "kt_new_ok")
+            store.transition(newerOk.id, KernelTaskState.COMPLETED, error = "")
+
+            // Latest task is COMPLETED -> old FAILED task must NEVER leak back as recoverable!
+            assertNull(store.latestRecoverable(sid))
+
+            // Explicit supersede marks older FAILED tasks CANCELLED
+            val superseded = store.supersedePriorRecoverable(sid, exceptTaskId = newerOk.id)
+            assertEquals(1, superseded)
+            assertEquals(KernelTaskState.CANCELLED, store.get(oldFailed.id)?.state)
+
+            // A brand-new failure becomes the latest recoverable task with its real error preserved
+            Thread.sleep(3L)
+            val latestFail = store.createTask(sid, "default", "turn_3", "run build", false, "guarded", taskId = "kt_latest_fail")
+            store.transition(latestFail.id, KernelTaskState.FAILED, error = "HTTP 429 rate limited")
+            val rec = store.latestRecoverable(sid)
+            assertEquals(latestFail.id, rec?.id)
+            assertEquals("HTTP 429 rate limited", rec?.lastError)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private class FakeStdioProcess(
+        private val onClientLine: (line: String, reply: (String) -> Unit) -> Unit
+    ) : Process() {
+        private val alive = AtomicBoolean(true)
+        private val clientOutToProc = PipedOutputStream()
+        private val procInFromClient = PipedInputStream(clientOutToProc, 65536)
+        private val procOutToClient = PipedOutputStream()
+        private val clientInFromProc = PipedInputStream(procOutToClient, 65536)
+        private val errStream = ByteArrayInputStream(ByteArray(0))
+        private val writer = BufferedWriter(OutputStreamWriter(procOutToClient, Charsets.UTF_8))
+
+        init {
+            Thread({
+                runCatching {
+                    BufferedReader(InputStreamReader(procInFromClient, Charsets.UTF_8)).useLines { seq ->
+                        seq.forEach { ln ->
+                            if (!alive.get()) return@forEach
+                            onClientLine(ln) { resp ->
+                                synchronized(writer) {
+                                    writer.write(resp)
+                                    writer.newLine()
+                                    writer.flush()
+                                }
+                            }
+                        }
+                    }
+                }
+                alive.set(false)
+                runCatching { writer.close() }
+            }, "fake-stdio-proc").apply { isDaemon = true; start() }
+        }
+
+        override fun getOutputStream(): OutputStream = clientOutToProc
+        override fun getInputStream(): InputStream = clientInFromProc
+        override fun getErrorStream(): InputStream = errStream
+        override fun waitFor(): Int = 0
+        override fun exitValue(): Int = 0
+        override fun isAlive(): Boolean = alive.get()
+        override fun destroy() {
+            alive.set(false)
+            runCatching { clientOutToProc.close() }
+            runCatching { procOutToClient.close() }
+        }
+    }
+
+    @Test
+    fun warmPool_reusesWarmDshCodexAndAgyWorkersWithLiveStreamingAndEffort() {
+        assertEquals("low", OfficialBackendWarmPool.normalizeEffortForCodex("low"))
+        assertEquals("xhigh", OfficialBackendWarmPool.normalizeEffortForCodex("max"))
+        assertEquals("low", OfficialBackendWarmPool.normalizeEffortForAgy("minimal"))
+        assertEquals("max", OfficialBackendWarmPool.normalizeEffortForAgy("max"))
+        assertTrue(OfficialBackendWarmPool.buildAgyStreamInputLine("hello").contains("\"role\":\"user\""))
+
+        val dir = Files.createTempDirectory("dra_warm_pool_").toFile()
+        try {
+            val ws = WorkspaceManager(dir)
+            val engine = OfficialBackendEngine(
+                ctx = null,
+                stateFile = File(dir, "backends_state.json"),
+                ws = ws,
+                runtimes = null,
+                virtualDisplay = null,
+                gateway = LlmGateway()
+            )
+            val spawnsByBackend = HashMap<OfficialBackendId, AtomicInteger>()
+            val capturedArgs = HashMap<OfficialBackendId, List<String>>()
+
+            engine.warmPool.processSpawnerForTest = { id, _, args ->
+                spawnsByBackend.getOrPut(id) { AtomicInteger(0) }.incrementAndGet()
+                capturedArgs[id] = args
+                when (id) {
+                    OfficialBackendId.DSH -> FakeStdioProcess { ln, reply ->
+                        val doc = JsonCodec.parseMap(ln)
+                        val reqId = doc["id"]
+                        when (HarnessCore.mapStr(doc, "method")) {
+                            "initialize" -> reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"serverInfo":{"name":"deepseek-harness-sdk-runtime","version":"0.0.1"}}}""")
+                            "session/prompt" -> {
+                                val params = doc["params"] as Map<*, *>
+                                val sid = HarnessCore.mapStr(params, "sessionId")
+                                reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"messageId":"msg_1"}}""")
+                                reply("""{"jsonrpc":"2.0","id":9001,"method":"approval/request","params":{"sessionId":"$sid","toolName":"bash","reason":"run"}}""")
+                                reply("""{"jsonrpc":"2.0","method":"session.status","params":{"sessionId":"$sid","status":"running"}}""")
+                                reply("""{"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"$sid","event":{"type":"tool/call","data":{"callId":"c1","name":"read_file","arguments":"{}"}}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"$sid","event":{"type":"tool/result","data":{"message":{"toolCallId":"c1","isError":false,"content":"ok"}}}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"$sid","event":{"type":"assistant/message","data":{"usage":{"inputTokens":300,"outputTokens":12,"totalTokens":312},"message":{"role":"assistant","content":[{"type":"reasoning","text":"Quick check."},{"type":"text","text":"PONG from warm DSH!"}]}}}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"$sid","event":{"type":"turn/end","data":{"turn":1,"reason":{"kind":"completed"}}}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"session.status","params":{"sessionId":"$sid","status":"idle"}}""")
+                            }
+                        }
+                    }
+                    OfficialBackendId.CODEX -> FakeStdioProcess { ln, reply ->
+                        val doc = JsonCodec.parseMap(ln)
+                        val reqId = doc["id"]
+                        when (HarnessCore.mapStr(doc, "method")) {
+                            "initialize" -> reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"userAgent":"codex/0.178.0"}}""")
+                            "thread/start" -> reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"thread":{"id":"thr_warm_1"}}}""")
+                            "turn/start" -> {
+                                val params = doc["params"] as Map<*, *>
+                                val eff = HarnessCore.mapStr(params, "effort")
+                                reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"turn":{"id":"turn_1"}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"item/reasoning/summaryTextDelta","params":{"threadId":"thr_warm_1","delta":"Thinking ($eff)"}}""")
+                                reply("""{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"thr_warm_1","item":{"id":"cmd1","type":"commandExecution","command":"ls"}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"thr_warm_1","item":{"id":"cmd1","type":"commandExecution","command":"ls","exitCode":0,"aggregatedOutput":"README.md"}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"thr_warm_1","delta":"Hi! "}}""")
+                                reply("""{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"thr_warm_1","delta":"Streaming ($eff)."}}""")
+                                reply("""{"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"threadId":"thr_warm_1","tokenUsage":{"last":{"inputTokens":500,"cachedInputTokens":100,"outputTokens":10,"totalTokens":510}}}}""")
+                                reply("""{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr_warm_1","turn":{"id":"turn_1","status":"completed","error":null}}}""")
+                            }
+                        }
+                    }
+                    OfficialBackendId.ANTIGRAVITY -> FakeStdioProcess { ln, reply ->
+                        if (ln.contains("\"role\":\"user\"")) {
+                            reply("""{"event":"init","conversation_id":"agy_conv_1","init":{"model":"gemini-4-hydrogen-low"}}""")
+                            reply("""{"event":"text_delta","text_delta":"Fast "}""")
+                            reply("""{"event":"text_delta","text_delta":"agy reply!"}""")
+                            reply("""{"event":"result","conversation_id":"agy_conv_1","result":{"response":"Fast agy reply!","status":"OK","usage":{"input_tokens":800,"output_tokens":15,"total_tokens":815}}}""")
+                        }
+                    }
+                    else -> null
+                }
+            }
+
+            // 1. DSH warm pool: Turn 1 + Turn 2 reuse ONE single spawned process!
+            val dshDeltas = ArrayList<String>()
+            val dshSteps = ArrayList<ProcessStep>()
+            val dsh1 = engine.warmPool.tryRunDshTurn("deepseek-flash", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t1", "s1::t1", ws.activeDir(), { dshDeltas += it }, {}, { dshSteps += it })
+            val dsh2 = engine.warmPool.tryRunDshTurn("deepseek-flash", "again", "", SandboxMode.FULL_ACCESS, "s1", "t2", "s1::t2", ws.activeDir(), { dshDeltas += it }, {}, {})
+            assertNotNull(dsh1); assertTrue(dsh1!!.ok); assertEquals("PONG from warm DSH!", dsh1.content); assertEquals(300, dsh1.usage.promptTokens)
+            assertNotNull(dsh2); assertTrue(dsh2!!.ok); assertEquals("PONG from warm DSH!", dsh2.content)
+            assertEquals("DSH must reuse the same warm worker across turns", 1, spawnsByBackend[OfficialBackendId.DSH]?.get())
+            assertTrue(dshSteps.any { it.toolName == "dsh_read_file" && it.done && it.ok })
+
+            // 2. Codex app-server warm pool: live delta streaming + effort=low + thread reuse!
+            val cxDeltas = ArrayList<String>()
+            val cx1 = engine.warmPool.tryRunCodexTurn("gpt-6-luna", "low", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t3", "s1::t3", ws.activeDir(), { cxDeltas += it }, {}, {})
+            val cx2 = engine.warmPool.tryRunCodexTurn("gpt-6-luna", "low", "next", "", SandboxMode.FULL_ACCESS, "s1", "t4", "s1::t4", ws.activeDir(), {}, {}, {})
+            assertNotNull(cx1); assertTrue(cx1!!.ok); assertEquals("Hi! Streaming (low).", cx1.content)
+            assertEquals(listOf("Hi! ", "Streaming (low)."), cxDeltas)
+            assertEquals("Thinking (low)", cx1.reasoning)
+            assertEquals(500, cx1.usage.promptTokens); assertEquals(100, cx1.usage.cachedTokens)
+            assertNotNull(cx2); assertTrue(cx2!!.ok)
+            assertEquals("Codex must reuse the same warm app-server across turns", 1, spawnsByBackend[OfficialBackendId.CODEX]?.get())
+
+            // 3. Antigravity warm stream-json pool: passes --effort low + --disable-slash-commands + reuses process!
+            val agy1 = engine.warmPool.tryRunAgyTurn("gemini-4-hydrogen-low", "low", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t5", "s1::t5", ws.activeDir(), {}, {}, {})
+            val agy2 = engine.warmPool.tryRunAgyTurn("gemini-4-hydrogen-low", "low", "next", "", SandboxMode.FULL_ACCESS, "s1", "t6", "s1::t6", ws.activeDir(), {}, {}, {})
+            assertNotNull(agy1); assertTrue(agy1!!.ok); assertEquals("Fast agy reply!", agy1.content); assertEquals(800, agy1.usage.promptTokens)
+            assertNotNull(agy2); assertTrue(agy2!!.ok)
+            assertEquals("agy must reuse the same warm Language Server across turns", 1, spawnsByBackend[OfficialBackendId.ANTIGRAVITY]?.get())
+            val agyArgs = capturedArgs[OfficialBackendId.ANTIGRAVITY].orEmpty()
+            assertTrue(agyArgs.contains("--input-format") && agyArgs.contains("--effort") && agyArgs.contains("low") && agyArgs.contains("--disable-slash-commands"))
+            assertFalse("Must never pass --mode auto on Android", agyArgs.contains("auto"))
+
+            engine.warmPool.reapIdleWorkers()
+            engine.shutdownAllWarmBackends()
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

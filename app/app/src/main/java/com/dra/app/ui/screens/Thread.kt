@@ -671,15 +671,33 @@ fun ThreadScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(Modifier.weight(1f)) {
+                    val hasStep = recTask.currentRound > 0
                     val stateTxt = when {
-                        isPaused -> if (zh) "任务已暂停 · 第 ${recTask.currentRound} 步" else "Task paused · Step ${recTask.currentRound}"
-                        isFailed -> if (zh) "任务失败 · 第 ${recTask.currentRound} 步" else "Task failed · Step ${recTask.currentRound}"
-                        else -> if (zh) "上次任务意外中断 · 第 ${recTask.currentRound} 步" else "Task interrupted · Step ${recTask.currentRound}"
+                        isPaused -> if (zh) {
+                            if (hasStep) "任务已暂停 · 第 ${recTask.currentRound} 步" else "任务已暂停"
+                        } else {
+                            if (hasStep) "Task paused · Step ${recTask.currentRound}" else "Task paused"
+                        }
+                        isFailed -> if (zh) {
+                            if (hasStep) "任务失败 · 第 ${recTask.currentRound} 步" else "任务失败"
+                        } else {
+                            if (hasStep) "Task failed · Step ${recTask.currentRound}" else "Task failed"
+                        }
+                        else -> if (zh) {
+                            if (hasStep) "上次任务意外中断 · 第 ${recTask.currentRound} 步" else "上次任务意外中断"
+                        } else {
+                            if (hasStep) "Task interrupted · Step ${recTask.currentRound}" else "Task interrupted"
+                        }
                     }
                     Txt(value = stateTxt, style = T.microBold, color = badgeTint, maxLines = 1)
-                    if (recTask.prompt.isNotBlank()) {
+                    val detailLine = when {
+                        isFailed && recTask.lastError.isNotBlank() -> recTask.lastError.replace('\n', ' ').trim()
+                        recTask.prompt.isNotBlank() -> recTask.prompt.replace('\n', ' ').trim()
+                        else -> ""
+                    }
+                    if (detailLine.isNotBlank()) {
                         Txt(
-                            value = recTask.prompt.replace('\n', ' '),
+                            value = detailLine,
                             style = T.micro,
                             color = skin.sub,
                             maxLines = 1,

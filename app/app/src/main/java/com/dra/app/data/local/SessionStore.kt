@@ -33,7 +33,9 @@ data class ChatMessage(
     val audioWaveform: List<Float> = emptyList(),
     val audioStatus: String = "", // "" | "transcribing" | "ready" | "need_model" | "empty" | "error"
     val checkpointId: String = "",
-    val checkpointRolledBack: Boolean = false
+    val checkpointRolledBack: Boolean = false,
+    val backendId: String = "", // "" (legacy) | "drawork" | "codex" | "dsh" | "agy"
+    val modelLabel: String = ""
 ) {
     val isVoiceMessage: Boolean get() = audioPath.isNotBlank()
 }
@@ -258,7 +260,9 @@ class SessionStore internal constructor(
                 audioWaveform = rawWave,
                 audioStatus = rawAudioStatus,
                 checkpointId = HarnessCore.mapStr(mm, "checkpointId"),
-                checkpointRolledBack = HarnessCore.mapBool(mm, "checkpointRolledBack", false)
+                checkpointRolledBack = HarnessCore.mapBool(mm, "checkpointRolledBack", false),
+                backendId = HarnessCore.mapStr(mm, "backendId"),
+                modelLabel = HarnessCore.mapStr(mm, "modelLabel")
             )
         } ?: emptyList()
         val todos = (m["todos"] as? List<*>)?.mapNotNull { tr ->
@@ -400,6 +404,8 @@ class SessionStore internal constructor(
                 base["checkpointId"] = m.checkpointId
                 if (m.checkpointRolledBack) base["checkpointRolledBack"] = true
             }
+            if (m.backendId.isNotBlank()) base["backendId"] = m.backendId
+            if (m.modelLabel.isNotBlank()) base["modelLabel"] = m.modelLabel
             base
         },
         "steps" to s.steps.takeLast(80).map { st ->

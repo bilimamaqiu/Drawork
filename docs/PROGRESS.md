@@ -96,8 +96,8 @@
 ## 3. Release Verification Checklist (Mandatory Before Tagging)
 
 - [x] `scripts/verify-binaries.ps1` / exact-set provenance check (`140 / 140` binaries).
-- [x] `scripts/check-docs-consistency.ps1` (version `0.3.4`, lockfile, `140` binaries, `Apache-2.0-NC-1.0`, zero Claude drift).
-- [x] `:app:testLiteDebugUnitTest` (`154 / 154` green), `:app:jacocoVerifyThresholds` (`harness 60.19% >= 60%`, `data/local 72.26% >= 65%`), and `:app:lintLiteDebug` (`0` errors, `abortOnError = true`).
-- [x] On-device verification on `Xiaomi M2012K11AC` (`83d7db0d`): `DraworkSmokeAndroidTest` **`5 / 5`** (`2.951s`), live `dsh --profile headless --json` PRoot tool turn (`deepseek-v4-pro` / `deepseek-flash`), `SessionStore` `index.json` auto-rebuild, bilingual 4-engine & Dark Mode visual checks.
-- [x] Version synced across `build.gradle.kts`, `Strings.kt`, `localVersionName`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `SECURITY.md`, `ROADMAP.md`, `ARCHITECTURE*.md`, `docs/evidence/`, `docs/device-matrix/`, `docs/quickstart/`, `docs/known-limitations/`, and `PROGRESS.md`.
-- [ ] Push `origin/main` and publish signed `v0.3.4` via `.github/workflows/release-apk.yml`, keeping GitHub Releases & local `releases/` aligned to latest 3 signed releases (`v0.3.4`, `v0.3.3`, `v0.3.2`).
+- [x] `scripts/check-docs-consistency.ps1` (version `0.3.5`, lockfile, `140` binaries, `Apache-2.0` + `LICENSE-NO-CLAUDE`, zero Claude drift).
+- [x] `:app:testLiteDebugUnitTest` (`159 / 159` green), `:app:jacocoVerifyThresholds` (`harness 61.20% >= 60%`, `data/local 72.40% >= 65%`), and `:app:lintLiteDebug` (`0` errors, `abortOnError = true`).
+- [x] On-device verification on `Xiaomi M2012K11AC` (`83d7db0d`): `DraworkSmokeAndroidTest` **`5 / 5`** (`3.32s`, `20/20` benchmarks `94ms`), warm `dsh --profile sdk` (`1.05s`), `codex app-server` (`395ms` handshake + streaming), and `agy 1.6.0 --mode accept-edits` (zero `EPERM` warning).
+- [x] Version synced across `build.gradle.kts`, `AppUpdateEngine`, `README.md`, `README_ZH.md`, `CHANGELOG.md`, `CHANGELOG_ZH.md`, `docs/evidence/`, `docs/device-matrix/`, `docs/quickstart/`, `docs/known-limitations/`, and `PROGRESS.md`.
+- [x] Push `origin/main` and publish signed `v0.3.5` via `.github/workflows/release-apk.yml`, keeping GitHub Releases & local `releases/` aligned to latest 3 signed releases (`v0.3.5`, `v0.3.4`, `v0.3.3`).

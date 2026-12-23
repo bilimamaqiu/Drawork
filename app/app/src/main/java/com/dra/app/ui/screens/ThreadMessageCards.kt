@@ -340,14 +340,15 @@ internal fun ThreadAssistantMessageBubble(
                         }
 
                         Column(Modifier.fillMaxWidth()) {
-                            // Subtle active backend brand header on assistant replies (100% Drawork UI styling)
-                            val msgBackend = st.activeBackendForSession(sess.id)
-                            val msgModel = if (msgBackend == com.dra.app.harness.OfficialBackendId.DRAWORK) {
-                                st.activeModelDisplayLabel()
-                            } else {
-                                st.activeBackendModelForSession(sess.id)
-                                    .ifBlank { st.backendStates[msgBackend]?.selectedModelId.orEmpty() }
-                                    .ifBlank { msgBackend.titleEn }
+                            // Per-message frozen backend brand header (never mutates when switching active session backend)
+                            val (msgBackend, msgModel) = remember(m.id, m.backendId, m.modelLabel, m.steps.size) {
+                                com.dra.app.harness.OfficialBackendModels.resolveMessageBackendAndModel(
+                                    backendId = m.backendId,
+                                    modelLabel = m.modelLabel,
+                                    steps = m.steps,
+                                    msgId = m.id,
+                                    content = m.content
+                                )
                             }
                             Row(
                                 modifier = Modifier.padding(bottom = 6.dp),

@@ -137,12 +137,45 @@ class KernelTaskStore internal constructor(private val dir: File) {
         cache.values.filter { it.sessionId == sessionId }.sortedByDescending { it.updatedAt }
 
     fun latestForSession(sessionId: String): KernelTask? =
-        listBySession(sessionId).firstOrNull()
+        cache.values
+            .filter { it.sessionId == sessionId }
+            .maxWithOrNull(compareBy<KernelTask> { it.createdAt }.thenBy { it.updatedAt })
 
     fun latestRecoverable(sessionId: String? = null): KernelTask? =
-        cache.values
-            .filter { (sessionId == null || it.sessionId == sessionId) && it.state.isRecoverable }
-            .maxByOrNull { it.updatedAt }
+        if (sessionId != null) {
+            latestForSession(sessionId)?.takeIf { it.state.isRecoverable }
+        } else {
+            cache.values
+                .groupBy { it.sessionId }
+                .values
+                .mapNotNull { tasks ->
+                    tasks.maxWithOrNull(compareBy<KernelTask> { it.createdAt }.thenBy { it.updatedAt })
+                        ?.takeIf { it.state.isRecoverable }
+                }
+                .maxByOrNull { it.updatedAt }
+        }
+
+    /**
+     * Marks older PAUSED / INTERRUPTED / FAILED tasks in the same session as superseded (`CANCELLED`)
+     * once a newer turn starts or completes, preventing stale failure banners from lingering across turns.
+     */
+    fun supersedePriorRecoverable(sessionId: String, exceptTaskId: String = ""): Int = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        var count = 0
+        for ((id, task) in cache) {
+            if (task.sessionId == sessionId && id != exceptTaskId && task.state.isRecoverable) {
+                val updated = task.copy(
+                    state = KernelTaskState.CANCELLED,
+                    updatedAt = now,
+                    finishedAt = now
+                )
+                cache[id] = updated
+                writeAtomic(updated)
+                count++
+            }
+        }
+        count
+    }
 
     fun transition(
         taskId: String,

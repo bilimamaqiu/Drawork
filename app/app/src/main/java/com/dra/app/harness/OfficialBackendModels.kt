@@ -194,17 +194,37 @@ object OfficialBackendModels {
         steps: MutableList<ProcessStep>,
         turnId: String,
         sessionIdOut: OfficialBackendEngine.AtomicStringBox,
-        errorOut: OfficialBackendEngine.AtomicStringBox? = null
+        errorOut: OfficialBackendEngine.AtomicStringBox? = null,
+        usageOut: UsageAccumulator? = null,
+        completedOut: OfficialBackendEngine.AtomicBooleanBox? = null
     ): String? {
         val trimmed = line.trim()
         if (!trimmed.startsWith("{")) return null
         val doc = JsonCodec.parseOrNull(trimmed) as? Map<*, *> ?: return null
         val type = HarnessCore.mapStr(doc, "type").lowercase()
         when (type) {
-            "error", "turn.failed" -> {
+            "error" -> {
+                val errMsg = extractNestedErrorMessage(doc["error"])
+                    .ifBlank { HarnessCore.mapStr(doc, "message") }
+                // Ignore transient reconnect/transport fallback notices that Codex recovers from mid-turn.
+                val isTransient = errMsg.startsWith("Reconnecting", ignoreCase = true) ||
+                    errMsg.contains("Falling back from WebSockets", ignoreCase = true)
+                if (errMsg.isNotBlank() && !isTransient && errorOut != null) {
+                    errorOut.value = errMsg
+                }
+            }
+            "turn.failed" -> {
                 val errMsg = extractNestedErrorMessage(doc["error"])
                     .ifBlank { HarnessCore.mapStr(doc, "message") }
                 if (errMsg.isNotBlank() && errorOut != null) errorOut.value = errMsg
+                completedOut?.value = false
+            }
+            "turn.completed" -> {
+                (doc["usage"] as? Map<*, *>)?.let { usageOut?.addFromMap(it) }
+                // Turn explicitly completed cleanly; clear any earlier transient warning/error.
+                if (errorOut != null) errorOut.value = ""
+                completedOut?.value = true
+                steps.replaceAll { if (!it.done) it.copy(done = true, ok = true) else it }
             }
             "thread.started" -> {
                 val tid = HarnessCore.mapStr(doc, "thread_id")
@@ -294,9 +314,25 @@ object OfficialBackendModels {
         var reported: Boolean = false
 
         fun addFromMap(u: Map<*, *>) {
-            val inp = HarnessCore.mapInt(u, "inputTokens", HarnessCore.mapInt(u, "prompt_tokens", 0))
-            val out = HarnessCore.mapInt(u, "outputTokens", HarnessCore.mapInt(u, "completion_tokens", 0))
-            val cached = HarnessCore.mapInt(u, "cacheReadTokens", HarnessCore.mapInt(u, "cached_tokens", 0))
+            val inp = HarnessCore.mapInt(
+                u,
+                "inputTokens",
+                HarnessCore.mapInt(u, "input_tokens", HarnessCore.mapInt(u, "prompt_tokens", 0))
+            )
+            val out = HarnessCore.mapInt(
+                u,
+                "outputTokens",
+                HarnessCore.mapInt(u, "output_tokens", HarnessCore.mapInt(u, "completion_tokens", 0))
+            )
+            val cached = HarnessCore.mapInt(
+                u,
+                "cacheReadTokens",
+                HarnessCore.mapInt(
+                    u,
+                    "cache_read_tokens",
+                    HarnessCore.mapInt(u, "cached_input_tokens", HarnessCore.mapInt(u, "cached_tokens", 0))
+                )
+            )
             val tot = HarnessCore.mapInt(u, "totalTokens", HarnessCore.mapInt(u, "total_tokens", inp + out))
             if (inp > 0 || out > 0 || tot > 0) {
                 promptTokens += inp
@@ -495,20 +531,194 @@ object OfficialBackendModels {
         return found.distinctBy { it.id }
     }
 
+    /**
+     * Tracks cumulative per-step snapshots from `agy --output-format stream-json` (`step_update`)
+     * so repeated updates for the same `step_index` only append new deltas without duplicating text.
+     */
+    class AgyStreamState {
+        val lastResponseByStep = HashMap<Int, String>()
+        val lastThinkingByStep = HashMap<Int, String>()
+        var sawTextDelta: Boolean = false
+        var completedCleanly: Boolean = false
+    }
+
+    private fun appendIncrementalSnapshot(
+        target: StringBuilder,
+        prevSnapshot: String,
+        nextSnapshot: String
+    ): String? {
+        if (nextSnapshot.isBlank()) return null
+        val delta = when {
+            prevSnapshot.isEmpty() -> nextSnapshot
+            nextSnapshot == prevSnapshot -> ""
+            nextSnapshot.startsWith(prevSnapshot) -> nextSnapshot.substring(prevSnapshot.length)
+            else -> nextSnapshot
+        }
+        if (delta.isEmpty()) return null
+        if (target.isNotEmpty() && prevSnapshot.isEmpty() && !target.endsWith("\n")) {
+            target.append("\n")
+        }
+        target.append(delta)
+        return delta
+    }
+
     fun parseUnifiedStreamJsonLine(
         line: String,
         textOut: StringBuilder,
         reasoningOut: StringBuilder,
         steps: MutableList<ProcessStep>,
         turnId: String,
-        backendTag: String
+        backendTag: String,
+        sessionIdOut: OfficialBackendEngine.AtomicStringBox? = null,
+        errorOut: OfficialBackendEngine.AtomicStringBox? = null,
+        usageOut: UsageAccumulator? = null,
+        agyState: AgyStreamState? = null
     ): String? {
         val trimmed = line.trim()
         if (!trimmed.startsWith("{")) return null
         val doc = JsonCodec.parseOrNull(trimmed) as? Map<*, *> ?: return null
-        val type = HarnessCore.mapStr(doc, "type").lowercase()
+        val convId = HarnessCore.mapStr(doc, "conversation_id").ifBlank { HarnessCore.mapStr(doc, "session_id") }
+        if (convId.isNotBlank() && sessionIdOut != null) sessionIdOut.value = convId
+
+        // Antigravity CLI (v1.6+) uses `"event"` (`init`, `text_delta`, `thinking_delta`, `step_update`, `result`, `error`),
+        // whereas legacy stream-json uses `"type"`. Support both schemas seamlessly.
+        val eventKind = HarnessCore.mapStr(doc, "event").lowercase()
+        val type = eventKind.ifBlank { HarnessCore.mapStr(doc, "type").lowercase() }
         var emitted: String? = null
         when (type) {
+            "init" -> {
+                // Metadata-only event (`init: {model, cwd, tools}`) — never surface as reply text.
+                return null
+            }
+            "text_delta" -> {
+                val td = when (val raw = doc["text_delta"]) {
+                    is String -> raw
+                    is Map<*, *> -> HarnessCore.mapStr(raw, "text").ifBlank { HarnessCore.mapStr(raw, "delta") }
+                    else -> ""
+                }.ifBlank { HarnessCore.mapStr(doc, "delta").ifBlank { HarnessCore.mapStr(doc, "text") } }
+                if (td.isNotEmpty()) {
+                    agyState?.sawTextDelta = true
+                    textOut.append(td)
+                    emitted = td
+                }
+            }
+            "thinking_delta", "thought_delta" -> {
+                val th = when (val raw = doc["thinking_delta"] ?: doc["thought_delta"]) {
+                    is String -> raw
+                    is Map<*, *> -> HarnessCore.mapStr(raw, "thinking").ifBlank { HarnessCore.mapStr(raw, "text").ifBlank { HarnessCore.mapStr(raw, "delta") } }
+                    else -> ""
+                }.ifBlank { HarnessCore.mapStr(doc, "thinking").ifBlank { HarnessCore.mapStr(doc, "delta") } }
+                if (th.isNotEmpty()) {
+                    reasoningOut.append(th)
+                }
+            }
+            "step_update", "step" -> {
+                val su = (doc["step_update"] as? Map<*, *>) ?: (doc["step"] as? Map<*, *>) ?: doc
+                val stepIdx = HarnessCore.mapInt(su, "step_index", steps.size + 1)
+                val status = HarnessCore.mapStr(su, "status").lowercase()
+                val stepErr = extractNestedErrorMessage(su["error"])
+                val isDone = status in setOf("done", "completed", "complete", "success", "succeeded", "error", "failed", "cancelled", "canceled")
+                val isErr = stepErr.isNotBlank() || status in setOf("error", "failed")
+
+                val thought = HarnessCore.mapStr(su, "thinking").ifBlank { HarnessCore.mapStr(su, "thought") }
+                if (thought.isNotBlank()) {
+                    val prev = agyState?.lastThinkingByStep?.get(stepIdx).orEmpty()
+                    if (thought != prev) {
+                        appendIncrementalSnapshot(reasoningOut, prev, thought)
+                        agyState?.lastThinkingByStep?.put(stepIdx, thought)
+                    }
+                }
+
+                val inlineDelta = HarnessCore.mapStr(su, "text_delta")
+                if (inlineDelta.isNotEmpty()) {
+                    agyState?.sawTextDelta = true
+                    textOut.append(inlineDelta)
+                    emitted = inlineDelta
+                }
+
+                val toolName = HarnessCore.mapStr(su, "tool_name").ifBlank { HarnessCore.mapStr(su, "name") }
+                val stepType = HarnessCore.mapStr(su, "step_type").ifBlank { HarnessCore.mapStr(su, "kind") }
+                val toolCalls = su["tool_calls"] as? List<*>
+                if (toolName.isNotBlank()) {
+                    val detail = HarnessCore.mapStr(su, "summary")
+                        .ifBlank { HarnessCore.mapStr(su, "detail") }
+                        .ifBlank { stepErr }
+                        .ifBlank { su["input"]?.let { if (it is String) it else JsonCodec.write(it) }.orEmpty() }
+                        .take(160)
+                    upsertStep(
+                        steps,
+                        ProcessStep(
+                            id = "${backendTag}_step_$stepIdx",
+                            title = "$backendTag: $toolName",
+                            detail = detail,
+                            toolName = "${backendTag}_$toolName",
+                            done = isDone,
+                            ok = !isErr,
+                            turnId = turnId
+                        )
+                    )
+                } else if (!toolCalls.isNullOrEmpty()) {
+                    toolCalls.forEachIndexed { i, tc ->
+                        val tm = tc as? Map<*, *> ?: return@forEachIndexed
+                        val tn = HarnessCore.mapStr(tm, "name").ifBlank { HarnessCore.mapStr(tm, "tool_name", "tool") }
+                        val tid = HarnessCore.mapStr(tm, "id").ifBlank { HarnessCore.mapStr(tm, "call_id") }
+                            .ifBlank { "${backendTag}_tc_${stepIdx}_$i" }
+                        val argsStr = (tm["arguments"] ?: tm["input"])?.let { if (it is String) it else JsonCodec.write(it) }.orEmpty().take(160)
+                        upsertStep(
+                            steps,
+                            ProcessStep(
+                                id = tid,
+                                title = "$backendTag: $tn",
+                                detail = argsStr,
+                                toolName = "${backendTag}_$tn",
+                                done = isDone,
+                                ok = !isErr,
+                                turnId = turnId
+                            )
+                        )
+                    }
+                } else if (stepType.isNotBlank() && !stepType.contains("planner", true) && !stepType.contains("user", true) && !stepType.contains("response", true)) {
+                    val summary = HarnessCore.mapStr(su, "summary").ifBlank { HarnessCore.mapStr(su, "detail") }.take(160)
+                    if (summary.isNotBlank()) {
+                        upsertStep(
+                            steps,
+                            ProcessStep(
+                                id = "${backendTag}_step_$stepIdx",
+                                title = "$backendTag: $stepType",
+                                detail = summary,
+                                toolName = "${backendTag}_$stepType",
+                                done = isDone,
+                                ok = !isErr,
+                                turnId = turnId
+                            )
+                        )
+                    }
+                }
+
+                // Stream text from step_update only when `text_delta` hasn't already streamed it
+                val resp = HarnessCore.mapStr(su, "response")
+                    .ifBlank { HarnessCore.mapStr(su, "text") }
+                    .ifBlank { (su["content"] as? String).orEmpty() }
+                if (resp.isNotBlank() && agyState?.sawTextDelta != true) {
+                    val prev = agyState?.lastResponseByStep?.get(stepIdx).orEmpty()
+                    if (resp != prev) {
+                        val delta = appendIncrementalSnapshot(textOut, prev, resp)
+                        agyState?.lastResponseByStep?.put(stepIdx, resp)
+                        if (delta != null) emitted = delta
+                    }
+                }
+                if (stepErr.isNotBlank() && errorOut != null && errorOut.value.isBlank()) {
+                    errorOut.value = stepErr
+                }
+            }
+            "error" -> {
+                val msg = extractNestedErrorMessage(doc["error"])
+                    .ifBlank { HarnessCore.mapStr(doc, "message") }
+                    .ifBlank { HarnessCore.mapStr(doc, "text") }
+                if (msg.isNotBlank() && errorOut != null) {
+                    errorOut.value = msg
+                }
+            }
             "assistant", "message" -> {
                 val msgObj = (doc["message"] as? Map<*, *>) ?: doc
                 val content = msgObj["content"]
@@ -566,16 +776,144 @@ object OfficialBackendModels {
                     emitted = txt
                 }
             }
-            "result" -> {
-                val resTxt = HarnessCore.mapStr(doc, "result")
-                if (resTxt.isNotBlank() && textOut.isEmpty()) {
-                    textOut.append(resTxt)
-                    emitted = resTxt
+            "result", "final" -> {
+                val resObj = doc["result"] as? Map<*, *>
+                if (resObj != null) {
+                    val resConvId = HarnessCore.mapStr(resObj, "conversation_id")
+                    if (resConvId.isNotBlank() && sessionIdOut != null) sessionIdOut.value = resConvId
+                    (resObj["usage"] as? Map<*, *>)?.let { usageOut?.addFromMap(it) }
+                    val resThinking = HarnessCore.mapStr(resObj, "thinking").ifBlank { HarnessCore.mapStr(resObj, "thought") }
+                    if (resThinking.isNotBlank() && reasoningOut.isEmpty()) {
+                        reasoningOut.append(resThinking)
+                    }
+                    val resErr = extractNestedErrorMessage(resObj["error"])
+                    val resStatus = HarnessCore.mapStr(resObj, "status").lowercase()
+                    val finishedReason = HarnessCore.mapStr(resObj, "finished_reason").lowercase()
+                    val isErr = HarnessCore.mapBool(resObj, "is_error", false) ||
+                        HarnessCore.mapBool(doc, "is_error", false) ||
+                        resErr.isNotBlank() ||
+                        resStatus in setOf("error", "failed") ||
+                        finishedReason in setOf("error", "failed")
+                    if (isErr) {
+                        if (errorOut != null) errorOut.value = resErr.ifBlank { "Antigravity returned error result ($resStatus)" }
+                        agyState?.completedCleanly = false
+                    } else {
+                        if (errorOut != null) errorOut.value = ""
+                        agyState?.completedCleanly = true
+                    }
+                    val resTxt = HarnessCore.mapStr(resObj, "response")
+                        .ifBlank { HarnessCore.mapStr(resObj, "text") }
+                        .ifBlank { HarnessCore.mapStr(resObj, "answer") }
+                        .ifBlank { HarnessCore.mapStr(resObj, "output") }
+                        .ifBlank {
+                            resObj["structured_output"]?.let { so ->
+                                if (so is String) so else JsonCodec.write(so)
+                            }.orEmpty()
+                        }
+                    if (resTxt.isNotBlank()) {
+                        val cur = textOut.toString()
+                        when {
+                            cur.isEmpty() -> {
+                                textOut.append(resTxt)
+                                emitted = resTxt
+                            }
+                            resTxt.startsWith(cur) && resTxt.length > cur.length -> {
+                                val tail = resTxt.substring(cur.length)
+                                textOut.append(tail)
+                                emitted = tail
+                            }
+                        }
+                    }
+                    steps.replaceAll { if (!it.done) it.copy(done = true, ok = !isErr) else it }
+                } else {
+                    (doc["usage"] as? Map<*, *>)?.let { usageOut?.addFromMap(it) }
+                    val isErr = HarnessCore.mapBool(doc, "is_error", false)
+                    val resTxt = HarnessCore.mapStr(doc, "result").ifBlank { HarnessCore.mapStr(doc, "response") }
+                    if (resTxt.isNotBlank() && textOut.isEmpty()) {
+                        textOut.append(resTxt)
+                        emitted = resTxt
+                    }
+                    if (!isErr) {
+                        if (errorOut != null) errorOut.value = ""
+                        agyState?.completedCleanly = true
+                    }
+                    steps.replaceAll { if (!it.done) it.copy(done = true, ok = !isErr) else it }
                 }
-                steps.replaceAll { if (!it.done) it.copy(done = true, ok = !HarnessCore.mapBool(doc, "is_error", false)) else it }
             }
         }
         return emitted
+    }
+
+    internal fun sanitizeFallbackRawCliOutput(raw: String): String {
+        val clean = stripAnsi(raw).trim()
+        if (clean.isEmpty()) return ""
+        val kept = ArrayList<String>()
+        for (ln in clean.lines()) {
+            val t = ln.trim()
+            if (t.isEmpty()) continue
+            // Never dump NDJSON protocol frames or known benign Android/PRoot CLI startup warnings into chat bubbles.
+            if (t.startsWith("{") && t.endsWith("}")) {
+                val parsed = JsonCodec.parseOrNull(t) as? Map<*, *>
+                if (parsed != null && (parsed.containsKey("event") || parsed.containsKey("type") || parsed.containsKey("conversation_id"))) {
+                    continue
+                }
+            }
+            if (t.startsWith("warning: --mode auto is not available", ignoreCase = true)) continue
+            if (t.startsWith("WARNING: proceeding, even though we could not create PATH aliases", ignoreCase = true)) continue
+            if (t.startsWith("ERROR: logging before google.Init:", ignoreCase = true)) continue
+            kept += ln
+        }
+        return kept.joinToString("\n").trim()
+    }
+
+    private fun extractParenModelFromStepTitle(title: String): String {
+        val m = Regex("""\(([^()]{2,80})\)\s*$""").find(title.trim())?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        return if (m.equals("auto", true) || m.equals("default", true)) "" else m
+    }
+
+    /**
+     * Resolves the immutable `(backendId, modelLabel)` for a rendered assistant [com.dra.app.data.local.ChatMessage].
+     * New messages carry explicit `backendId`/`modelLabel`; legacy messages saved before per-message tracking
+     * infer their original backend from persisted [ProcessStep] metadata (falling back to [OfficialBackendId.DRAWORK])
+     * so switching the session's active backend NEVER rewrites older bubbles' icons.
+     */
+    fun resolveMessageBackendAndModel(
+        backendId: String,
+        modelLabel: String,
+        steps: List<ProcessStep> = emptyList(),
+        msgId: String = "",
+        content: String = ""
+    ): Pair<OfficialBackendId, String> {
+        val cleanBid = backendId.trim().lowercase()
+        if (cleanBid.isNotBlank()) {
+            return OfficialBackendId.fromWireId(cleanBid) to modelLabel.trim()
+        }
+        for (step in steps) {
+            val tn = step.toolName.lowercase()
+            val sid = step.id.lowercase()
+            val inferred = when {
+                tn == "backend:codex" || tn.startsWith("codex_") || sid.startsWith("codex_") || sid.startsWith("bridge_codex_") ->
+                    OfficialBackendId.CODEX
+                tn == "backend:dsh" || tn.startsWith("dsh_") || sid.startsWith("dsh_") || sid.startsWith("bridge_dsh_") ->
+                    OfficialBackendId.DSH
+                tn == "backend:agy" || tn.startsWith("agy_") || sid.startsWith("agy_") || sid.startsWith("bridge_agy_") ->
+                    OfficialBackendId.ANTIGRAVITY
+                else -> null
+            }
+            if (inferred != null) {
+                return inferred to modelLabel.trim().ifBlank { extractParenModelFromStepTitle(step.title) }
+            }
+        }
+        if (msgId.startsWith("auth_")) {
+            val inferred = when {
+                content.contains("Codex", ignoreCase = true) -> OfficialBackendId.CODEX
+                content.contains("DeepSeek DSH", ignoreCase = true) -> OfficialBackendId.DSH
+                content.contains("Antigravity", ignoreCase = true) -> OfficialBackendId.ANTIGRAVITY
+                else -> OfficialBackendId.DRAWORK
+            }
+            return inferred to modelLabel.trim()
+        }
+        return OfficialBackendId.DRAWORK to modelLabel.trim()
     }
 
     fun extractBridgePayloadError(parsed: Map<*, *>?): String? {
@@ -621,11 +959,16 @@ object OfficialBackendModels {
         elapsedMs: Long,
         sessionIdHint: String = "",
         explicitError: String = "",
-        usage: LlmUsage = LlmUsage(elapsedMs = elapsedMs)
+        usage: LlmUsage = LlmUsage(elapsedMs = elapsedMs),
+        protocolCompletedCleanly: Boolean = false
     ): BackendTurnResult {
         val cleanParsed = parsedText.trim()
         val cleanRaw = stripAnsi(rawOut).trim()
-        val finalizedSteps = steps.map { if (!it.done) it.copy(done = true, ok = rc == 0 && explicitError.isBlank()) else it }
+        val sanitizedFallback = sanitizeFallbackRawCliOutput(rawOut)
+        val succeeded = explicitError.isBlank() && (
+            rc == 0 || (protocolCompletedCleanly && cleanParsed.isNotBlank() && rc != -3 && rc != -2)
+        )
+        val finalizedSteps = steps.map { if (!it.done) it.copy(done = true, ok = succeeded) else it }
         if (rc == -3) {
             return BackendTurnResult(
                 ok = false,
@@ -640,10 +983,10 @@ object OfficialBackendModels {
                 usage = usage
             )
         }
-        if (rc == 0 && explicitError.isBlank()) {
+        if (succeeded) {
             return BackendTurnResult(
                 ok = true,
-                content = cleanParsed.ifBlank { cleanRaw },
+                content = cleanParsed.ifBlank { sanitizedFallback },
                 reasoning = reasoning,
                 steps = finalizedSteps,
                 error = "",
@@ -653,7 +996,7 @@ object OfficialBackendModels {
                 usage = usage
             )
         }
-        val errSnippet = explicitError.ifBlank { cleanRaw.take(260).ifBlank { "exit code $rc" } }
+        val errSnippet = explicitError.ifBlank { sanitizedFallback.ifBlank { cleanRaw }.take(260).ifBlank { "exit code $rc" } }
         return BackendTurnResult(
             ok = false,
             content = cleanParsed,

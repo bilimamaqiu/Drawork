@@ -39,7 +39,10 @@ fun AppState.activeKernelTaskFor(sessionId: String): KernelTask? =
     kernelTasksList.firstOrNull { it.sessionId == sessionId && it.state.isActive }
 
 fun AppState.recoverableKernelTaskFor(sessionId: String): KernelTask? =
-    kernelTasksList.firstOrNull { it.sessionId == sessionId && it.state.isRecoverable }
+    kernelTasksList
+        .filter { it.sessionId == sessionId }
+        .maxWithOrNull(compareBy<KernelTask> { it.createdAt }.thenBy { it.updatedAt })
+        ?.takeIf { it.state.isRecoverable }
 
 fun AppState.pauseKernelTask(sessionId: String) {
     if (!isSessionRunning(sessionId)) return
