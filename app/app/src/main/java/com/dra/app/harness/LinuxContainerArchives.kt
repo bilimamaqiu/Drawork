@@ -119,7 +119,7 @@ internal object LinuxContainerArchives {
                     connectTimeout = 20_000
                     readTimeout = 120_000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Drawork/0.3.5 (Android)")
+                    setRequestProperty("User-Agent", "Drawork/1.0.0 (Android)")
                 }
                 val code = conn.responseCode
                 if (code in 300..399) {

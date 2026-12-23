@@ -1,6 +1,23 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v0.3.5`, `v0.3.4`, `v0.3.3`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.0`, `v0.3.5`, `v0.3.4`).
+
+## [1.0.0] - 2026-12-23
+
+### Official `1.0.0` Major Release Milestone
+- **Production-Ready Dual-Core Mobile AI Workspace**: Drawork **`v1.0.0`** graduates to its first official stable major release, uniting the native on-device execution kernel (**CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + 52 local tools + Dual Phone-use + TurnCheckpointStore rollback**) with **3 isolated persistent-warm official CLI backends** (`OpenAI Codex`, `DeepSeek DSH`, and `Google Antigravity agy`, up to **8.5x faster** warm responses), hardware `AndroidKeyStore (AES-256-GCM v1:)` vault, zero-terminal Compose UI, and **`Lite` / `Full All-in-One`** signed editions under `Apache-2.0` + `LICENSE-NO-CLAUDE (Apache-2.0-NC-1.0)`.
+
+### Fixed & Improved
+- **Smart Round-Aware Circuit Breaker & Graceful Tool-less Wrap-Up (`AgentLoop.kt`, `AppState.kt`, `V034HarnessWave5Test.kt`)**:
+  - Replaced the rigid per-tool-call `consecutiveErrors >= 5` hard abort (which prematurely killed turns whenever 5 parallel exploration probes failed in a single round) with round-aware stall detection: trips only on **5 consecutive all-failed rounds** or **3 consecutive rounds repeating the same normalized `(tool, error)` signature**, resetting immediately whenever any tool succeeds.
+  - When tripped, injects a localized summary prompt and executes one **tool-less wrap-up turn** so the assistant delivers a clear explanation of completed progress, the exact failing tool/reason, and actionable next steps instead of dumping a raw English `Circuit breaker triggered after 5 consecutive tool failures.` error; if wrap-up itself fails, returns a concrete localized failure summary naming the failing tool.
+  - Fixed `AppState.buildFinalReplyText` so non-network failures (such as tool/circuit-breaker errors) never misreport `"网络波动"`.
+- **Faster Verification & CI / Release Pipelines (`DraworkSmokeAndroidTest.kt`, `DraworkBenchmarkAndroidTest.kt`, `.github/workflows/ci.yml`, `.github/workflows/release-apk.yml`)**:
+  - Split opt-in `20 / 30` on-device benchmark suites into `DraworkBenchmarkAndroidTest` so routine `DraworkSmokeAndroidTest` focuses on fast core real-device smoke (Compose UI launch + bilingual switch, hardware `AndroidKeyStore`, and `AccessTier` gates) without re-running benchmarks on every iteration; in-app manual self-check benchmark buttons remain intact.
+  - Added `run_tests` input (default `false`) to `Release APK` to avoid repeating `testLiteDebugUnitTest` / `lintLiteDebug` already verified by `Android CI`, and scoped `Android CI`'s JaCoCo coverage gate to PRs and manual dispatches.
+- **Verification**: Targeted & full regression tests passing (**`159 / 159`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device core smoke `DraworkSmokeAndroidTest` passing on `Xiaomi M2012K11AC`.
+
+---
 
 ## [0.3.5] - 2026-12-23
 
@@ -53,21 +70,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
   - Expanded JVM unit suite from `102` to **`154 / 154`** passing tests with enforced JaCoCo thresholds (**`com/dra/app/harness >= 60%`**, **`com/dra/app/data/local >= 65%`**).
   - Removed `lint-baseline.xml` and restored fail-closed `lint { abortOnError = true }` (**`0` errors** on `:app:lintLiteDebug`).
   - Added automated `check-docs-consistency` CI gate verifying version, `140` audited binaries, lockfile, license, and zero Claude drift.
-
----
-
-## [0.3.3] - 2026-12-19
-
-### Fixed & Hardened
-- **Fail-Closed Backend Installation & Strict Online API Key Verification (`OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**:
-  - Fixed always-true `installed = rc == 0 || stagedPath.isNotBlank()` in `installAntigravity` and `installOfficialClaude`, and enforced strict `--version` exit-code checks in `LinuxContainerEngine.installBackendInLinux` (removing `|| true` and deleting corrupt binaries on self-test failure).
-  - Enforced strict fail-closed online verification across all 4 official backends (`Codex`, `DSH`, `Antigravity agy`, `Claude Code`) before saving API keys or setting `signedIn = true` (explicitly distinguishing HTTP 401/403 invalid keys vs network/proxy failures; removed `|| rc == 0` false success in `completeAntigravityWebCode`).
-- **Zero-Duplication Streaming Reasoning & Honest CLI Error Handling (`OfficialBackendEngine.kt`, `AppStateChatExtensions.kt`)**:
-  - Fixed $O(N^2)$ cumulative reasoning duplication (`emitReasoningIncrement` streams only newly appended slices) and deduplicated step callbacks across `runAntigravityTurn`, `runClaudeTurn`, and `runCodexTurn`.
-  - Non-zero CLI exits (`rc != 0`) no longer promote raw `stderr` as assistant reply content (`finalizeCliTurnResult`), and external CLI turns now transition `KernelTaskStore` cleanly to `COMPLETED`/`FAILED`.
-- **Authentic Monochrome Notification Icon & Zero Multi-Session Cross-Talk (`DynamicIslandBridge.kt`, `LocalRunService.kt`, `AppStateChatExtensions.kt`, `AppStateBackendsExtensions.kt`, `res/drawable-*/ic_stat_drawork.png`)**:
-  - Extracted a pixel-faithful monochrome white transparent silhouette (`ic_stat_drawork.png` across `mdpi`–`xxxhdpi`) directly from Drawork's authentic ribbon-`D` logo (`brand.png`) to replace `R.mipmap.ic_launcher`.
-  - Replaced global static `LocalRunService` notice state with per-session `sessionNotices` isolation (`stopSession`), guarded all live stream/step/video/permission callbacks with `turnId + turnGen`, and filtered transient auth/error notices from `buildBackendConversationBridge`.
-- **DSH & Backend Credential Vault Hardening (`OfficialBackendEngine.kt`, `SandboxPolicy.kt`, `PhoneUseVirtualDisplay.kt`)**:
-  - Unified backend secret storage onto `ByokVaultCrypto` (`AndroidKeyStore` AES-256-GCM `v1:` envelope with fail-closed memory-only fallback), stopped persisting ephemeral `deviceAuthUrl` (`?token=...`) / `deviceAuthCode` into `backends_state.json` (`0600`), tightened `maskKey`, and added `dra_backends_sec`, `backends_state.json`, `.credentials.yaml`, `/.dsh/`, and `codex_home/auth.json` to `SandboxPolicy` and `PhoneUseUserService`.
-- **Verification**: **`102 / 102`** unit tests passing across **12 suites** (including new `v0.3.3` regression checks in `AuditSecurityAndStabilityTest`), **`138 / 138`** exact-set binary provenance checks (`BINARY_PROVENANCE.md`), Android Lint & JaCoCo green, and hardware-verified on `Xiaomi M2012K11AC`.

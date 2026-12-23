@@ -629,7 +629,9 @@ class V034HarnessWave5Test {
             assertTrue(skills.list().any { it.id == saved.id && it.body.contains("Step 1") })
             assertTrue(skills.deleteSkill(saved.id))
 
-            // AgentLoop circuit breaker explicitly verified (5 consecutive failures halt the loop)
+            // Smart AgentLoop circuit breaker verification (v1.0.0):
+            // 1) A single parallel batch of 5 failed probes must NOT trip the breaker and must let the model recover on Round 2.
+            // 2) 3 consecutive rounds repeating the same tool error trips the guard and runs a tool-less wrap-up summary cleanly.
             val ws = WorkspaceManager(ctx)
             val fs = EngineFs(ws)
             val net = EngineNet(ws, fs, { "" })
@@ -638,19 +640,41 @@ class V034HarnessWave5Test {
             val mcp = McpManager(ctx, ws)
             val market = PluginMarket(rt, skills, mcp)
             val harness = AgentHarness(ws, fs, net, rt, mem, skills, mcp, market, LlmGateway(), appCtx = ctx)
+            val cb = object : HarnessCallbacks {
+                override fun currentTier(): String = AccessTier.FREE
+                override fun isDesktopPaired(): Boolean = false
+                override fun forwardDesktopTool(toolName: String, args: Map<String, Any?>) = ToolOutput(false, "u", "u")
+                override fun requestApproval(req: PendingApproval): ApprovalOutcome = ApprovalOutcome.ALLOW_ONCE
+                override fun askUserQuestion(question: String): String = "ok"
+                override fun onTodosUpdated(todos: List<SessionTodo>) {}
+                override fun onSubagentUpdated(records: List<SubagentRecord>) {}
+                override fun onProcessStep(step: ProcessStep) {}
+                override fun onStreamDelta(textChunk: String) {}
+                override fun onReasoningDelta(reasonChunk: String) {}
+                override fun onWorkspaceFileWritten(path: String) {}
+            }
+
+            // Case A: 5 parallel failed read_file calls in Round 1 -> recovers cleanly on Round 2
+            var parallelTurnCalls = 0
             SharedLoopbackHttp { _, _, _, _ ->
-                val sb = StringBuilder()
-                repeat(5) { idx ->
-                    val tc = mapOf(
-                        "index" to idx,
-                        "id" to "cb_$idx",
-                        "type" to "function",
-                        "function" to mapOf("name" to "read_file", "arguments" to """{"path":"missing_$idx.txt"}""")
-                    )
-                    sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to mapOf("tool_calls" to listOf(tc))))))).append("\n\n")
+                parallelTurnCalls++
+                if (parallelTurnCalls == 1) {
+                    val sb = StringBuilder()
+                    repeat(5) { idx ->
+                        val tc = mapOf(
+                            "index" to idx,
+                            "id" to "cb_p_$idx",
+                            "type" to "function",
+                            "function" to mapOf("name" to "read_file", "arguments" to """{"path":"missing_$idx.txt"}""")
+                        )
+                        sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to mapOf("tool_calls" to listOf(tc))))))).append("\n\n")
+                    }
+                    sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to emptyMap<String, Any>(), "finish_reason" to "tool_calls"))))).append("\n\ndata: [DONE]\n\n")
+                    200 to sb.toString()
+                } else {
+                    val reply = "data: " + JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to mapOf("content" to "Recovered after probing missing files."), "finish_reason" to "stop")))) + "\n\ndata: [DONE]\n\n"
+                    200 to reply
                 }
-                sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to emptyMap<String, Any>(), "finish_reason" to "tool_calls"))))).append("\n\ndata: [DONE]\n\n")
-                200 to sb.toString()
             }.use { srv ->
                 val ep = LlmEndpointConfig(
                     url = "${srv.baseUrl}/v1/chat/completions",
@@ -661,21 +685,78 @@ class V034HarnessWave5Test {
                     maxTokens = 256,
                     deviceId = "test"
                 )
-                val cb = object : HarnessCallbacks {
-                    override fun currentTier(): String = AccessTier.FREE
-                    override fun isDesktopPaired(): Boolean = false
-                    override fun forwardDesktopTool(toolName: String, args: Map<String, Any?>) = ToolOutput(false, "u", "u")
-                    override fun requestApproval(req: PendingApproval): ApprovalOutcome = ApprovalOutcome.ALLOW_ONCE
-                    override fun askUserQuestion(question: String): String = "ok"
-                    override fun onTodosUpdated(todos: List<SessionTodo>) {}
-                    override fun onSubagentUpdated(records: List<SubagentRecord>) {}
-                    override fun onProcessStep(step: ProcessStep) {}
-                    override fun onStreamDelta(textChunk: String) {}
-                    override fun onReasoningDelta(reasonChunk: String) {}
-                    override fun onWorkspaceFileWritten(path: String) {}
+                val res = harness.runTurn(ep, listOf(mapOf("role" to "user", "content" to "Probe 5 files")), "en", cb, "s_cb_parallel")
+                assertEquals("Single parallel round with 5 misses must not trip breaker", "", res.error)
+                assertTrue("Model should recover on round 2: ${res.content}", res.content.contains("Recovered"))
+                assertEquals(2, parallelTurnCalls)
+            }
+
+            // Case B: 3 consecutive rounds repeating identical failure -> triggers tool-less wrap-up summary cleanly
+            var stallCalls = 0
+            var sawWrapUpPrompt = false
+            SharedLoopbackHttp { _, _, _, body ->
+                stallCalls++
+                if (body.contains("Stop calling tools now") || body.contains("已暂停继续调用工具")) {
+                    sawWrapUpPrompt = true
+                    val wrap = "data: " + JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to mapOf("content" to "Summary: read_file failed because missing.txt does not exist."), "finish_reason" to "stop")))) + "\n\ndata: [DONE]\n\n"
+                    200 to wrap
+                } else {
+                    val tc = mapOf(
+                        "index" to 0,
+                        "id" to "cb_s_$stallCalls",
+                        "type" to "function",
+                        "function" to mapOf("name" to "read_file", "arguments" to """{"path":"missing.txt"}""")
+                    )
+                    val sb = StringBuilder()
+                    sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to mapOf("tool_calls" to listOf(tc))))))).append("\n\n")
+                    sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to emptyMap<String, Any>(), "finish_reason" to "tool_calls"))))).append("\n\ndata: [DONE]\n\n")
+                    200 to sb.toString()
                 }
-                val res = harness.runTurn(ep, listOf(mapOf("role" to "user", "content" to "Trigger breaker")), "en", cb, "s_cb")
-                assertTrue("Circuit breaker must trip after 5 failures: ${res.error}", res.error.contains("Circuit breaker"))
+            }.use { srv ->
+                val ep = LlmEndpointConfig(
+                    url = "${srv.baseUrl}/v1/chat/completions",
+                    apiKeyOrBearer = "sk-test",
+                    protocol = "openai-completions",
+                    modelId = "qwen3-8b",
+                    effort = "medium",
+                    maxTokens = 256,
+                    deviceId = "test"
+                )
+                val res = harness.runTurn(ep, listOf(mapOf("role" to "user", "content" to "Stall loop")), "en", cb, "s_cb_stall")
+                assertTrue("Should invoke tool-less wrap-up after 3 repeated identical failure rounds", sawWrapUpPrompt)
+                assertEquals("Graceful wrap-up should complete cleanly without raw error", "", res.error)
+                assertTrue("Wrap-up should explain failure clearly: ${res.content}", res.content.contains("missing.txt"))
+                assertEquals(4, stallCalls)
+            }
+
+            // Case C: If wrap-up itself returns empty/error, localized concrete failure reason (mentioning failing tool) is returned
+            SharedLoopbackHttp { _, _, _, body ->
+                if (body.contains("已暂停继续调用工具")) {
+                    500 to """{"error":{"message":"wrap-up unavailable"}}"""
+                } else {
+                    val tc = mapOf(
+                        "index" to 0,
+                        "id" to "cb_f_${System.nanoTime()}",
+                        "type" to "function",
+                        "function" to mapOf("name" to "read_file", "arguments" to """{"path":"gone.txt"}""")
+                    )
+                    val sb = StringBuilder()
+                    sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to mapOf("tool_calls" to listOf(tc))))))).append("\n\n")
+                    sb.append("data: ").append(JsonCodec.write(mapOf("choices" to listOf(mapOf("delta" to emptyMap<String, Any>(), "finish_reason" to "tool_calls"))))).append("\n\ndata: [DONE]\n\n")
+                    200 to sb.toString()
+                }
+            }.use { srv ->
+                val ep = LlmEndpointConfig(
+                    url = "${srv.baseUrl}/v1/chat/completions",
+                    apiKeyOrBearer = "sk-test",
+                    protocol = "openai-completions",
+                    modelId = "qwen3-8b",
+                    effort = "medium",
+                    maxTokens = 256,
+                    deviceId = "test"
+                )
+                val res = harness.runTurn(ep, listOf(mapOf("role" to "user", "content" to "Stall zh")), "zh", cb, "s_cb_zh")
+                assertTrue("Expected Chinese concrete failure reason mentioning read_file, got: ${res.error}", res.error.contains("工具连续") && res.error.contains("read_file"))
             }
         } finally {
             PhoneHttp.allowLanCleartextModels = false

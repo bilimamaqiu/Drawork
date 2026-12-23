@@ -4,13 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version name matching build.gradle.kts (e.g. 0.3.4)"
+        description: "Version name matching build.gradle.kts (e.g. 1.0.0)"
         required: true
         type: string
       upload_release:
         description: "Publish signed GitHub Release for tag v<version>"
         required: false
         default: true
+        type: boolean
+      run_tests:
+        description: "Re-run unit tests & Lint before packaging (default false; Android CI runs them on push)"
+        required: false
+        default: false
         type: boolean
 
 permissions:
@@ -63,11 +68,16 @@ jobs:
         with:
           gradle-home-cache-cleanup: true
 
-      - name: Run unit tests & Lint before packaging
+      - name: Run unit tests & Lint before packaging (optional)
+        if: inputs.run_tests
         working-directory: app
         run: |
           chmod +x gradlew
           ./gradlew :app:testLiteDebugUnitTest :app:lintLiteDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+
+      - name: Ensure gradlew is executable
+        working-directory: app
+        run: chmod +x gradlew
 
       - name: Materialize release keystore (fail-closed for public releases)
         id: sign
@@ -300,7 +310,10 @@ jobs:
           def fmt_mb(key):
               sz = m.get("assets", {}).get(key, {}).get("size", 0)
               return f"{sz / (1024 * 1024):.1f} MB" if sz else "—"
-          print(f"## Drawork v{ver} — Dual Edition Packages (Lite vs Full All-in-One)\n")
+          if ver == "1.0.0":
+              print(f"## Drawork v{ver} — Official 1.0.0 Release / 1.0.0 正式版（Dual Edition: Lite vs Full All-in-One）\n")
+          else:
+              print(f"## Drawork v{ver} — Dual Edition Packages (Lite vs Full All-in-One)\n")
           print("### Package Editions / 安装包版本说明")
           print(f"| Edition | File | Size | Built-in Backends & Runtime | Recommended For |")
           print(f"| :--- | :--- | :---: | :--- | :--- |")

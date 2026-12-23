@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      run_jacoco:
+        description: "Run JaCoCo line-coverage threshold gate"
+        required: false
+        default: true
+        type: boolean
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -51,9 +57,14 @@ jobs:
         working-directory: app
         run: chmod +x gradlew
 
-      - name: Run unit tests, JaCoCo coverage gates and Android Lint
+      - name: Run unit tests and Android Lint
         working-directory: app
-        run: ./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds :app:lintLiteDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+        run: ./gradlew :app:testLiteDebugUnitTest :app:lintLiteDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+
+      - name: Run JaCoCo coverage threshold gate (PR or manual dispatch)
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_jacoco)
+        working-directory: app
+        run: ./gradlew :app:jacocoVerifyThresholds --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Verify APK & androidTest instrumentation builds
         working-directory: app

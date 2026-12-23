@@ -588,9 +588,11 @@ class AppState(context: Context) {
                 }
             }
             val isUserStop = wasPaused || error.equals("Stopped by user", ignoreCase = true)
+            val isNetErr = LlmGateway.isTransientStreamError(error)
             return when {
                 content.isNotBlank() && error.isNotBlank() && !isUserStop -> if (zh) {
-                    "${content.trimEnd()}\n\n> ⚠️ 输出因网络波动中断（${error.take(120)}），以上已生成内容已保留，可点下方「继续执行」或「重试」续写。"
+                    val cause = if (isNetErr) "输出因网络波动中断" else "执行中断"
+                    "${content.trimEnd()}\n\n> ⚠️ $cause（${error.take(120)}），以上已生成内容已保留，可点下方「继续执行」或「重试」续写。"
                 } else {
                     "${content.trimEnd()}\n\n> ⚠️ Stream interrupted (${error.take(120)}). Generated text preserved—tap Continue or Retry below."
                 }
@@ -601,7 +603,8 @@ class AppState(context: Context) {
                     if (doneSteps.isNotEmpty()) {
                         val doneSummary = doneSteps.takeLast(5).joinToString("\n") { "- ✓ ${it.title}" }
                         if (zh) {
-                            "已完成前序 ${doneSteps.size} 个步骤：\n$doneSummary\n\n> ⚠️ 后续执行因网络波动中断（${error.take(120)}），点击下方「继续执行」可接着完成剩余步骤。"
+                            val cause = if (isNetErr) "后续执行因网络波动中断" else "后续执行中断"
+                            "已完成前序 ${doneSteps.size} 个步骤：\n$doneSummary\n\n> ⚠️ $cause（${error.take(120)}），点击下方「继续执行」可接着完成剩余步骤。"
                         } else {
                             "Completed ${doneSteps.size} steps:\n$doneSummary\n\n> ⚠️ Interrupted (${error.take(120)}). Tap Continue below to resume."
                         }

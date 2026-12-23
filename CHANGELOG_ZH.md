@@ -1,6 +1,23 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v0.3.5`、`v0.3.4`、`v0.3.3`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.0`、`v0.3.5`、`v0.3.4`）。
+
+## [1.0.0] - 2026-12-23
+
+### `1.0.0` 正式版里程碑发布
+- **首个生产级双核手机 AI 工作台正式版**：**Drawork `v1.0.0`** 正式迈入稳定主版本阶段，完整融合原生端侧执行内核（**CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX 离线语音 + 52 项本地工具 + 双擎 Phone-use + TurnCheckpointStore 一键回滚**）与 **3 路常驻热进程池官方 CLI 后端**（`OpenAI Codex`、`DeepSeek DSH`、`Google Antigravity agy`，热响应最高提速 **8.5 倍**），配备硬件级 `AndroidKeyStore (AES-256-GCM v1:)` 凭据库、零终端黑框原生 Compose 界面，并以 `Apache-2.0` + `LICENSE-NO-CLAUDE (Apache-2.0-NC-1.0)` 协议同步提供 **`Lite` 轻量版**与 **`Full` 全离线内置版**正式签名包。
+
+### 核心修复与提速优化
+- **智能轮次感知熔断器与自动无工具收尾总结（`AgentLoop.kt`、`AppState.kt`、`V034HarnessWave5Test.kt`）**：
+  - 根治旧版按单次工具调用累计 5 次即硬中断的问题（单轮并发探查 5 个工具失败会当场触发 `Circuit breaker triggered after 5 consecutive tool failures.` 误杀），重构为**连续 5 轮整轮工具全失败**或**连续 3 轮重复相同 `(工具, 错误)` 签名**才触发保护，任一工具成功即刻清零。
+  - 触发保护后自动注入收尾指令并执行一次**无工具收尾总结**，让模型直接清晰汇报已完成进展、具体失败工具与原因及建议下一步；仅在收尾本身失败时才返回带具体工具名的中文错误说明。
+  - 修正 `AppState.buildFinalReplyText`，非网络异常（如工具失败/熔断保护）不再误提示「因网络波动中断」。
+- **精简重复基准跑分、保留核心真机冒烟并加速 CI / 发版（`DraworkSmokeAndroidTest.kt`、`DraworkBenchmarkAndroidTest.kt`、`.github/workflows/ci.yml`、`.github/workflows/release-apk.yml`）**：
+  - 将 20/30 项基准跑分拆分为按需运行的 `DraworkBenchmarkAndroidTest`，日常 `DraworkSmokeAndroidTest` 专注高频必跑的 3 项核心真机冒烟（冷启 UI 与中英双语热切、硬件 KeyStore 往返、权限闸门），App 自检页手动基准入口完整保留。
+  - `Release APK` 新增 `run_tests` 开关（默认 `false`），跳过与 `Android CI` 重复的单测与 Lint 以显著加速签发；`Android CI` 将 JaCoCo 覆盖率门禁调整为 PR 与手动触发执行。
+- **验证结论**：熔断器与全量回归单测通过（**`159 / 159`**，22 组套件）、`140 / 140` 二进制精确审计与 `check-docs-consistency` 全绿，`Xiaomi M2012K11AC` 真机核心冒烟 `DraworkSmokeAndroidTest` 实测通过。
+
+---
 
 ## [0.3.5] - 2026-12-23
 
@@ -53,21 +70,3 @@
   - 单元测试由 `102` 扩充至 **`154 / 154`** 全绿，启用 JaCoCo 强制门槛（**`com/dra/app/harness >= 60%`**、**`com/dra/app/data/local >= 65%`**）。
   - 删除 `lint-baseline.xml` 并恢复 `lint { abortOnError = true }`（`:app:lintLiteDebug` **0 错误**）。
   - 新增 `check-docs-consistency` CI 门禁，自动校验版本号、`140` 项审计二进制、锁文件、协议与零 Claude 漂移。
-
----
-
-## [0.3.3] - 2026-12-19
-
-### 修复与安全加固
-- **根治 `agy`/`claude` 安装恒真与 4 端 API Key 登录假成功（`OfficialBackendEngine.kt`、`LinuxContainerEngine.kt`）**：
-  - 修复 `installAntigravity` 与 `installOfficialClaude` 中 `installed = rc == 0 || stagedPath.isNotBlank()` 永远为真的缺陷，同时在 `LinuxContainerEngine.installBackendInLinux` 严格校验 `--version` 退出码（移除 `|| true`，自检失败立即清理坏二进制并报错）。
-  - 全部 4 家官方后端（`Codex / DSH / agy / Claude`）API Key 登录改为**严格在线 fail-closed 验真**：验证通过前绝不保存 Key、绝不误标已登录、绝不回退硬编码模型表，并明确区分 `HTTP 401/403` 无效 Key 与网络/代理故障；同步移除 `completeAntigravityWebCode` 中 `|| rc == 0` 假成功。
-- **彻底修复流式思考重复爆炸与外部 CLI 非零退出假成功（`OfficialBackendEngine.kt`、`AppStateChatExtensions.kt`）**：
-  - 新增 `emitReasoningIncrement` 仅派发 `reasonSb` 新增切片，彻底解决 `agy`/`claude`/`codex` 流式输出思考时按行重复追加整段旧思考（$O(N^2)$ 重复）及重复派发历史步骤的问题。
-  - 外部 CLI 返回 `rc != 0` 时（`finalizeCliTurnResult`）不再把原始 `stderr` 冒充成正常回复正文，仅在已有真实解析正文时保留并附带错误提示，同时补齐外部 CLI 轮次的 `KernelTaskStore` 终态（`COMPLETED`/`FAILED`）流转。
-- **自有 Logo 单色通知小图标与多会话并发零串话（`DynamicIslandBridge.kt`、`LocalRunService.kt`、`AppStateChatExtensions.kt`、`AppStateBackendsExtensions.kt`）**：
-  - 直接从 Drawork 官方羽毛 `D` Logo 原图（`brand.png`）提取 `mdpi`–`xxxhdpi` 五档纯白透明单色通知小图标 `ic_stat_drawork.png`，替换 `R.mipmap.ic_launcher`，在 Android 8–17 状态栏与灵动岛清晰锐利不糊白块。
-  - `LocalRunService` 移除全局静态 `latestSteps`/`latestSessionId`，改按 `sessionId` 独立维护 `sessionNotices` 并发通知状态并在单会话结束时经 `stopSession` 精准切回其他运行中会话；全量回调（步骤、流式、视频、缺权）统一加 `turnId + turnGen` 校验；`buildBackendConversationBridge` 自动剥离瞬态 `auth_*`/`e_*` 提示消息防止跨后端串话。
-- **DSH 与多后端凭据安全加固（`OfficialBackendEngine.kt`、`SandboxPolicy.kt`、`PhoneUseVirtualDisplay.kt`）**：
-  - 后端凭据存储统一升级为 `ByokVaultCrypto`（`AndroidKeyStore` AES-256-GCM `v1:` 密文 + fail-closed 内存态防明文落盘），彻底禁止向 `backends_state.json` 持久化临时 `?token=...` 登录链接与授权码（`0600` 权限），收紧 `maskKey` 掩码，并在沙箱与 Shizuku 检查中补齐对 `dra_backends_sec`、`backends_state.json`、`.credentials.yaml`、`/.dsh/` 与 `codex_home/auth.json` 的硬拦。
-- **验证结论**：全量单元测试扩容至 **`102 / 102`**（12 组套件全绿，含 `v0.3.3` 专项回归），二进制精确集合校验 **`138 / 138`**，Lint/JaCoCo 全绿，并在 `Xiaomi M2012K11AC` 真机验收通过。

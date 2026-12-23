@@ -47,6 +47,34 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v1.0.0",
+            version = "1.0.0",
+            name = "Drawork v1.0.0 — Official Release",
+            publishedAt = "2026-12-23",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v1.0.0",
+            assets = emptyList(),
+            body = """
+                ### English Changelog — Official 1.0.0 Major Release
+                - **Drawork `1.0.0` General Availability Milestone**: Marks Drawork's first official stable `1.0.0` release — a production-hardened dual-core Android AI workspace uniting the native **Drawork Execution Kernel** (CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + 52 local tools + Dual Phone-use) with **3 isolated persistent-warm official CLI backends** (`OpenAI Codex`, `DeepSeek DSH`, and `Google Antigravity agy`) behind a zero-terminal native Jetpack Compose UI (`Lite` & `Full All-in-One` signed editions, `Apache-2.0` + `NO CLAUDE` Addendum).
+                - **Smart Round-Aware Circuit Breaker & Graceful Tool-less Wrap-Up (`AgentLoop.kt`, `AppState.kt`)**:
+                  - Replaced the rigid per-tool-call `consecutiveErrors >= 5` abort (which falsely tripped whenever 5 parallel exploration calls failed in a single round) with round-aware stall detection: triggers only after **5 consecutive all-failed rounds** or **3 consecutive rounds repeating the same `(tool, error)` signature**, resetting immediately whenever any tool succeeds.
+                  - When triggered, automatically performs a single **tool-less wrap-up turn** so the assistant summarizes completed progress, explains the concrete tool error, and proposes next steps instead of dumping a raw English interruption banner; non-network errors no longer misreport `"网络波动"`.
+                - **Streamlined Verification, Fast CI & Core On-Device Smoke (`DraworkSmokeAndroidTest.kt`, `DraworkBenchmarkAndroidTest.kt`, `.github/workflows/{ci,release-apk}.yml`)**:
+                  - Separated the 3 fast core on-device smoke checks (UI launch + bilingual switch, hardware `AndroidKeyStore`, `AccessTier` gates) from opt-in 20/30-benchmark suites (`DraworkBenchmarkAndroidTest`), keeping manual benchmark triggers in-app while accelerating routine verification.
+                  - `Release APK` skips duplicate unit tests/Lint by default (`run_tests=false`, optional override) since `Android CI` verifies them on push, and `Android CI` runs JaCoCo threshold checks on PRs and manual dispatches.
+
+                ### 中文更新日志 — 1.0.0 正式版里程碑
+                - **Drawork `1.0.0` 正式版发布**：标志着 Drawork 迈入首个生产级 **`1.0.0` 正式版**——集原生端侧执行内核（CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX 离线语音 + 52 项本地工具 + 双擎 Phone-use）与 **3 路常驻热进程池官方 CLI 后端**（`OpenAI Codex`、`DeepSeek DSH`、`Google Antigravity agy`）于一体，全原生 Jetpack Compose 零终端黑框交互，提供 **`Lite` 轻量版**与 **`Full` 全离线内置版**正式签名包（`Apache-2.0` + `NO CLAUDE` 附加条款）。
+                - **重构智能熔断器与自动无工具收尾总结（`AgentLoop.kt`、`AppState.kt`）**：
+                  - 告别旧版按单次工具调用累计 5 次即硬中断的误杀问题（单轮并发探查 5 个工具失败不再当场熔断），升级为**按「连续整轮全失败（5 轮）」或「连续 3 轮重复相同错误签名」**才触发保护，任一工具成功即清零。
+                  - 触发保护后自动发起一次**无工具收尾总结**，让模型直接清晰汇报已完成进展、具体失败工具与原因及下一步建议，彻底告别突兀的英文硬中断弹窗；同步修正非网络错误不再误报「网络波动」。
+                - **研发提速、精简重复跑分与保留核心真机冒烟（`DraworkSmokeAndroidTest.kt`、`DraworkBenchmarkAndroidTest.kt`、`.github/workflows/{ci,release-apk}.yml`）**：
+                  - 将 20/30 项基准跑分拆至按需运行的 `DraworkBenchmarkAndroidTest`，`DraworkSmokeAndroidTest` 专注高频必跑的 3 项真机核心冒烟（UI 双语热切、硬件 KeyStore、权限闸门），App 自检页手动入口完整保留。
+                  - `Release APK` 流水线默认跳过与 `Android CI` 重复的单测/Lint（保留 `run_tests` 可选开关），`Android CI` 将 JaCoCo 覆盖率门禁调整为 PR 与手动触发执行，大幅缩短发版等待时间。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v0.3.5",
             version = "0.3.5",
             name = "Drawork v0.3.5",

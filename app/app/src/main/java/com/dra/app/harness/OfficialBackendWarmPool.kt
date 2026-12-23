@@ -772,7 +772,7 @@ internal class OfficialBackendWarmPool(
                 "id" to initId,
                 "method" to "initialize",
                 "params" to linkedMapOf(
-                    "clientInfo" to linkedMapOf("name" to "drawork", "version" to "0.3.5")
+                    "clientInfo" to linkedMapOf("name" to "drawork", "version" to "1.0.0")
                 )
             )
         )

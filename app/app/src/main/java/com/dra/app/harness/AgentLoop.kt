@@ -368,7 +368,10 @@ class AgentHarness(
         val finalContent = StringBuilder(resumeFromTask?.partialContent.orEmpty())
         val finalReasoning = StringBuilder(resumeFromTask?.partialReasoning.orEmpty())
         var stepSeq = resumeFromTask?.steps?.size ?: 0
-        var consecutiveErrors = 0
+        var consecutiveFailedRounds = 0
+        var repeatedSameErrorRounds = 0
+        var lastFailedRoundSig = ""
+        var lastFailureDetail = ""
         var roundTransientRetries = 0
         var emptyRecoveryCount = 0
         var executedAnyTool = false
@@ -682,8 +685,11 @@ class AgentHarness(
 
             val pendingVisionImages = ArrayList<String>()
             val roundSnapshots = ArrayList<KernelStepSnapshot>()
+            var roundSucceededCount = 0
+            var roundFailedCount = 0
+            val roundFailureSigs = ArrayList<String>()
+            val roundFailureHints = ArrayList<String>()
             for ((tc, out) in outputs) {
-                consecutiveErrors = if (out.ok) 0 else consecutiveErrors + 1
                 stepSeq++
                 roundSnapshots.add(
                     KernelStepSnapshot(
@@ -696,11 +702,17 @@ class AgentHarness(
                     )
                 )
                 val toolBody = if (out.ok) {
+                    roundSucceededCount++
                     toolFailCounts[tc.name] = 0
                     val imgs = (out.meta["vision_images"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf { p -> p.isNotBlank() } }.orEmpty()
                     pendingVisionImages.addAll(imgs)
                     out.body
                 } else {
+                    roundFailedCount++
+                    val normStep = out.step.trim().lowercase().replace(Regex("\\d+"), "#").take(64)
+                    roundFailureSigs.add("${tc.name}:$normStep")
+                    val conciseErr = out.step.ifBlank { out.body }.replace('\n', ' ').trim().take(90)
+                    roundFailureHints.add("${tc.name}: $conciseErr")
                     val failCount = (toolFailCounts[tc.name] ?: 0) + 1
                     toolFailCounts[tc.name] = failCount
                     val reflection = when {
@@ -717,6 +729,21 @@ class AgentHarness(
                     "tool_call_id" to tc.id,
                     "content" to toolBody
                 ))
+            }
+            if (roundSucceededCount > 0) {
+                consecutiveFailedRounds = 0
+                repeatedSameErrorRounds = 0
+                lastFailedRoundSig = ""
+            } else if (roundFailedCount > 0) {
+                consecutiveFailedRounds++
+                val roundSig = roundFailureSigs.distinct().sorted().joinToString("|")
+                if (roundSig.isNotBlank() && roundSig == lastFailedRoundSig) {
+                    repeatedSameErrorRounds++
+                } else {
+                    lastFailedRoundSig = roundSig
+                    repeatedSameErrorRounds = 1
+                }
+                lastFailureDetail = roundFailureHints.distinct().take(2).joinToString(if (lang == "en") "; " else "；")
             }
 
             // Inject extracted video storyboard frames into multimodal context so the model sees real video frames
@@ -763,11 +790,86 @@ class AgentHarness(
                 )
             }
 
-            if (consecutiveErrors >= 5) {
+            val breakerTripped = consecutiveFailedRounds >= 5 || repeatedSameErrorRounds >= 3
+            if (breakerTripped) {
+                val detailSummary = lastFailureDetail.ifBlank { if (lang == "en") "repeated tool errors" else "工具连续返回错误" }
+                cb.onProcessStep(
+                    ProcessStep(
+                        id = "breaker_${System.currentTimeMillis()}",
+                        title = if (lang == "en") {
+                            "Tool retry guard ($consecutiveFailedRounds failed rounds)"
+                        } else {
+                            "连续工具失败保护（已连续 $consecutiveFailedRounds 轮未成功）"
+                        },
+                        detail = detailSummary.take(160),
+                        toolName = "circuit_breaker",
+                        done = true,
+                        ok = false,
+                        turnId = turnId
+                    )
+                )
+                checkpointTask(stateOverride = KernelTaskState.RUNNING, addedSteps = roundSnapshots)
+                convo.add(
+                    mapOf(
+                        "role" to "user",
+                        "content" to if (lang == "en") {
+                            "[System] Tool calls failed for $consecutiveFailedRounds consecutive rounds (latest: $detailSummary). Stop calling tools now and write a clear final reply summarizing what succeeded, the exact reason the tool failed, and concrete next steps for the user."
+                        } else {
+                            "[系统提示] 连续 $consecutiveFailedRounds 轮工具执行均失败（最近失败：$detailSummary）。已暂停继续调用工具，请不要再调用任何工具，直接向用户清晰说明已完成的进展、具体失败原因及建议的下一步操作。"
+                        }
+                    )
+                )
+                val breakerWrap = gateway.streamChat(
+                    endpointUrl = endpoint.url,
+                    fallbackUrl = endpoint.fallbackUrl,
+                    bearerOrKey = endpoint.apiKeyOrBearer,
+                    protocol = endpoint.protocol,
+                    modelId = endpoint.modelId,
+                    messages = convo,
+                    tools = emptyList(),
+                    effort = endpoint.effort,
+                    maxTokens = endpoint.maxTokens,
+                    deviceId = endpoint.deviceId,
+                    onTextDelta = { chunk ->
+                        finalContent.append(chunk)
+                        cb.onStreamDelta(chunk)
+                    },
+                    onReasoningDelta = { rc ->
+                        finalReasoning.append(rc)
+                        cb.onReasoningDelta(rc)
+                    },
+                    reasoningEffortMap = endpoint.reasoningEffortMap,
+                    cancelKey = sessionId
+                )
+                if (breakerWrap.usage.promptTokens > 0) sumPromptTok += breakerWrap.usage.promptTokens
+                if (breakerWrap.usage.contextPromptTokens > 0) latestContextPromptTok = breakerWrap.usage.contextPromptTokens
+                sumCompTok += breakerWrap.usage.completionTokens
+                if (breakerWrap.usage.cachedTokens > 0) sumCacheTok += breakerWrap.usage.cachedTokens
+                val bwTotal = maxOf(breakerWrap.usage.totalTokens, breakerWrap.usage.promptTokens + breakerWrap.usage.completionTokens)
+                if (bwTotal > 0) sumTotalTok += bwTotal
+                if (breakerWrap.usage.usageReported) anyUsageReported = true
+                if (breakerWrap.usage.genMs > 0L) sumGenMs += breakerWrap.usage.genMs
+                if (breakerWrap.usage.promptTokens > 0 || breakerWrap.usage.completionTokens > 0 || bwTotal > 0) {
+                    budget?.recordRoundSpend(effectiveTaskId, targetWs, endpoint.modelId, breakerWrap.usage)
+                }
+                val wrappedText = finalContent.toString()
+                if (breakerWrap.error.isBlank() && wrappedText.isNotBlank()) {
+                    return returnTaskTurn(
+                        wrappedText,
+                        finalReasoning.toString(),
+                        "",
+                        KernelTaskState.COMPLETED
+                    )
+                }
+                val localizedErr = if (lang == "en") {
+                    "Circuit breaker: $consecutiveFailedRounds consecutive failed tool rounds ($detailSummary)"
+                } else {
+                    "工具连续 $consecutiveFailedRounds 轮执行失败（$detailSummary）"
+                }
                 return returnTaskTurn(
-                    finalContent.toString(),
+                    wrappedText,
                     finalReasoning.toString(),
-                    "Circuit breaker triggered after 5 consecutive tool failures.",
+                    localizedErr,
                     KernelTaskState.FAILED
                 )
             }
