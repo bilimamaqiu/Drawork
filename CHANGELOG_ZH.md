@@ -1,6 +1,24 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.1`、`v1.0.0`、`v0.3.5`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.2`、`v1.0.1`、`v1.0.0`）。
+
+## [1.0.2] - 2026-12-24
+
+### 核心修复
+- **彻底修复 Codex GPT-6 报「代码执行环境启动失败」无法读写工作区/创建文件（`LinuxContainerEngine.kt`、`OfficialBackendWarmPool.kt`、`OfficialBackendInstallers.kt`、`stage-full-backends.*`）**：
+  - Lite 与 Full 双版均补齐 `@openai/codex` 官方完整包布局中的 **`bin/codex-code-mode-host`**（`gpt-6-luna` / `gpt-6.3-astra` 等全部 GPT-6 `code_mode_only` 模型的必选 V8 宿主）、`codex-path/rg` 与 `codex-package.json`（Full 版经 PRoot 零拷贝直挂 `/usr/local/lib/codex/` 不占额外存储，已装旧版 Lite 用户升级后自动补齐）。
+  - 补齐 `dynamicToolCall`、`webSearch`、`collabAgentToolCall`、`subAgentActivity`、`imageGeneration` 步骤事件解析；PRoot 环境统一导出 `SHELL=/bin/bash`；只读模式改用 `approvalPolicy="untrusted"` + 自动拒绝，杜绝 Android PRoot 下触发内置 `bubblewrap` 报错。
+- **同步修复 DeepSeek DSH 与 Antigravity (`agy`) 多后端工具与超时问题（`LinuxContainerEngine.kt`、`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`）**：
+  - 为 `dsh --profile sdk` 自动写入 `sandbox-policy`（`DSH_PERMISSION_MODE ?? 'danger-full-access'`），避免 Android PRoot 缺少 `bwrap`/Landlock 导致 bash 与文件工具被拒；将 `sdk-jsonrpc-server` `startupWaitMs` 由 `5000ms` 降至 `600ms`、向 `initialize` 透传 `reasoningEffort`，并将热启动握手超时放宽至 Codex `25s` / DSH `35s`，避免机身繁忙时误杀回退导致二次冷启。
+  - 修复 `agy` 在默认「守护」模式下跑终端命令可能被非交互审批拦截的问题（PRoot 已将目录限定在 `/workspace`），并在热进程首轮补齐工作区路径提示。
+
+### 新增与体验提升
+- **启动自动后台预热与高颜值 Linux / 后端预热提示卡片（`AppState.kt`、`AppStateBackendsExtensions.kt`、`ThreadLiveTurnCards.kt`、`Thread.kt`）**：
+  - 打开 App 及切换会话时即自动在后台预热当前活跃的已登录官方后端（Full 版首次解压 Debian 完成后自动衔接预热），消除发头一条消息干等 ~20–30 秒冷启动的痛点。
+  - 聊天页新增渐变边框 + 品牌呼吸光环的 **Linux / 后端运行环境预热提示卡片**（三段式实时进度条：`1. Linux 环境 → 2. 引擎进程 → 3. 协议就绪`、实时秒数/百分比与一键重试，就绪变绿 2.6 秒后丝滑自动收起）；未等预热完即发送首条消息时，执行卡片也会明确区分「正在启动 Linux 运行环境」与「模型思考中」。
+- **验证结论**：核心与多后端回归单测通过（**`160 / 160`**，22 组套件）、`140 / 140` 二进制精确审计与 `check-docs-consistency` 全绿，`Xiaomi M2012K11AC` 真机 PRoot `codex-code-mode-host` / `node-pty` 与核心冒烟 `DraworkSmokeAndroidTest`（`3 / 3`）实测通过。
+
+---
 
 ## [1.0.1] - 2026-12-24
 
@@ -31,30 +49,3 @@
   - 将 20/30 项基准跑分拆分为按需运行的 `DraworkBenchmarkAndroidTest`，日常 `DraworkSmokeAndroidTest` 专注高频必跑的 3 项核心真机冒烟（冷启 UI 与中英双语热切、硬件 KeyStore 往返、权限闸门），App 自检页手动基准入口完整保留。
   - `Release APK` 新增 `run_tests` 开关（默认 `false`），跳过与 `Android CI` 重复的单测与 Lint 以显著加速签发；`Android CI` 将 JaCoCo 覆盖率门禁调整为 PR 与手动触发执行。
 - **验证结论**：熔断器与全量回归单测通过（**`159 / 159`**，22 组套件）、`140 / 140` 二进制精确审计与 `check-docs-consistency` 全绿，`Xiaomi M2012K11AC` 真机核心冒烟 `DraworkSmokeAndroidTest` 实测通过。
-
----
-
-## [0.3.5] - 2026-12-23
-
-### 性能跃升 · 三端官方常驻热进程池（最高提速 8.5 倍）
-- **三路官方 CLI 全面升级为常驻热进程（`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`、`LinuxContainerEngine.kt`）**：
-  - **DeepSeek DSH（`dsh --profile sdk`）**：告别每轮 `dsh --profile headless` 冷启 PRoot + Node/Cordis（真机实测光冷启即占 `5.02s`、端到端 `8.7–10.1s`），改走官方常驻 stdio JSON-RPC 2.0 SDK 引擎（`initialize` → `session/prompt` → 实时 `session.event` + 自动 `approval/request` → `turn/end`），`Xiaomi M2012K11AC` 真机端到端热响应降至 **`1.05s`**（提速约 **8.5 倍**）。
-  - **OpenAI Codex（`codex app-server`）**：告别 `codex exec --json` 整段憋完才吐字的非流式体验，改走官方常驻 `codex app-server`（真机握手 `395ms`），支持 **`item/agentMessage/delta` 与 `item/reasoning/summaryTextDelta` 逐字真流式输出**、按会话复用 `threadId` 与真实 Token 消耗回采（`thread/tokenUsage/updated`）。
-  - **Google Antigravity（`agy --input-format stream-json --output-format stream-json`）**：常驻复用 268 MB 嵌入式 Go Language Server（后续轮次 **0ms 冷启**）并启用 `--disable-slash-commands`，分离 stderr 日志防止污染协议帧，5 分钟空闲自动回收，热进程异常时无缝回落至一次性 CLI。
-- **后台静默预热、「思考档位」全链路透传与轻量发前快照（`AppStateBackendsExtensions.kt`、`AppStateSessionModelsExtensions.kt`、`AppStateChatExtensions.kt`）**：
-  - 切换会话后端或打开外部后端历史会话时自动在后台预热对应热进程，打字期间完成热身、点击发送直接吐字。
-  - 底栏「思考:低/中/高/关」实时透传至 **Codex**（`turn/start` `effort` 与回落 `-c model_reasoning_effort=...`）及 **Antigravity**（`--effort ...`）。
-  - 缓存已探查的 CLI 二进制路径，并将发前工作区快照收敛为轻量上限（单文件 `<= 128 KB`、总计 `<= 1 MB`）。
-
-### 核心修复
-- **按消息永久固定后端图标与模型名（`SessionStore.kt`、`ThreadMessageCards.kt`、`ThreadLiveTurnCards.kt`、`OfficialBackendModels.kt`）**：
-  - 每条 `ChatMessage` 独立持久化 `backendId` 与 `modelLabel`（流式输出期同步在 `SessionLiveState` 锁定本轮后端），切换后端仅改变接下来发出的会话图标，不再连带把上方历史回复图标全部改写；升级前无 `backendId` 的旧消息自动根据持久化步骤反推并固定原后端与模型名。
-- **修复 `agy v1.6.0` 原始 JSON 泄露与 Android `EPERM` 警告（`OfficialBackendModels.kt`、`OfficialBackendEngine.kt`）**：
-  - 为 `parseUnifiedStreamJsonLine` 完整适配 `agy 1.6.0` 的 `"event"` 协议（`init`、`text_delta`、`thinking_delta`、增量去重 `step_update`、嵌套 `result` 含 `conversation_id`/`status`/`finished_reason`/`usage`），并新增 `sanitizeFallbackRawCliOutput` 彻底拦截原始 NDJSON 帧与启动告警。
-  - 将 Android 上必报 user namespace `EPERM` 的 `--mode auto` / `--sandbox` 替换为 `--mode plan`（只读）与 `--mode accept-edits --dangerously-skip-permissions`（全权），真机实测零警告。
-- **根治「任务失败 · 第 0 步」红条滞留与 Codex 瞬态重连误报（`KernelTaskStore.kt`、`AppStateKernelTasksExtensions.kt`、`Thread.kt`、`OfficialBackendModels.kt`）**：
-  - 修复旧失败任务导致后续 Codex / `agy` 正常回复仍常驻底部红条的问题：`latestRecoverable` 仅检查该会话最新一条任务，新增 `supersedePriorRecoverable` 在发起新轮或新轮成功时自动作废历史失败/中断项；`currentRound == 0` 时隐藏「第 0 步」并在横幅副标题展示真实 `lastError`。
-  - Codex 自动忽略 `Reconnecting...` / WebSocket 回退等瞬态提示，收到 `turn.completed` 时清零瞬态错误并回采真实用量。
-- **开源协议勋章与 NO CLAUDE 条款拆分（`LICENSE`、`LICENSE-NO-CLAUDE`、`NOTICE`）**：
-  - 根目录 `LICENSE` 恢复标准 `Apache-2.0` 原文以完整点亮 GitHub 协议勋章，同时通过 `LICENSE-NO-CLAUDE` 与 `Apache-2.0 Section 4(d)` 强制保留的 `NOTICE` 完整承接 `NO CLAUDE (Apache-2.0-NC-1.0)` 约束条款。
-- **验证结论**：单元测试扩容至 **`159 / 159`** 全绿（22 组套件），JaCoCo 覆盖率提升至 **`com/dra/app/harness = 61.20%`**、**`com/dra/app/data/local = 72.40%`**，`:app:lintLiteDebug` **0 错误**，`140 / 140` 二进制精确集合校验一致，`Xiaomi M2012K11AC` 真机 `DraworkSmokeAndroidTest` **`5 / 5`** 通过（`3.32s`，20 项基准 `94ms`）。

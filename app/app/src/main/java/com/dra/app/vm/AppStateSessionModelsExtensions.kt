@@ -168,14 +168,7 @@ fun AppState.refreshSessions() {
 fun AppState.openSession(id: String) {
     rememberLastSession(id, syncWorkspace = true)
     navigate(Route.Home(0))
-    val bid = activeBackendForSession(id)
-    if (bid != OfficialBackendId.DRAWORK) {
-        val model = activeBackendModelForSession(id)
-        val wsId = app.sessions.get(id)?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
-        scope.launch(Dispatchers.IO) {
-            app.backends.prewarmBackend(bid, model, effortLevel, tier, wsId)
-        }
-    }
+    triggerBackendPrewarmForSession(id)
 }
 
 fun AppState.updateSessionWorkspaceScope(scopeVal: String) {

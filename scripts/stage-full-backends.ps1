@@ -41,18 +41,31 @@ function Verify-Elf64Arm64([string]$Path) {
     Write-Host ("OK ELF64 aarch64: {0} ({1:N2} MB)" -f (Split-Path -Leaf $Path), ($bytes.Length / 1MB))
 }
 
-Write-Host "[1/5] Staging OpenAI Codex CLI (@openai/codex@$($Lock.codex.version))..."
+Write-Host "[1/5] Staging OpenAI Codex CLI + code-mode-host + rg (@openai/codex@$($Lock.codex.version))..."
 $cachedCodex = Join-Path $CacheRoot "libcodex_cli.so"
-if (Test-Path $cachedCodex) {
+$cachedCodexCmh = Join-Path $CacheRoot "libcodex_code_mode_host.so"
+$cachedCodexRg = Join-Path $CacheRoot "libcodex_rg.so"
+if ((Test-Path $cachedCodex) -and (Test-Path $cachedCodexCmh) -and (Test-Path $cachedCodexRg)) {
     Copy-Item -Force $cachedCodex "$OutDir\libcodex_cli.so"
+    Copy-Item -Force $cachedCodexCmh "$OutDir\libcodex_code_mode_host.so"
+    Copy-Item -Force $cachedCodexRg "$OutDir\libcodex_rg.so"
 } else {
     & curl.exe @CurlArgs -o "$TmpDir\codex.tgz" $Lock.codex.tarball
     Verify-SriSha512 "$TmpDir\codex.tgz" $Lock.codex.integrity
-    tar.exe -xzf "$TmpDir\codex.tgz" -C $TmpDir "package/vendor/aarch64-unknown-linux-musl/bin/codex"
+    tar.exe -xzf "$TmpDir\codex.tgz" -C $TmpDir `
+        "package/vendor/aarch64-unknown-linux-musl/bin/codex" `
+        "package/vendor/aarch64-unknown-linux-musl/bin/codex-code-mode-host" `
+        "package/vendor/aarch64-unknown-linux-musl/codex-path/rg"
     Copy-Item -Force "$TmpDir\package\vendor\aarch64-unknown-linux-musl\bin\codex" $cachedCodex
+    Copy-Item -Force "$TmpDir\package\vendor\aarch64-unknown-linux-musl\bin\codex-code-mode-host" $cachedCodexCmh
+    Copy-Item -Force "$TmpDir\package\vendor\aarch64-unknown-linux-musl\codex-path\rg" $cachedCodexRg
     Copy-Item -Force $cachedCodex "$OutDir\libcodex_cli.so"
+    Copy-Item -Force $cachedCodexCmh "$OutDir\libcodex_code_mode_host.so"
+    Copy-Item -Force $cachedCodexRg "$OutDir\libcodex_rg.so"
 }
 Verify-Elf64Arm64 "$OutDir\libcodex_cli.so"
+Verify-Elf64Arm64 "$OutDir\libcodex_code_mode_host.so"
+Verify-Elf64Arm64 "$OutDir\libcodex_rg.so"
 
 Write-Host "[2/5] Staging Google Antigravity CLI (v$($Lock.agy.version), linux_arm64)..."
 $cachedAgy = Join-Path $CacheRoot "libagy_linux_cli.so"

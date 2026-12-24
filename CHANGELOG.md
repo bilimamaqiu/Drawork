@@ -1,6 +1,24 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.1`, `v1.0.0`, `v0.3.5`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.2`, `v1.0.1`, `v1.0.0`).
+
+## [1.0.2] - 2026-12-24
+
+### Fixed
+- **Codex GPT-6 Code Execution Environment Failure (`LinuxContainerEngine.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendInstallers.kt`, `stage-full-backends.*`)**:
+  - Packaged and extracted `@openai/codex`'s complete official directory layout — **`bin/codex-code-mode-host`** (V8 Code Mode host required by all GPT-6 `code_mode_only` models such as `gpt-6-luna` and `gpt-6.3-astra`), `codex-path/rg`, and `codex-package.json` — in both **Full** (zero-copy PRoot bind-mount at `/usr/local/lib/codex/`) and **Lite** editions, plus automatic self-healing for existing Lite upgrades.
+  - Added live step parsing for Codex `dynamicToolCall`, `webSearch`, `collabAgentToolCall`, `subAgentActivity`, and `imageGeneration` items, exported `SHELL=/bin/bash` in PRoot, and prevented PRoot `bubblewrap` failures in `READ_ONLY` mode via `approvalPolicy="untrusted"` + auto-decline.
+- **DeepSeek DSH & Antigravity (`agy`) Multi-Backend Tool Execution (`LinuxContainerEngine.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`)**:
+  - Patched DSH's `profiles/sdk/cordis.patch.yml` to configure `sandbox-policy` (`DSH_PERMISSION_MODE ?? 'danger-full-access'`) so bash/file tools execute cleanly inside Android PRoot, lowered `sdk-jsonrpc-server` `startupWaitMs` (`5000ms` → `600ms`), forwarded `reasoningEffort` into `initialize`, and raised cold-boot handshake timeouts (`Codex 25s`, `DSH 35s`) to prevent false-timeout double cold starts.
+  - Fixed `agy` under default Guarded (`WORKSPACE_WRITE`) mode inside PRoot by passing `--dangerously-skip-permissions` alongside `--mode accept-edits` (filesystem confined to `/workspace`) and injecting `[Drawork Workspace: /workspace]` on the first warm turn.
+
+### Added & Improved
+- **Automatic Startup Pre-Warm & Polished Runtime Warmup Status Card (`AppState.kt`, `AppStateBackendsExtensions.kt`, `ThreadLiveTurnCards.kt`, `Thread.kt`)**:
+  - Automatically pre-warms the landing session's active signed-in official backend right at app launch (and right after Full Edition's first-boot Debian extraction) as well as on session switches, removing the ~20–30s cold-boot wait from the user's first message.
+  - Added an animated gradient-bordered **Runtime Warmup / Debian Linux Init Card** featuring brand logo + spinning ring, 3-step stage rail (`1. Linux -> 2. Engine -> 3. Ready`), live elapsed timer, retry pill, and smooth 2.6s auto-collapse once ready, alongside cold-start phase indicators inside active streaming turn cards.
+- **Verification**: Full & targeted unit suites passing (**`160 / 160`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device PRoot + core smoke `DraworkSmokeAndroidTest` (`3 / 3`) verified on `Xiaomi M2012K11AC`.
+
+---
 
 ## [1.0.1] - 2026-12-24
 
@@ -31,30 +49,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
   - Split opt-in `20 / 30` on-device benchmark suites into `DraworkBenchmarkAndroidTest` so routine `DraworkSmokeAndroidTest` focuses on fast core real-device smoke (Compose UI launch + bilingual switch, hardware `AndroidKeyStore`, and `AccessTier` gates) without re-running benchmarks on every iteration; in-app manual self-check benchmark buttons remain intact.
   - Added `run_tests` input (default `false`) to `Release APK` to avoid repeating `testLiteDebugUnitTest` / `lintLiteDebug` already verified by `Android CI`, and scoped `Android CI`'s JaCoCo coverage gate to PRs and manual dispatches.
 - **Verification**: Targeted & full regression tests passing (**`159 / 159`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device core smoke `DraworkSmokeAndroidTest` passing on `Xiaomi M2012K11AC`.
-
----
-
-## [0.3.5] - 2026-12-23
-
-### Performance & Persistent Warm Official Backends (~8.5x Faster)
-- **Persistent Warm Stdio Pool Across All 3 Official Backends (`OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`, `LinuxContainerEngine.kt`)**:
-  - **DeepSeek DSH (`dsh --profile sdk`)**: Replaced per-turn cold `dsh --profile headless` Node/Cordis boots (`5.02s` pure startup, `8.7–10.1s` total on Xiaomi `M2012K11AC`) with the official persistent stdio JSON-RPC 2.0 SDK server (`initialize` → `session/prompt` → live `session.event` + auto `approval/request` → `turn/end`), cutting real-device warm end-to-end turn latency to **`1.05s`** (~8.5x faster).
-  - **OpenAI Codex (`codex app-server`)**: Replaced non-streaming buffered `codex exec --json` with the official persistent stdio JSON-RPC 2.0 `app-server` (`395ms` handshake), delivering **live token-by-token `item/agentMessage/delta` and `item/reasoning/summaryTextDelta` streaming**, persistent `threadId` reuse per session, and exact `thread/tokenUsage/updated` reporting.
-  - **Google Antigravity (`agy --input-format stream-json --output-format stream-json`)**: Keeps `agy`'s embedded 268 MB Go Language Server resident across turns (`0ms` warm boot on subsequent turns) with `--disable-slash-commands`, automatic `5`-minute idle reaping, isolated stderr log draining, and seamless one-shot CLI fallback.
-- **Background Pre-Warming, Reasoning Effort Pass-Through & Fast Pre-Turn I/O (`AppStateBackendsExtensions.kt`, `AppStateSessionModelsExtensions.kt`, `AppStateChatExtensions.kt`)**:
-  - Automatically pre-warms the selected signed-in external backend in the background when switching engines or opening a session so the worker is already ready while you type.
-  - Propagates the composer's reasoning effort selector (`low` / `medium` / `high` / `none`) to both **Codex** (`turn/start` `effort` & fallback `-c model_reasoning_effort=...`) and **Antigravity** (`--effort ...`).
-  - Caches resolved CLI binary paths and caps pre-turn workspace snapshotting (`<= 128 KB/file`, `<= 1 MB` total) to remove synchronous pre-send lag.
-
-### Fixed
-- **Per-Message Frozen Backend Icons & Model Labels (`SessionStore.kt`, `ThreadMessageCards.kt`, `ThreadLiveTurnCards.kt`, `OfficialBackendModels.kt`)**:
-  - Persists `backendId` and `modelLabel` on every `ChatMessage` (and locks active turn metadata in `SessionLiveState` during streaming) so switching the active backend only affects future messages and never rewrites earlier bubbles' icons; legacy messages saved prior to `v0.3.5` automatically infer and freeze their original backend/model from persisted turn steps.
-- **Antigravity `v1.6.0` Stream-JSON Protocol & Android `EPERM` Warning Elimination (`OfficialBackendModels.kt`, `OfficialBackendEngine.kt`)**:
-  - Added full `agy 1.6.0` `"event"` NDJSON support (`init`, `text_delta`, `thinking_delta`, deduplicated `step_update`, nested `result` with `conversation_id`, `status`, `finished_reason`, and real `usage` tokens) plus `sanitizeFallbackRawCliOutput` so raw JSON frames and startup notices never leak into chat bubbles.
-  - Replaced Android-incompatible `--mode auto` / `--sandbox` (`EPERM` user namespace failure) with `--mode plan` (`READ_ONLY`) and `--mode accept-edits --dangerously-skip-permissions` (`FULL_ACCESS`).
-- **Stale `KernelTask` Failure Banner & Codex Transient Reconnect Errors (`KernelTaskStore.kt`, `AppStateKernelTasksExtensions.kt`, `Thread.kt`, `OfficialBackendModels.kt`)**:
-  - Fixed older `FAILED` tasks lingering forever as a red `Task failed · Step 0` banner after newer turns succeeded (`latestRecoverable` now checks only the session's latest task, `supersedePriorRecoverable` clears prior failed/paused tasks on new turns/completions, `Step 0` is omitted when `currentRound == 0`, and failure subtitles display the real `lastError`).
-  - Codex ignores transient `Reconnecting...` / WebSocket fallback notices and clears transient errors on `turn.completed` while capturing real token usage.
-- **License Recognition (`LICENSE`, `LICENSE-NO-CLAUDE`, `NOTICE`)**:
-  - Restored verbatim standard `Apache-2.0` root `LICENSE` for GitHub license badge recognition while preserving the binding `NO CLAUDE Exclusion (Apache-2.0-NC-1.0)` in `LICENSE-NO-CLAUDE` and `NOTICE`.
-- **Verification**: **`159 / 159`** passing unit tests across **22 suites**, enforced JaCoCo coverage (**`com/dra/app/harness = 61.20%`**, **`com/dra/app/data/local = 72.40%`**), **`0`-error** Android Lint, **`140 / 140`** binary provenance audit, and real-device `DraworkSmokeAndroidTest` **`5 / 5`** (`3.32s`, `20/20` benchmarks in `94ms`) on `Xiaomi M2012K11AC`.

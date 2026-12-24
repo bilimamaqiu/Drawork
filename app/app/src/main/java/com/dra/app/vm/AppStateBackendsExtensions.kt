@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.dra.app.data.local.ChatMessage
 import com.dra.app.harness.BackendClientState
+import com.dra.app.harness.BackendWarmupPhase
+import com.dra.app.harness.BackendWarmupState
 import com.dra.app.harness.HeadlessAuthSession
 import com.dra.app.harness.OfficialBackendId
 import kotlinx.coroutines.Dispatchers
@@ -116,14 +118,33 @@ fun AppState.cycleLinuxMirrorMode() {
 
 fun AppState.installLinuxContainer(onDone: ((Boolean) -> Unit)? = null) {
     if (linuxInstalling) return
+    val startedAt = System.currentTimeMillis()
+    val curBid = activeBackendForSession(currentSessionId)
     linuxInstalling = true
     linuxInstallProgress = 0.03f
     linuxInstallStatusText = if (isZh()) "正在准备 Debian 12 ARM64 容器…" else "Preparing Debian 12 ARM64…"
+    warmupDismissedStartMs = 0L
+    warmupState = BackendWarmupState(
+        backendId = curBid,
+        phase = BackendWarmupPhase.LINUX_INSTALLING,
+        progress = 0.03f,
+        messageZh = "正在初始化内置 Debian 12 Linux 运行环境…",
+        messageEn = "Initializing built-in Debian 12 Linux runtime…",
+        startedAtMs = startedAt
+    )
     scope.launch(Dispatchers.IO) {
         val res = app.linux.installDebianLinux { frac, msg ->
             scope.launch(Dispatchers.Main) {
-                linuxInstallProgress = frac.coerceIn(0f, 1f)
+                val clamped = frac.coerceIn(0f, 1f)
+                linuxInstallProgress = clamped
                 linuxInstallStatusText = msg
+                warmupState = warmupState.copy(
+                    phase = BackendWarmupPhase.LINUX_INSTALLING,
+                    progress = clamped,
+                    messageZh = msg,
+                    messageEn = msg,
+                    elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                )
             }
         }
         val lxSt = app.linux.quickStatus()
@@ -134,8 +155,19 @@ fun AppState.installLinuxContainer(onDone: ((Boolean) -> Unit)? = null) {
             backendStates = snap
             res.fold(
                 onSuccess = {
+                    val now = System.currentTimeMillis()
                     linuxInstallProgress = 1f
                     linuxInstallStatusText = ""
+                    warmupState = BackendWarmupState(
+                        backendId = activeBackendForSession(currentSessionId),
+                        phase = BackendWarmupPhase.READY,
+                        progress = 1f,
+                        messageZh = "Debian ${it.debianVersion} Linux 环境已就绪",
+                        messageEn = "Debian ${it.debianVersion} Linux runtime ready",
+                        startedAtMs = startedAt,
+                        readyAtMs = now,
+                        elapsedMs = (now - startedAt).coerceAtLeast(1L)
+                    )
                     showToast(if (isZh()) "Debian ${it.debianVersion} 与内置工具已就绪" else "Debian ${it.debianVersion} ready")
                     refreshBackendsProbe(force = true)
                     onDone?.invoke(true)
@@ -147,13 +179,50 @@ fun AppState.installLinuxContainer(onDone: ((Boolean) -> Unit)? = null) {
                 },
                 onFailure = { e ->
                     pendingLinuxBackendLaunch = null
-                    linuxInstallStatusText = e.message ?: "Install failed"
-                    showToast(e.message ?: "Linux install failed")
+                    val errTxt = e.message ?: "Install failed"
+                    linuxInstallStatusText = errTxt
+                    warmupState = BackendWarmupState(
+                        backendId = activeBackendForSession(currentSessionId),
+                        phase = BackendWarmupPhase.FAILED,
+                        startedAtMs = startedAt,
+                        elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L),
+                        error = errTxt
+                    )
+                    showToast(errTxt)
                     onDone?.invoke(false)
                 }
             )
         }
     }
+}
+
+fun AppState.triggerBackendPrewarmForSession(sessionId: String?, force: Boolean = false) {
+    val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+    val bid = activeBackendForSession(sid)
+    if (bid == OfficialBackendId.DRAWORK) return
+    val st = backendStates[bid] ?: app.backends.stateOf(bid)
+    if (!st.signedIn || st.authMode == "desktop_host") return
+    if (linuxInstalling) return
+    if (!force && app.backends.isBackendWarmReady(bid)) return
+    val model = activeBackendModelForSession(sid).ifBlank { st.selectedModelId }
+    val wsId = sessions.firstOrNull { it.id == sid }?.workspaceId?.ifBlank { activeWorkspace.id }
+        ?: app.sessions.get(sid)?.workspaceId?.ifBlank { activeWorkspace.id }
+        ?: activeWorkspace.id
+    if (force) warmupDismissedStartMs = 0L
+    scope.launch(Dispatchers.IO) {
+        if (force) app.backends.shutdownWarmBackend(bid)
+        app.backends.prewarmBackend(
+            backendId = bid,
+            modelId = model,
+            effortLevel = effortLevel,
+            accessTier = tier,
+            workspaceId = wsId
+        )
+    }
+}
+
+fun AppState.dismissWarmupCard() {
+    warmupDismissedStartMs = warmupState.startedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
 }
 
 fun AppState.uninstallLinuxContainer() {
@@ -604,14 +673,9 @@ fun AppState.setSessionBackendAndModel(
         }
         // Pre-warm the selected official backend in the background while the user types so first token arrives instantly.
         if (backendId != OfficialBackendId.DRAWORK) {
-            val wsId = app.sessions.get(sid)?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
-            app.backends.prewarmBackend(
-                backendId = backendId,
-                modelId = chosenModel,
-                effortLevel = effortLevel,
-                accessTier = tier,
-                workspaceId = wsId
-            )
+            withContext(Dispatchers.Main) {
+                triggerBackendPrewarmForSession(sid)
+            }
         }
     }
 }

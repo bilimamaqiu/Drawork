@@ -116,6 +116,7 @@ internal object OfficialBackendInstallers {
         val cacheDir = engine.cacheRootDir()
         val tgzTmp = File(cacheDir, "codex_official.tgz")
         val binTmp = File(cacheDir, "codex_bin_extracted")
+        val cmhTmp = File(cacheDir, "codex_cmh_extracted")
         return try {
             onProgress("download", 0.18f, "Downloading & verifying @openai/codex@${PinnedBackendLock.CODEX_VERSION}…")
             val urls = listOf(PinnedBackendLock.CODEX_CN_TARBALL, PinnedBackendLock.CODEX_TARBALL)
@@ -142,18 +143,24 @@ internal object OfficialBackendInstallers {
                 return Result.failure(lastErr ?: IllegalStateException("Could not download verified @openai/codex tarball."))
             }
 
-            onProgress("extract", 0.70f, "Extracting static musl arm64 binary…")
+            onProgress("extract", 0.70f, "Extracting Codex CLI & code-mode host…")
             val got = extractTarGzMembers(
                 tgzTmp,
-                mapOf("vendor/aarch64-unknown-linux-musl/bin/codex" to binTmp)
+                mapOf(
+                    "vendor/aarch64-unknown-linux-musl/bin/codex" to binTmp,
+                    "vendor/aarch64-unknown-linux-musl/bin/codex-code-mode-host" to cmhTmp
+                )
             )
             if (got.isEmpty() || !binTmp.isFile || binTmp.length() < 1_000_000L) {
                 return Result.failure(IllegalStateException("Codex binary missing inside npm archive"))
             }
 
-            onProgress("stage", 0.85f, "Staging official Codex binary…")
+            onProgress("stage", 0.85f, "Staging official Codex binaries…")
             val (ok, detail) = engine.stageBinaryAcrossRunners(OfficialBackendEngine.CODEX_BIN_REL, binTmp)
             if (!ok) return Result.failure(IllegalStateException("Failed staging Codex binary: $detail"))
+            if (cmhTmp.isFile && cmhTmp.length() > 1_000_000L) {
+                engine.stageBinaryAcrossRunners("codex/bin/codex-code-mode-host", cmhTmp)
+            }
 
             val stagedPath = "${PhoneUseUserService.BACKEND_ROOT_DIR}/${OfficialBackendEngine.CODEX_BIN_REL}"
             val (rc, verOut) = engine.runCommandAcrossRunners(listOf(stagedPath, "--version"), timeoutSec = 15)
@@ -176,6 +183,7 @@ internal object OfficialBackendInstallers {
         } finally {
             runCatching { tgzTmp.delete() }
             runCatching { binTmp.delete() }
+            runCatching { cmhTmp.delete() }
         }
     }
 

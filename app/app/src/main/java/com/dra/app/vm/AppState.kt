@@ -451,6 +451,8 @@ class AppState(context: Context) {
     var backendBusyId by mutableStateOf<String?>(null)
     var backendProgressFraction by mutableFloatStateOf(0f)
     var backendProgressText by mutableStateOf("")
+    var warmupState by mutableStateOf(BackendWarmupState())
+    var warmupDismissedStartMs by mutableLongStateOf(0L)
     var phoneUseSelfCheckReport by mutableStateOf<VirtualSelfCheckReport?>(null)
     var phoneUseSelfCheckBusy by mutableStateOf(false)
     var phoneUseBenchReport by mutableStateOf<PhoneUseBenchReport?>(null)
@@ -499,8 +501,21 @@ class AppState(context: Context) {
         rememberLastSession(landingId, syncWorkspace = true)
         backStack.add(Route.Home(0))
         app.linux.mirrorMode = linuxMirrorMode
+        app.backends.setWarmupStateListener { next ->
+            scope.launch(Dispatchers.Main) {
+                val prevStart = warmupState.startedAtMs
+                warmupState = next
+                if (next.startedAtMs != prevStart && next.isActive) {
+                    warmupDismissedStartMs = 0L
+                }
+            }
+        }
         if (isFullEdition() && !app.linux.isRootfsReady() && app.linux.hasBundledAsset(LinuxContainerEngine.ASSET_FULL_DEBIAN)) {
-            installLinuxContainer()
+            installLinuxContainer { ok ->
+                if (ok) triggerBackendPrewarmForSession(currentSessionId)
+            }
+        } else if (app.linux.isRootfsReady()) {
+            triggerBackendPrewarmForSession(landingId)
         }
         scope.launch(Dispatchers.IO) {
             while (true) {

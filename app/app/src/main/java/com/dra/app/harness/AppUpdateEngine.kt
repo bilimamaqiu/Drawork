@@ -47,6 +47,38 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v1.0.2",
+            version = "1.0.2",
+            name = "Drawork v1.0.2",
+            publishedAt = "2026-12-24",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v1.0.2",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **Fixed Codex GPT-6 Code Execution Environment Failure (`LinuxContainerEngine.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendInstallers.kt`, `stage-full-backends.*`)**:
+                  - Bundled and extracted `bin/codex-code-mode-host` (required by GPT-6 models such as `gpt-6-luna` / `gpt-6.3-astra` with `tool_mode: code_mode_only`), `codex-path/rg`, and `codex-package.json` in both **Full** (zero-copy PRoot bind-mount at `/usr/local/lib/codex/`) and **Lite** editions, with automatic self-healing for existing Lite installs.
+                  - Added live step parsing for `dynamicToolCall`, `webSearch`, `collabAgentToolCall`, `subAgentActivity`, and `imageGeneration` items, exported `SHELL=/bin/bash` inside PRoot, and prevented Android PRoot `bubblewrap` failures in `READ_ONLY` mode via `approvalPolicy="untrusted"` + auto-decline.
+                - **Fixed DSH & Antigravity (`agy`) Multi-Backend Execution Issues (`LinuxContainerEngine.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`)**:
+                  - Injected `sandbox-policy` (`DSH_PERMISSION_MODE ?? 'danger-full-access'`) and lowered `startupWaitMs` (`5000ms` → `600ms`) in DSH's `sdk/cordis.patch.yml`, forwarded `reasoningEffort` to DSH `initialize`, and raised warm-init timeouts (`Codex 25s`, `DSH 35s`) to prevent false-timeout double cold boots.
+                  - Fixed `agy` under default Guarded (`WORKSPACE_WRITE`) mode inside PRoot by passing `--dangerously-skip-permissions` (filesystem confined to `/workspace`) and injecting the workspace path on the first warm turn.
+                - **Auto Startup Pre-Warm & Polished Warmup Status Card (`AppState.kt`, `AppStateBackendsExtensions.kt`, `ThreadLiveTurnCards.kt`, `Thread.kt`)**:
+                  - Automatically pre-warms the landing session's active signed-in official backend right at app launch and on session switch so the first message no longer absorbs a ~20–30s cold boot.
+                  - Added an animated gradient-bordered **Runtime Warmup / Debian Linux Init Card** with 3-stage progress (`Linux -> Engine -> Ready`), live timer, one-tap retry, and smooth 2.6s auto-collapse once ready, plus cold-start phase labels inside active turn cards.
+
+                ### 中文更新日志
+                - **修复 Codex GPT-6 报「代码执行环境启动失败」无法读写工作区/创建文件（`LinuxContainerEngine.kt`、`OfficialBackendWarmPool.kt`、`stage-full-backends.*`）**：
+                  - Lite 与 Full 双版均补齐 `@openai/codex` 完整目录布局中的 **`bin/codex-code-mode-host`**（GPT-6 系列 `gpt-6-luna` / `gpt-6.3-astra` 的 `code_mode_only` 必选 V8 宿主）、`codex-path/rg` 与 `codex-package.json`（Full 版经 PRoot 零拷贝挂载到 `/usr/local/lib/codex/`，旧版 Lite 用户自动静默补齐）。
+                  - 补齐 `dynamicToolCall` / `webSearch` / `collabAgentToolCall` / `imageGeneration` 等新工具步骤展示；PRoot 全局补齐 `SHELL=/bin/bash`；修复只读模式下触发内置 `bubblewrap` 报错的问题。
+                - **同步修复 DSH 与 Antigravity (`agy`) 多后端工具与超时问题（`LinuxContainerEngine.kt`、`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`）**：
+                  - 为 `dsh --profile sdk` 自动写入 `sandbox-policy`（`DSH_PERMISSION_MODE ?? 'danger-full-access'`），彻底解决 PRoot 下无 `bwrap`/Landlock 导致工具被拦问题；将 `startupWaitMs` 从 `5000ms` 降至 `600ms`、透传思考深度 `reasoningEffort`，并放宽 Codex (`25s`) / DSH (`35s`) 冷启动超时避免误杀触发二次冷启。
+                  - 修复 `agy` 在默认「守护」模式下跑终端命令被非交互审批拦住的问题，并在热进程首轮补全 `/workspace` 工作区提示。
+                - **启动自动预热与全新高颜值 Linux / 后端预热状态卡片（`AppState.kt`、`AppStateBackendsExtensions.kt`、`ThreadLiveTurnCards.kt`、`Thread.kt`）**：
+                  - 打开 App 及切换会话时立即在后台预热当前活跃的已登录官方后端（Full 版解压完 Debian 后自动衔接预热），消除首条消息干等 20–30 秒冷启动的痛点。
+                  - 新增渐变边框 + 品牌呼吸光环的 **Linux / 后端运行环境预热提示卡片**（三段进度：`1. Linux 环境 → 2. 引擎进程 → 3. 协议就绪`、实时计时与一键重试，就绪变绿后 2.6 秒丝滑收起），且提前发消息时执行卡片同步提示冷启动阶段。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v1.0.1",
             version = "1.0.1",
             name = "Drawork v1.0.1",

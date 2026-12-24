@@ -140,6 +140,32 @@ data class HeadlessAuthSession(
     val alreadySignedIn: Boolean = false
 )
 
+enum class BackendWarmupPhase {
+    IDLE,
+    LINUX_INSTALLING,
+    BOOTING_RUNTIME,
+    HANDSHAKING,
+    READY,
+    FAILED
+}
+
+data class BackendWarmupState(
+    val backendId: OfficialBackendId = OfficialBackendId.DRAWORK,
+    val phase: BackendWarmupPhase = BackendWarmupPhase.IDLE,
+    val progress: Float? = null,
+    val messageZh: String = "",
+    val messageEn: String = "",
+    val startedAtMs: Long = 0L,
+    val readyAtMs: Long = 0L,
+    val elapsedMs: Long = 0L,
+    val error: String = ""
+) {
+    val isActive: Boolean
+        get() = phase == BackendWarmupPhase.LINUX_INSTALLING ||
+            phase == BackendWarmupPhase.BOOTING_RUNTIME ||
+            phase == BackendWarmupPhase.HANDSHAKING
+}
+
 internal data class ModelProbeOutcome(
     val ok: Boolean,
     val httpCode: Int = 0,

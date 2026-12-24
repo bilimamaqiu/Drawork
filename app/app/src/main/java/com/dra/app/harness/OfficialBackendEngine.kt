@@ -294,6 +294,13 @@ class OfficialBackendEngine internal constructor(
         }
     }
 
+    fun isBackendWarmReady(id: OfficialBackendId): Boolean =
+        id == OfficialBackendId.DRAWORK || warmPool.isWarmReady(id)
+
+    fun setWarmupStateListener(listener: ((BackendWarmupState) -> Unit)?) {
+        warmPool.onWarmupStateChanged = listener
+    }
+
     fun shutdownWarmBackend(id: OfficialBackendId) {
         resolvedBinCache.remove(id)
         warmPool.shutdown(id)
@@ -418,6 +425,13 @@ class OfficialBackendEngine internal constructor(
         val lx = linux ?: return ""
         if (!lx.isRootfsReady()) return ""
         lx.linkPackagedFullBackendsIntoLinux()
+        if (id == OfficialBackendId.CODEX) {
+            val pkgCodex = File(lx.rootfsDir, "usr/local/lib/codex/bin/codex")
+            val hasFullCodex = lx.hasPackagedFullCodex()
+            if (hasFullCodex || (pkgCodex.isFile && pkgCodex.length() > 1_000_000L)) {
+                return "linux:/usr/local/lib/codex/bin/codex"
+            }
+        }
         val guestName = when (id) {
             OfficialBackendId.CODEX -> "codex"
             OfficialBackendId.DSH -> "dsh"
@@ -776,7 +790,7 @@ class OfficialBackendEngine internal constructor(
                 OfficialBackendId.DSH -> if (stateOf(backendId).authMode == "desktop_host") {
                     runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
                 } else {
-                    runDshCliTurn(modelId, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
+                    runDshCliTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
                 }
                 OfficialBackendId.ANTIGRAVITY -> if (stateOf(backendId).authMode == "desktop_host") {
                     runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
@@ -896,6 +910,7 @@ class OfficialBackendEngine internal constructor(
      */
     private fun runDshCliTurn(
         modelId: String,
+        effortLevel: String,
         prompt: String,
         bridge: String,
         sandboxMode: SandboxMode,
@@ -924,9 +939,10 @@ class OfficialBackendEngine internal constructor(
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
-        // Fast path: persistent warm `dsh --profile sdk` JSON-RPC runtime (~1.05s vs ~8.7s cold start)
+        // Fast path: persistent warm `dsh --profile sdk` JSON-RPC runtime (~1.05s vs ~19s cold start)
         val warmRes = warmPool.tryRunDshTurn(
             modelId = modelId,
+            effortLevel = effortLevel,
             prompt = prompt,
             bridge = bridge,
             sandboxMode = sandboxMode,
@@ -1135,11 +1151,15 @@ class OfficialBackendEngine internal constructor(
             }
             // On Android (PRoot, direct native binary, Shizuku, or Wireless ADB), unprivileged Linux user namespaces
             // are unavailable (`EPERM`), so `--mode auto` and `--sandbox` always fail namespace creation and emit
-            // fallback warnings. Use `plan` for read-only and `accept-edits` + `--dangerously-skip-permissions`
-            // for full access while PRoot confines the mounted directory to `$wsDir:/workspace`.
+            // fallback warnings. In PRoot, the mounted directory is confined to `$wsDir:/workspace`, so both
+            // WORKSPACE_WRITE (Guarded) and FULL_ACCESS need `--dangerously-skip-permissions` to avoid hanging on
+            // non-interactive shell command approvals.
             when (sandboxMode) {
                 SandboxMode.READ_ONLY -> { add("--mode"); add("plan") }
-                SandboxMode.WORKSPACE_WRITE -> { add("--mode"); add("accept-edits") }
+                SandboxMode.WORKSPACE_WRITE -> {
+                    add("--mode"); add("accept-edits")
+                    if (runsInLinux) add("--dangerously-skip-permissions")
+                }
                 SandboxMode.FULL_ACCESS -> {
                     add("--mode"); add("accept-edits")
                     add("--dangerously-skip-permissions")
@@ -1254,11 +1274,13 @@ class OfficialBackendEngine internal constructor(
         val runsInLinux = linux?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
 
-        // Inside Android PRoot, Landlock/bwrap user namespaces are unavailable while PRoot itself
-        // confines the mounted workspace to `$wsDir:/workspace`.
+        // Inside Android PRoot, Landlock/bwrap user namespaces are unavailable (both `read-only` and
+        // `workspace-write` invoke bundled bubblewrap and fail with socket mount isolation errors).
+        // Always pass `danger-full-access` inside PRoot (which confines mounts to `/workspace`), and
+        // enforce READ_ONLY via approval policy + explicit workspace constraint.
         val sandboxFlag = when {
-            sandboxMode == SandboxMode.READ_ONLY -> "read-only"
             runsInLinux || sandboxMode == SandboxMode.FULL_ACCESS -> "danger-full-access"
+            sandboxMode == SandboxMode.READ_ONLY -> "read-only"
             else -> "workspace-write"
         }
         val effectiveModel = modelId.ifBlank { st.selectedModelId }
@@ -1272,6 +1294,10 @@ class OfficialBackendEngine internal constructor(
             add(visibleWsPath)
             add("-s")
             add(sandboxFlag)
+            if (runsInLinux && sandboxMode == SandboxMode.READ_ONLY) {
+                add("-c")
+                add("approval_policy=\"untrusted\"")
+            }
             if (codexEffort.isNotBlank()) {
                 add("-c")
                 add("model_reasoning_effort=$codexEffort")
@@ -1284,6 +1310,9 @@ class OfficialBackendEngine internal constructor(
         }
         val fullPrompt = buildString {
             if (bridge.isNotBlank()) append(bridge).append("\n\n")
+            if (sandboxMode == SandboxMode.READ_ONLY) {
+                append("[Drawork READ-ONLY mode: do NOT modify files or execute mutating commands.]\n")
+            }
             append("[Drawork Workspace: ").append(visibleWsPath).append(" | Sandbox: ").append(sandboxFlag).append("]\n")
             append(prompt)
         }

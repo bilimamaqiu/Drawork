@@ -366,6 +366,9 @@ fun ThreadScreen(
             }
         }
 
+        // Live Linux / Official Backend cold-start & warmup status card (auto-collapses once ready)
+        ThreadRuntimeWarmupCard(st = st, sessionId = sess.id, zh = zh)
+
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,

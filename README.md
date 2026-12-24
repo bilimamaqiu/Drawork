@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.0.1-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download Drawork v1.0.1 Official APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.0.2-059669?style=for-the-badge&logo=android&logoColor=white&labelColor=064e3b" alt="Download Drawork v1.0.2 Official APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0284c7?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -15,7 +15,7 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Total Downloads" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Tests-159%2F159%20Passing-10b981?style=flat-square" alt="159/159 Passing Tests" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Tests-160%2F160%20Passing-10b981?style=flat-square" alt="160/160 Passing Tests" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/Binaries-140%20Audited-8b5cf6?style=flat-square" alt="140 Audited Binaries" /></a>
   <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/License-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat%20Model-64748b?style=flat-square" alt="Security Policy" /></a>
@@ -25,7 +25,7 @@
 <p><sub>Source-available Android workspace by <b>Drawork</b> (<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE Addendum (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · Pure BYOK &amp; Official Clients · Sole official releases at <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v101-official-release"><b>Download v1.0.1 Lite / Full APK</b></a> &nbsp;·&nbsp;
+  <a href="#download--signature-verification-v102-official-release"><b>Download v1.0.2 Lite / Full APK</b></a> &nbsp;·&nbsp;
   <a href="#four-engines-one-native-workspace"><b>4-Engine Matrix</b></a> &nbsp;·&nbsp;
   <a href="#live-on-device-demos"><b>Live Demos</b></a> &nbsp;·&nbsp;
   <a href="#architecture--verified-evidence"><b>Architecture &amp; Evidence</b></a>
@@ -36,9 +36,9 @@
 ---
 
 > [!IMPORTANT]
-> **Drawork `v1.0.1` Official Stable Release is Live!** Production-ready major release combining the native Android execution kernel (**CPython 3.13 + Node.js 26 + JGit + 52 local tools + Dual Phone-use + Smart Circuit Breaker with Graceful Wrap-Up**) with **3 persistent-warm official CLI backends** (`OpenAI Codex app-server`, `DeepSeek DSH --profile sdk` ~8.5x faster, and `Google Antigravity agy stream-json` with live per-account model sync), zero-terminal Compose UI, hardware `AndroidKeyStore` vault, and signed `Lite` & `Full All-in-One` APKs.
+> **Drawork `v1.0.2` Official Stable Release is Live!** Production-ready release combining the native Android execution kernel (**CPython 3.13 + Node.js 26 + JGit + 52 local tools + Dual Phone-use + Smart Circuit Breaker**) with **3 persistent-warm official CLI backends** (`OpenAI Codex app-server` + GPT-6 `codex-code-mode-host`, `DeepSeek DSH --profile sdk` ~8.5x faster, and `Google Antigravity agy stream-json` with live per-account models), automatic startup pre-warm + live warmup status card, hardware `AndroidKeyStore` vault, and signed `Lite` & `Full All-in-One` APKs.
 
-## What's Inside `v1.0.1` Official Release (Real On-Device UI)
+## What's Inside `v1.0.2` Official Release (Real On-Device UI)
 
 > **Not a thin chat wrapper, and no scary terminal windows.** Drawork pairs a native Android execution kernel (**CPython 3.13 + Node.js 26 + JGit + 52 tools + Dual Phone-use**) with a rootless **Debian 12 ARM64** userspace container that silently hosts persistent-warm **OpenAI Codex**, **DeepSeek DSH (`dsh --profile sdk`)**, and **Google Antigravity (`agy`)** behind one native Jetpack Compose UI.
 
@@ -134,24 +134,24 @@ Switch freely mid-conversation with per-session isolation, authentic brand icons
 
 ---
 
-## Download & Signature Verification (`v1.0.1` Official Release)
+## Download & Signature Verification (`v1.0.2` Official Release)
 
 > [!IMPORTANT]
 > **Choose Your Edition (`Lite` vs `Full`)**:
 > - **`Lite` (Recommended for most phones)**: Bundles **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + Dual Phone-use + PRoot engine**; installs Debian 12 and official backends on demand with progress bars & 1-tap `Auto / China / Global` mirrors.
-> - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official DSH + Codex + `agy`** completely offline inside the APK and auto-initializes on first launch.
+> - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official DSH + Codex (+ GPT-6 `codex-code-mode-host` & `rg`) + `agy`** completely offline inside the APK and auto-initializes on first launch.
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.0.1`, `v1.0.0`, `v0.3.5`; in-app **Me → Check for Updates** auto-matches your installed `Lite` or `Full` edition):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.0.2`, `v1.0.1`, `v1.0.0`; in-app **Me → Check for Updates** auto-matches your installed `Lite` or `Full` edition):
 
 | Artifact | Edition & Built-in Stack | Target Devices | Direct Download |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-1.0.1-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–15 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.1/Drawork-1.0.1-lite-arm64-stable.apk) |
-| **`Drawork-1.0.1-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex + `agy`** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.1/Drawork-1.0.1-full-arm64-stable.apk) |
-| **`Drawork-1.0.1-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.1/Drawork-1.0.1-lite-x86_64-stable.apk) |
-| **`Drawork-1.0.1-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.1/Drawork-1.0.1-lite-universal-stable.apk) |
+| **`Drawork-1.0.2-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–15 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.2/Drawork-1.0.2-lite-arm64-stable.apk) |
+| **`Drawork-1.0.2-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + `agy`** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.2/Drawork-1.0.2-full-arm64-stable.apk) |
+| **`Drawork-1.0.2-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.2/Drawork-1.0.2-lite-x86_64-stable.apk) |
+| **`Drawork-1.0.2-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.2/Drawork-1.0.2-lite-universal-stable.apk) |
 
 > [!NOTE]
-> Verify [`v1.0.1 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.1/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify [`v1.0.2 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.2/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
@@ -176,10 +176,10 @@ flowchart TB
 
 | Verification Item (`Xiaomi M2012K11AC · Android 13`) | Directly Observed Result |
 | :--- | :--- |
-| **Unit Tests (`:app:testLiteDebugUnitTest`, `v1.0.1`)** | **`159 / 159` passing** across 22 suites (`zh-CN` & `en-US`, incl. `agy` `"event":"user"` warm pool, live per-account model sync, and smart circuit breaker) |
-| **Enforced JaCoCo & Zero-Error Lint (`v1.0.1`)** | **`com/dra/app/harness` `>= 60%`**, **`com/dra/app/data/local` `>= 65%`** (PR/manual CI gate), **`:app:lintLiteDebug` `0` errors** (`abortOnError = true`) |
-| **Binary Audit & Consistency Gate (`v1.0.1`)** | **`140 / 140` exact-set verified** ([BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)) + `check-docs-consistency` green |
-| **3-Backend Warm Pool (`v1.0.1` on-device)** | **Persistent warm `dsh --profile sdk` (`1.05s` vs `8.7–10.1s` cold), `codex app-server` (`395ms` handshake + `model/list` + token streaming), & `agy --input-format stream-json` (`"event":"user"` + live TSV `agy models` + one-shot fallback)** |
+| **Unit Tests (`:app:testLiteDebugUnitTest`, `v1.0.2`)** | **`160 / 160` passing** across 22 suites (`zh-CN` & `en-US`, incl. Codex `code-mode-host`, DSH `sdk` sandbox, `agy` `"event":"user"` warm pool, live per-account models & smart circuit breaker) |
+| **Enforced JaCoCo & Zero-Error Lint (`v1.0.2`)** | **`com/dra/app/harness` `>= 60%`**, **`com/dra/app/data/local` `>= 65%`** (PR/manual CI gate), **`:app:lintLiteDebug` `0` errors** (`abortOnError = true`) |
+| **Binary Audit & Consistency Gate (`v1.0.2`)** | **`140 / 140` exact-set verified** ([BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)) + `check-docs-consistency` green |
+| **3-Backend Warm Pool (`v1.0.2` on-device)** | **Startup auto pre-warm + live warmup card; `codex app-server` + GPT-6 `codex-code-mode-host`, `dsh --profile sdk` (`sandbox-policy` + `600ms` startup wait + `1.05s` warm), & `agy` (`"event":"user"` + live TSV models)** |
 | **On-Device Core Smoke (`DraworkSmokeAndroidTest`)** | **`3 / 3` core smoke passing** (UI cold launch + bilingual Settings switch, hardware KeyStore, & `AccessTier` hard-gates; opt-in `DraworkBenchmarkAndroidTest` separated) |
 | **Signed Release Cold Start & Memory (`am start -W` / `meminfo`)** | **`292 ms` cold start** · **`94,171 KB` (~`92.0 MB`) TOTAL PSS** (`v0.2.7` signed release baseline) |
 

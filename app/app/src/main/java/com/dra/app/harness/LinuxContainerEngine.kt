@@ -135,6 +135,8 @@ class LinuxContainerEngine(
         const val DSH_LOCAL_PORT = 17391
         const val BACKEND_IDLE_SLEEP_MS = 10L * 60_000L
         internal const val MIN_INSTALL_FREE_BYTES = 550L * 1024L * 1024L // 550 MB safety margin
+        internal const val CODEX_PACKAGE_MANIFEST_JSON =
+            """{"layoutVersion":1,"version":"${PinnedBackendLock.CODEX_VERSION}","target":"aarch64-unknown-linux-musl","variant":"codex","entrypoint":"bin/codex","resourcesDir":"codex-resources","pathDir":"codex-path"}""" + "\n"
 
         private val SNAPSHOT_RX = Regex("""202[0-9]{5}_[0-9]{2}:[0-9]{2}""")
         private val SHA256_LINE_RX = Regex("""(?m)^\s*([0-9a-fA-F]{64})\s+\*?\.?/?rootfs\.tar\.xz\s*$""")
@@ -282,8 +284,20 @@ class LinuxContainerEngine(
                 - id: deepseek-account
                   config:
                     disabled: false
+                - id: sandbox-policy
+                  config:
+                    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'danger-full-access'
+                    workspaceRoot: !!js process.cwd()
+                - id: sdk-jsonrpc-server
+                  config:
+                    startupWaitMs: 600
             """.trimIndent() + "\n"
-            if (!sdkPatch.isFile || !sdkPatch.readText(Charsets.UTF_8).contains("llm-deepseek-account")) {
+            val curSdkText = if (sdkPatch.isFile) sdkPatch.readText(Charsets.UTF_8) else ""
+            if (
+                !curSdkText.contains("llm-deepseek-account") ||
+                !curSdkText.contains("sandbox-policy") ||
+                !curSdkText.contains("startupWaitMs")
+            ) {
                 sdkPatch.writeText(sdkRequired, Charsets.UTF_8)
             }
         }
@@ -539,6 +553,18 @@ class LinuxContainerEngine(
     private fun prootTalloc(): File? = nativeLibDir()?.let { File(it, "libproot_talloc.so") }?.takeIf { it.isFile }
     private fun prootShmem(): File? = nativeLibDir()?.let { File(it, "libandroid-shmem.so") }?.takeIf { it.isFile }
 
+    fun hasPackagedFullCodex(): Boolean =
+        nativeLibDir()?.let { File(it, "libcodex_cli.so").let { f -> f.isFile && f.length() > 1_000_000L } } == true
+
+    fun isCodexCodeModeHostReady(root: File = rootfsDir): Boolean {
+        val fullCmh = nativeLibDir()?.let { File(it, "libcodex_code_mode_host.so").let { f -> f.isFile && f.length() > 1_000_000L } } == true
+        if (fullCmh) return true
+        val pkgCmh = File(root, "usr/local/lib/codex/bin/codex-code-mode-host")
+        if (pkgCmh.isFile && pkgCmh.length() > 1_000_000L) return true
+        val legacyCmh = File(root, "usr/local/bin/codex-code-mode-host")
+        return legacyCmh.isFile && legacyCmh.length() > 1_000_000L
+    }
+
     fun hasBundledAsset(assetPath: String): Boolean {
         val am = ctx?.assets ?: return false
         return runCatching { am.open(assetPath).use { true } }.getOrDefault(false)
@@ -645,6 +671,31 @@ class LinuxContainerEngine(
             add("-b"); add("$wsDir:/workspace")
             if (nDir.isNotBlank()) {
                 add("-b"); add("$nDir:/dra_libs")
+                // Zero-copy Full Edition Codex package layout so `codex` resolves sibling `codex-code-mode-host`
+                // and `codex-path/rg` via `/proc/self/exe` + `codex-package.json` without duplicating 370MB on disk.
+                val libCodex = File(nDir, "libcodex_cli.so")
+                if (libCodex.isFile && libCodex.length() > 1_000_000L) {
+                    val pkgRoot = File(targetRootfs, "usr/local/lib/codex")
+                    val pkgBin = File(pkgRoot, "bin").apply { mkdirs() }
+                    val pkgPath = File(pkgRoot, "codex-path").apply { mkdirs() }
+                    val codexStub = File(pkgBin, "codex").apply { if (!exists()) runCatching { createNewFile() } }
+                    add("-b"); add("${libCodex.absolutePath}:/usr/local/lib/codex/bin/codex")
+                    val libCmh = File(nDir, "libcodex_code_mode_host.so")
+                    if (libCmh.isFile && libCmh.length() > 1_000_000L) {
+                        File(pkgBin, "codex-code-mode-host").apply { if (!exists()) runCatching { createNewFile() } }
+                        add("-b"); add("${libCmh.absolutePath}:/usr/local/lib/codex/bin/codex-code-mode-host")
+                    }
+                    val libRg = File(nDir, "libcodex_rg.so")
+                    if (libRg.isFile && libRg.length() > 100_000L) {
+                        File(pkgPath, "rg").apply { if (!exists()) runCatching { createNewFile() } }
+                        add("-b"); add("${libRg.absolutePath}:/usr/local/lib/codex/codex-path/rg")
+                    }
+                    val pkgManifest = File(pkgRoot, "codex-package.json")
+                    if (!pkgManifest.isFile) {
+                        runCatching { pkgManifest.writeText(CODEX_PACKAGE_MANIFEST_JSON, Charsets.UTF_8) }
+                    }
+                    codexStub.setExecutable(true, false)
+                }
             }
             // Security (F-06a): NEVER bind host /storage/emulated/0/Download into PRoot.
             // Public deliverables are exported explicitly by the main-process broker with secret scanning.
@@ -663,6 +714,7 @@ class LinuxContainerEngine(
         env["PROOT_NO_SECCOMP"] = "1"
         env["HOME"] = "/root"
         env["USER"] = "root"
+        env["SHELL"] = "/bin/bash"
         env["LANG"] = "C.UTF-8"
         env["TERM"] = "xterm-256color"
         env["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -1189,22 +1241,56 @@ class LinuxContainerEngine(
         val binDir = File(root, "usr/local/bin").apply { mkdirs() }
         // Remove legacy v0.3.3 Claude wrapper if migrating an existing rootfs to v0.3.4+.
         runCatching { File(binDir, "claude").takeIf { it.exists() }?.delete() }
-        val pairs = listOf(
-            "libcodex_cli.so" to "codex",
-            "libagy_cli.so" to "agy"
-        )
-        for ((soName, guestCmd) in pairs) {
-            val f = File(nDir, soName)
-            val wrapper = File(binDir, guestCmd)
-            if (f.isFile && f.length() > 1_000_000L) {
-                wrapper.writeText("#!/bin/sh\nexec /dra_libs/$soName \"\$@\"\n", Charsets.UTF_8)
-                wrapper.setExecutable(true, false)
-            } else if (wrapper.isFile && wrapper.length() < 512L) {
-                val txt = runCatching { wrapper.readText(Charsets.UTF_8) }.getOrDefault("")
-                if (txt.contains("/dra_libs/$soName")) {
-                    // Clean up dangling Full-Edition wrapper when running Lite Edition.
-                    runCatching { wrapper.delete() }
-                }
+
+        // 1. OpenAI Codex package layout (`/usr/local/lib/codex/`) — required for GPT-6 Code Mode (`codex-code-mode-host`)
+        val codexSo = File(nDir, "libcodex_cli.so")
+        val codexCmhSo = File(nDir, "libcodex_code_mode_host.so")
+        val codexRgSo = File(nDir, "libcodex_rg.so")
+        val codexPkgRoot = File(root, "usr/local/lib/codex")
+        val codexPkgBin = File(codexPkgRoot, "bin")
+        val codexPkgPath = File(codexPkgRoot, "codex-path")
+        val codexWrapper = File(binDir, "codex")
+        val cmhWrapper = File(binDir, "codex-code-mode-host")
+        val rgWrapper = File(binDir, "rg")
+        if (codexSo.isFile && codexSo.length() > 1_000_000L) {
+            codexPkgBin.mkdirs()
+            codexPkgPath.mkdirs()
+            File(codexPkgBin, "codex").apply { if (!exists()) runCatching { createNewFile() } }
+            runCatching { File(codexPkgRoot, "codex-package.json").writeText(CODEX_PACKAGE_MANIFEST_JSON, Charsets.UTF_8) }
+            codexWrapper.writeText("#!/bin/sh\nexec /usr/local/lib/codex/bin/codex \"\$@\"\n", Charsets.UTF_8)
+            codexWrapper.setExecutable(true, false)
+            if (codexCmhSo.isFile && codexCmhSo.length() > 1_000_000L) {
+                File(codexPkgBin, "codex-code-mode-host").apply { if (!exists()) runCatching { createNewFile() } }
+                cmhWrapper.writeText("#!/bin/sh\nexec /usr/local/lib/codex/bin/codex-code-mode-host \"\$@\"\n", Charsets.UTF_8)
+                cmhWrapper.setExecutable(true, false)
+            }
+            if (codexRgSo.isFile && codexRgSo.length() > 100_000L) {
+                File(codexPkgPath, "rg").apply { if (!exists()) runCatching { createNewFile() } }
+                rgWrapper.writeText("#!/bin/sh\nexec /usr/local/lib/codex/codex-path/rg \"\$@\"\n", Charsets.UTF_8)
+                rgWrapper.setExecutable(true, false)
+            }
+        } else if (codexWrapper.isFile && codexWrapper.length() < 512L) {
+            val txt = runCatching { codexWrapper.readText(Charsets.UTF_8) }.getOrDefault("")
+            val pointsToDraLibs = txt.contains("/dra_libs/libcodex_cli.so")
+            val pointsToEmptyStub = txt.contains("/usr/local/lib/codex/bin/codex") &&
+                File(codexPkgBin, "codex").let { !it.isFile || it.length() < 1_000_000L }
+            if (pointsToDraLibs || pointsToEmptyStub) {
+                runCatching { codexWrapper.delete() }
+                runCatching { cmhWrapper.takeIf { it.length() < 512L }?.delete() }
+                runCatching { rgWrapper.takeIf { it.length() < 512L }?.delete() }
+            }
+        }
+
+        // 2. Google Antigravity (`agy`)
+        val agySo = File(nDir, "libagy_cli.so")
+        val agyWrapper = File(binDir, "agy")
+        if (agySo.isFile && agySo.length() > 1_000_000L) {
+            agyWrapper.writeText("#!/bin/sh\nexec /dra_libs/libagy_cli.so \"\$@\"\n", Charsets.UTF_8)
+            agyWrapper.setExecutable(true, false)
+        } else if (agyWrapper.isFile && agyWrapper.length() < 512L) {
+            val txt = runCatching { agyWrapper.readText(Charsets.UTF_8) }.getOrDefault("")
+            if (txt.contains("/dra_libs/libagy_cli.so")) {
+                runCatching { agyWrapper.delete() }
             }
         }
     }
@@ -1228,7 +1314,8 @@ class LinuxContainerEngine(
             OfficialBackendId.DRAWORK -> return Result.success("drawork")
         }
         val existingBin = File(rootfsDir, "usr/local/bin/$binName")
-        if (existingBin.exists()) {
+        val codexLayoutComplete = id != OfficialBackendId.CODEX || isCodexCodeModeHostReady()
+        if (existingBin.exists() && codexLayoutComplete) {
             val (rc, out) = execInLinux("$binName --version 2>&1", timeoutSec = 20)
             if (rc == 0 && out.isNotBlank()) return Result.success(out.trim().lines().lastOrNull().orEmpty())
         }
@@ -1237,7 +1324,7 @@ class LinuxContainerEngine(
         val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
         return when (id) {
             OfficialBackendId.CODEX -> {
-                onProgress(0.60f, "下载并校验官方 Codex CLI (${PinnedBackendLock.CODEX_VERSION})…")
+                onProgress(0.60f, "下载并校验官方 Codex CLI + 代码执行宿主 (${PinnedBackendLock.CODEX_VERSION})…")
                 val urls = if (preferChinaMirrors()) {
                     listOf(PinnedBackendLock.CODEX_CN_TARBALL, PinnedBackendLock.CODEX_TARBALL)
                 } else {
@@ -1247,16 +1334,46 @@ class LinuxContainerEngine(
                 try {
                     downloadFromMirrorsVerified(urls, tmp, expectedSriSha512 = PinnedBackendLock.CODEX_INTEGRITY, maxBytes = 180_000_000L) { g, t ->
                         val p = if (t > 0) g.toFloat() / t else 0.5f
-                        onProgress(0.62f + p * 0.28f, "下载 Codex (${"%.1f".format(g / 1048576.0)} MB)…")
+                        onProgress(0.62f + p * 0.28f, "下载 Codex 与代码执行宿主 (${"%.1f".format(g / 1048576.0)} MB)…")
                     }
-                    onProgress(0.92f, "SRI 校验通过，解压 Codex 到 /usr/local/bin/codex…")
-                    val dst = File(binDir, "codex")
-                    val got = OfficialBackendInstallers.extractTarGzMembers(tmp, mapOf("vendor/aarch64-unknown-linux-musl/bin/codex" to dst))
-                    if (got.isEmpty() || !dst.isFile) return Result.failure(IllegalStateException("Codex 压缩包内缺少二进制"))
-                    dst.setExecutable(true, false)
-                    val (rc, v) = execInLinux("codex --version 2>&1", timeoutSec = 15)
+                    onProgress(0.92f, "SRI 校验通过，解压 Codex + code-mode-host + rg 到 /usr/local/lib/codex…")
+                    val pkgRoot = File(rootfsDir, "usr/local/lib/codex")
+                    val dstCodex = File(pkgRoot, "bin/codex")
+                    val dstCmh = File(pkgRoot, "bin/codex-code-mode-host")
+                    val dstRg = File(pkgRoot, "codex-path/rg")
+                    val dstManifest = File(pkgRoot, "codex-package.json")
+                    val got = OfficialBackendInstallers.extractTarGzMembers(
+                        tmp,
+                        mapOf(
+                            "vendor/aarch64-unknown-linux-musl/bin/codex" to dstCodex,
+                            "vendor/aarch64-unknown-linux-musl/bin/codex-code-mode-host" to dstCmh,
+                            "vendor/aarch64-unknown-linux-musl/codex-path/rg" to dstRg,
+                            "vendor/aarch64-unknown-linux-musl/codex-package.json" to dstManifest
+                        )
+                    )
+                    if (got.isEmpty() || !dstCodex.isFile) return Result.failure(IllegalStateException("Codex 压缩包内缺少二进制"))
+                    dstCodex.setExecutable(true, false)
+                    if (dstCmh.isFile) dstCmh.setExecutable(true, false)
+                    if (dstRg.isFile) dstRg.setExecutable(true, false)
+                    if (!dstManifest.isFile) {
+                        runCatching { dstManifest.writeText(CODEX_PACKAGE_MANIFEST_JSON, Charsets.UTF_8) }
+                    }
+                    val codexWrap = File(binDir, "codex")
+                    codexWrap.writeText("#!/bin/sh\nexec /usr/local/lib/codex/bin/codex \"\$@\"\n", Charsets.UTF_8)
+                    codexWrap.setExecutable(true, false)
+                    if (dstCmh.isFile) {
+                        val cmhWrap = File(binDir, "codex-code-mode-host")
+                        cmhWrap.writeText("#!/bin/sh\nexec /usr/local/lib/codex/bin/codex-code-mode-host \"\$@\"\n", Charsets.UTF_8)
+                        cmhWrap.setExecutable(true, false)
+                    }
+                    if (dstRg.isFile) {
+                        val rgWrap = File(binDir, "rg")
+                        rgWrap.writeText("#!/bin/sh\nexec /usr/local/lib/codex/codex-path/rg \"\$@\"\n", Charsets.UTF_8)
+                        rgWrap.setExecutable(true, false)
+                    }
+                    val (rc, v) = execInLinux("codex --version 2>&1", timeoutSec = 20)
                     if (rc != 0) {
-                        runCatching { dst.delete() }
+                        runCatching { codexWrap.delete() }
                         return Result.failure(IllegalStateException("Codex 自检失败 (rc=$rc): ${v.trim().take(200)}"))
                     }
                     Result.success(v.trim().ifBlank { "codex ${PinnedBackendLock.CODEX_VERSION}" })

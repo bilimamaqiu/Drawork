@@ -556,6 +556,10 @@ class V034LinuxAndBackendsTest {
             val spawnsByBackend = HashMap<OfficialBackendId, AtomicInteger>()
             val capturedArgs = HashMap<OfficialBackendId, List<String>>()
 
+            val warmupEvents = ArrayList<BackendWarmupState>()
+            engine.setWarmupStateListener { warmupEvents += it }
+            var capturedDshInitEffort = ""
+
             engine.warmPool.processSpawnerForTest = { id, _, args ->
                 spawnsByBackend.getOrPut(id) { AtomicInteger(0) }.incrementAndGet()
                 capturedArgs[id] = args
@@ -564,7 +568,11 @@ class V034LinuxAndBackendsTest {
                         val doc = JsonCodec.parseMap(ln)
                         val reqId = doc["id"]
                         when (HarnessCore.mapStr(doc, "method")) {
-                            "initialize" -> reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"serverInfo":{"name":"deepseek-harness-sdk-runtime","version":"0.0.1"}}}""")
+                            "initialize" -> {
+                                val p = doc["params"] as? Map<*, *>
+                                capturedDshInitEffort = HarnessCore.mapStr(p, "reasoningEffort")
+                                reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"serverInfo":{"name":"deepseek-harness-sdk-runtime","version":"0.0.1"}}}""")
+                            }
                             "session/prompt" -> {
                                 val params = doc["params"] as Map<*, *>
                                 val sid = HarnessCore.mapStr(params, "sessionId")
@@ -616,15 +624,19 @@ class V034LinuxAndBackendsTest {
                 }
             }
 
-            // 1. DSH warm pool: Turn 1 + Turn 2 reuse ONE single spawned process!
+            // 1. DSH warm pool: Turn 1 + Turn 2 reuse ONE single spawned process & pass reasoningEffort!
             val dshDeltas = ArrayList<String>()
             val dshSteps = ArrayList<ProcessStep>()
-            val dsh1 = engine.warmPool.tryRunDshTurn("deepseek-flash", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t1", "s1::t1", ws.activeDir(), { dshDeltas += it }, {}, { dshSteps += it })
-            val dsh2 = engine.warmPool.tryRunDshTurn("deepseek-flash", "again", "", SandboxMode.FULL_ACCESS, "s1", "t2", "s1::t2", ws.activeDir(), { dshDeltas += it }, {}, {})
+            val dsh1 = engine.warmPool.tryRunDshTurn("deepseek-flash", "low", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t1", "s1::t1", ws.activeDir(), { dshDeltas += it }, {}, { dshSteps += it })
+            val dsh2 = engine.warmPool.tryRunDshTurn("deepseek-flash", "low", "again", "", SandboxMode.FULL_ACCESS, "s1", "t2", "s1::t2", ws.activeDir(), { dshDeltas += it }, {}, {})
             assertNotNull(dsh1); assertTrue(dsh1!!.ok); assertEquals("PONG from warm DSH!", dsh1.content); assertEquals(300, dsh1.usage.promptTokens)
             assertNotNull(dsh2); assertTrue(dsh2!!.ok); assertEquals("PONG from warm DSH!", dsh2.content)
             assertEquals("DSH must reuse the same warm worker across turns", 1, spawnsByBackend[OfficialBackendId.DSH]?.get())
+            assertEquals("low", capturedDshInitEffort)
             assertTrue(dshSteps.any { it.toolName == "dsh_read_file" && it.done && it.ok })
+            assertTrue(warmupEvents.any { it.backendId == OfficialBackendId.DSH && it.phase == BackendWarmupPhase.BOOTING_RUNTIME })
+            assertTrue(warmupEvents.any { it.backendId == OfficialBackendId.DSH && it.phase == BackendWarmupPhase.HANDSHAKING })
+            assertTrue(warmupEvents.any { it.backendId == OfficialBackendId.DSH && it.phase == BackendWarmupPhase.READY })
 
             // 2. Codex app-server warm pool: live `model/list` + delta streaming + effort=low + thread reuse!
             val cxModels = engine.warmPool.listCodexAccountModels(ws.activeDir())
@@ -667,5 +679,59 @@ class V034LinuxAndBackendsTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun v102_codexCodeModeHostLayout_dshSdkSandboxPatch_andCodexDynamicToolSteps() {
+        // 1. Codex app-server new ThreadItem variants (dynamicToolCall / webSearch / collabAgentToolCall)
+        val steps = ArrayList<ProcessStep>()
+        val textSb = StringBuilder()
+        val reasonSb = StringBuilder()
+        val errBox = OfficialBackendEngine.AtomicStringBox()
+        val usageAcc = OfficialBackendModels.UsageAccumulator()
+        val sawDelta = OfficialBackendEngine.AtomicBooleanBox()
+        OfficialBackendWarmPool.parseCodexAppServerNotification(
+            JsonCodec.parseMap("""{"method":"item/started","params":{"threadId":"thr1","item":{"id":"d1","type":"dynamicToolCall","tool":"exec","arguments":"fs.writeFile('index.html')"}}}"""),
+            "thr1", textSb, reasonSb, steps, "turn_cx", errBox, usageAcc, sawDelta
+        )
+        OfficialBackendWarmPool.parseCodexAppServerNotification(
+            JsonCodec.parseMap("""{"method":"item/completed","params":{"threadId":"thr1","item":{"id":"d1","type":"dynamicToolCall","tool":"exec","success":true}}}"""),
+            "thr1", textSb, reasonSb, steps, "turn_cx", errBox, usageAcc, sawDelta
+        )
+        OfficialBackendWarmPool.parseCodexAppServerNotification(
+            JsonCodec.parseMap("""{"method":"item/completed","params":{"threadId":"thr1","item":{"id":"w1","type":"webSearch","query":"drawork android"}}}"""),
+            "thr1", textSb, reasonSb, steps, "turn_cx", errBox, usageAcc, sawDelta
+        )
+        assertTrue(steps.any { it.id == "codex_dyn_d1" && it.done && it.ok && it.title.contains("exec") })
+        assertTrue(steps.any { it.id == "codex_web_w1" && it.done && it.ok && it.title.contains("drawork") })
+
+        // 2. LinuxContainerEngine: DSH sdk cordis.patch.yml injects sandbox-policy + startupWaitMs=600,
+        //    and isCodexCodeModeHostReady() accurately detects `/usr/local/lib/codex/bin/codex-code-mode-host`.
+        val dir = Files.createTempDirectory("dra_v102_linux_").toFile()
+        try {
+            val lx = LinuxContainerEngine(ctx = null, ws = null, fallbackBaseDir = dir)
+            val dshHome = File(dir, "dsh_home").apply { mkdirs() }
+            lx.ensureDshHeadlessAuthPatch(dshHome)
+            val sdkPatchText = File(dshHome, ".dsh/profiles/sdk/cordis.patch.yml").readText(Charsets.UTF_8)
+            assertTrue("DSH sdk patch must enable deepseek-account", sdkPatchText.contains("llm-deepseek-account"))
+            assertTrue("DSH sdk patch must configure sandbox-policy for Android PRoot", sdkPatchText.contains("sandbox-policy") && sdkPatchText.contains("danger-full-access"))
+            assertTrue("DSH sdk patch must lower startupWaitMs to cut cold-start latency", sdkPatchText.contains("startupWaitMs: 600"))
+
+            assertFalse("codex-code-mode-host must report false before extraction", lx.isCodexCodeModeHostReady(lx.rootfsDir))
+            val cmhFile = File(lx.rootfsDir, "usr/local/lib/codex/bin/codex-code-mode-host").apply {
+                parentFile?.mkdirs()
+                writeBytes(ByteArray(1_100_000))
+            }
+            assertTrue("codex-code-mode-host must report true once staged in package layout", lx.isCodexCodeModeHostReady(lx.rootfsDir))
+            cmhFile.delete()
+        } finally {
+            dir.deleteRecursively()
+        }
+
+        // 3. Effort normalizer for DSH SDK
+        assertEquals("low", OfficialBackendWarmPool.normalizeEffortForDsh("minimal"))
+        assertEquals("medium", OfficialBackendWarmPool.normalizeEffortForDsh("med"))
+        assertEquals("high", OfficialBackendWarmPool.normalizeEffortForDsh("xhigh"))
+        assertEquals("", OfficialBackendWarmPool.normalizeEffortForDsh("off"))
     }
 }

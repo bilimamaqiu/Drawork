@@ -56,13 +56,20 @@ PY
 CODEX_VER="$(lock_get codex.version)"
 CODEX_URL="$(lock_get codex.tarball)"
 CODEX_SRI="$(lock_get codex.integrity)"
-echo "[1/5] Staging OpenAI Codex CLI (@openai/codex@${CODEX_VER})..."
+echo "[1/5] Staging OpenAI Codex CLI + code-mode-host + rg (@openai/codex@${CODEX_VER})..."
 curl -fsSL -o "$TMP_DIR/codex.tgz" "$CODEX_URL"
 verify_sri_sha512 "$TMP_DIR/codex.tgz" "$CODEX_SRI"
-tar -xzf "$TMP_DIR/codex.tgz" -C "$TMP_DIR" "package/vendor/aarch64-unknown-linux-musl/bin/codex"
+tar -xzf "$TMP_DIR/codex.tgz" -C "$TMP_DIR" \
+  "package/vendor/aarch64-unknown-linux-musl/bin/codex" \
+  "package/vendor/aarch64-unknown-linux-musl/bin/codex-code-mode-host" \
+  "package/vendor/aarch64-unknown-linux-musl/codex-path/rg"
 cp "$TMP_DIR/package/vendor/aarch64-unknown-linux-musl/bin/codex" "$OUT_DIR/libcodex_cli.so"
-chmod 755 "$OUT_DIR/libcodex_cli.so"
+cp "$TMP_DIR/package/vendor/aarch64-unknown-linux-musl/bin/codex-code-mode-host" "$OUT_DIR/libcodex_code_mode_host.so"
+cp "$TMP_DIR/package/vendor/aarch64-unknown-linux-musl/codex-path/rg" "$OUT_DIR/libcodex_rg.so"
+chmod 755 "$OUT_DIR/libcodex_cli.so" "$OUT_DIR/libcodex_code_mode_host.so" "$OUT_DIR/libcodex_rg.so"
 verify_elf64_arm64 "$OUT_DIR/libcodex_cli.so"
+verify_elf64_arm64 "$OUT_DIR/libcodex_code_mode_host.so"
+verify_elf64_arm64 "$OUT_DIR/libcodex_rg.so"
 
 AGY_VER="$(lock_get agy.version)"
 AGY_URL="$(lock_get agy.tarball)"
