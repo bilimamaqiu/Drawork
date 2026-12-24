@@ -259,6 +259,7 @@ internal object OfficialBackendAuth {
         var acctLabel = engine.stateOf(OfficialBackendId.CODEX).accountLabel
         val models = ArrayList<BackendModelInfo>()
 
+        var modelSyncErr = ""
         if (bin.isNotBlank()) {
             val (rc, statusOut) = engine.runCommandAcrossRunners(
                 cmd = listOf(bin, "login", "status"),
@@ -272,38 +273,44 @@ internal object OfficialBackendAuth {
                 authMode = if (clean.contains("ChatGPT", true)) "account" else if (authMode == "api_key") "api_key" else "account"
                 acctLabel = clean.lines().lastOrNull { !it.startsWith("WARNING:") && it.isNotBlank() }?.take(64) ?: "ChatGPT Account"
             }
+            if (signedIn) {
+                // 1. Live query via persistent `codex app-server` `model/list` (real account-unlocked models)
+                val rpcModels = runCatching {
+                    engine.warmPool.listCodexAccountModels(engine.activeWorkspaceDir())
+                }.getOrDefault(emptyList())
+                rpcModels.forEach { rm -> if (models.none { it.id == rm.id }) models += rm }
+            }
+            // 2. Fallback to Codex CLI's own account-synced `models_cache.json`
             val isoCodexCache = engine.linuxRef?.let { File(it.hostBackendHome(OfficialBackendId.CODEX), ".codex/models_cache.json") }
             val cacheFile = listOfNotNull(isoCodexCache, File(engine.codexHomeDirPath(), "models_cache.json"))
                 .firstOrNull { it.isFile }
             val cacheJson = if (cacheFile != null) runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrDefault("")
             else engine.virtualDisplayRef?.readBackendFile("${OfficialBackendEngine.CODEX_HOME_REL}/models_cache.json").orEmpty()
             if (cacheJson.isNotBlank()) {
-                models += OfficialBackendModels.parseCodexModelsCache(cacheJson)
-            }
-            if (signedIn && models.isEmpty()) {
-                models += listOf(
-                    BackendModelInfo("gpt-5.4", "GPT-5.4 (Codex)", 400_000, true, "official_catalog"),
-                    BackendModelInfo("gpt-5.3-codex", "GPT-5.3 Codex", 256_000, true, "official_catalog"),
-                    BackendModelInfo("o4-mini", "o4-mini", 200_000, true, "official_catalog")
-                )
+                OfficialBackendModels.parseCodexModelsCache(cacheJson).forEach { cm ->
+                    if (models.none { it.id == cm.id }) models += cm
+                }
             }
         }
 
         val apiKey = engine.getSecret("openai_api_key")
         if (apiKey.isNotBlank()) {
-            val live = probeOpenAiModelsLive(apiKey).models
-            if (live.isNotEmpty()) {
+            val probe = probeOpenAiModelsLive(apiKey)
+            if (probe.models.isNotEmpty()) {
                 signedIn = true
                 if (authMode == "none") authMode = "api_key"
                 if (acctLabel.isBlank()) acctLabel = "API Key (${engine.maskKey(apiKey)})"
-                live.forEach { lm -> if (models.none { it.id == lm.id }) models += lm }
+                probe.models.forEach { lm -> if (models.none { it.id == lm.id }) models += lm }
+            } else if (signedIn && models.isEmpty() && probe.error.isNotBlank()) {
+                modelSyncErr = probe.error
             }
         }
 
         return engine.updateState(OfficialBackendId.CODEX) { cur ->
             val desktopOk = cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank()
             val effectiveSignedIn = signedIn || desktopOk
-            val mergedModels = if (effectiveSignedIn) models.ifEmpty { cur.models } else emptyList()
+            val prevReal = cur.models.filter { it.source != "official_catalog" }
+            val mergedModels = if (effectiveSignedIn) models.ifEmpty { prevReal } else emptyList()
             val nextSel = if (effectiveSignedIn) {
                 cur.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } }
                     ?: mergedModels.firstOrNull()?.id.orEmpty()
@@ -318,7 +325,8 @@ internal object OfficialBackendAuth {
                 models = mergedModels,
                 selectedModelId = nextSel,
                 deviceAuthCode = if (effectiveSignedIn) "" else cur.deviceAuthCode,
-                lastSyncedAt = System.currentTimeMillis()
+                lastSyncedAt = System.currentTimeMillis(),
+                lastError = if (mergedModels.isNotEmpty()) "" else modelSyncErr
             )
         }
     }
@@ -464,9 +472,10 @@ internal object OfficialBackendAuth {
         val linuxDshBin = engine.detectLinuxGuestBin(OfficialBackendId.DSH)
         val dshAccountToken = extractDshAccountTokenFromIsolatedHome(engine)
         val linuxDshSignedIn = dshAccountToken.isNotBlank()
+        var lastFetchErr = ""
         if (dshAccountToken.isNotBlank()) {
             engine.linuxRef?.ensureDshHeadlessAuthPatch()
-            val (acctModels, acctQuota, _) = fetchDeepSeekModelsAndBalance(dshAccountToken, useAccountHeader = true)
+            val (acctModels, acctQuota, acctErr) = fetchDeepSeekModelsAndBalance(dshAccountToken, useAccountHeader = true)
             if (acctModels.isNotEmpty()) {
                 return engine.updateState(OfficialBackendId.DSH) { st ->
                     st.copy(
@@ -484,6 +493,7 @@ internal object OfficialBackendAuth {
                     )
                 }
             }
+            if (acctErr.isNotBlank()) lastFetchErr = acctErr
         }
         val key = engine.getSecret("deepseek_api_key")
         if (key.isNotBlank()) {
@@ -505,15 +515,13 @@ internal object OfficialBackendAuth {
                     )
                 }
             }
+            if (err.isNotBlank()) lastFetchErr = err
         }
-        val dshDefaultModels = listOf(
-            BackendModelInfo("deepseek-chat", "DeepSeek V3 (DSH)", 128_000, false, "official_catalog"),
-            BackendModelInfo("deepseek-reasoner", "DeepSeek R1 (DSH)", 128_000, true, "official_catalog")
-        )
         return engine.updateState(OfficialBackendId.DSH) { st ->
             val desktopOk = st.authMode == "desktop_host" && st.desktopHostUrl.isNotBlank()
             val effectiveSignedIn = linuxDshSignedIn || desktopOk
-            val mergedModels = if (effectiveSignedIn) st.models.ifEmpty { dshDefaultModels } else emptyList()
+            val prevReal = st.models.filter { it.source != "official_catalog" }
+            val mergedModels = if (effectiveSignedIn) prevReal else emptyList()
             st.copy(
                 installed = linuxDshBin.isNotBlank() || desktopOk,
                 version = if (linuxDshBin.isNotBlank()) PinnedBackendLock.DSH_VERSION else st.version,
@@ -534,7 +542,8 @@ internal object OfficialBackendAuth {
                 selectedModelId = if (effectiveSignedIn) {
                     st.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } } ?: mergedModels.firstOrNull()?.id.orEmpty()
                 } else "",
-                lastSyncedAt = System.currentTimeMillis()
+                lastSyncedAt = System.currentTimeMillis(),
+                lastError = if (mergedModels.isNotEmpty()) "" else lastFetchErr
             )
         }
     }
@@ -676,11 +685,12 @@ internal object OfficialBackendAuth {
         var quota = engine.stateOf(OfficialBackendId.ANTIGRAVITY).quotaSummary
         val models = ArrayList<BackendModelInfo>()
 
+        var modelSyncErr = ""
         if (bin.isNotBlank()) {
             val (rc, stOut) = engine.runCommandAcrossRunners(
                 cmd = listOf(bin, "login", "--status"),
                 env = engine.agyEnv(),
-                timeoutSec = 10,
+                timeoutSec = 15,
                 backendId = OfficialBackendId.ANTIGRAVITY
             )
             val cleanSt = OfficialBackendModels.stripAnsi(stOut).trim()
@@ -688,27 +698,37 @@ internal object OfficialBackendAuth {
                 signedIn = true
                 authMode = "account"
                 acct = cleanSt.lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") }?.take(64) ?: "Google Account"
-                val (mrc, mOut) = engine.runCommandAcrossRunners(listOf(bin, "models"), env = engine.agyEnv(), timeoutSec = 15, backendId = OfficialBackendId.ANTIGRAVITY)
-                if (mrc == 0) models += OfficialBackendModels.parseAntigravityModelsOutput(mOut)
-                val (urc, uOut) = engine.runCommandAcrossRunners(listOf(bin, "usage"), env = engine.agyEnv(), timeoutSec = 12, backendId = OfficialBackendId.ANTIGRAVITY)
+                // Give `agy models` up to 45s on Android PRoot so the 268 MB Go Language Server can boot & fetch real account models cleanly.
+                val (mrc, mOut) = engine.runCommandAcrossRunners(listOf(bin, "models"), env = engine.agyEnv(), timeoutSec = 45, backendId = OfficialBackendId.ANTIGRAVITY)
+                if (mrc == 0) {
+                    models += OfficialBackendModels.parseAntigravityModelsOutput(mOut)
+                } else {
+                    modelSyncErr = OfficialBackendModels.stripAnsi(mOut).lines()
+                        .lastOrNull { it.isNotBlank() && !it.startsWith("ERROR: logging before") }
+                        ?.take(120)
+                        ?: "agy models exited with rc=$mrc"
+                }
+                val (urc, uOut) = engine.runCommandAcrossRunners(listOf(bin, "usage"), env = engine.agyEnv(), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
                 if (urc == 0) quota = OfficialBackendModels.stripAnsi(uOut).lines().filter { it.isNotBlank() && !it.startsWith("ERROR:") }.take(2).joinToString(" · ").take(64)
             }
         }
         val key = engine.getSecret("gemini_api_key")
         if (key.isNotBlank()) {
-            val live = probeGeminiModelsLive(key).models
-            if (live.isNotEmpty()) {
+            val probe = probeGeminiModelsLive(key)
+            if (probe.models.isNotEmpty()) {
                 signedIn = true
                 if (authMode == "none") authMode = "api_key"
                 if (acct.isBlank()) acct = "Gemini Key (${engine.maskKey(key)})"
-                live.forEach { lm -> if (models.none { it.id == lm.id }) models += lm }
+                probe.models.forEach { lm -> if (models.none { it.id == lm.id }) models += lm }
+            } else if (signedIn && models.isEmpty() && probe.error.isNotBlank()) {
+                modelSyncErr = probe.error
             }
         }
-        if (signedIn && models.isEmpty()) models += defaultAntigravityCatalog()
         return engine.updateState(OfficialBackendId.ANTIGRAVITY) { cur ->
             val desktopOk = cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank()
             val effectiveSignedIn = signedIn || desktopOk
-            val merged = if (effectiveSignedIn) models.ifEmpty { cur.models } else emptyList()
+            val prevReal = cur.models.filter { it.source != "official_catalog" }
+            val merged = if (effectiveSignedIn) models.ifEmpty { prevReal } else emptyList()
             cur.copy(
                 installed = bin.isNotBlank() || desktopOk,
                 binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
@@ -721,7 +741,8 @@ internal object OfficialBackendAuth {
                 selectedModelId = if (effectiveSignedIn) {
                     cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty()
                 } else "",
-                lastSyncedAt = System.currentTimeMillis()
+                lastSyncedAt = System.currentTimeMillis(),
+                lastError = if (merged.isNotEmpty()) "" else modelSyncErr
             )
         }
     }

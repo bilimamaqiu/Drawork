@@ -56,6 +56,7 @@ class OfficialBackendEngine internal constructor(
     internal val linuxRef: LinuxContainerEngine? get() = linux
     internal val virtualDisplayRef: PhoneUseVirtualDisplayEngine? get() = virtualDisplay
     internal fun cacheRootDir(): File = ctx?.cacheDir ?: ws.baseDir
+    internal fun activeWorkspaceDir(): File = ws.activeDir().apply { if (!isDirectory) mkdirs() }
     internal fun nativeLibDirPath(): String = ctx?.applicationInfo?.nativeLibraryDir.orEmpty()
     internal fun isCancelKeyActive(cancelKey: String): Boolean = isKeyCancelled(cancelKey)
 

@@ -1,4 +1,4 @@
-# Verified Runtime & Test Evidence (`v1.0.0` Official Release)
+# Verified Runtime & Test Evidence (`v1.0.1`)
 
 Every number in this document comes from actual command runs on physical hardware (`Xiaomi M2012K11AC`), Gradle JUnit/JaCoCo/Lint execution, and `apksigner` outputs—no synthetic estimates or inflated claims.
 
@@ -18,7 +18,7 @@ Every number in this document comes from actual command runs on physical hardwar
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
 | **Workspace Artifact Registry & `.zip` Skill SDK** | Unit (`WorkspaceAndSkillSdkTest`) | `3` unit tests | **Verified** (`0` failures) |
 | **Official Multi-Backends (`Codex / DSH / agy`) & Full Access Boundary** | Unit (`OfficialBackendsAndFullAccessTest`, `V034LinuxAndBackendsTest`) | Genuine DSH headless JSONL, usage, error unwrapping, PRoot staging & path mapping | **Verified** (`0` failures) |
-| **v1.0.0 Smart Circuit Breaker, Warm Official Backend Pool, Per-Message Icons, `agy v1.6.0` & Reliability Suites** | Unit (`AuditSecurityAndStabilityTest` + 8 `V034*Test` suites) | **`159 / 159`** total unit tests passing across `22` suites | **Verified** (`0` failures) |
+| **v1.0.1 `agy` Warm-Pool Fix (#12), Live Per-Account Models, Smart Circuit Breaker & Reliability Suites** | Unit (`AuditSecurityAndStabilityTest` + 8 `V034*Test` suites) | **`159 / 159`** total unit tests passing across `22` suites | **Verified** (`0` failures) |
 | **Android Lint (`:app:lintLiteDebug`)** | Static Analysis (`abortOnError = true`, no baseline) | **`0` errors** (`lint-baseline.xml` removed) | **Verified** in CI & local |
 | **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.sh`) | **`140 / 140`** SHA-256 exact-set matches | **Verified** in CI & local |
 | **Docs / Lockfile / License / NO-CLAUDE Consistency Gate** | Script (`scripts/check-docs-consistency.sh`) | Version, lockfile, `140` binaries, license & zero Claude drift | **Verified** in CI & local |

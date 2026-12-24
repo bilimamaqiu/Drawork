@@ -1,11 +1,11 @@
-# Known Limitations & OEM Caveats (`v1.0.0` Official Release)
+# Known Limitations & OEM Caveats (`v1.0.1`)
 
 Transparency matters more than hype. Below are the known technical constraints of running an autonomous AI kernel and isolated official CLI backends locally inside Android:
 
 ## 1. Architecture, Edition & Runtime Limits
 
 - **64-bit Hardware Only (`arm64-v8a` / `x86_64`)**: Legacy 32-bit `armeabi-v7a` phones are **unsupported** because embedded `CPython 3.13.9`, `Node.js 26.10.0` (Javet V8), and the `arm64` PRoot Debian 12 container compile exclusively for 64-bit ABIs.
-- **`Full` Offline Edition is `arm64-v8a` Only**: `Drawork-1.0.0-full-arm64-stable.apk` pre-bundles Debian 12 ARM64 + Node `v26.15.0` + 3 official backends (`Codex`, `DSH`, `agy`) for physical 64-bit phones. `x86_64` emulators use the `Lite` build.
+- **`Full` Offline Edition is `arm64-v8a` Only**: `Drawork-1.0.1-full-arm64-stable.apk` pre-bundles Debian 12 ARM64 + Node `v26.15.0` + 3 official backends (`Codex`, `DSH`, `agy`) for physical 64-bit phones. `x86_64` emulators use the `Lite` build.
 - **No Built-In Cloud Credits & License Scope**: Pure BYOK & official-client architecture — supply your own API key (live-verified online before saving), sign into your own official `Codex` / `DSH` / `agy` account, or connect a local LAN endpoint (e.g., Ollama). Licensed under `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)`.
 - **PRoot Userspace Separation (Not a VM Hypervisor)**: PRoot runs inside the unprivileged Android app UID to separate Linux filesystems/homes (`/var/drawork/backends/{codex,dsh,agy}`, with host `/Download` unbound); it is not a kernel-level VM hypervisor.
 - **Native Binary Wheels (`pylibs/`)**: Pure-Python wheels (e.g., `openpyxl`) install cleanly on device; C-extension packages requiring full native compiler toolchains (`gcc`/`rustc`) cannot compile inside the app sandbox unless pre-built for Android `aarch64`.

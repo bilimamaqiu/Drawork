@@ -47,6 +47,34 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v1.0.1",
+            version = "1.0.1",
+            name = "Drawork v1.0.1",
+            publishedAt = "2026-12-24",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v1.0.1",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **Fixed Antigravity (`agy`) Message Sending Failure (#12, `OfficialBackendWarmPool.kt`, `OfficialBackendModels.kt`)**:
+                  - Fixed `buildAgyStreamInputLine()` emitting `"type": "user"` instead of `agy 1.6.0`'s required **`"event": "user"`** (`{"event":"user","message":{"role":"user","content":"..."}}`), resolving `Antigravity failed (rc=1): stream input message is missing the "event" field` across warm multi-turn sessions.
+                  - Added automatic fallback from the warm `agy` worker back to one-shot `agy -p -` whenever a `stream input` protocol error occurs before any reply text is emitted, and aligned `step_update` parsing with `agy 1.6.0`'s `"state": "DONE"`, `thinking_delta`, and step-level `usage`.
+                - **Live Per-Account Model Sync Across All 3 Official Backends (`OfficialBackendAuth.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendModels.kt`, `AppStateBackendsExtensions.kt`, `ComposerBar.kt`)**:
+                  - **`agy`**: Raised `agy models` timeout (`15s` → `45s`) for Android PRoot and upgraded `parseAntigravityModelsOutput()` to parse real tab-separated `<model_id>\t<Display Name>` lines verbatim for all models unlocked on the user's account.
+                  - **`Codex`**: Added live `codex app-server` **`model/list`** JSON-RPC query (with `models_cache.json` and `/v1/models` fallback) so signed-in ChatGPT/OpenAI accounts sync their real unlocked models immediately.
+                  - **`DSH` & Model Picker UX**: Removed hardcoded `official_catalog` fake fallback lists across all 3 backends (preserving previously synced live account models when offline), added a one-tap **Refresh** button inside the in-chat model picker, and auto-refreshes empty or legacy hardcoded model lists on open.
+
+                ### 中文更新日志
+                - **修复 Antigravity (`agy`) 后端无法发消息（Issue #12，`OfficialBackendWarmPool.kt`、`OfficialBackendModels.kt`）**：
+                  - 修正 `buildAgyStreamInputLine()` 错发 `"type": "user"` 的协议缺陷，改为 `agy 1.6.0` 要求的 **`"event": "user"`**（`{"event":"user","message":{"role":"user","content":"..."}}`），彻底根治 `Antigravity failed (rc=1): stream input message is missing the "event" field` 报错并恢复多轮常驻热复用。
+                  - 补齐热进程 `stream input` 协议错误且尚无正文输出时自动回落一次性 `agy -p -` 的兜底通路，并补齐 `step_update` 对 `"state": "DONE"`、`thinking_delta` 与分步用量的解析。
+                - **三家官方后端全面改为按用户真实账户实时同步可用模型（`OfficialBackendAuth.kt`、`OfficialBackendWarmPool.kt`、`OfficialBackendModels.kt`、`AppStateBackendsExtensions.kt`、`ComposerBar.kt`）**：
+                  - **`agy`**：将 Android PRoot 下 `agy models` 超时由 `15s` 提升至 `45s`，重写 `parseAntigravityModelsOutput()` 精准解析原版 `<model_id>\t<显示名>`，原样呈现当前登录 Google 账号实际解锁的全部模型。
+                  - **`Codex`**：新增经 `codex app-server` 实时调用 **`model/list`** JSON-RPC 拉取当前 ChatGPT/OpenAI 账号真实可用模型（并兼容 `models_cache.json` 与 API `/v1/models`）。
+                  - **`DSH` 与聊天选模弹窗**：三家后端全面移除写死假模型兜底目录（离线时保留上次同步的真实账号列表），聊天选模弹窗新增一键「刷新模型」按钮，打开时检测到空列表或旧版写死目录自动向当前账号重新同步。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v1.0.0",
             version = "1.0.0",
             name = "Drawork v1.0.0 — Official Release",

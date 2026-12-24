@@ -1,20 +1,20 @@
-# 5-Minute Quickstart (`v1.0.0` Official Release)
+# 5-Minute Quickstart (`v1.0.1`)
 
 > **Drawork** — Get from zero to your first verified local Python/Node.js task or warm official multi-backend session (`Codex` / `DSH` / `agy`) on Android in under 5 minutes. Licensed under `Apache-2.0` + `LICENSE-NO-CLAUDE (Apache-2.0-NC-1.0)`.
 
 ## Step 1: Pick Your Edition & Verify Checksum (1 min)
 
-1. Download from [GitHub Releases (`v1.0.0`)](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.0):
-   - **`Drawork-1.0.0-lite-arm64-stable.apk`** (Recommended for most phones — bundles CPython 3.13 + Node 26 + JGit + PRoot; installs Debian 12 & official backends on demand with China/Global mirrors).
-   - **`Drawork-1.0.0-full-arm64-stable.apk`** (100% Offline All-in-One — pre-bundles Debian 12 + Node 26.15 + official `DSH` + `Codex` + `agy` with automatic first-boot initialization).
-   - **`Drawork-1.0.0-lite-x86_64-stable.apk`** (for PC Android emulators / WSA).
-2. Verify file SHA-256 against [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.0/SHA256SUMS):
+1. Download from [GitHub Releases (`v1.0.1`)](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.1):
+   - **`Drawork-1.0.1-lite-arm64-stable.apk`** (Recommended for most phones — bundles CPython 3.13 + Node 26 + JGit + PRoot; installs Debian 12 & official backends on demand with China/Global mirrors).
+   - **`Drawork-1.0.1-full-arm64-stable.apk`** (100% Offline All-in-One — pre-bundles Debian 12 + Node 26.15 + official `DSH` + `Codex` + `agy` with automatic first-boot initialization).
+   - **`Drawork-1.0.1-lite-x86_64-stable.apk`** (for PC Android emulators / WSA).
+2. Verify file SHA-256 against [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.1/SHA256SUMS):
    ```bash
    sha256sum -c SHA256SUMS --ignore-missing
    ```
 3. Verify APK signature certificate (`RSA 4096-bit`):
    ```bash
-   apksigner verify --print-certs Drawork-1.0.0-lite-arm64-stable.apk
+   apksigner verify --print-certs Drawork-1.0.1-lite-arm64-stable.apk
    # Expected SHA-256 digest:
    # 837f61e2c02ca21a429992218339859a9f7858934fc42a2fcde4b538d2c34124
    ```

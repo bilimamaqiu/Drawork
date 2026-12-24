@@ -48,13 +48,22 @@ internal class OfficialBackendWarmPool(
 
         fun buildAgyStreamInputLine(promptText: String): String = JsonCodec.write(
             linkedMapOf(
-                "type" to "user",
+                "event" to "user",
                 "message" to linkedMapOf(
                     "role" to "user",
                     "content" to promptText
                 )
             )
         )
+
+        internal fun isAgyStreamInputProtocolError(errMsg: String): Boolean {
+            if (errMsg.isBlank()) return false
+            val low = errMsg.lowercase()
+            return low.contains("stream input") ||
+                low.contains("input-format") ||
+                low.contains("missing the \"event\" field") ||
+                low.contains("unsupported stream input")
+        }
 
         /**
          * Parses a single JSON-RPC 2.0 notification line from `dsh --profile sdk`.
@@ -772,7 +781,7 @@ internal class OfficialBackendWarmPool(
                 "id" to initId,
                 "method" to "initialize",
                 "params" to linkedMapOf(
-                    "clientInfo" to linkedMapOf("name" to "drawork", "version" to "1.0.0")
+                    "clientInfo" to linkedMapOf("name" to "drawork", "version" to "1.0.1")
                 )
             )
         )
@@ -804,6 +813,46 @@ internal class OfficialBackendWarmPool(
         }
         worker.destroy()
         return null
+    }
+
+    /**
+     * Queries the signed-in ChatGPT / OpenAI Codex account's real available models via
+     * `codex app-server` JSON-RPC `model/list`, reusing the persistent warm server.
+     */
+    fun listCodexAccountModels(wsDir: File): List<BackendModelInfo> = synchronized(lockFor(OfficialBackendId.CODEX)) {
+        val worker = ensureCodexAppServerLocked(wsDir) ?: return emptyList()
+        worker.lines.clear()
+        val reqId = worker.rpcSeq.getAndIncrement()
+        val req = JsonCodec.write(
+            linkedMapOf(
+                "jsonrpc" to "2.0",
+                "id" to reqId,
+                "method" to "model/list",
+                "params" to linkedMapOf("includeHidden" to false)
+            )
+        )
+        if (!worker.sendLine(req)) {
+            shutdown(OfficialBackendId.CODEX)
+            return emptyList()
+        }
+        val deadline = System.currentTimeMillis() + 15_000L
+        while (System.currentTimeMillis() < deadline) {
+            val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+            if (ln == EOF_SENTINEL) {
+                shutdown(OfficialBackendId.CODEX)
+                return emptyList()
+            }
+            val t = ln.trim()
+            if (!t.startsWith("{")) continue
+            val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+            val respId = (doc["id"] as? Number)?.toInt() ?: continue
+            if (respId != reqId) continue
+            worker.lastUsedAt = System.currentTimeMillis()
+            if (doc["error"] != null) return emptyList()
+            val result = doc["result"] as? Map<*, *> ?: return emptyList()
+            return OfficialBackendModels.parseCodexModelListResult(result)
+        }
+        emptyList()
     }
 
     fun tryRunCodexTurn(
@@ -1188,6 +1237,13 @@ internal class OfficialBackendWarmPool(
             worker.lastUsedAt = System.currentTimeMillis()
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             val ok = errBox.value.isBlank() && (agyState.completedCleanly || (turnDone && textSb.isNotBlank()))
+            // If warm stream-json hits an input-protocol mismatch or exits before emitting any reply,
+            // shut down the warm worker and return null so `OfficialBackendEngine` transparently falls
+            // back to one-shot `agy -p -` instead of failing the user's turn.
+            if (!ok && textSb.isEmpty() && (!turnDone || isAgyStreamInputProtocolError(errBox.value))) {
+                shutdown(OfficialBackendId.ANTIGRAVITY)
+                return null
+            }
             onStep(
                 ProcessStep(
                     "agy_boot_$turnId",
@@ -1199,10 +1255,6 @@ internal class OfficialBackendWarmPool(
                     turnId = turnId
                 )
             )
-            if (!turnDone && textSb.isEmpty() && errBox.value.isBlank()) {
-                shutdown(OfficialBackendId.ANTIGRAVITY)
-                return null
-            }
             return OfficialBackendModels.finalizeCliTurnResult(
                 backendLabel = "Antigravity",
                 rc = if (ok) 0 else 1,

@@ -508,7 +508,39 @@ class V034LinuxAndBackendsTest {
         assertEquals("xhigh", OfficialBackendWarmPool.normalizeEffortForCodex("max"))
         assertEquals("low", OfficialBackendWarmPool.normalizeEffortForAgy("minimal"))
         assertEquals("max", OfficialBackendWarmPool.normalizeEffortForAgy("max"))
-        assertTrue(OfficialBackendWarmPool.buildAgyStreamInputLine("hello").contains("\"role\":\"user\""))
+        val agyInLine = OfficialBackendWarmPool.buildAgyStreamInputLine("hello")
+        assertTrue("Issue #12 regression: agy stream-json input MUST use event=user: $agyInLine", agyInLine.contains("\"event\":\"user\""))
+        assertFalse("Must not emit legacy type=user for agy 1.6.0: $agyInLine", agyInLine.contains("\"type\":\"user\""))
+        assertTrue(agyInLine.contains("\"role\":\"user\""))
+
+        // Verify official TSV `agy models` output parses all user account models cleanly without tab glue
+        val agyModelsParsed = OfficialBackendModels.parseAntigravityModelsOutput(
+            """
+            ERROR: logging before google.Init: I1224 20:42:34.871063 1 server_zerog.go:64] Initialized Android local timezone
+            Fetching available models...
+            gemini-4-neon-high	Gemini Neon (High)
+            gemini-helium-low	Gemini Helium (Low)
+            custom-account-model-v2	Custom Account Model v2
+            """.trimIndent()
+        )
+        assertEquals(listOf("gemini-4-neon-high", "gemini-helium-low", "custom-account-model-v2"), agyModelsParsed.map { it.id })
+        assertEquals("Gemini Neon (High)", agyModelsParsed[0].displayName)
+        assertEquals("Gemini Helium (Low)", agyModelsParsed[1].displayName)
+        assertEquals("account_live", agyModelsParsed[0].source)
+
+        // Verify agy `step_update` with `state=DONE`, `text_delta`, `thinking_delta`, and `usage`
+        val suText = StringBuilder()
+        val suReason = StringBuilder()
+        val suSteps = ArrayList<ProcessStep>()
+        val suUsage = OfficialBackendModels.UsageAccumulator()
+        val suState = OfficialBackendModels.AgyStreamState()
+        val suDelta = OfficialBackendModels.parseUnifiedStreamJsonLine(
+            """{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"DONE","step_type":"agent_response","thinking_delta":"Plan.","text_delta":"Hi!","usage":{"input_tokens":120,"output_tokens":8,"total_tokens":128}}}""",
+            suText, suReason, suSteps, "t_su", "agy", null, null, suUsage, suState
+        )
+        assertEquals("Hi!", suDelta)
+        assertEquals("Plan.", suReason.toString())
+        assertEquals(120, suUsage.promptTokens)
 
         val dir = Files.createTempDirectory("dra_warm_pool_").toFile()
         try {
@@ -552,6 +584,7 @@ class V034LinuxAndBackendsTest {
                         val reqId = doc["id"]
                         when (HarnessCore.mapStr(doc, "method")) {
                             "initialize" -> reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"userAgent":"codex/0.178.0"}}""")
+                            "model/list" -> reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"data":[{"id":"gpt-5.3-codex","displayName":"GPT-5.3 Codex","hidden":false,"isDefault":false},{"id":"gpt-6-luna","displayName":"GPT-6 Luna","hidden":false,"isDefault":true},{"id":"internal-hidden","displayName":"Hidden","hidden":true}]}}""")
                             "thread/start" -> reply("""{"jsonrpc":"2.0","id":$reqId,"result":{"thread":{"id":"thr_warm_1"}}}""")
                             "turn/start" -> {
                                 val params = doc["params"] as Map<*, *>
@@ -568,11 +601,15 @@ class V034LinuxAndBackendsTest {
                         }
                     }
                     OfficialBackendId.ANTIGRAVITY -> FakeStdioProcess { ln, reply ->
-                        if (ln.contains("\"role\":\"user\"")) {
+                        val doc = JsonCodec.parseMap(ln)
+                        if (HarnessCore.mapStr(doc, "event") != "user") {
+                            reply("""{"event":"error","error":{"message":"stream input message is missing the \"event\" field"}}""")
+                            reply("""{"event":"result","result":{"status":"ERROR","error":"stream input message is missing the \"event\" field"}}""")
+                        } else {
                             reply("""{"event":"init","conversation_id":"agy_conv_1","init":{"model":"gemini-4-hydrogen-low"}}""")
-                            reply("""{"event":"text_delta","text_delta":"Fast "}""")
-                            reply("""{"event":"text_delta","text_delta":"agy reply!"}""")
-                            reply("""{"event":"result","conversation_id":"agy_conv_1","result":{"response":"Fast agy reply!","status":"OK","usage":{"input_tokens":800,"output_tokens":15,"total_tokens":815}}}""")
+                            reply("""{"event":"step_update","step_update":{"conversation_id":"agy_conv_1","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Fast "}}""")
+                            reply("""{"event":"step_update","step_update":{"conversation_id":"agy_conv_1","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"agy reply!"}}""")
+                            reply("""{"event":"result","conversation_id":"agy_conv_1","result":{"response":"Fast agy reply!","status":"SUCCESS","usage":{"input_tokens":800,"output_tokens":15,"total_tokens":815}}}""")
                         }
                     }
                     else -> null
@@ -589,7 +626,10 @@ class V034LinuxAndBackendsTest {
             assertEquals("DSH must reuse the same warm worker across turns", 1, spawnsByBackend[OfficialBackendId.DSH]?.get())
             assertTrue(dshSteps.any { it.toolName == "dsh_read_file" && it.done && it.ok })
 
-            // 2. Codex app-server warm pool: live delta streaming + effort=low + thread reuse!
+            // 2. Codex app-server warm pool: live `model/list` + delta streaming + effort=low + thread reuse!
+            val cxModels = engine.warmPool.listCodexAccountModels(ws.activeDir())
+            assertEquals(listOf("gpt-6-luna", "gpt-5.3-codex"), cxModels.map { it.id })
+            assertEquals("account_live", cxModels.first().source)
             val cxDeltas = ArrayList<String>()
             val cx1 = engine.warmPool.tryRunCodexTurn("gpt-6-luna", "low", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t3", "s1::t3", ws.activeDir(), { cxDeltas += it }, {}, {})
             val cx2 = engine.warmPool.tryRunCodexTurn("gpt-6-luna", "low", "next", "", SandboxMode.FULL_ACCESS, "s1", "t4", "s1::t4", ws.activeDir(), {}, {}, {})
@@ -600,15 +640,27 @@ class V034LinuxAndBackendsTest {
             assertNotNull(cx2); assertTrue(cx2!!.ok)
             assertEquals("Codex must reuse the same warm app-server across turns", 1, spawnsByBackend[OfficialBackendId.CODEX]?.get())
 
-            // 3. Antigravity warm stream-json pool: passes --effort low + --disable-slash-commands + reuses process!
-            val agy1 = engine.warmPool.tryRunAgyTurn("gemini-4-hydrogen-low", "low", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t5", "s1::t5", ws.activeDir(), {}, {}, {})
+            // 3. Antigravity warm stream-json pool: strict event=user enforcement + live step_update streaming + process reuse!
+            val agyDeltas = ArrayList<String>()
+            val agy1 = engine.warmPool.tryRunAgyTurn("gemini-4-hydrogen-low", "low", "hi", "", SandboxMode.FULL_ACCESS, "s1", "t5", "s1::t5", ws.activeDir(), { agyDeltas += it }, {}, {})
             val agy2 = engine.warmPool.tryRunAgyTurn("gemini-4-hydrogen-low", "low", "next", "", SandboxMode.FULL_ACCESS, "s1", "t6", "s1::t6", ws.activeDir(), {}, {}, {})
             assertNotNull(agy1); assertTrue(agy1!!.ok); assertEquals("Fast agy reply!", agy1.content); assertEquals(800, agy1.usage.promptTokens)
+            assertEquals(listOf("Fast ", "agy reply!"), agyDeltas)
             assertNotNull(agy2); assertTrue(agy2!!.ok)
             assertEquals("agy must reuse the same warm Language Server across turns", 1, spawnsByBackend[OfficialBackendId.ANTIGRAVITY]?.get())
             val agyArgs = capturedArgs[OfficialBackendId.ANTIGRAVITY].orEmpty()
             assertTrue(agyArgs.contains("--input-format") && agyArgs.contains("--effort") && agyArgs.contains("low") && agyArgs.contains("--disable-slash-commands"))
             assertFalse("Must never pass --mode auto on Android", agyArgs.contains("auto"))
+
+            // 4. Verify warm agy protocol error transparently falls back (returns null) so one-shot `agy -p -` can rescue
+            engine.shutdownWarmBackend(OfficialBackendId.ANTIGRAVITY)
+            engine.warmPool.processSpawnerForTest = { _, _, _ ->
+                FakeStdioProcess { _, reply ->
+                    reply("""{"event":"result","result":{"status":"ERROR","error":"stream input message is missing the \"event\" field"}}""")
+                }
+            }
+            val fallbackRes = engine.warmPool.tryRunAgyTurn("gemini-4-hydrogen-low", "low", "hi", "", SandboxMode.FULL_ACCESS, "s2", "t7", "s2::t7", ws.activeDir(), {}, {}, {})
+            assertNull("Warm stream-input protocol error must return null to trigger one-shot agy fallback", fallbackRes)
 
             engine.warmPool.reapIdleWorkers()
             engine.shutdownAllWarmBackends()

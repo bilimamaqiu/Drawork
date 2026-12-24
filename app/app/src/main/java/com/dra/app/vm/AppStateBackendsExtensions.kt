@@ -49,6 +49,53 @@ fun AppState.refreshBackendsProbe(force: Boolean = false) {
     }
 }
 
+/**
+ * Refreshes a single signed-in official backend's live account models (`Codex` / `DSH` / `agy`)
+ * on demand from the model picker or after detecting a stale/empty catalog.
+ */
+fun AppState.refreshBackendAccountModels(id: OfficialBackendId, silent: Boolean = false) {
+    if (id == OfficialBackendId.DRAWORK) return
+    val busyKey = "models_${id.wireId}"
+    if (backendBusyId == busyKey) return
+    backendBusyId = busyKey
+    scope.launch(Dispatchers.IO) {
+        try {
+            val updated = runCatching { app.backends.refreshBackendById(id) }.getOrNull()
+            val snap = app.backends.snapshotAll()
+            withContext(Dispatchers.Main) {
+                backendStates = snap
+                val st = updated ?: snap[id]
+                if (st != null && st.signedIn && st.models.isNotEmpty()) {
+                    val sid = currentSessionId
+                    if (sid.isNotBlank() && activeBackendForSession(sid) == id) {
+                        val curM = activeBackendModelForSession(sid)
+                        if (curM.isBlank() || st.models.none { it.id == curM }) {
+                            val nextM = st.selectedModelId.ifBlank { st.models.first().id }
+                            setSessionBackendAndModel(sid, id, nextM)
+                        }
+                    }
+                    if (!silent) {
+                        showToast(
+                            if (isZh()) "已从 ${id.titleZh} 账号同步 ${st.models.size} 个可用模型"
+                            else "Synced ${st.models.size} account models for ${id.titleEn}"
+                        )
+                    }
+                } else if (!silent) {
+                    val err = st?.lastError.orEmpty()
+                    showToast(
+                        if (isZh()) "暂未获取到 ${id.titleZh} 账号模型${if (err.isNotBlank()) "：$err" else "，请检查网络或重新登录"}"
+                        else "Could not fetch ${id.titleEn} account models${if (err.isNotBlank()) ": $err" else ""}"
+                    )
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) {
+                if (backendBusyId == busyKey) backendBusyId = null
+            }
+        }
+    }
+}
+
 fun AppState.cycleLinuxMirrorMode() {
     val next = when (linuxMirrorMode) {
         com.dra.app.harness.LinuxContainerEngine.MIRROR_AUTO -> com.dra.app.harness.LinuxContainerEngine.MIRROR_CN

@@ -165,26 +165,44 @@ object OfficialBackendModels {
 
     fun parseCodexModelsCache(jsonText: String): List<BackendModelInfo> {
         val doc = JsonCodec.parseOrNull(jsonText) as? Map<*, *> ?: return emptyList()
-        val arr = doc["models"] as? List<*> ?: return emptyList()
-        val out = ArrayList<BackendModelInfo>()
+        return parseCodexModelItems(doc, defaultSource = "cli_cache")
+    }
+
+    fun parseCodexModelListResult(result: Map<*, *>): List<BackendModelInfo> =
+        parseCodexModelItems(result, defaultSource = "account_live")
+
+    private fun parseCodexModelItems(doc: Map<*, *>, defaultSource: String): List<BackendModelInfo> {
+        val arr = (doc["data"] as? List<*>) ?: (doc["models"] as? List<*>) ?: return emptyList()
+        val out = ArrayList<Pair<Boolean, BackendModelInfo>>()
         for (item in arr) {
             val m = item as? Map<*, *> ?: continue
-            val id = HarnessCore.mapStr(m, "slug").ifBlank { HarnessCore.mapStr(m, "id") }
+            val id = HarnessCore.mapStr(m, "slug")
+                .ifBlank { HarnessCore.mapStr(m, "model") }
+                .ifBlank { HarnessCore.mapStr(m, "id") }
             if (id.isBlank()) continue
             val vis = HarnessCore.mapStr(m, "visibility", "list").lowercase()
-            if (vis == "hide" || vis == "hidden") continue
-            val name = HarnessCore.mapStr(m, "display_name").ifBlank { id }
-            val ctxWin = HarnessCore.mapInt(m, "context_window", 200_000)
-            val efforts = m["supported_reasoning_levels"] as? List<*>
-            out += BackendModelInfo(
+            if (vis == "hide" || vis == "hidden" || HarnessCore.mapBool(m, "hidden", false)) continue
+            val name = HarnessCore.mapStr(m, "displayName")
+                .ifBlank { HarnessCore.mapStr(m, "display_name") }
+                .ifBlank { id }
+            val ctxWin = HarnessCore.mapInt(m, "contextWindow", 0)
+                .takeIf { it > 0 }
+                ?: HarnessCore.mapInt(m, "context_window", 200_000)
+            val efforts = (m["supportedReasoningEfforts"] as? List<*>)
+                ?: (m["supported_reasoning_levels"] as? List<*>)
+            val isDefault = HarnessCore.mapBool(m, "isDefault", false) || HarnessCore.mapBool(m, "is_default", false)
+            out += isDefault to BackendModelInfo(
                 id = id,
                 displayName = name,
                 contextWindow = ctxWin,
                 supportsReasoning = !efforts.isNullOrEmpty() || HarnessCore.mapBool(m, "supports_reasoning", true),
-                source = "cli_cache"
+                source = defaultSource
             )
         }
-        return out.distinctBy { it.id }
+        return out
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .distinctBy { it.id }
     }
 
     fun parseCodexJsonlStreamLine(
@@ -514,19 +532,60 @@ object OfficialBackendModels {
     fun parseAntigravityModelsOutput(rawOutput: String): List<BackendModelInfo> {
         val clean = stripAnsi(rawOutput)
         val found = ArrayList<BackendModelInfo>()
+        val slugRx = Regex("""^[a-zA-Z0-9][a-zA-Z0-9._:/-]{1,80}$""")
+        val glogRx = Regex("""^[IWEF]\d{4}\s+\d{2}:\d{2}:\d{2}\.""")
         clean.lines().forEach { line ->
-            val t = line.trim().trimStart('-', '*', '•', ' ')
-            if (t.isBlank() || t.startsWith("ERROR:", true) || t.startsWith("Usage:", true) || t.startsWith("Available", true)) return@forEach
-            val idToken = Regex("""([a-zA-Z0-9][a-zA-Z0-9._/-]{2,60})""").find(t)?.groupValues?.getOrNull(1).orEmpty()
-            if (idToken.isNotBlank() && (idToken.contains("gemini", true) || idToken.contains("neon", true) || idToken.contains("carbon", true) || idToken.contains("hydrogen", true) || idToken.contains("gpt", true) || idToken.contains("orchestrator", true))) {
-                found += BackendModelInfo(
-                    id = idToken,
-                    displayName = t.take(48),
-                    contextWindow = 1_000_000,
-                    supportsReasoning = true,
-                    source = "account_live"
-                )
+            val rawLine = line.trim()
+            if (rawLine.isBlank()) return@forEach
+            val wasBulleted = rawLine.startsWith("- ") || rawLine.startsWith("* ") || rawLine.startsWith("• ")
+            val t = rawLine.trimStart('-', '*', '•', ' ')
+            if (
+                t.isBlank() ||
+                t.startsWith("ERROR:", true) ||
+                t.startsWith("WARNING:", true) ||
+                t.startsWith("Usage:", true) ||
+                t.startsWith("Available", true) ||
+                t.startsWith("Fetching", true) ||
+                t.startsWith("Flags:", true) ||
+                t.startsWith("Error:", true) ||
+                t.startsWith("http://", true) ||
+                t.startsWith("https://", true) ||
+                glogRx.containsMatchIn(t)
+            ) return@forEach
+
+            // Official `agy models` outputs tab-separated `<model_id>\t<Display Name>` (or 2+ spaces).
+            val tabParts = t.split('\t').map { it.trim() }.filter { it.isNotEmpty() }
+            val cols = when {
+                tabParts.size >= 2 -> tabParts
+                else -> t.split(Regex("""\s{2,}""")).map { it.trim() }.filter { it.isNotEmpty() }
             }
+            val idToken: String
+            val displayLabel: String
+            if (cols.size >= 2 && slugRx.matches(cols[0]) && cols[0].any { it.isLetter() } && !cols[0].endsWith(":")) {
+                idToken = cols[0]
+                displayLabel = cols[1].take(64)
+            } else {
+                // Single-column fallback (e.g. bulleted model IDs without tab descriptions)
+                val firstTok = t.split(Regex("""\s+""")).firstOrNull().orEmpty()
+                val looksLikeModelSlug = slugRx.matches(firstTok) &&
+                    firstTok.any { it.isLetter() } &&
+                    (wasBulleted || firstTok.contains('-') || firstTok.contains('_') || firstTok.contains('/')) &&
+                    !firstTok.endsWith(":") &&
+                    !firstTok.startsWith("--")
+                if (!looksLikeModelSlug) return@forEach
+                idToken = firstTok
+                val rest = t.removePrefix(firstTok).trim().trimStart('-', ':', '—', ' ')
+                displayLabel = rest.ifBlank { firstTok }.take(64)
+            }
+            val lowId = idToken.lowercase()
+            val supportsReasoning = !lowId.endsWith("-none") && !lowId.endsWith("_none")
+            found += BackendModelInfo(
+                id = idToken,
+                displayName = displayLabel,
+                contextWindow = 1_000_000,
+                supportsReasoning = supportsReasoning,
+                source = "account_live"
+            )
         }
         return found.distinctBy { it.id }
     }
@@ -615,11 +674,18 @@ object OfficialBackendModels {
             "step_update", "step" -> {
                 val su = (doc["step_update"] as? Map<*, *>) ?: (doc["step"] as? Map<*, *>) ?: doc
                 val stepIdx = HarnessCore.mapInt(su, "step_index", steps.size + 1)
-                val status = HarnessCore.mapStr(su, "status").lowercase()
+                val status = HarnessCore.mapStr(su, "status")
+                    .ifBlank { HarnessCore.mapStr(su, "state") }
+                    .lowercase()
                 val stepErr = extractNestedErrorMessage(su["error"])
                 val isDone = status in setOf("done", "completed", "complete", "success", "succeeded", "error", "failed", "cancelled", "canceled")
                 val isErr = stepErr.isNotBlank() || status in setOf("error", "failed")
+                (su["usage"] as? Map<*, *>)?.let { usageOut?.addFromMap(it) }
 
+                val thoughtDelta = HarnessCore.mapStr(su, "thinking_delta").ifBlank { HarnessCore.mapStr(su, "thought_delta") }
+                if (thoughtDelta.isNotEmpty()) {
+                    reasoningOut.append(thoughtDelta)
+                }
                 val thought = HarnessCore.mapStr(su, "thinking").ifBlank { HarnessCore.mapStr(su, "thought") }
                 if (thought.isNotBlank()) {
                     val prev = agyState?.lastThinkingByStep?.get(stepIdx).orEmpty()

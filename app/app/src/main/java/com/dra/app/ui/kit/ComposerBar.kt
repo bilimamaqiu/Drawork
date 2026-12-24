@@ -868,6 +868,20 @@ private fun MobileModelEffortSheet(
                 }
             }
 
+            val activeExtState = if (activeTab != com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                st.backendStates[activeTab] ?: st.app.backends.stateOf(activeTab)
+            } else null
+            val activeExtRefreshing = activeTab != com.dra.app.harness.OfficialBackendId.DRAWORK &&
+                st.backendBusyId == "models_${activeTab.wireId}"
+            val activeExtNeedsSync = activeExtState != null && activeExtState.signedIn && (
+                activeExtState.models.isEmpty() || activeExtState.models.all { it.source == "official_catalog" }
+            )
+            LaunchedEffect(activeTab, activeExtState?.signedIn, activeExtNeedsSync) {
+                if (activeExtNeedsSync && !activeExtRefreshing) {
+                    st.refreshBackendAccountModels(activeTab, silent = true)
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -875,18 +889,50 @@ private fun MobileModelEffortSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (activeTab != com.dra.app.harness.OfficialBackendId.DRAWORK) {
-                    val bState = st.backendStates[activeTab] ?: st.app.backends.stateOf(activeTab)
+                    val bState = activeExtState ?: (st.backendStates[activeTab] ?: st.app.backends.stateOf(activeTab))
+                    val refreshingModels = activeExtRefreshing
                     item("ext_client_hdr") {
-                        Txt(
-                            value = if (bState.signedIn) {
-                                if (zh) "${activeTab.titleZh}（${bState.accountLabel}）可用模型："
-                                else "${activeTab.titleEn} (${bState.accountLabel}) models:"
-                            } else {
-                                if (zh) "尚未登录 ${activeTab.titleZh} 官方账号" else "${activeTab.titleEn} not signed in"
-                            },
-                            style = T.microBold,
-                            color = skin.sub
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Txt(
+                                value = if (bState.signedIn) {
+                                    if (zh) "${activeTab.titleZh}（${bState.accountLabel}）账号可用模型："
+                                    else "${activeTab.titleEn} (${bState.accountLabel}) account models:"
+                                } else {
+                                    if (zh) "尚未登录 ${activeTab.titleZh} 官方账号" else "${activeTab.titleEn} not signed in"
+                                },
+                                style = T.microBold,
+                                color = skin.sub,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (bState.signedIn) {
+                                Surface(
+                                    onClick = { if (!refreshingModels) st.refreshBackendAccountModels(activeTab, silent = false) },
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = skin.card2,
+                                    border = BorderStroke(0.8.dp, skin.hair)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(Lu.RefreshCw, contentDescription = null, tint = skin.accent, modifier = Modifier.size(12.dp))
+                                        Txt(
+                                            value = if (refreshingModels) (if (zh) "同步中…" else "Syncing…")
+                                            else (if (zh) "刷新模型" else "Refresh"),
+                                            style = T.microBold,
+                                            color = skin.accent
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (!bState.signedIn) {
                         item("ext_client_signin") {
@@ -916,13 +962,29 @@ private fun MobileModelEffortSheet(
                         }
                     } else if (bState.models.isEmpty()) {
                         item("ext_client_nomodels") {
-                            WarmCard(onClick = { st.refreshBackendsProbe() }) {
-                                Txt(
-                                    value = if (zh) "暂未检测到模型列表，点此立即刷新或使用默认模型继续对话"
-                                    else "No model catalog cached yet. Tap to refresh or continue with default.",
-                                    style = T.micro,
-                                    color = skin.sub
-                                )
+                            WarmCard(onClick = { if (!refreshingModels) st.refreshBackendAccountModels(activeTab, silent = false) }) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Txt(
+                                        value = if (refreshingModels) {
+                                            if (zh) "正在从你的 ${activeTab.titleZh} 账号实时拉取可用模型…"
+                                            else "Fetching available models from your ${activeTab.titleEn} account…"
+                                        } else {
+                                            if (zh) "暂未拉取到账号可用模型，点此立即从当前账号同步"
+                                            else "No account models synced yet. Tap to fetch from your signed-in account."
+                                        },
+                                        style = T.microBold,
+                                        color = if (refreshingModels) skin.accent else skin.ink
+                                    )
+                                    if (bState.lastError.isNotBlank() && !refreshingModels) {
+                                        Txt(
+                                            value = bState.lastError.take(120),
+                                            style = T.micro,
+                                            color = skin.bad,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
