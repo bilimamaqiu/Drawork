@@ -1225,9 +1225,9 @@ object OfficialBackendModels {
         val cleanParsed = parsedText.trim()
         val cleanRaw = stripAnsi(rawOut).trim()
         val sanitizedFallback = sanitizeFallbackRawCliOutput(rawOut)
-        val succeeded = explicitError.isBlank() && (
-            rc == 0 || (protocolCompletedCleanly && cleanParsed.isNotBlank() && rc != -3 && rc != -2)
-        )
+        // Fail-closed: non-zero exit code, explicit error, cancel, or timeout is never marked succeeded
+        // even if stale/partial assistant text was streamed before failure.
+        val succeeded = explicitError.isBlank() && rc == 0
         val finalizedSteps = steps.map { if (!it.done) it.copy(done = true, ok = succeeded) else it }
         if (rc == -3) {
             return BackendTurnResult(

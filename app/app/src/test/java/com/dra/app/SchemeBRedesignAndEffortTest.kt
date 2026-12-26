@@ -226,4 +226,95 @@ class SchemeBRedesignAndEffortTest {
         assertEquals("Hello!" to false, com.dra.app.harness.OfficialBackendWarmPool.parseDshSdkNotification(settled, "s1", fbText, fbReason, steps, "t2", errBox, usageAcc, fbState))
         assertEquals("Hello!", fbText.toString())
     }
+
+    @Test
+    fun authStatusParsers_rejectNegativeAndEmailFalsePositives() {
+        assertFalse(com.dra.app.harness.OfficialBackendAuth.isCodexLoginStatusSignedIn(0, "Not logged in"))
+        assertFalse(com.dra.app.harness.OfficialBackendAuth.isCodexLoginStatusSignedIn(0, "Logged out"))
+        assertFalse(com.dra.app.harness.OfficialBackendAuth.isCodexLoginStatusSignedIn(1, "Logged in using ChatGPT"))
+        assertTrue(com.dra.app.harness.OfficialBackendAuth.isCodexLoginStatusSignedIn(0, "Logged in using ChatGPT"))
+
+        assertFalse(com.dra.app.harness.OfficialBackendAuth.isAgyLoginStatusSignedIn(0, "Not signed in (hint: user@example.com)"))
+        assertFalse(com.dra.app.harness.OfficialBackendAuth.isAgyLoginStatusSignedIn(0, "Error contacting user@example.com"))
+        assertTrue(com.dra.app.harness.OfficialBackendAuth.isAgyLoginStatusSignedIn(0, "Signed in as user@example.com"))
+    }
+
+    @Test
+    fun userQuestionCodec_redactsSecretAnswersForLogsAndContext() {
+        val req = com.dra.app.harness.UserQuestionRequest(
+            id = "q_sec",
+            questions = listOf(
+                com.dra.app.harness.UserQuestionItem(id = "k1", header = "Token", question = "Enter key", isSecret = true),
+                com.dra.app.harness.UserQuestionItem(id = "k2", header = "Env", question = "Choose env", isSecret = false)
+            )
+        )
+        val redacted = com.dra.app.harness.UserQuestionCodec.formatRedactedSummary(
+            req,
+            mapOf("k1" to listOf("sk-secret-value-123"), "k2" to listOf("prod"))
+        )
+        assertFalse(redacted.contains("sk-secret-value-123"))
+        assertTrue(redacted.contains("[REDACTED]"))
+        assertTrue(redacted.contains("prod"))
+    }
+
+    @Test
+    fun codexTurnCompleted_ignoresLateNotificationFromDifferentTurnId() {
+        val textSb = StringBuilder()
+        val reasonSb = StringBuilder()
+        val steps = ArrayList<com.dra.app.harness.ProcessStep>()
+        val errBox = com.dra.app.harness.OfficialBackendEngine.AtomicStringBox()
+        val usageAcc = OfficialBackendModels.UsageAccumulator()
+        val sawDelta = com.dra.app.harness.OfficialBackendEngine.AtomicBooleanBox()
+
+        val staleDone = mapOf(
+            "method" to "turn/completed",
+            "params" to mapOf("threadId" to "th1", "turn" to mapOf("id" to "turn_old", "status" to "completed"))
+        )
+        val activeDone = mapOf(
+            "method" to "turn/completed",
+            "params" to mapOf("threadId" to "th1", "turn" to mapOf("id" to "turn_new", "status" to "completed"))
+        )
+        assertEquals(
+            null to false,
+            com.dra.app.harness.OfficialBackendWarmPool.parseCodexAppServerNotification(
+                staleDone, "th1", textSb, reasonSb, steps, "t1", errBox, usageAcc, sawDelta, null, targetTurnId = "turn_new"
+            )
+        )
+        assertEquals(
+            null to true,
+            com.dra.app.harness.OfficialBackendWarmPool.parseCodexAppServerNotification(
+                activeDone, "th1", textSb, reasonSb, steps, "t1", errBox, usageAcc, sawDelta, null, targetTurnId = "turn_new"
+            )
+        )
+    }
+
+    @Test
+    fun finalizeCliTurnResult_andEffortHelpers_areFailClosed() {
+        val failedWithStaleText = OfficialBackendModels.finalizeCliTurnResult(
+            backendLabel = "Codex",
+            rc = 1,
+            parsedText = "stale partial output",
+            rawOut = "",
+            reasoning = "",
+            steps = emptyList(),
+            changedPublic = emptyList(),
+            elapsedMs = 100L,
+            protocolCompletedCleanly = true
+        )
+        assertFalse(failedWithStaleText.ok)
+        assertEquals("stale partial output", failedWithStaleText.content)
+
+        val noReasonState = BackendClientState(
+            id = OfficialBackendId.CODEX,
+            models = listOf(BackendModelInfo(id = "gpt-4.1-mini", displayName = "Mini", supportsReasoning = false))
+        )
+        assertEquals(
+            "",
+            com.dra.app.harness.OfficialBackendWarmPool.resolveSupportedEffort(
+                noReasonState, "gpt-4.1-mini", "high", com.dra.app.harness.OfficialBackendWarmPool::normalizeEffortForCodex
+            )
+        )
+        assertTrue(com.dra.app.harness.OfficialBackendWarmPool.isUnsupportedEffortError("Invalid reasoning_effort: high is not supported"))
+        assertFalse(com.dra.app.harness.OfficialBackendWarmPool.isUnsupportedEffortError("HTTP 502 bad gateway"))
+    }
 }

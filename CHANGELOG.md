@@ -1,6 +1,21 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.4`, `v1.0.3`, `v1.0.2`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.5`, `v1.0.4`, `v1.0.3`).
+
+## [1.0.5] - 2026-12-26
+
+### Fixed (Security, Multi-Backend Correctness & Fail-Closed Release Gates)
+- **Strict Login Status Parsing (`OfficialBackendAuth.kt`)**: Replaced loose substring checks (`contains("Logged in")` matching `"Not logged in"`, and `contains("signed in"/"@")` false positives on errors) with negative-first regex parsers (`isCodexLoginStatusSignedIn`, `isAgyLoginStatusSignedIn`).
+- **Slash Backend Model Attribution (`AppStateChatExtensions.kt`)**: Fixed `/codex`, `/dsh`, and `/agy` one-shot backend overrides displaying the session's previous pinned model label instead of the overridden backend's own `selectedModelId`.
+- **True `WORKSPACE_WRITE` Approval Gating (`OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`)**: Intercepted `approval/request` (DSH) and approval RPCs (Codex) under `WORKSPACE_WRITE` via Drawork's native `PendingApproval` card instead of blind `allowed-once`/`accept`, and blocked silent headless/one-shot escalation to `danger-full-access` when the warm approval worker is unavailable.
+- **Secret Redaction & 5-Minute Wait Timeouts (`UserQuestionModels.kt`, `AgentLoop.kt`, `AppStatePermsAndSafetyExtensions.kt`)**: Added `UserQuestionCodec.formatRedactedSummary()` so `isSecret = true` replies are masked as `[REDACTED]` in tool outputs, model context, and session transcripts; added a 5-minute `withTimeoutOrNull(300_000L)` cap to both question and approval waits so background sessions never pin warm workers indefinitely.
+- **Codex Turn Correlation, Fail-Closed Breaker & Effort/Context Guards (`OfficialBackendWarmPool.kt`, `OfficialBackendModels.kt`, `AgentLoop.kt`, `AppStateSessionModelsExtensions.kt`, `SettingsScreen.kt`)**:
+  - Tracked active `turn/start` ID and ignored late `turn/completed` notifications from earlier turns on the same Codex thread.
+  - Hardened `finalizeCliTurnResult()` and `AgentLoop`'s circuit breaker wrap-up to always return `ok = false` / `KernelTaskState.FAILED` on errors or non-zero exit codes even when partial/stale text is present.
+  - Added `resolveSupportedEffort()` capability filtering plus one-time automatic effort-stripped retry on unsupported-effort errors in Codex and DSH.
+  - Clamped `effectiveContextWindow()` to `minOf(maxContextOverride, modelContextWindow)` with clear Settings subtitle/Toast notices when an override exceeds the active model's real window.
+- **Fail-Closed Release Pipeline (`.github/workflows/release-apk.yml`)**: Switched `run_tests` default to `true` and added a mandatory GitHub API check verifying the target commit SHA's `Android CI` workflow run is `success` before packaging/publishing.
+- **Verification**: **`192 / 192`** unit tests passing (24 suites), **0-error** `lintLiteDebug`, and `check-docs-consistency.sh` green.
 
 ## [1.0.4] - 2026-12-26
 
@@ -34,21 +49,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
 - **Compose UI, Packaging & Compliance**:
   - Fixed 4 duplicate `LazyColumn` key crashes, bounded `RGB_565` long-image/table share exports, fixed `BuiltinWavRecorder` thread-safety & cancel-zone auto-send, fixed UI safety gate bypasses (`allowSessionBypass` + `FullAccessRiskDialog`), upgraded **CameraX `1.3.4 -> 1.4.1`** (16KB page-aligned `libimage_processing_util_jni.so`), excluded unused 32-bit `.so` ABIs (`-17.9 MB` universal APK), removed unused `dsh_minimal.zip` (`-3.42 MB`), completed `THIRD_PARTY_NOTICES.md`, and fixed `AppUpdateEngine` `### Verification` stripping & SemVer prerelease comparison.
 - **Verification**: **`180 / 180`** unit & regression tests green across 23 suites (`V103StabilityAndQuestionTest` + 22 core suites), `compileFullDebugKotlin` + `compileLiteDebugAndroidTestKotlin` + `jacocoVerifyThresholds` (`harness 61.21% >= 60%`, `data/local 71.21% >= 65%`) + `0`-error `lintLiteDebug` + `140 / 140` `verify-binaries` + `check-docs-consistency` passing, 38-item independent second-pass full-diff regression audit completed, and physical `Xiaomi M2012K11AC` smoke verified.
-
----
-
-## [1.0.2] - 2026-12-24
-
-### Fixed
-- **Codex GPT-6 Code Execution Environment Failure (`LinuxContainerEngine.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendInstallers.kt`, `stage-full-backends.*`)**:
-  - Packaged and extracted `@openai/codex`'s complete official directory layout — **`bin/codex-code-mode-host`** (V8 Code Mode host required by all GPT-6 `code_mode_only` models such as `gpt-6-luna` and `gpt-6.3-astra`), `codex-path/rg`, and `codex-package.json` — in both **Full** (zero-copy PRoot bind-mount at `/usr/local/lib/codex/`) and **Lite** editions, plus automatic self-healing for existing Lite upgrades.
-  - Added live step parsing for Codex `dynamicToolCall`, `webSearch`, `collabAgentToolCall`, `subAgentActivity`, and `imageGeneration` items, exported `SHELL=/bin/bash` in PRoot, and prevented PRoot `bubblewrap` failures in `READ_ONLY` mode via `approvalPolicy="untrusted"` + auto-decline.
-- **DeepSeek DSH & Antigravity (`agy`) Multi-Backend Tool Execution (`LinuxContainerEngine.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`)**:
-  - Patched DSH's `profiles/sdk/cordis.patch.yml` to configure `sandbox-policy` (`DSH_PERMISSION_MODE ?? 'danger-full-access'`) so bash/file tools execute cleanly inside Android PRoot, lowered `sdk-jsonrpc-server` `startupWaitMs` (`5000ms` → `600ms`), forwarded `reasoningEffort` into `initialize`, and raised cold-boot handshake timeouts (`Codex 25s`, `DSH 35s`) to prevent false-timeout double cold starts.
-  - Fixed `agy` under default Guarded (`WORKSPACE_WRITE`) mode inside PRoot by passing `--dangerously-skip-permissions` alongside `--mode accept-edits` (filesystem confined to `/workspace`) and injecting `[Drawork Workspace: /workspace]` on the first warm turn.
-
-### Added & Improved
-- **Automatic Startup Pre-Warm & Polished Runtime Warmup Status Card (`AppState.kt`, `AppStateBackendsExtensions.kt`, `ThreadLiveTurnCards.kt`, `Thread.kt`)**:
-  - Automatically pre-warms the landing session's active signed-in official backend right at app launch (and right after Full Edition's first-boot Debian extraction) as well as on session switches, removing the ~20–30s cold-boot wait from the user's first message.
-  - Added an animated gradient-bordered **Runtime Warmup / Debian Linux Init Card** featuring brand logo + spinning ring, 3-step stage rail (`1. Linux -> 2. Engine -> 3. Ready`), live elapsed timer, retry pill, and smooth 2.6s auto-collapse once ready, alongside cold-start phase indicators inside active streaming turn cards.
-- **Verification**: Full & targeted unit suites passing (**`160 / 160`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device PRoot + core smoke `DraworkSmokeAndroidTest` (`3 / 3`) verified on `Xiaomi M2012K11AC`.

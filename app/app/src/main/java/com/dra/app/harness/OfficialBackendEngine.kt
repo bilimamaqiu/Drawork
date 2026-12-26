@@ -882,7 +882,8 @@ class OfficialBackendEngine internal constructor(
         onStep: (ProcessStep) -> Unit,
         workspaceId: String = "",
         effortLevel: String = "",
-        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null,
+        onApprovalRequest: ((PendingApproval) -> ApprovalOutcome)? = null
     ): BackendTurnResult {
         val sandboxMode = SandboxMode.fromRaw(AccessTier.normalize(accessTier))
         val targetWsId = workspaceId.ifBlank { ws.activeWorkspaceId() }
@@ -905,12 +906,12 @@ class OfficialBackendEngine internal constructor(
                     OfficialBackendId.CODEX -> if (stateOf(backendId).authMode == "desktop_host") {
                         runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
                     } else {
-                        runCodexTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep, onAskUserQuestion)
+                        runCodexTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep, onAskUserQuestion, onApprovalRequest)
                     }
                     OfficialBackendId.DSH -> if (stateOf(backendId).authMode == "desktop_host") {
                         runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
                     } else {
-                        runDshCliTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep, onAskUserQuestion)
+                        runDshCliTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep, onAskUserQuestion, onApprovalRequest)
                     }
                     OfficialBackendId.ANTIGRAVITY -> if (stateOf(backendId).authMode == "desktop_host") {
                         runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
@@ -1044,7 +1045,8 @@ class OfficialBackendEngine internal constructor(
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
         onStep: (ProcessStep) -> Unit,
-        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null,
+        onApprovalRequest: ((PendingApproval) -> ApprovalOutcome)? = null
     ): BackendTurnResult {
         val t0 = System.currentTimeMillis()
         val st = stateOf(OfficialBackendId.DSH)
@@ -1078,15 +1080,27 @@ class OfficialBackendEngine internal constructor(
             onTextDelta = onTextDelta,
             onReasoningDelta = onReasoningDelta,
             onStep = onStep,
-            onAskUserQuestion = onAskUserQuestion
+            onAskUserQuestion = onAskUserQuestion,
+            onApprovalRequest = onApprovalRequest
         )
         if (warmRes != null) {
             val changedPublic = ArrayList<String>()
             if (!warmRes.cancelled) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
             return warmRes.copy(changedPublicPaths = changedPublic.distinct())
         }
+        // Fail-closed: never silently escalate WORKSPACE_WRITE to headless `danger-full-access` + `never` approval!
+        if (sandboxMode == SandboxMode.WORKSPACE_WRITE) {
+            return BackendTurnResult(
+                false,
+                "",
+                error = "DSH 常驻审批引擎当前不可用；为保护「工作区内可修改」权限边界，未自动降级为完全访问。请重试或切换为完全访问。",
+                elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            )
+        }
         val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
-        val dshEffort = OfficialBackendWarmPool.normalizeEffortForDsh(effortLevel)
+        val dshEffort = OfficialBackendWarmPool.resolveSupportedEffort(
+            st, effectiveModel, effortLevel, OfficialBackendWarmPool::normalizeEffortForDsh
+        )
 
         // Resolve provider route: DeepSeek Account (`deepseek-account`) vs API Key (`deepseek-official`).
         val apiKey = getSecret("deepseek_api_key")
@@ -1435,7 +1449,8 @@ class OfficialBackendEngine internal constructor(
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
         onStep: (ProcessStep) -> Unit,
-        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null,
+        onApprovalRequest: ((PendingApproval) -> ApprovalOutcome)? = null
     ): BackendTurnResult {
         val t0 = System.currentTimeMillis()
         val bin = detectCodexBinPath(true)
@@ -1463,12 +1478,21 @@ class OfficialBackendEngine internal constructor(
             onTextDelta = onTextDelta,
             onReasoningDelta = onReasoningDelta,
             onStep = onStep,
-            onAskUserQuestion = onAskUserQuestion
+            onAskUserQuestion = onAskUserQuestion,
+            onApprovalRequest = onApprovalRequest
         )
         if (warmRes != null) {
             val changedPublic = ArrayList<String>()
             if (!warmRes.cancelled) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
             return warmRes.copy(changedPublicPaths = changedPublic.distinct())
+        }
+        if (sandboxMode == SandboxMode.WORKSPACE_WRITE && linux?.isRootfsReady() == true) {
+            return BackendTurnResult(
+                false,
+                "",
+                error = "Codex 常驻审批引擎当前不可用；为保护「工作区内可修改」权限边界，未自动降级为 danger-full-access。请重试或切换为完全访问。",
+                elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+            )
         }
         val runsInLinux = linux?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
@@ -1483,7 +1507,9 @@ class OfficialBackendEngine internal constructor(
             else -> "workspace-write"
         }
         val effectiveModel = modelId.ifBlank { st.selectedModelId }
-        val codexEffort = OfficialBackendWarmPool.normalizeEffortForCodex(effortLevel)
+        val codexEffort = OfficialBackendWarmPool.resolveSupportedEffort(
+            st, effectiveModel, effortLevel, OfficialBackendWarmPool::normalizeEffortForCodex
+        )
         val cmd = ArrayList<String>().apply {
             add(bin)
             add("exec")

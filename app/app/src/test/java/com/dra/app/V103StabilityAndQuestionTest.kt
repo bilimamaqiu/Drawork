@@ -610,8 +610,8 @@ class V103StabilityAndQuestionTest {
                 )
                 val resCb = harness.runTurn(ep, listOf(mapOf("role" to "user", "content" to "Read 5 files")), "en", askCb, "s_cb5")
                 assertTrue("Expected wrap-up after 5 consecutive all-failed rounds", sawWrapUp)
-                assertEquals("", resCb.error)
-                assertTrue("Expected wrap-up reply, got: ${resCb.content}", resCb.content.contains("Wrapped up cleanly"))
+                assertTrue("Fail-closed breaker must report failure error even with wrap-up summary", resCb.error.contains("Circuit breaker", ignoreCase = true))
+                assertTrue("Expected wrap-up reply preserved, got: ${resCb.content}", resCb.content.contains("Wrapped up cleanly"))
                 assertEquals("Expected 5 failed tool rounds + 1 tool-less wrap-up call", 6, cbCalls.get())
             }
         } finally {

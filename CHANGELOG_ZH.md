@@ -1,6 +1,21 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.4`、`v1.0.3`、`v1.0.2`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.5`、`v1.0.4`、`v1.0.3`）。
+
+## [1.0.5] - 2026-12-26
+
+### 安全、正确性与发版门禁加固
+- **严格登录态解析（`OfficialBackendAuth.kt`）**：移除 `contains("Logged in")` 误判 `"Not logged in"` 及 `contains("signed in"/"@")` 误判报错的问题，改为负面短语优先 + 正向严格正则（`isCodexLoginStatusSignedIn`、`isAgyLoginStatusSignedIn`）。
+- **斜杠切换模型归属修正（`AppStateChatExtensions.kt`）**：`/codex`、`/dsh`、`/agy` 单次切换后端时，改为读取目标后端自身的 `selectedModelId`，不再沿用会话旧后端的模型标签。
+- **`WORKSPACE_WRITE` 真审批与防静默提权（`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`）**：DSH（`approval/request`）与 Codex 在 `WORKSPACE_WRITE` 档位改为弹出原生审批卡片由用户确认，不再等同 `FULL_ACCESS` 自动放行；常驻审批不可用时拒绝静默降级到 `danger-full-access`。
+- **私密提问脱敏与 5 分钟超时释放（`UserQuestionModels.kt`、`AgentLoop.kt`、`AppStatePermsAndSafetyExtensions.kt`）**：新增 `formatRedactedSummary()`，对 `isSecret = true` 的回答在工具输出、模型上下文和会话记录中统一存 `[REDACTED]`；提问与审批等待均增加 5 分钟超时保护，到期自动取消并释放热池 worker 与锁。
+- **Codex 回合校验、熔断 fail-closed 与 effort/上下文兜底（`OfficialBackendWarmPool.kt`、`OfficialBackendModels.kt`、`AgentLoop.kt`、`AppStateSessionModelsExtensions.kt`、`SettingsScreen.kt`）**：
+  - 记录 `turn/start` 返回的 `turn.id`，忽略同线程旧回合迟到的 `turn/completed`。
+  - `finalizeCliTurnResult()` 与 `AgentLoop` 熔断收尾一律 fail-closed：非零退出码 / 显式报错 / 熔断绝不标 `COMPLETED`（保留部分文本供审阅与重试）。
+  - 按模型 `supportsReasoning` / `supportedEfforts` 前置过滤 effort，并在 Codex/DSH 报不支持 effort 时自动剥离重试一次。
+  - `effectiveContextWindow()` 对超过当前模型真实上限的 override 自动按模型窗口封顶，并在设置页与 Toast 明确提示。
+- **发版管线双保险硬门禁（`.github/workflows/release-apk.yml`）**：`run_tests` 默认改为 `true`，并新增 fail-closed 步骤经 GitHub API 校验目标 SHA 的 `Android CI` 状态必须为 `success` 后方可打包发布。
+- **验证结论**：24 组套件 **`192 / 192`** 单测全绿、`lintLiteDebug` **0 错误**、`check-docs-consistency.sh` 通过。
 
 ## [1.0.4] - 2026-12-26
 
@@ -33,21 +48,3 @@
 - **Compose UI、打包瘦身与合规**：
   - 修复 4 处 `LazyColumn` 重复 Key 闪退、导出长图改用 `RGB_565` 与高度上限防 OOM、重构 `BuiltinWavRecorder` 防主线程阻塞与双释放、封堵 UI 侧两道安全门禁绕过；升级 **CameraX `1.3.4 -> 1.4.1`**（修复 `libimage_processing_util_jni.so` 16KB 页对齐）、剔除泄漏的 32 位 `.so`（通用包直降 ~17.9 MB）、移除 3.42 MB 废弃 `dsh_minimal.zip`、补全 `THIRD_PARTY_NOTICES.md` 并修复更新器 `### Verification` 剥离与 SemVer 预发布比较。
 - **验证结论**：23 组套件共 **`180 / 180`** 项单测与回归套件全绿、`compileFullDebugKotlin` + `compileLiteDebugAndroidTestKotlin` + `jacocoVerifyThresholds`（`harness 61.21% >= 60%`、`data/local 71.21% >= 65%`）+ `0` 错误 `lintLiteDebug` + `140 / 140` 二进制精确审计 + `check-docs-consistency` 通过，完成 38 项独立二轮全量 Diff 回归治理与 `Xiaomi M2012K11AC` 真机冒烟实测。
-
----
-
-## [1.0.2] - 2026-12-24
-
-### 核心修复
-- **彻底修复 Codex GPT-6 报「代码执行环境启动失败」无法读写工作区/创建文件（`LinuxContainerEngine.kt`、`OfficialBackendWarmPool.kt`、`OfficialBackendInstallers.kt`、`stage-full-backends.*`）**：
-  - Lite 与 Full 双版均补齐 `@openai/codex` 官方完整包布局中的 **`bin/codex-code-mode-host`**（`gpt-6-luna` / `gpt-6.3-astra` 等全部 GPT-6 `code_mode_only` 模型的必选 V8 宿主）、`codex-path/rg` 与 `codex-package.json`（Full 版经 PRoot 零拷贝直挂 `/usr/local/lib/codex/` 不占额外存储，已装旧版 Lite 用户升级后自动补齐）。
-  - 补齐 `dynamicToolCall`、`webSearch`、`collabAgentToolCall`、`subAgentActivity`、`imageGeneration` 步骤事件解析；PRoot 环境统一导出 `SHELL=/bin/bash`；只读模式改用 `approvalPolicy="untrusted"` + 自动拒绝，杜绝 Android PRoot 下触发内置 `bubblewrap` 报错。
-- **同步修复 DeepSeek DSH 与 Antigravity (`agy`) 多后端工具与超时问题（`LinuxContainerEngine.kt`、`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`）**：
-  - 为 `dsh --profile sdk` 自动写入 `sandbox-policy`（`DSH_PERMISSION_MODE ?? 'danger-full-access'`），避免 Android PRoot 缺少 `bwrap`/Landlock 导致 bash 与文件工具被拒；将 `sdk-jsonrpc-server` `startupWaitMs` 由 `5000ms` 降至 `600ms`、向 `initialize` 透传 `reasoningEffort`，并将热启动握手超时放宽至 Codex `25s` / DSH `35s`，避免机身繁忙时误杀回退导致二次冷启。
-  - 修复 `agy` 在默认「守护」模式下跑终端命令可能被非交互审批拦截的问题（PRoot 已将目录限定在 `/workspace`），并在热进程首轮补齐工作区路径提示。
-
-### 新增与体验提升
-- **启动自动后台预热与高颜值 Linux / 后端预热提示卡片（`AppState.kt`、`AppStateBackendsExtensions.kt`、`ThreadLiveTurnCards.kt`、`Thread.kt`）**：
-  - 打开 App 及切换会话时即自动在后台预热当前活跃的已登录官方后端（Full 版首次解压 Debian 完成后自动衔接预热），消除发头一条消息干等 ~20–30 秒冷启动的痛点。
-  - 聊天页新增渐变边框 + 品牌呼吸光环的 **Linux / 后端运行环境预热提示卡片**（三段式实时进度条：`1. Linux 环境 → 2. 引擎进程 → 3. 协议就绪`、实时秒数/百分比与一键重试，就绪变绿 2.6 秒后丝滑自动收起）；未等预热完即发送首条消息时，执行卡片也会明确区分「正在启动 Linux 运行环境」与「模型思考中」。
-- **验证结论**：核心与多后端回归单测通过（**`160 / 160`**，22 组套件）、`140 / 140` 二进制精确审计与 `check-docs-consistency` 全绿，`Xiaomi M2012K11AC` 真机 PRoot `codex-code-mode-host` / `node-pty` 与核心冒烟 `DraworkSmokeAndroidTest`（`3 / 3`）实测通过。

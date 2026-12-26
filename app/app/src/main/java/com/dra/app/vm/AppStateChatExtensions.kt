@@ -103,13 +103,22 @@ fun AppState.sendMessage(
     val slashCodex = displayBody.startsWith("/codex ", true) || displayBody.equals("/codex", true)
     val slashDsh = displayBody.startsWith("/dsh ", true) || displayBody.equals("/dsh", true)
     val slashAgy = displayBody.startsWith("/agy ", true) || displayBody.equals("/agy", true)
+    val slashOverride = slashCodex || slashDsh || slashAgy
     val effectiveBackend = when {
         slashCodex -> OfficialBackendId.CODEX
         slashDsh -> OfficialBackendId.DSH
         slashAgy -> OfficialBackendId.ANTIGRAVITY
         else -> activeBackendForSession(sid)
     }
-    val effectiveBackendModel = activeBackendModelForSession(sid)
+    val effectiveBackendModel = when {
+        effectiveBackend == OfficialBackendId.DRAWORK -> ""
+        slashOverride -> backendStates[effectiveBackend]?.selectedModelId
+            ?.ifBlank { app.backends.stateOf(effectiveBackend).selectedModelId }
+            .orEmpty()
+        else -> activeBackendModelForSession(sid)
+            .ifBlank { backendStates[effectiveBackend]?.selectedModelId.orEmpty() }
+            .ifBlank { app.backends.stateOf(effectiveBackend).selectedModelId }
+    }
     val effectiveModelLabel = when {
         isMultiTurn -> if (zh) "多模型 (${multiModels.size})" else "Multi-model (${multiModels.size})"
         effectiveBackend == OfficialBackendId.DRAWORK -> activeModelDisplayLabel()
@@ -647,7 +656,8 @@ fun AppState.sendMessage(
                     onTextDelta = { chunk -> turnCallbacks.onStreamDelta(chunk) },
                     onReasoningDelta = { rc -> turnCallbacks.onReasoningDelta(rc) },
                     onStep = { step -> turnCallbacks.onProcessStep(step) },
-                    onAskUserQuestion = { req -> askUserQuestionRequestSync(sid, req) }
+                    onAskUserQuestion = { req -> askUserQuestionRequestSync(sid, req) },
+                    onApprovalRequest = { req -> requestApprovalSync(sid, req) }
                 )
                 LlmTurnResponse(
                     content = bRes.content,

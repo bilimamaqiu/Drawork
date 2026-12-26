@@ -65,6 +65,40 @@ internal class OfficialBackendWarmPool(
             )
         )
 
+        internal fun isUnsupportedEffortError(errMsg: String): Boolean {
+            if (errMsg.isBlank()) return false
+            val low = errMsg.lowercase()
+            val mentionsEffort = low.contains("effort") || low.contains("reasoning")
+            return mentionsEffort && (
+                low.contains("unsupported") ||
+                    low.contains("not supported") ||
+                    low.contains("does not support") ||
+                    low.contains("invalid") ||
+                    low.contains("unknown") ||
+                    low.contains("unrecognized") ||
+                    low.contains("not allowed") ||
+                    low.contains("expected one of")
+                )
+        }
+
+        internal fun resolveSupportedEffort(
+            state: BackendClientState,
+            modelId: String,
+            requestedEffort: String,
+            normalizer: (String) -> String
+        ): String {
+            val rawNorm = normalizer(requestedEffort)
+            if (rawNorm.isBlank()) return ""
+            val bm = state.models.firstOrNull { it.id == modelId }
+                ?: return rawNorm
+            if (!bm.supportsReasoning) return ""
+            if (bm.supportedEfforts.isNotEmpty()) {
+                val allowed = bm.supportedEfforts.map { normalizer(it) }.filter { it.isNotBlank() }.toSet()
+                if (rawNorm !in allowed) return ""
+            }
+            return rawNorm
+        }
+
         internal fun isDshSessionConflictError(errMsg: String): Boolean {
             if (errMsg.isBlank()) return false
             val low = errMsg.lowercase()
@@ -287,7 +321,8 @@ internal class OfficialBackendWarmPool(
             errorOut: OfficialBackendEngine.AtomicStringBox,
             usageOut: OfficialBackendModels.UsageAccumulator,
             sawAgentDeltaBox: OfficialBackendEngine.AtomicBooleanBox,
-            seenDeltaItemIds: MutableSet<String>? = null
+            seenDeltaItemIds: MutableSet<String>? = null,
+            targetTurnId: String = ""
         ): Pair<String?, Boolean> {
             val method = HarnessCore.mapStr(doc, "method")
             val params = doc["params"] as? Map<*, *> ?: return null to false
@@ -488,6 +523,13 @@ internal class OfficialBackendWarmPool(
                 }
                 "turn/completed" -> {
                     val turn = params["turn"] as? Map<*, *>
+                    val completedTurnId = HarnessCore.mapStr(turn, "id")
+                        .ifBlank { HarnessCore.mapStr(params, "turnId") }
+                        .ifBlank { HarnessCore.mapStr(params, "turn_id") }
+                    // Ignore late turn/completed notifications from an earlier turn on the same Codex thread.
+                    if (targetTurnId.isNotBlank() && completedTurnId.isNotBlank() && completedTurnId != targetTurnId) {
+                        return null to false
+                    }
                     val status = HarnessCore.mapStr(turn, "status").lowercase()
                     val errMsg = OfficialBackendModels.extractNestedErrorMessage(turn?.get("error"))
                     if (status == "failed" || errMsg.isNotBlank()) {
@@ -762,7 +804,7 @@ internal class OfficialBackendWarmPool(
 
         val st = engine.stateOf(OfficialBackendId.DSH)
         val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
-        val dshEffort = normalizeEffortForDsh(effortLevel)
+        val dshEffort = resolveSupportedEffort(st, effectiveModel, effortLevel, ::normalizeEffortForDsh)
         val apiKey = engine.getSecret("deepseek_api_key")
         val hasAccountToken = OfficialBackendAuth.extractDshAccountTokenFromIsolatedHome(engine).isNotBlank()
         val dshProvider = when {
@@ -955,7 +997,8 @@ internal class OfficialBackendWarmPool(
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
         onStep: (ProcessStep) -> Unit,
-        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null,
+        onApprovalRequest: ((PendingApproval) -> ApprovalOutcome)? = null
     ): BackendTurnResult? {
         val t0 = System.currentTimeMillis()
         val lock = acquireBackendLockCancellable(OfficialBackendId.DSH, cancelKey) ?: return BackendTurnResult(
@@ -967,7 +1010,12 @@ internal class OfficialBackendWarmPool(
         )
         try {
             activeCancelKeyByBackend[OfficialBackendId.DSH] = cancelKey
-            val worker = ensureDshSdkWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, cancelKey) ?: run {
+            val worker = ensureDshSdkWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, cancelKey)
+                ?: if (effortLevel.isNotBlank() && !engine.isCancelKeyActive(cancelKey)) {
+                    // Retry boot once without reasoningEffort in case the selected DSH model rejects effort
+                    ensureDshSdkWorkerLocked(modelId, "", sandboxMode, wsDir, cancelKey)
+                } else null
+            if (worker == null) {
                 if (engine.isCancelKeyActive(cancelKey)) {
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     return BackendTurnResult(false, "", error = "Cancelled", elapsedMs = elapsed, cancelled = true)
@@ -1113,9 +1161,36 @@ internal class OfficialBackendWarmPool(
                     )
                     continue
                 }
-                // Server->client approval request
+                // Server->client approval request (enforce all 3 sandbox modes truthfully!)
                 if (msgId != null && method == "approval/request") {
-                    val outcome = if (sandboxMode == SandboxMode.READ_ONLY) "rejected" else "allowed-once"
+                    val outcome = when (sandboxMode) {
+                        SandboxMode.READ_ONLY -> "rejected"
+                        SandboxMode.FULL_ACCESS -> "allowed-once"
+                        SandboxMode.WORKSPACE_WRITE -> {
+                            val waitStart = System.currentTimeMillis()
+                            val pMap = doc["params"] as? Map<*, *>
+                            val toolName = HarnessCore.mapStr(pMap, "toolName")
+                                .ifBlank { HarnessCore.mapStr(pMap, "tool") }
+                                .ifBlank { HarnessCore.mapStr(pMap, "name", "dsh_action") }
+                            val detailTxt = HarnessCore.mapStr(pMap, "command")
+                                .ifBlank { HarnessCore.mapStr(pMap, "description") }
+                                .ifBlank { HarnessCore.mapStr(pMap, "summary") }
+                                .ifBlank { JsonCodec.write(pMap ?: emptyMap<String, Any?>()).take(220) }
+                            val appr = onApprovalRequest?.invoke(
+                                PendingApproval(
+                                    id = "dsh_appr_${System.currentTimeMillis()}",
+                                    tool = "dsh:$toolName",
+                                    act = "execute",
+                                    title = "DeepSeek DSH: $toolName",
+                                    detail = detailTxt.take(260),
+                                    riskClass = RiskClass.MUTATING,
+                                    allowSessionBypass = true
+                                )
+                            ) ?: ApprovalOutcome.DENY
+                            deadline += (System.currentTimeMillis() - waitStart).coerceAtLeast(0L)
+                            if (appr == ApprovalOutcome.ALLOW_ONCE || appr == ApprovalOutcome.ALLOW_TOOL_SESSION) "allowed-once" else "rejected"
+                        }
+                    }
                     worker.sendLine(
                         JsonCodec.write(
                             linkedMapOf(
@@ -1492,7 +1567,8 @@ internal class OfficialBackendWarmPool(
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
         onStep: (ProcessStep) -> Unit,
-        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null,
+        onApprovalRequest: ((PendingApproval) -> ApprovalOutcome)? = null
     ): BackendTurnResult? {
         val t0 = System.currentTimeMillis()
         val lock = acquireBackendLockCancellable(OfficialBackendId.CODEX, cancelKey) ?: return BackendTurnResult(
@@ -1513,7 +1589,7 @@ internal class OfficialBackendWarmPool(
             }
             val st = engine.stateOf(OfficialBackendId.CODEX)
             val effectiveModel = modelId.ifBlank { st.selectedModelId }
-            val effort = normalizeEffortForCodex(effortLevel)
+            var effort = resolveSupportedEffort(st, effectiveModel, effortLevel, ::normalizeEffortForCodex)
             val runsInLinux = engine.linuxRef?.isRootfsReady() == true
             val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
             val sandboxFlag = when {
@@ -1521,7 +1597,11 @@ internal class OfficialBackendWarmPool(
                 sandboxMode == SandboxMode.READ_ONLY -> "read-only"
                 else -> "workspace-write"
             }
-            val approvalPolicy = if (sandboxMode == SandboxMode.READ_ONLY) "untrusted" else "never"
+            val approvalPolicy = when (sandboxMode) {
+                SandboxMode.READ_ONLY -> "untrusted"
+                SandboxMode.WORKSPACE_WRITE -> "on-request"
+                SandboxMode.FULL_ACCESS -> "never"
+            }
 
             val threadKey = "$sessionId|${sandboxMode.wireId}|$sandboxFlag"
             var threadId = worker.codexThreads[threadKey].orEmpty()
@@ -1606,25 +1686,29 @@ internal class OfficialBackendWarmPool(
                 }
                 append(prompt)
             }
-            val turnReqId = worker.rpcSeq.getAndIncrement()
-            val turnParams = linkedMapOf<String, Any?>(
-                "threadId" to threadId,
-                "input" to listOf(linkedMapOf("type" to "text", "text" to turnText)),
-                "approvalPolicy" to approvalPolicy
-            )
-            if (effectiveModel.isNotBlank()) turnParams["model"] = effectiveModel
-            if (effort.isNotBlank()) turnParams["effort"] = effort
-            if (!worker.sendLine(
+            var turnReqId = worker.rpcSeq.getAndIncrement()
+            var activeCodexTurnId = ""
+            var retriedCodexNoEffort = false
+            fun buildAndSendCodexTurnStart(withEffort: String): Boolean {
+                val tp = linkedMapOf<String, Any?>(
+                    "threadId" to threadId,
+                    "input" to listOf(linkedMapOf("type" to "text", "text" to turnText)),
+                    "approvalPolicy" to approvalPolicy
+                )
+                if (effectiveModel.isNotBlank()) tp["model"] = effectiveModel
+                if (withEffort.isNotBlank()) tp["effort"] = withEffort
+                return worker.sendLine(
                     JsonCodec.write(
                         linkedMapOf(
                             "jsonrpc" to "2.0",
                             "id" to turnReqId,
                             "method" to "turn/start",
-                            "params" to turnParams
+                            "params" to tp
                         )
                     )
                 )
-            ) {
+            }
+            if (!buildAndSendCodexTurnStart(effort)) {
                 shutdown(OfficialBackendId.CODEX)
                 return null
             }
@@ -1680,7 +1764,30 @@ internal class OfficialBackendWarmPool(
                             )
                         )
                     } else {
-                        val decision = if (sandboxMode == SandboxMode.READ_ONLY) "decline" else "accept"
+                        val decision = when (sandboxMode) {
+                            SandboxMode.READ_ONLY -> "decline"
+                            SandboxMode.FULL_ACCESS -> "accept"
+                            SandboxMode.WORKSPACE_WRITE -> {
+                                val waitStart = System.currentTimeMillis()
+                                val pMap = doc["params"] as? Map<*, *>
+                                val cmdLabel = HarnessCore.mapStr(pMap, "command")
+                                    .ifBlank { HarnessCore.mapStr(pMap, "reason") }
+                                    .ifBlank { method }
+                                val appr = onApprovalRequest?.invoke(
+                                    PendingApproval(
+                                        id = "codex_appr_${System.currentTimeMillis()}",
+                                        tool = "codex:$method",
+                                        act = "execute",
+                                        title = "OpenAI Codex: ${method.substringAfterLast('/')}",
+                                        detail = cmdLabel.take(260),
+                                        riskClass = RiskClass.MUTATING,
+                                        allowSessionBypass = true
+                                    )
+                                ) ?: ApprovalOutcome.DENY
+                                deadline += (System.currentTimeMillis() - waitStart).coerceAtLeast(0L)
+                                if (appr == ApprovalOutcome.ALLOW_ONCE || appr == ApprovalOutcome.ALLOW_TOOL_SESSION) "accept" else "decline"
+                            }
+                        }
                         worker.sendLine(
                             JsonCodec.write(
                                 linkedMapOf(
@@ -1694,21 +1801,39 @@ internal class OfficialBackendWarmPool(
                     continue
                 }
                 if (msgId != null && method.isBlank()) {
-                    if ((msgId as? Number)?.toInt() == turnReqId && doc["error"] != null) {
-                        val rpcErr = OfficialBackendModels.extractNestedErrorMessage(doc["error"])
-                        if (textSb.isEmpty()) {
-                            // Clear stale thread binding & fall back cleanly to one-shot `codex exec`
-                            worker.codexThreads.remove(threadKey)
-                            shutdown(OfficialBackendId.CODEX)
-                            return null
+                    if ((msgId as? Number)?.toInt() == turnReqId) {
+                        if (doc["error"] != null) {
+                            val rpcErr = OfficialBackendModels.extractNestedErrorMessage(doc["error"])
+                            if (!retriedCodexNoEffort && effort.isNotBlank() && isUnsupportedEffortError(rpcErr)) {
+                                retriedCodexNoEffort = true
+                                effort = ""
+                                turnReqId = worker.rpcSeq.getAndIncrement()
+                                if (!buildAndSendCodexTurnStart("")) {
+                                    shutdown(OfficialBackendId.CODEX)
+                                    return null
+                                }
+                                continue
+                            }
+                            if (textSb.isEmpty()) {
+                                // Clear stale thread binding & fall back cleanly to one-shot `codex exec`
+                                worker.codexThreads.remove(threadKey)
+                                shutdown(OfficialBackendId.CODEX)
+                                return null
+                            }
+                            errBox.value = rpcErr
+                            turnDone = true
+                        } else {
+                            val res = doc["result"] as? Map<*, *>
+                            val tObj = res?.get("turn") as? Map<*, *>
+                            activeCodexTurnId = HarnessCore.mapStr(tObj, "id")
+                                .ifBlank { HarnessCore.mapStr(res, "turnId") }
+                                .ifBlank { HarnessCore.mapStr(res, "turn_id") }
                         }
-                        errBox.value = rpcErr
-                        turnDone = true
                     }
                     continue
                 }
                 val (chunk, ended) = parseCodexAppServerNotification(
-                    doc, threadId, textSb, reasonSb, steps, turnId, errBox, usageAcc, sawAgentDelta, seenDeltaItemIds
+                    doc, threadId, textSb, reasonSb, steps, turnId, errBox, usageAcc, sawAgentDelta, seenDeltaItemIds, activeCodexTurnId
                 )
                 for (stItem in steps) {
                     if (emittedSteps[stItem.id] != stItem) {

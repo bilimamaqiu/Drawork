@@ -730,8 +730,8 @@ class V034HarnessWave5Test {
                 )
                 val res = harness.runTurn(ep, listOf(mapOf("role" to "user", "content" to "Stall loop")), "en", cb, "s_cb_stall")
                 assertTrue("Should invoke tool-less wrap-up after 3 repeated identical failure rounds", sawWrapUpPrompt)
-                assertEquals("Graceful wrap-up should complete cleanly without raw error", "", res.error)
-                assertTrue("Wrap-up should explain failure clearly: ${res.content}", res.content.contains("missing.txt"))
+                assertTrue("Fail-closed breaker must surface non-blank error even when wrap-up emits text", res.error.contains("Circuit breaker", ignoreCase = true))
+                assertTrue("Wrap-up should still explain failure clearly: ${res.content}", res.content.contains("missing.txt"))
                 assertEquals(4, stallCalls)
             }
 

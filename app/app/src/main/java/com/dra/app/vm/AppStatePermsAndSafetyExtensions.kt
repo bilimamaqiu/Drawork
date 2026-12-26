@@ -503,7 +503,9 @@ internal fun AppState.requestApprovalSync(sid: String, req: PendingApproval): Ap
         if (app.harness.isAborted(sid)) {
             ApprovalOutcome.DENY
         } else {
-            runBlocking { def.await() }
+            runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(300_000L) { def.await() } ?: ApprovalOutcome.DENY
+            }
         }
     } finally {
         approvalDeferreds.remove(sid, def)
@@ -550,7 +552,13 @@ internal fun AppState.askUserQuestionRequestSync(
         if (app.harness.isAborted(sid)) {
             com.dra.app.harness.UserQuestionResponse(cancelled = true, plainSummary = "Cancelled")
         } else {
-            runBlocking { def.await() }
+            runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(300_000L) { def.await() }
+                    ?: com.dra.app.harness.UserQuestionResponse(
+                        cancelled = true,
+                        plainSummary = "Timed out after 5 minutes"
+                    )
+            }
         }
     } finally {
         questionResponseDeferreds.remove(sid, def)

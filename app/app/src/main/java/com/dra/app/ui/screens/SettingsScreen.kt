@@ -195,20 +195,23 @@ fun SettingsScreen(
                     GroupedRow(
                         icon = Lu.Gauge,
                         title = if (zh) "上下文窗口大小" else "Context window size",
-                        subtitle = if (zh) {
+                        subtitle = run {
                             val eff = st.effectiveContextWindow()
-                            val fmt = if (eff >= 1_000_000) "1M" else "${eff / 1000}K"
-                            if (st.maxContextOverride > 0) "手动指定：$fmt（控制自动压缩预算与用量估算）"
-                            else "自动：$fmt（随当前模型动态匹配）"
-                        } else {
-                            val eff = st.effectiveContextWindow()
-                            val fmt = if (eff >= 1_000_000) "1M" else "${eff / 1000}K"
-                            if (st.maxContextOverride > 0) "Custom: $fmt (compaction budget & usage meter)"
-                            else "Auto: $fmt (follows active model)"
+                            val modelMax = st.knownModelContextWindow()
+                            val fmt = com.dra.app.harness.ModelCap.capPretty(eff).ifBlank { "128K" }
+                            val clamped = st.maxContextOverride > 0 && modelMax > 0 && st.maxContextOverride > modelMax
+                            when {
+                                clamped && zh -> "已按模型上限 $fmt 封顶（防后端拒绝）"
+                                clamped -> "Clamped to model limit $fmt"
+                                st.maxContextOverride > 0 && zh -> "手动指定：$fmt（控制压缩预算）"
+                                st.maxContextOverride > 0 -> "Custom: $fmt (compaction budget)"
+                                zh -> "自动：$fmt（随当前模型动态匹配）"
+                                else -> "Auto: $fmt (follows active model)"
+                            }
                         },
                         trailing = {
                             val eff = st.effectiveContextWindow()
-                            val fmt = if (eff >= 1_000_000) "1M" else "${eff / 1000}K"
+                            val fmt = com.dra.app.harness.ModelCap.capPretty(eff).ifBlank { "128K" }
                             Pill(
                                 text = if (st.maxContextOverride > 0) fmt else (if (zh) "自动·$fmt" else "Auto·$fmt"),
                                 bg = skin.accentSoft,
@@ -543,13 +546,24 @@ fun SettingsScreen(
                 SolidBtn(tr("save")) {
                     val nextCtx = parseCtxTokens(ctxInputText) ?: 0
                     val nextMaxTok = parseCtxTokens(maxTokInputText) ?: 0
+                    val modelMax = st.knownModelContextWindow()
                     st.saveTokenLimits(nextMaxTok, nextCtx)
                     showContextDialog = false
+                    val clamped = nextCtx > 0 && modelMax > 0 && nextCtx > modelMax
+                    val effFmt = com.dra.app.harness.ModelCap.capPretty(if (clamped) modelMax else nextCtx)
                     st.showToast(
                         if (zh) {
-                            if (nextCtx == 0) "上下文窗口已设为自动" else "上下文窗口已设为 ${if (nextCtx >= 1_000_000) "1M" else "${nextCtx / 1000}K"}"
+                            when {
+                                nextCtx == 0 -> "上下文窗口已设为自动"
+                                clamped -> "已保存，但当前模型真实上限为 $effFmt，运行时已自动封顶"
+                                else -> "上下文窗口已设为 $effFmt"
+                            }
                         } else {
-                            if (nextCtx == 0) "Context window set to Auto" else "Context window set to ${if (nextCtx >= 1_000_000) "1M" else "${nextCtx / 1000}K"}"
+                            when {
+                                nextCtx == 0 -> "Context window set to Auto"
+                                clamped -> "Saved; clamped at runtime to active model limit ($effFmt)"
+                                else -> "Context window set to $effFmt"
+                            }
                         }
                     )
                 }

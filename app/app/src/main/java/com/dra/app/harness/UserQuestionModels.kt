@@ -169,6 +169,28 @@ object UserQuestionCodec {
         }.joinToString("\n")
     }
 
+    /**
+     * Produces a safe summary for tool outputs, model context, session transcripts, and logs:
+     * any question flagged `isSecret = true` replaces its answer with `[REDACTED]`.
+     */
+    fun formatRedactedSummary(req: UserQuestionRequest, answersById: Map<String, List<String>>): String =
+        formatPlainSummary(req, redactAnswersMap(req, answersById))
+
+    fun redactAnswersMap(
+        req: UserQuestionRequest,
+        answersById: Map<String, List<String>>
+    ): Map<String, List<String>> {
+        val secretIds = req.questions.filter { it.isSecret }.map { it.id }.toHashSet()
+        if (secretIds.isEmpty()) return answersById
+        val out = LinkedHashMap<String, List<String>>(answersById.size)
+        for ((k, v) in answersById) {
+            out[k] = if (k in secretIds && v.any { it.isNotBlank() }) listOf("[REDACTED]") else v
+        }
+        return out
+    }
+
+    fun hasSecretQuestion(req: UserQuestionRequest): Boolean = req.questions.any { it.isSecret }
+
     private fun parseQuestionItem(m: Map<*, *>, idx: Int): UserQuestionItem? {
         val q = HarnessCore.mapStr(m, "question").ifBlank { HarnessCore.mapStr(m, "prompt") }
         if (q.isBlank()) return null

@@ -354,8 +354,7 @@ fun AppState.modelDisplayNameFor(providerId: String, modelId: String): String {
     return cfg?.name?.takeIf { it.isNotBlank() } ?: modelId.ifBlank { p?.displayName ?: providerId }
 }
 
-fun AppState.effectiveContextWindow(): Int {
-    if (maxContextOverride > 0) return maxContextOverride
+fun AppState.knownModelContextWindow(): Int {
     val bid = activeBackendForSession(currentSessionId)
     if (bid != OfficialBackendId.DRAWORK) {
         val bSt = backendStates[bid] ?: app.backends.stateOf(bid)
@@ -369,7 +368,15 @@ fun AppState.effectiveContextWindow(): Int {
         val (ctxWin, _) = p.effectiveLimits(m)
         if (ctxWin > 0) return ctxWin
     }
-    return 128_000
+    return 0
+}
+
+fun AppState.effectiveContextWindow(): Int {
+    val modelMax = knownModelContextWindow()
+    if (maxContextOverride > 0) {
+        return if (modelMax > 0) minOf(maxContextOverride, modelMax) else maxContextOverride
+    }
+    return if (modelMax > 0) modelMax else 128_000
 }
 
 fun AppState.activeModelSupportsVision(): Boolean {

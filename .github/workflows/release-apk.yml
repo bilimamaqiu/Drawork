@@ -13,13 +13,14 @@ on:
         default: true
         type: boolean
       run_tests:
-        description: "Re-run unit tests & Lint before packaging (default false; Android CI runs them on push)"
+        description: "Run unit tests & Lint before packaging (default true; fail-closed gate)"
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release-apk-${{ inputs.version }}
@@ -50,6 +51,36 @@ jobs:
             exit 1
           fi
           echo "OK: Release version matches build.gradle.kts ($GRADLE_VER)"
+
+      - name: Verify target SHA Android CI is green (fail-closed)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          repo = os.environ["REPO"]
+          sha = os.environ["TARGET_SHA"]
+          out = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&per_page=20"],
+              text=True,
+          )
+          runs = json.loads(out).get("workflow_runs", [])
+          if not runs:
+              print(f"ERROR: No Android CI run found for commit {sha}. Refusing to publish unverified release.", file=sys.stderr)
+              sys.exit(1)
+          runs.sort(key=lambda r: r.get("run_number", 0), reverse=True)
+          latest = runs[0]
+          status = latest.get("status")
+          conclusion = latest.get("conclusion")
+          url = latest.get("html_url", "")
+          if status != "completed" or conclusion != "success":
+              print(f"ERROR: Latest Android CI run for {sha} is not green (status={status}, conclusion={conclusion}): {url}", file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: Android CI run #{latest.get('run_number')} passed for {sha}: {url}")
+          PY
 
       - name: Verify binary provenance
         run: bash scripts/verify-binaries.sh

@@ -7,6 +7,45 @@ import java.io.File
  * account/model synchronization, and credential sign-out for [OfficialBackendEngine].
  */
 internal object OfficialBackendAuth {
+    private val NEGATIVE_AUTH_RX = Regex(
+        """\b(not\s+logged\s+in|not\s+signed\s+in|logged\s+out|signed\s+out|unauthenticated|unauthorized|no\s+credentials|login\s+required|sign\s+in\s+required|token\s+expired|session\s+expired)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val CODEX_POSITIVE_AUTH_RX = Regex(
+        """\blogged\s+in\b(?:\s+using\s+|\s+as\s+|\s+with\s+|\s*$|[^a-z])""",
+        RegexOption.IGNORE_CASE
+    )
+    private val AGY_POSITIVE_AUTH_RX = Regex(
+        """\b(signed\s+in|logged\s+in|authenticated)\b(?:\s+as\s+|\s+with\s+|\s*$|[:\s])""",
+        RegexOption.IGNORE_CASE
+    )
+
+    internal fun isCodexLoginStatusSignedIn(rc: Int, rawOutput: String): Boolean {
+        if (rc != 0) return false
+        val clean = OfficialBackendModels.stripAnsi(rawOutput).trim()
+        if (clean.isEmpty()) return false
+        val lines = clean.lines().map { it.trim() }.filter {
+            it.isNotEmpty() && !it.startsWith("WARNING:", true) && !it.startsWith("ERROR:", true)
+        }
+        val body = lines.joinToString("\n")
+        if (body.isEmpty() || NEGATIVE_AUTH_RX.containsMatchIn(body)) return false
+        return CODEX_POSITIVE_AUTH_RX.containsMatchIn(body)
+    }
+
+    internal fun isAgyLoginStatusSignedIn(rc: Int, rawOutput: String): Boolean {
+        if (rc != 0) return false
+        val clean = OfficialBackendModels.stripAnsi(rawOutput).trim()
+        if (clean.isEmpty()) return false
+        val lines = clean.lines().map { it.trim() }.filter {
+            it.isNotEmpty() &&
+                !it.startsWith("WARNING:", true) &&
+                !it.startsWith("ERROR:", true) &&
+                !Regex("""^[IWEF]\d{4}\s+\d{2}:\d{2}:\d{2}\.""").containsMatchIn(it)
+        }
+        val body = lines.joinToString("\n")
+        if (body.isEmpty() || NEGATIVE_AUTH_RX.containsMatchIn(body)) return false
+        return AGY_POSITIVE_AUTH_RX.containsMatchIn(body)
+    }
 
     fun linuxLaunchLoginCommand(id: OfficialBackendId): String = when (id) {
         OfficialBackendId.CODEX -> "codex login"
@@ -228,7 +267,7 @@ internal object OfficialBackendAuth {
             }
             return Result.success(parsed)
         }
-        return if (rc == 0 && out.contains("Logged in", ignoreCase = true)) {
+        return if (isCodexLoginStatusSignedIn(rc, out)) {
             engine.refreshCodexAccountAndModels()
             Result.success(OfficialBackendModels.CODEX_DEVICE_URL to "ALREADY_LOGGED_IN")
         } else {
@@ -290,7 +329,7 @@ internal object OfficialBackendAuth {
                 backendId = OfficialBackendId.CODEX
             )
             val clean = OfficialBackendModels.stripAnsi(statusOut).trim()
-            if (rc == 0 && (clean.contains("Logged in", true) || clean.contains("ChatGPT", true) || clean.contains("API", true))) {
+            if (isCodexLoginStatusSignedIn(rc, clean)) {
                 signedIn = true
                 authMode = if (clean.contains("ChatGPT", true)) "account" else if (authMode == "api_key") "api_key" else "account"
                 acctLabel = clean.lines().lastOrNull { !it.startsWith("WARNING:") && it.isNotBlank() }?.take(64) ?: "ChatGPT Account"
@@ -708,13 +747,13 @@ internal object OfficialBackendAuth {
             }
             return Result.success(url)
         }
-        val (_, stOut) = engine.runCommandAcrossRunners(
+        val (stRc, stOut) = engine.runCommandAcrossRunners(
             cmd = listOf(bin, "login", "--status"),
             env = engine.agyEnv(includeApiKey = false),
             timeoutSec = 10,
             backendId = OfficialBackendId.ANTIGRAVITY
         )
-        if (rc == 0 && (stOut.contains("signed in", true) || stOut.contains("@"))) {
+        if (isAgyLoginStatusSignedIn(stRc, stOut)) {
             engine.refreshAntigravityAccountAndModels()
             return Result.success("ALREADY_SIGNED_IN")
         }
@@ -806,7 +845,7 @@ internal object OfficialBackendAuth {
                 backendId = OfficialBackendId.ANTIGRAVITY
             )
             val cleanSt = OfficialBackendModels.stripAnsi(stOut).trim()
-            if (rc == 0 && cleanSt.isNotBlank() && !cleanSt.contains("not signed in", true) && !cleanSt.contains("not logged in", true) && !cleanSt.contains("logged out", true)) {
+            if (isAgyLoginStatusSignedIn(rc, cleanSt)) {
                 signedIn = true
                 authMode = "account"
                 acct = cleanSt.lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") }?.take(64) ?: "Google Account"

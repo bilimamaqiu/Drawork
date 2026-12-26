@@ -876,14 +876,6 @@ class AgentHarness(
                     budget?.recordRoundSpend(effectiveTaskId, targetWs, endpoint.modelId, breakerWrap.usage)
                 }
                 val wrappedText = finalContent.toString()
-                if (breakerWrap.error.isBlank() && wrappedText.isNotBlank()) {
-                    return returnTaskTurn(
-                        wrappedText,
-                        finalReasoning.toString(),
-                        "",
-                        KernelTaskState.COMPLETED
-                    )
-                }
                 val localizedErr = if (lang == "en") {
                     "Circuit breaker: $consecutiveFailedRounds consecutive failed tool rounds ($detailSummary)"
                 } else {
@@ -1356,7 +1348,15 @@ class AgentHarness(
                     cb.askUserQuestionRequest(qReq)
                 }
                 if (resp.cancelled) {
-                    ToolOutput(false, "user dismissed question", "User cancelled/skipped the question.")
+                    val cancelMsg = resp.plainSummary.ifBlank { "User cancelled/skipped the question." }
+                    ToolOutput(false, "user dismissed question", cancelMsg)
+                } else if (UserQuestionCodec.hasSecretQuestion(qReq)) {
+                    val redactedSummary = UserQuestionCodec.formatRedactedSummary(qReq, resp.answersById)
+                    ToolOutput(
+                        true,
+                        "user replied (secret redacted)",
+                        "User provided a secret response (redacted from model context & logs for security):\n$redactedSummary"
+                    )
                 } else {
                     val summary = resp.plainSummary.ifBlank { UserQuestionCodec.formatPlainSummary(qReq, resp.answersById) }
                     ToolOutput(true, "user replied", "User answer:\n$summary")
