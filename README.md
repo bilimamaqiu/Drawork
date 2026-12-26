@@ -119,7 +119,7 @@ Switch freely mid-conversation with per-session isolation, authentic brand icons
     <th width="25%">4. Irreversible Action Hard Gate</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/media/en/v3_chat_dsh_en.png" width="190" alt="Live DeepSeek DSH Streaming Turn" /></td>
+    <td align="center"><img src="docs/media/en/demo_dsh_streaming_en.gif" width="190" alt="Live DeepSeek DSH Streaming Turn" /></td>
     <td align="center"><img src="docs/media/en/demo_python_rollback_en.gif" width="190" alt="Diff Audit and Rollback Demo" /></td>
     <td align="center"><img src="docs/media/en/demo_subagents_en.gif" width="190" alt="Parallel Subagents Demo" /></td>
     <td align="center"><img src="docs/media/en/demo_safety_gate_en.gif" width="190" alt="Irreversible Hard Gate Demo" /></td>
@@ -133,7 +133,7 @@ Switch freely mid-conversation with per-session isolation, authentic brand icons
 </table>
 </div>
 
-> **[▶ Watch 60s On-Device Kernel Showcase MP4 (`docs/media/drawork_showcase_landscape.mp4`, 5.88 MB, recorded on `v0.2.6`)](docs/media/drawork_showcase_landscape.mp4)** — Covers `CPython 3.13` Excel synthesis, `JGit` diff/rollback, `/multi` subagents, auto-proxy, and `SHA256SUMS` verification.
+> **[▶ Watch 42s On-Device `v1.0.5` Liquid Glass v3 Showcase MP4 (`docs/media/drawork_showcase_landscape.mp4`, 1.2 MB)](docs/media/drawork_showcase_landscape.mp4)** — Real status-bar-free recordings covering live **DeepSeek DSH** streaming, **CPython 3.13** Diff & Rollback, parallel **Node.js 26 + CPython 3.13** subagents, and the irreversible `delete_file` hard gate.
 
 ---
 

@@ -119,7 +119,7 @@
     <th width="25%">4. 不可逆高危操作强制硬闸</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/media/v3_chat_dsh.png" width="190" alt="DeepSeek DSH 真流式输出实拍" /></td>
+    <td align="center"><img src="docs/media/demo_dsh_streaming.gif" width="190" alt="DeepSeek DSH 真流式输出实拍" /></td>
     <td align="center"><img src="docs/media/demo_python_rollback.gif" width="190" alt="Unified Diff 与一键回滚演示" /></td>
     <td align="center"><img src="docs/media/demo_subagents.gif" width="190" alt="并行子智能体演示" /></td>
     <td align="center"><img src="docs/media/demo_safety_gate.gif" width="190" alt="不可逆动作硬闸拦截演示" /></td>
@@ -133,7 +133,7 @@
 </table>
 </div>
 
-> **[▶ 播放 60 秒端侧内核横屏宣传片（`docs/media/drawork_showcase_landscape.mp4`，5.88 MB，`v0.2.6` 实录）](docs/media/drawork_showcase_landscape.mp4)** —— 演示 `CPython 3.13` 生成 Excel、`JGit` Diff 回滚、`/multi` 并发子代理、手机代理自动探测与 `SHA256SUMS` 更新校验。
+> **[▶ 播放 42 秒 `v1.0.5` 液态玻璃 v3 真机横屏宣传片（`docs/media/drawork_showcase_landscape.mp4`，1.2 MB）](docs/media/drawork_showcase_landscape.mp4)** —— 全程裁去顶部状态栏实录：覆盖 **DeepSeek DSH** 逐字流式、**CPython 3.13** Diff 审阅与一键回滚、**Node.js 26 + CPython 3.13** 并行子代理及 `delete_file` 不可逆硬闸拦截。
 
 ---
 
