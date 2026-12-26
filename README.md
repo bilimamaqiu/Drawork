@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.0.3-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="Download Drawork v1.0.3 Official APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.0.4-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="Download Drawork v1.0.4 Official APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-334155?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -25,7 +25,7 @@
 <p><sub>Source-available Android workspace by <b>Drawork</b> (<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE Addendum (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · Bring your own API Key or official accounts · Sole official releases at <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v103-official-release"><b>Download v1.0.3 Lite / Full APK</b></a> &nbsp;·&nbsp;
+  <a href="#download--signature-verification-v104-official-release"><b>Download v1.0.4 Lite / Full APK</b></a> &nbsp;·&nbsp;
   <a href="#four-engines-one-native-workspace"><b>4-Engine Matrix</b></a> &nbsp;·&nbsp;
   <a href="#live-on-device-demos"><b>Live Demos</b></a> &nbsp;·&nbsp;
   <a href="#architecture--verified-evidence"><b>Architecture &amp; Evidence</b></a>
@@ -36,7 +36,7 @@
 ---
 
 > [!IMPORTANT]
-> **Latest on `main` (Liquid Glass v3 Refresh · building on `v1.0.3`)**: Complete **Porcelain & Obsidian Liquid Glass v3** redesign (zero splash animation, zero bottom tab bar, floating rounded drawer, hand-drawn greeting faces, **Configure your API Key** setup wizard), **true token-by-token live streaming across ALL backends** (including patched `dsh --profile sdk` `agent/assistant-stream` forwarding, OpenAI Responses SSE & Anthropic Messages SSE), and **Settings controls for Default Thinking Effort & Context Window Size**.
+> **Drawork `v1.0.4` Official Release is Ready!** Complete **Porcelain & Obsidian Liquid Glass v3** redesign (zero splash animation, zero bottom tab bar, floating rounded drawer, hand-drawn greeting faces, **Configure your API Key** setup wizard), **true token-by-token live streaming across ALL backends** (including patched `dsh --profile sdk` `agent/assistant-stream` forwarding, OpenAI Responses SSE & Anthropic Messages SSE), and **Settings controls for Default Thinking Effort & Context Window Size**.
 
 ## Liquid Glass v3 On-Device Interface (Zero Status Bar)
 
@@ -137,24 +137,24 @@ Switch freely mid-conversation with per-session isolation, authentic brand icons
 
 ---
 
-## Download & Signature Verification (`v1.0.3` Official Release)
+## Download & Signature Verification (`v1.0.4` Official Release)
 
 > [!IMPORTANT]
 > **Choose Your Edition (`Lite` vs `Full`)**:
 > - **`Lite` (Recommended for most phones)**: Bundles **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + Dual Phone-use + PRoot engine**; installs Debian 12 and official backends on demand with progress bars & 1-tap `Auto / Mirror / Official` download line selection.
 > - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official DSH + Codex (+ GPT-6 `codex-code-mode-host` & `rg`) + Antigravity** completely offline inside the APK and auto-initializes on first launch.
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.0.3`, `v1.0.2`, `v1.0.1`; in-app **Settings → Check for Updates** auto-matches your installed `Lite` or `Full` edition):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.0.4`, `v1.0.3`, `v1.0.2`; in-app **Settings → Check for Updates** auto-matches your installed `Lite` or `Full` edition):
 
 | Artifact | Edition & Built-in Stack | Target Devices | Direct Download |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-1.0.3-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–15 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-lite-arm64-stable.apk) |
-| **`Drawork-1.0.3-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-full-arm64-stable.apk) |
-| **`Drawork-1.0.3-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-lite-x86_64-stable.apk) |
-| **`Drawork-1.0.3-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-lite-universal-stable.apk) |
+| **`Drawork-1.0.4-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–15 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-lite-arm64-stable.apk) |
+| **`Drawork-1.0.4-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-full-arm64-stable.apk) |
+| **`Drawork-1.0.4-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-lite-x86_64-stable.apk) |
+| **`Drawork-1.0.4-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-lite-universal-stable.apk) |
 
 > [!NOTE]
-> Verify [`v1.0.3 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify [`v1.0.4 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 

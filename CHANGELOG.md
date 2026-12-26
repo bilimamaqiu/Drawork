@@ -1,8 +1,8 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.3`, `v1.0.2`, `v1.0.1`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.4`, `v1.0.3`, `v1.0.2`).
 
-## [Unreleased] - Liquid Glass v3, True Multi-Backend Streaming & Effort/Context Settings
+## [1.0.4] - 2026-12-26
 
 ### Added & Changed
 - **Monochrome Porcelain & Obsidian Liquid Glass v3 Redesign (`Theme.kt`, `DraLiquidGlass.kt`, `OnboardingWizard.kt`, `ComposerBar.kt`, `Sessions.kt`, `ModelsScreen.kt`, `SettingsScreen.kt`, `Thread*.kt`)**:
@@ -52,18 +52,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
   - Automatically pre-warms the landing session's active signed-in official backend right at app launch (and right after Full Edition's first-boot Debian extraction) as well as on session switches, removing the ~20–30s cold-boot wait from the user's first message.
   - Added an animated gradient-bordered **Runtime Warmup / Debian Linux Init Card** featuring brand logo + spinning ring, 3-step stage rail (`1. Linux -> 2. Engine -> 3. Ready`), live elapsed timer, retry pill, and smooth 2.6s auto-collapse once ready, alongside cold-start phase indicators inside active streaming turn cards.
 - **Verification**: Full & targeted unit suites passing (**`160 / 160`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device PRoot + core smoke `DraworkSmokeAndroidTest` (`3 / 3`) verified on `Xiaomi M2012K11AC`.
-
----
-
-## [1.0.1] - 2026-12-24
-
-### Fixed
-- **Antigravity (`agy`) Warm-Pool Send Failure (#12, `OfficialBackendWarmPool.kt`, `OfficialBackendModels.kt`, `V034LinuxAndBackendsTest.kt`)**:
-  - Fixed `buildAgyStreamInputLine()` emitting `"type": "user"` instead of `agy 1.6.0`'s required **`"event": "user"`** (`{"event":"user","message":{"role":"user","content":"..."}}`), resolving `Antigravity failed (rc=1): stream input message is missing the "event" field` while preserving persistent warm multi-turn reuse.
-  - Added automatic one-shot CLI fallback (`agy -p -`) whenever the warm `agy` worker reports a `stream input` protocol error or exits before emitting reply text.
-  - Updated `parseUnifiedStreamJsonLine` `step_update` handling to recognize `"state": "DONE"`, live `thinking_delta`, and step-level `usage`, and hardened unit-test mocks to strictly reject payloads missing `"event": "user"`.
-- **Live Per-Account Model Listing Across All 3 Official Backends (`OfficialBackendAuth.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendModels.kt`, `AppStateBackendsExtensions.kt`, `ComposerBar.kt`)**:
-  - **Antigravity (`agy`)**: Raised `agy models` timeout (`15s` → `45s`) for Android PRoot and rewrote `parseAntigravityModelsOutput()` to parse official tab-separated `<model_id>\t<Display Name>` rows verbatim for every model available to the signed-in account.
-  - **OpenAI Codex**: Added live `codex app-server` **`model/list`** JSON-RPC synchronization (falling back to `$CODEX_HOME/models_cache.json` and `/v1/models`) so accounts immediately receive their exact unlocked models.
-  - **DeepSeek DSH & Model Picker UX**: Removed hardcoded `official_catalog` fake fallback catalogs across all 3 official backends (preserving previously synced real account models when offline), added a one-tap **Refresh** pill in the in-chat model picker, and auto-triggers a background account sync whenever the list is empty or still holds a legacy hardcoded catalog.
-- **Verification**: Targeted & warm-pool regression tests passing (**`159 / 159`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device core smoke `DraworkSmokeAndroidTest` (`3 / 3`) passing on `Xiaomi M2012K11AC`.

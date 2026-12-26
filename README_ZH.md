@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E6%AD%A3%E5%BC%8F%E7%89%88-v1.0.3-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="下载 Drawork v1.0.3 正式版 APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E6%AD%A3%E5%BC%8F%E7%89%88-v1.0.4-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="下载 Drawork v1.0.4 正式版 APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-334155?style=for-the-badge" alt="Switch to English" /></a>
 </p>
@@ -25,7 +25,7 @@
 <p><sub><b>Drawork</b> 推出的源码可见手机原生 AI 工作台（<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE 附加条款 (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · 自备 API Key 与官方原版客户端 · 唯一官方发布入口 <code>bilimamaqiu/Drawork</code>）。</sub></p>
 
 <p>
-  <a href="#下载安装与签名校验v103-正式版"><b>下载 v1.0.3 正式版 APK</b></a> &nbsp;·&nbsp;
+  <a href="#下载安装与签名校验v104-正式版"><b>下载 v1.0.4 正式版 APK</b></a> &nbsp;·&nbsp;
   <a href="#一部手机四大引擎无缝热切"><b>4 引擎速览</b></a> &nbsp;·&nbsp;
   <a href="#真机实录动态演示"><b>真机实录</b></a> &nbsp;·&nbsp;
   <a href="#内核架构与实测证据链"><b>架构与实测证据</b></a>
@@ -36,7 +36,7 @@
 ---
 
 > [!IMPORTANT]
-> **主干最新更新（Liquid Glass v3 · 基于 `v1.0.3` 持续升级）**：全面焕新为 **霜白墨玉 / 黑曜霜玉 Liquid Glass v3**（零开屏动画、去底部导航栏、悬浮圆角抽屉、手绘表情欢迎语、**配置自己的 API Key** 首次连接向导），打通 **全后端真流式逐字输出**（新增 `dsh --profile sdk` `agent/assistant-stream` 补丁、OpenAI Responses SSE 与 Anthropic Messages SSE），并在 **设置 → AI 与模型** 中上线 **默认思考强度** 与 **上下文窗口大小** 直调。
+> **Drawork `v1.0.4` 正式版发布！** 全面焕新为 **霜白墨玉 / 黑曜霜玉 Liquid Glass v3**（零开屏动画、去底部导航栏、悬浮圆角抽屉、手绘表情欢迎语、**配置自己的 API Key** 首次连接向导），打通 **全后端真流式逐字输出**（新增 `dsh --profile sdk` `agent/assistant-stream` 补丁、OpenAI Responses SSE 与 Anthropic Messages SSE），并在 **设置 → AI 与模型** 中上线 **默认思考强度** 与 **上下文窗口大小** 直调。
 
 ## Liquid Glass v3 实机界面一览（无顶部状态栏）
 
@@ -137,24 +137,24 @@
 
 ---
 
-## 下载安装与签名校验（`v1.0.3` 正式版）
+## 下载安装与签名校验（`v1.0.4` 正式版）
 
 > [!IMPORTANT]
 > **按需选择 `Lite 轻量版` 或 `Full 全内置离线版`**：
 > - **日常轻装首选 — `Lite`**：内置 **CPython 3.13 + Node 26 + JGit + Sherpa 离线语音 + 双擎 Phone-use + PRoot 引擎**；支持 `自动 / 镜像 / 官方源` 一键切换，按需带进度条安装 Debian 与三家官方 CLI 后端。
 > - **一装全配真离线版 — `Full`（`arm64-v8a`）**：直接离线内置 **Debian 12 ARM64 + Node.js `v26.15.0` + 官方 DSH + Codex（含 GPT-6 `codex-code-mode-host` 与 `rg`）+ Antigravity**，首次打开全自动离线解压初始化，免折腾。
 
-唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（保留最近 3 个正式签名版本：`v1.0.3`、`v1.0.2`、`v1.0.1`；应用内 **设置 → 检查更新** 自动识别当前 `Lite` / `Full` 版本匹配更新）：
+唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（保留最近 3 个正式签名版本：`v1.0.4`、`v1.0.3`、`v1.0.2`；应用内 **设置 → 检查更新** 自动识别当前 `Lite` / `Full` 版本匹配更新）：
 
 | 安装包 | 版本定位与内置栈 | 适用设备 | 一键直链 |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-1.0.3-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 主流 64 位 Android 8.0–15 手机 | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-lite-arm64-stable.apk) |
-| **`Drawork-1.0.3-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-full-arm64-stable.apk) |
-| **`Drawork-1.0.3-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-lite-x86_64-stable.apk) |
-| **`Drawork-1.0.3-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定架构时通用回退 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/Drawork-1.0.3-lite-universal-stable.apk) |
+| **`Drawork-1.0.4-lite-arm64-stable.apk`** | **Lite 轻量版** — Python/Node/JGit/PRoot（按需装后端） | 主流 64 位 Android 8.0–15 手机 | [**推荐下载 Lite 版**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-lite-arm64-stable.apk) |
+| **`Drawork-1.0.4-full-arm64-stable.apk`** | **Full 全内置离线版** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | 希望 100% 离线一步到位的 `arm64-v8a` 真机 | [**下载 Full 全内置版**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-full-arm64-stable.apk) |
+| **`Drawork-1.0.4-lite-x86_64-stable.apk`** | **Lite 轻量模拟器版**（`x86_64`） | PC Android 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-lite-x86_64-stable.apk) |
+| **`Drawork-1.0.4-lite-universal-stable.apk`** | **Lite 通用回退版**（`arm64` + `x86_64`） | 不确定架构时通用回退 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/Drawork-1.0.4-lite-universal-stable.apk) |
 
 > [!NOTE]
-> 安装前可核对 [`v1.0.3 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.3/SHA256SUMS) 并通过 `apksigner verify --print-certs` 校验签名证书 SHA-256 为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 **140** 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
+> 安装前可核对 [`v1.0.4 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.4/SHA256SUMS) 并通过 `apksigner verify --print-certs` 校验签名证书 SHA-256 为 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`。全部 **140** 项预编译二进制已建档于 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)。
 
 ---
 
