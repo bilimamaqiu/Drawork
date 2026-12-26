@@ -423,12 +423,21 @@ internal fun TurnFileChangesCard(
                             }
                         }
 
-                        // Compact secondary action strip (Diff / Workspace / System)
+                        // Compact secondary action strip (Browser / Diff / Workspace / Open With)
+                        val fcExt = fc.path.substringAfterLast('.', "").lowercase()
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (fc.op != "delete" && (kind == "web" || kind == "image" || fcExt == "pdf" || fcExt == "svg")) {
+                                Txt(
+                                    value = if (zh) "在浏览器打开" else "Browser",
+                                    style = T.microBold,
+                                    color = skin.ink,
+                                    modifier = Modifier.clickable { st.openInUserBrowser(fc.path) }
+                                )
+                            }
                             Txt(
                                 value = if (showDiff) (if (zh) "收起 Diff" else "Hide Diff") else (if (zh) "查看 Diff" else "Diff"),
                                 style = T.microBold,
@@ -442,7 +451,7 @@ internal fun TurnFileChangesCard(
                                 modifier = Modifier.clickable { onOpenAppFolder(fc) }
                             )
                             Txt(
-                                value = if (zh) "外部打开" else "Open With",
+                                value = if (zh) "其他应用" else "Open With",
                                 style = T.micro,
                                 color = skin.faint,
                                 modifier = Modifier.clickable { onOpenSystemFolder(fc) }

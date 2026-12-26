@@ -1,6 +1,21 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.5`、`v1.0.4`、`v1.0.3`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.6`、`v1.0.5`、`v1.0.4`）。
+
+## [1.0.6] - 2026-12-26
+
+### 修复（本地静态预览服务、外部浏览器直开与模型用量/TTFT 统计）
+- **按需本地回环静态 HTTP 预览服务（`LocalWorkspaceHttpServer.kt`、`NodesWorkspaces.kt`、`FloatingMiniBrowserBridge.kt`、`FloatingMiniBrowser.kt`）**：
+  - `NodesWorkspaces.rootNode()` 自动剥离 PRoot 容器 `/workspace/` 前缀（仅当宿主工作区根目录不存在同名真实文件夹时），根治直接点击正文中 `/workspace/xxx.html` 链接报「文件不存在」的问题。
+  - 新增按需启停的 `127.0.0.1:<随机端口>/<128位Token>/...` 静态 HTTP/1.1 服务（`canonicalPath` 工作区越界校验、阻断 `..` 穿越、完整 MIME 类型含 `.mjs`/`.js`/`.css`/`.svg`/`.woff2`/`.pdf`、10 分钟空闲自动关闭），内置小窗完整渲染相对 CSS/JS/ES 模块/SVG/图片/字体，替代易残缺的 `loadDataWithBaseURL`。
+- **支持用用户自己的浏览器直接打开（`AppStateWorkspaceAndBrowserExtensions.kt`、`FloatingMiniBrowserComponents.kt`、`ThreadFileChangesCard.kt`）**：
+  - 新增 `openInUserBrowser()`，以 `CATEGORY_BROWSABLE` + 回环 HTTP URL 直接唤起 Chrome / Via / 夸克 / Edge 等系统浏览器选择框（不被 `DocumentsContract` 目录 Intent 劫持，规避 `content://` HTML 兼容缺陷）；保留「其他应用」走 `FileProvider` 给编辑器/文件管理器。
+  - 在内置小窗工具栏新增「浏览器」芯片，并在网页/SVG/图片/PDF 产出文件卡片新增「在浏览器打开」入口。
+- **用量统计模型跟随当前会话、真实 TTFT 与按模型分桶明细（`OfficialBackendModels.kt`、`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`、`SessionStore.kt`、`AppStateSessionModelsExtensions.kt`、`AppStateChatExtensions.kt`、`ThreadUsageAndDialogs.kt`）**：
+  - 新增 `activeSessionModelDisplayLabel()`，修正用量弹窗只读 BYOK `activeByokProvider()` 导致显示错模型的 Bug，全面跟随 `OpenAI Codex` / `DeepSeek DSH` / `Antigravity` / `API Key`；官方账号后端诚实显示「官方账号 / 订阅额度」，不再错套 BYOK 单价。
+  - 升级 `UsageAccumulator`（`markTurnStart` / `markFirstVisible` / `toLlmUsage`），覆盖三大官方后端热池与冷启动全部 6 条执行链路，精准记录真实 `ttftMs`（发送→首个正文或思考 delta）与纯生成耗时 `genMs`（`tok/s`）。
+  - 在 `SessionStats` 中持久化 `ModelUsageBucket` 列表，并在用量弹窗展示「按模型分桶明细」。
+- **验证结论**：25 组套件 **`197 / 197`** 单测全绿、`lintLiteDebug` **0 错误**、`check-docs-consistency.ps1` 通过。
 
 ## [1.0.5] - 2026-12-26
 
@@ -30,21 +45,3 @@
 - **多后端稳定性与细节修复（`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`、`ModelCapabilities.kt`、`ComposerBar.kt`、`DraworkSmokeAndroidTest.kt`）**：
   - DSH 主动 `session/resume` + `dshSessionAliases` 冲突别名重试与 headless 兜底；Codex 清理失效 `codexThreads` 并修复 TOML 思考强度引号；Antigravity 放宽协议错误识别并增加 `--effort` 回退；修复 `128_000` 显示为 `125K`、模型弹窗标签截断与双括号账户名、设置页重复项及上下文预设裁切；同步替换全部 `docs/media/` 下中英文新图（裁去手机顶部状态栏）与双语 Hero 横幅。
 - **验证结论**：24 组套件 **`188 / 188`** 单测全绿、`lintLiteDebug` **0 错误**、`DraworkSmokeAndroidTest` **`3 / 3` 通过**（`2.206s`），已在 `Xiaomi M2012K11AC` 真机逐帧验证 DSH 流式回复。
-
-## [1.0.3] - 2026-12-26
-
-### 新增功能
-- **新增「AI 对用户交互式提问」模块（`AskUserQuestionCard.kt`、`UserQuestionModels.kt`、`ToolsCatalog.kt`、`AgentLoop.kt`、`OfficialBackendWarmPool.kt`）**：
-  - 在聊天输入区上方与任务面板新增可折叠原生 Compose 交互提问卡片，完整支持**单选/多选卡片**、**选项说明**、**「推荐」徽标**、**自定义与私密掩码输入**以及**多题步骤导航**。
-  - 全链路打通 Drawork 原生 `ask_user` 工具及三家官方 CLI 后端（`codex app-server` `item/tool/requestUserInput`、DeepSeek DSH `question/request`、`agy` `ask_user_question`），等待用户选择期间自动暂停热池回合超时计时。
-
-### 核心修复（全量 115 项稳定性、安全与生命周期专项治理：28 项 P0 + 52 项 P1 + 35 项 P2）
-- **多后端与 Linux PRoot 容器**：
-  - 根治按一次「停止」永久废掉该会话官方后端（`clearExactAbort` 与热池取消键精确清理）、新增 `prootSetupLock` 与原子符号链接/脚本替换（`Os.rename`）、修复 DSH `session.status=idle` 提前空回复、热池改用阻塞入队 + 60 秒空闲回收、消除 >64KB stdin 双向管道死锁、修复 `agy` 错误事件干等及旧式 `is_error:true` 误判、加固 Tar PAX 字节偏移与提前 EOF 校验。
-- **Android 生命周期、前台服务与 Phone-use**：
-  - 移除 `DraAccessibilityService` 的 `directBootAware="true"` 根治开机锁屏崩溃、在 `AndroidManifest.xml` 补齐 `rikka.shizuku.ShizukuProvider`、修复 `LocalRunService` 前台启动失败自停/通知广播停止/WakeLock 与 WifiLock 同步锁、修复 `SessionStore.flushNow()` 并发旧快照覆盖、修复 Shizuku `ServiceConnection`/`TX_DESTROY` 及虚拟屏浮窗暂停/停止/高危确认、按会话隔离待发附件，并为全部 4 处 `WebView` 补齐 `onRenderProcessGone` 防整进程连带闪退。
-- **原生内核、工具链与安全**：
-  - CPython 单 GIL 超时防二次 `nativeInit` 段错误、彻底封堵 `trySelfHealToolError` 与 `walkFiles` 泄漏 `.env`、MCP `headers` 升级 KeyStore 加密、检查点回滚采用 Base64 无损保存二进制文件、修复 `FileNode.moveTo` 大小写改名误删源文件、收紧 `SandboxPolicy` 逐路径校验与 `git clone` SSRF 防护、为 `JsonCodec`/`evalCalc` 加递归深度上限并修复 `-2^2 == -4`，收敛 PDF/目录快照内存上限。
-- **Compose UI、打包瘦身与合规**：
-  - 修复 4 处 `LazyColumn` 重复 Key 闪退、导出长图改用 `RGB_565` 与高度上限防 OOM、重构 `BuiltinWavRecorder` 防主线程阻塞与双释放、封堵 UI 侧两道安全门禁绕过；升级 **CameraX `1.3.4 -> 1.4.1`**（修复 `libimage_processing_util_jni.so` 16KB 页对齐）、剔除泄漏的 32 位 `.so`（通用包直降 ~17.9 MB）、移除 3.42 MB 废弃 `dsh_minimal.zip`、补全 `THIRD_PARTY_NOTICES.md` 并修复更新器 `### Verification` 剥离与 SemVer 预发布比较。
-- **验证结论**：23 组套件共 **`180 / 180`** 项单测与回归套件全绿、`compileFullDebugKotlin` + `compileLiteDebugAndroidTestKotlin` + `jacocoVerifyThresholds`（`harness 61.21% >= 60%`、`data/local 71.21% >= 65%`）+ `0` 错误 `lintLiteDebug` + `140 / 140` 二进制精确审计 + `check-docs-consistency` 通过，完成 38 项独立二轮全量 Diff 回归治理与 `Xiaomi M2012K11AC` 真机冒烟实测。

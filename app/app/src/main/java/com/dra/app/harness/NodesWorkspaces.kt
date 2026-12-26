@@ -727,6 +727,13 @@ class WorkspaceManager internal constructor(
                 rel = rel.removePrefix("$pre/"); stripped = true; break
             }
         }
+        if (!stripped && !File(targetRootDir, "workspace").exists()) {
+            if (rel == "workspace") {
+                rel = ""; stripped = true
+            } else if (rel.startsWith("workspace/")) {
+                rel = rel.removePrefix("workspace/"); stripped = true
+            }
+        }
         if (!stripped && target.name.isNotBlank() && !File(targetRootDir, target.name).exists()) {
             if (rel == target.name) rel = ""
             else if (rel.startsWith("${target.name}/")) rel = rel.removePrefix("${target.name}/")

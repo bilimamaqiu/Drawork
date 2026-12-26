@@ -1167,7 +1167,7 @@ class OfficialBackendEngine internal constructor(
         val steps = ArrayList<ProcessStep>()
         val sidBox = AtomicStringBox()
         val errBox = AtomicStringBox()
-        val usageAcc = OfficialBackendModels.UsageAccumulator()
+        val usageAcc = OfficialBackendModels.UsageAccumulator().apply { markTurnStart(t0) }
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
 
@@ -1193,7 +1193,10 @@ class OfficialBackendEngine internal constructor(
                             }
                         }
                         var rDelta: String? = null
-                        prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                        val nextRLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                        if (nextRLen > prevReasonLen) usageAcc.markFirstVisible(isReasoning = true)
+                        prevReasonLen = nextRLen
+                        if (!c.isNullOrEmpty()) usageAcc.markFirstVisible(isReasoning = false)
                         Triple(c, changed, rDelta)
                     }
                     pendingSteps.forEach(onStep)
@@ -1334,7 +1337,7 @@ class OfficialBackendEngine internal constructor(
         val steps = ArrayList<ProcessStep>()
         val sidBox = AtomicStringBox()
         val errBox = AtomicStringBox()
-        val usageAcc = OfficialBackendModels.UsageAccumulator()
+        val usageAcc = OfficialBackendModels.UsageAccumulator().apply { markTurnStart(t0) }
         val agyState = OfficialBackendModels.AgyStreamState()
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
@@ -1361,7 +1364,10 @@ class OfficialBackendEngine internal constructor(
                         }
                     }
                     var rDelta: String? = null
-                    prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                    val nextRLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                    if (nextRLen > prevReasonLen) usageAcc.markFirstVisible(isReasoning = true)
+                    prevReasonLen = nextRLen
+                    if (!c.isNullOrEmpty()) usageAcc.markFirstVisible(isReasoning = false)
                     Triple(c, changed, rDelta)
                 }
                 pendingSteps.forEach(onStep)
@@ -1400,7 +1406,10 @@ class OfficialBackendEngine internal constructor(
                             }
                         }
                         var rDelta: String? = null
-                        prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                        val nextRLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                        if (nextRLen > prevReasonLen) usageAcc.markFirstVisible(isReasoning = true)
+                        prevReasonLen = nextRLen
+                        if (!c.isNullOrEmpty()) usageAcc.markFirstVisible(isReasoning = false)
                         Triple(c, changed, rDelta)
                     }
                     pendingSteps.forEach(onStep)
@@ -1548,7 +1557,7 @@ class OfficialBackendEngine internal constructor(
         val steps = ArrayList<ProcessStep>()
         val sidBox = AtomicStringBox()
         val errBox = AtomicStringBox()
-        val usageAcc = OfficialBackendModels.UsageAccumulator()
+        val usageAcc = OfficialBackendModels.UsageAccumulator().apply { markTurnStart(t0) }
         val completedBox = AtomicBooleanBox()
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
@@ -1574,7 +1583,10 @@ class OfficialBackendEngine internal constructor(
                         }
                     }
                     var rDelta: String? = null
-                    prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                    val nextRLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                    if (nextRLen > prevReasonLen) usageAcc.markFirstVisible(isReasoning = true)
+                    prevReasonLen = nextRLen
+                    if (!c.isNullOrEmpty()) usageAcc.markFirstVisible(isReasoning = false)
                     Triple(c, changed, rDelta)
                 }
                 pendingSteps.forEach(onStep)

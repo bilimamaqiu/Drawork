@@ -404,6 +404,16 @@ internal fun ThreadDialogsHost(
         } else {
             if (zh) "本地分词估算" else "Local Token Estimate"
         }
+        val activeUsageLabel = st.activeSessionModelDisplayLabel(sess.id)
+        val activeUsageBackend = st.activeBackendForSession(sess.id)
+        val isOfficialAccountBackend = activeUsageBackend == com.dra.app.harness.OfficialBackendId.CODEX ||
+            activeUsageBackend == com.dra.app.harness.OfficialBackendId.DSH ||
+            activeUsageBackend == com.dra.app.harness.OfficialBackendId.ANTIGRAVITY
+        val displayUsageModel = if (sess.stats.lastModelLabel.isNotBlank() && sess.stats.lastBackendId == activeUsageBackend.wireId) {
+            activeUsageLabel
+        } else {
+            activeUsageLabel
+        }
         AlertDialog(
             onDismissRequest = { onDismissUsageSheet() },
             containerColor = skin.sheetBg,
@@ -414,10 +424,17 @@ internal fun ThreadDialogsHost(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Txt(
-                        value = "${tr("model_label")}: ${st.activeModelDisplayLabel()} ($usageSourceTag)",
+                        value = "${tr("model_label")}: $displayUsageModel ($usageSourceTag)",
                         style = T.capBold,
                         color = skin.ink
                     )
+                    if (sess.stats.lastModelLabel.isNotBlank() && !displayUsageModel.contains(sess.stats.lastModelLabel, ignoreCase = true)) {
+                        Txt(
+                            value = if (zh) "上轮实测模型: ${sess.stats.lastModelLabel}" else "Last turn model: ${sess.stats.lastModelLabel}",
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                    }
                     Txt(
                         value = if (zh)
                             "当前上下文输入: ${ModelCap.formatTok(sess.stats.promptTokens)} · 上轮输出: ${ModelCap.formatTok(lastOut)} tok"
@@ -449,14 +466,34 @@ internal fun ThreadDialogsHost(
                         val speedStr = if (pureTps > 0.0) "%.1f tok/s".format(pureTps) else "--"
                         val ttftStr = if (sess.stats.ttftMs > 0L) "${sess.stats.ttftMs}ms" else "--"
                         val genTag = if (sess.stats.lastGenMs > 0L) (if (zh) "纯生成速度" else "Gen speed") else (if (zh) "平均速度" else "Speed")
+                        val estSuffix = if (!sess.stats.lastUsageReported) (if (zh) "（估算）" else " (est.)") else ""
                         Txt(
-                            value = "TTFT: $ttftStr · $genTag: $speedStr",
+                            value = "TTFT: $ttftStr · $genTag: $speedStr$estSuffix",
                             style = T.cap,
                             color = skin.sub
                         )
                     }
+                    if (sess.stats.modelBuckets.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        Txt(
+                            value = if (zh) "按模型分桶明细" else "Per-Model Breakdown",
+                            style = T.capBold,
+                            color = skin.ink
+                        )
+                        sess.stats.modelBuckets.forEach { b ->
+                            val bTps = ModelCap.computeGenTps(b.lastCompletionTokens, b.lastGenMs, 0L)
+                            val bTtft = if (b.lastTtftMs > 0L) "${b.lastTtftMs}ms" else "--"
+                            val bSpd = if (bTps > 0.0) "%.1f tok/s".format(bTps) else "--"
+                            val src = if (b.usageReported) "" else (if (zh) " · 估" else " · est")
+                            Txt(
+                                value = "• ${b.modelLabel} (${b.turnsCount}${if (zh) "轮" else "t"}): ${ModelCap.formatTok(b.totalTokens)} tok · TTFT $bTtft · $bSpd$src",
+                                style = T.micro,
+                                color = skin.sub
+                            )
+                        }
+                    }
                     val estSessionCost = com.dra.app.harness.ModelPricingCatalog.estimateUsageCostUsd(
-                        st.activeModelDisplayLabel(),
+                        displayUsageModel,
                         com.dra.app.harness.LlmUsage(
                             promptTokens = sess.stats.totalPromptTokens,
                             completionTokens = sess.stats.completionTokens,
@@ -473,10 +510,14 @@ internal fun ThreadDialogsHost(
                         else if (monthSpend > 0.0) append(if (zh) " · 本月 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthSpend)}" else " · Month ${com.dra.app.harness.ModelPricingCatalog.formatUsd(monthSpend)}")
                     }
                     Txt(
-                        value = if (zh)
+                        value = if (isOfficialAccountBackend) {
+                            if (zh) "计费说明: 官方账号 / 订阅额度（不按 BYOK 单价估算）"
+                            else "Billing: Official account / subscription quota"
+                        } else if (zh) {
                             "估算本会话费用: ${com.dra.app.harness.ModelPricingCatalog.formatUsd(estSessionCost)}$capNote"
-                        else
-                            "Est. Session Cost: ${com.dra.app.harness.ModelPricingCatalog.formatUsd(estSessionCost)}$capNote",
+                        } else {
+                            "Est. Session Cost: ${com.dra.app.harness.ModelPricingCatalog.formatUsd(estSessionCost)}$capNote"
+                        },
                         style = T.cap,
                         color = skin.sub
                     )

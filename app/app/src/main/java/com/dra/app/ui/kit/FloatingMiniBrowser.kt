@@ -328,6 +328,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                             },
                             onReload = { reloadNonce++ },
                             onPopout = { st.launchSystemSmallBrowser(activeTarget) },
+                            onOpenInBrowser = { st.openInUserBrowser(activeTarget) },
                             interactMode = interactMode,
                             onSetBrowse = { interactMode = "browse"; picked = null; confirmedBox = null },
                             onSetPickEdit = { interactMode = "click"; st.showToast(if (zh) "点选模式：点元素即在上方弹出 AI 修改窗" else "Tap any element to edit") },
@@ -362,6 +363,8 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                         settings.allowFileAccess = false
                                         settings.allowFileAccessFromFileURLs = false
                                         settings.allowUniversalAccessFromFileURLs = false
+                                        settings.useWideViewPort = true
+                                        settings.loadWithOverviewMode = true
                                         settings.builtInZoomControls = true
                                         settings.displayZoomControls = false
                                         runCatching {

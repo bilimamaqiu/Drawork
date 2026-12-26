@@ -40,6 +40,20 @@ data class ChatMessage(
     val isVoiceMessage: Boolean get() = audioPath.isNotBlank()
 }
 
+data class ModelUsageBucket(
+    val modelLabel: String = "",
+    val backendId: String = "",
+    val turnsCount: Int = 0,
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val cachedTokens: Int = 0,
+    val totalTokens: Int = 0,
+    val lastTtftMs: Long = 0L,
+    val lastGenMs: Long = 0L,
+    val lastCompletionTokens: Int = 0,
+    val usageReported: Boolean = false
+)
+
 data class SessionStats(
     val promptTokens: Int = 0,          // 最近一轮上下文 Prompt Token（用于计算上下文窗口占比）
     val completionTokens: Int = 0,      // 全会话累计生成 Token（兼容旧字段名）
@@ -54,7 +68,10 @@ data class SessionStats(
     val totalPromptTokens: Int = 0,     // 全会话累计输入 Token
     val totalCachedTokens: Int = 0,     // 全会话累计缓存命中 Token
     val lastUsageReported: Boolean = false,
-    val subagentTokens: Int = 0
+    val subagentTokens: Int = 0,
+    val lastBackendId: String = "",
+    val lastModelLabel: String = "",
+    val modelBuckets: List<ModelUsageBucket> = emptyList()
 )
 
 data class SessionEntry(
@@ -343,7 +360,27 @@ class SessionStore internal constructor(
                 totalPromptTokens = HarnessCore.mapInt(sm, "totalPromptTokens", pt),
                 totalCachedTokens = HarnessCore.mapInt(sm, "totalCachedTokens", cache),
                 lastUsageReported = HarnessCore.mapBool(sm, "lastUsageReported", false),
-                subagentTokens = HarnessCore.mapInt(sm, "subagentTokens", 0)
+                subagentTokens = HarnessCore.mapInt(sm, "subagentTokens", 0),
+                lastBackendId = HarnessCore.mapStr(sm, "lastBackendId", ""),
+                lastModelLabel = HarnessCore.mapStr(sm, "lastModelLabel", ""),
+                modelBuckets = (sm["modelBuckets"] as? List<*>)?.mapNotNull { rawB ->
+                    val bm = rawB as? Map<*, *> ?: return@mapNotNull null
+                    val lbl = HarnessCore.mapStr(bm, "modelLabel", "")
+                    if (lbl.isBlank()) return@mapNotNull null
+                    ModelUsageBucket(
+                        modelLabel = lbl,
+                        backendId = HarnessCore.mapStr(bm, "backendId", ""),
+                        turnsCount = HarnessCore.mapInt(bm, "turnsCount", 0),
+                        promptTokens = HarnessCore.mapInt(bm, "promptTokens", 0),
+                        completionTokens = HarnessCore.mapInt(bm, "completionTokens", 0),
+                        cachedTokens = HarnessCore.mapInt(bm, "cachedTokens", 0),
+                        totalTokens = HarnessCore.mapInt(bm, "totalTokens", 0),
+                        lastTtftMs = (bm["lastTtftMs"] as? Number)?.toLong() ?: 0L,
+                        lastGenMs = (bm["lastGenMs"] as? Number)?.toLong() ?: 0L,
+                        lastCompletionTokens = HarnessCore.mapInt(bm, "lastCompletionTokens", 0),
+                        usageReported = HarnessCore.mapBool(bm, "usageReported", false)
+                    )
+                }.orEmpty()
             )
         } else SessionStats()
         return SessionEntry(
@@ -456,7 +493,24 @@ class SessionStore internal constructor(
             "totalPromptTokens" to s.stats.totalPromptTokens,
             "totalCachedTokens" to s.stats.totalCachedTokens,
             "lastUsageReported" to s.stats.lastUsageReported,
-            "subagentTokens" to s.stats.subagentTokens
+            "subagentTokens" to s.stats.subagentTokens,
+            "lastBackendId" to s.stats.lastBackendId,
+            "lastModelLabel" to s.stats.lastModelLabel,
+            "modelBuckets" to s.stats.modelBuckets.map { b ->
+                linkedMapOf(
+                    "modelLabel" to b.modelLabel,
+                    "backendId" to b.backendId,
+                    "turnsCount" to b.turnsCount,
+                    "promptTokens" to b.promptTokens,
+                    "completionTokens" to b.completionTokens,
+                    "cachedTokens" to b.cachedTokens,
+                    "totalTokens" to b.totalTokens,
+                    "lastTtftMs" to b.lastTtftMs,
+                    "lastGenMs" to b.lastGenMs,
+                    "lastCompletionTokens" to b.lastCompletionTokens,
+                    "usageReported" to b.usageReported
+                )
+            }
         )
     )
 

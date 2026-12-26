@@ -448,6 +448,26 @@ fun AppState.activeModelDisplayLabel(): String {
     return modelDisplayNameFor(p.id, mId)
 }
 
+/**
+ * Resolves the true active backend + model label for a given session (honoring Codex / DSH /
+ * Antigravity selections instead of erroneously reading only BYOK `activeByokProvider()`).
+ */
+fun AppState.activeSessionModelDisplayLabel(sessionId: String = currentSessionId): String {
+    val bid = activeBackendForSession(sessionId)
+    if (bid == OfficialBackendId.CODEX || bid == OfficialBackendId.DSH || bid == OfficialBackendId.ANTIGRAVITY) {
+        val st = backendStates[bid] ?: app.backends.stateOf(bid)
+        val mId = activeBackendModelForSession(sessionId).ifBlank { st.selectedModelId }
+        val eng = when (bid) {
+            OfficialBackendId.CODEX -> "OpenAI Codex"
+            OfficialBackendId.DSH -> "DeepSeek DSH"
+            OfficialBackendId.ANTIGRAVITY -> "Antigravity"
+            else -> bid.titleEn
+        }
+        return if (mId.isNotBlank()) "$eng · $mId" else eng
+    }
+    return activeModelDisplayLabel()
+}
+
 fun AppState.composerKey(sessionId: String?): String = sessionId?.takeIf { it.isNotBlank() } ?: "__draft__"
 
 fun AppState.composerChipsFor(sessionId: String?): List<ComposerChip> =

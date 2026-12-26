@@ -362,6 +362,26 @@ object OfficialBackendModels {
         var cachedTokens: Int = 0
         var totalTokens: Int = 0
         var reported: Boolean = false
+        var turnStartedAtMs: Long = 0L
+        var firstVisibleAtMs: Long = 0L
+        var lastVisibleAtMs: Long = 0L
+        var firstVisibleWasReasoning: Boolean = false
+
+        fun markTurnStart(nowMs: Long = System.currentTimeMillis()) {
+            turnStartedAtMs = nowMs
+        }
+
+        fun markFirstVisible(isReasoning: Boolean, nowMs: Long = System.currentTimeMillis()) {
+            if (firstVisibleAtMs == 0L) {
+                firstVisibleAtMs = nowMs
+                firstVisibleWasReasoning = isReasoning
+            }
+            lastVisibleAtMs = nowMs
+        }
+
+        fun markVisibleActivity(nowMs: Long = System.currentTimeMillis()) {
+            if (firstVisibleAtMs > 0L) lastVisibleAtMs = nowMs
+        }
 
         fun addFromMap(u: Map<*, *>) {
             val inp = HarnessCore.mapInt(
@@ -393,14 +413,27 @@ object OfficialBackendModels {
             }
         }
 
-        fun toLlmUsage(elapsedMs: Long): LlmUsage = LlmUsage(
-            promptTokens = promptTokens,
-            completionTokens = completionTokens,
-            cachedTokens = cachedTokens,
-            totalTokens = if (totalTokens > 0) totalTokens else (promptTokens + completionTokens),
-            elapsedMs = elapsedMs,
-            usageReported = reported
-        )
+        fun toLlmUsage(elapsedMs: Long): LlmUsage {
+            val ttft = if (turnStartedAtMs > 0L && firstVisibleAtMs >= turnStartedAtMs) {
+                (firstVisibleAtMs - turnStartedAtMs).coerceAtLeast(1L)
+            } else 0L
+            val gen = if (firstVisibleAtMs > 0L && lastVisibleAtMs >= firstVisibleAtMs) {
+                (lastVisibleAtMs - firstVisibleAtMs).coerceAtLeast(0L)
+            } else if (ttft > 0L && elapsedMs > ttft) {
+                (elapsedMs - ttft).coerceAtLeast(0L)
+            } else 0L
+            return LlmUsage(
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                cachedTokens = cachedTokens,
+                totalTokens = if (totalTokens > 0) totalTokens else (promptTokens + completionTokens),
+                ttftMs = ttft,
+                elapsedMs = elapsedMs,
+                genMs = gen,
+                contextPromptTokens = promptTokens,
+                usageReported = reported
+            )
+        }
     }
 
     internal fun extractNestedErrorMessage(obj: Any?): String = when (obj) {

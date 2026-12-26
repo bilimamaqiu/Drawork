@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.0.5-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="Download Drawork v1.0.5 Official APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.0.6-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="Download Drawork v1.0.6 Official APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-334155?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -15,7 +15,7 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Total Downloads" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Tests-192%2F192%20Passing-12161C?style=flat-square" alt="188/188 Passing Tests" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Tests-197%2F197%20Passing-12161C?style=flat-square" alt="197/197 Passing Tests" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/Binaries-140%20Audited-475569?style=flat-square" alt="140 Audited Binaries" /></a>
   <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/License-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat%20Model-64748b?style=flat-square" alt="Security Policy" /></a>
@@ -25,7 +25,7 @@
 <p><sub>Source-available Android workspace by <b>Drawork</b> (<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE Addendum (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · Bring your own API Key or official accounts · Sole official releases at <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v105-official-release"><b>Download v1.0.5 Lite / Full APK</b></a> &nbsp;·&nbsp;
+  <a href="#download--signature-verification-v106-official-release"><b>Download v1.0.6 Lite / Full APK</b></a> &nbsp;·&nbsp;
   <a href="#four-engines-one-native-workspace"><b>4-Engine Matrix</b></a> &nbsp;·&nbsp;
   <a href="#live-on-device-demos"><b>Live Demos</b></a> &nbsp;·&nbsp;
   <a href="#architecture--verified-evidence"><b>Architecture &amp; Evidence</b></a>
@@ -36,7 +36,7 @@
 ---
 
 > [!IMPORTANT]
-> **Drawork `v1.0.5` Official Release is Live!** Complete **Porcelain & Obsidian Liquid Glass v3** redesign (zero splash animation, zero bottom tab bar, floating rounded drawer, hand-drawn greeting faces, **Configure your API Key** setup wizard), **true token-by-token live streaming across ALL backends** (including patched `dsh --profile sdk` `agent/assistant-stream` forwarding, OpenAI Responses SSE & Anthropic Messages SSE), and **Settings controls for Default Thinking Effort & Context Window Size**.
+> **Drawork `v1.0.6` Official Release is Live!** Complete **Porcelain & Obsidian Liquid Glass v3** redesign (zero splash animation, zero bottom tab bar, floating rounded drawer, hand-drawn greeting faces, **Configure your API Key** setup wizard), **true token-by-token live streaming across ALL backends** (including patched `dsh --profile sdk` `agent/assistant-stream` forwarding, OpenAI Responses SSE & Anthropic Messages SSE), and **Settings controls for Default Thinking Effort & Context Window Size**.
 
 ## Liquid Glass v3 On-Device Interface (Zero Status Bar)
 
@@ -86,7 +86,7 @@
   - **API Key / Local Endpoints (`ModelByokGateway`)**: Real SSE streaming across OpenAI Chat Completions, OpenAI Responses (`/responses`), and Anthropic-compatible Messages (`/messages`) with idle watchdogs and seamless `24ms` UI flush coalescing.
 - **Configurable Thinking Effort & Context Window**: Directly tune **Default thinking effort** (`Auto / Low / Medium / High` or model-reported tiers) and **Context window size** (`Auto / 32K / 64K / 128K / 256K / 512K / 1M` + custom token cap & optional max output cap) in **Settings → AI & Models**, synced live with the composer model sheet and `ContextCompactor` budget (up to `1.5M` chars).
 - **Native On-Device Execution Kernel**: Ships **CPython 3.13.9 (JNI)**, **Node.js 26.10 (Javet V8)**, **Eclipse JGit**, **Sherpa-ONNX offline ASR/TTS**, **52 local tools + MCP**, `AskUserQuestion` interactive cards, `/multi` parallel model races, `@Subagents`, 3-tier isolated `MemoryStore` with secret redaction, and 1-tap `TurnCheckpointStore` rollback.
-- **Fail-Closed Security & Hardware Vault**: Zero telemetry and zero self-hosted model claims. All API Keys and official CLI credentials stay inside `ByokVaultCrypto` (**AndroidKeyStore AES-256-GCM `v1:`**, fail-closed memory-only fallback, `0600` state files), backed by **`192 / 192`** passing unit tests, **0-error** Android Lint (`abortOnError = true`), and **`140`** exact-set audited binaries.
+- **Fail-Closed Security & Hardware Vault**: Zero telemetry and zero self-hosted model claims. All API Keys and official CLI credentials stay inside `ByokVaultCrypto` (**AndroidKeyStore AES-256-GCM `v1:`**, fail-closed memory-only fallback, `0600` state files), backed by **`197 / 197`** passing unit tests, **0-error** Android Lint (`abortOnError = true`), and **`140`** exact-set audited binaries.
 
 ---
 
@@ -133,28 +133,28 @@ Switch freely mid-conversation with per-session isolation, authentic brand icons
 </table>
 </div>
 
-> **[▶ Watch 42s On-Device `v1.0.5` Liquid Glass v3 Showcase MP4 (`docs/media/drawork_showcase_landscape.mp4`, 1.2 MB)](docs/media/drawork_showcase_landscape.mp4)** — Real status-bar-free recordings covering live **DeepSeek DSH** streaming, **CPython 3.13** Diff & Rollback, parallel **Node.js 26 + CPython 3.13** subagents, and the irreversible `delete_file` hard gate.
+> **[▶ Watch 42s On-Device `v1.0.6` Liquid Glass v3 Showcase MP4 (`docs/media/drawork_showcase_landscape.mp4`, 1.2 MB)](docs/media/drawork_showcase_landscape.mp4)** — Real status-bar-free recordings covering live **DeepSeek DSH** streaming, **CPython 3.13** Diff & Rollback, parallel **Node.js 26 + CPython 3.13** subagents, and the irreversible `delete_file` hard gate.
 
 ---
 
-## Download & Signature Verification (`v1.0.5` Official Release)
+## Download & Signature Verification (`v1.0.6` Official Release)
 
 > [!IMPORTANT]
 > **Choose Your Edition (`Lite` vs `Full`)**:
 > - **`Lite` (Recommended for most phones)**: Bundles **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + Dual Phone-use + PRoot engine**; installs Debian 12 and official backends on demand with progress bars & 1-tap `Auto / Mirror / Official` download line selection.
 > - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official DSH + Codex (+ GPT-6 `codex-code-mode-host` & `rg`) + Antigravity** completely offline inside the APK and auto-initializes on first launch.
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.0.5`, `v1.0.4`, `v1.0.3`; in-app **Settings → Check for Updates** auto-matches your installed `Lite` or `Full` edition):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.0.6`, `v1.0.5`, `v1.0.4`; in-app **Settings → Check for Updates** auto-matches your installed `Lite` or `Full` edition):
 
 | Artifact | Edition & Built-in Stack | Target Devices | Direct Download |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-1.0.5-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–15 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.5/Drawork-1.0.5-lite-arm64-stable.apk) |
-| **`Drawork-1.0.5-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.5/Drawork-1.0.5-full-arm64-stable.apk) |
-| **`Drawork-1.0.5-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.5/Drawork-1.0.5-lite-x86_64-stable.apk) |
-| **`Drawork-1.0.5-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.5/Drawork-1.0.5-lite-universal-stable.apk) |
+| **`Drawork-1.0.6-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–15 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.6/Drawork-1.0.6-lite-arm64-stable.apk) |
+| **`Drawork-1.0.6-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.6/Drawork-1.0.6-full-arm64-stable.apk) |
+| **`Drawork-1.0.6-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.6/Drawork-1.0.6-lite-x86_64-stable.apk) |
+| **`Drawork-1.0.6-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.6/Drawork-1.0.6-lite-universal-stable.apk) |
 
 > [!NOTE]
-> Verify [`v1.0.5 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.5/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify [`v1.0.6 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.6/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
@@ -179,7 +179,7 @@ flowchart TB
 
 | Verification Item (`Xiaomi M2012K11AC · Android 13`) | Directly Observed Result |
 | :--- | :--- |
-| **Unit Tests (`:app:testLiteDebugUnitTest`)** | **`192 / 192` passing** across 24 suites (`zh-CN` & `en-US`, incl. DSH `session.stream` live patch & non-duplication, `AskUserQuestion`, warm-pool recovery, effort variant folding, and 115-item audit guards) |
+| **Unit Tests (`:app:testLiteDebugUnitTest`)** | **`197 / 197` passing** across 25 suites (`zh-CN` & `en-US`, incl. DSH `session.stream` live patch & non-duplication, `AskUserQuestion`, warm-pool recovery, effort variant folding, and 115-item audit guards) |
 | **Android Lint (`:app:lintLiteDebug`)** | **`0` errors** (`abortOnError = true`) |
 | **Binary Audit & Consistency Gate** | **`140 / 140` exact-set verified** ([BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)) + `check-docs-consistency` green |
 | **Live Streaming On-Device (`M2012K11AC`)** | **Verified incremental frame-by-frame streaming** from warm `dsh --profile sdk` (`思考过程 923 → 1824` → live prose → `CODE 12 行` mid-stream → settled `CODE 16 行` with zero duplication) |

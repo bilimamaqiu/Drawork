@@ -1,6 +1,21 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.5`, `v1.0.4`, `v1.0.3`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.6`, `v1.0.5`, `v1.0.4`).
+
+## [1.0.6] - 2026-12-26
+
+### Fixed (Workspace Preview Server, External Browser & Accurate Usage/TTFT Telemetry)
+- **On-Demand Loopback Static Preview Server (`LocalWorkspaceHttpServer.kt`, `NodesWorkspaces.kt`, `FloatingMiniBrowserBridge.kt`, `FloatingMiniBrowser.kt`)**:
+  - Stripped PRoot guest `/workspace/` mount prefix inside `NodesWorkspaces.rootNode()` (only when no real host `workspace/` directory exists), eliminating `"File not found: /workspace/..."` when tapping inline output links in chat.
+  - Added an on-demand `127.0.0.1:<ephemeral>/<128-bit-token>/...` HTTP/1.1 static server (workspace-jailed `canonicalPath` check, strict traversal rejection, full MIME types including `.mjs`/`.js`/`.css`/`.svg`/`.woff2`/`.pdf`, 10-min idle auto-shutdown) so MiniBrowser renders HTML/CSS/ES modules/SVGs/images/fonts completely instead of partial `loadDataWithBaseURL`.
+- **Direct "Open in Browser" (`AppStateWorkspaceAndBrowserExtensions.kt`, `FloatingMiniBrowserComponents.kt`, `ThreadFileChangesCard.kt`)**:
+  - Added `openInUserBrowser()` using `CATEGORY_BROWSABLE` over the loopback HTTP URL so users can pick Chrome, Via, Quark, Edge, or any browser directly (without `DocumentsContract` folder intents hijacking or broken `content://` HTML loading), while keeping `Open With` (`FileProvider`) for editors and file managers.
+  - Added a `Browser` chip inside MiniBrowser's toolbar and a `Browser` action on web/SVG/image/PDF file output cards.
+- **Session-Accurate Model Attribution, Real TTFT & Per-Model Usage Buckets (`OfficialBackendModels.kt`, `OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`, `SessionStore.kt`, `AppStateSessionModelsExtensions.kt`, `AppStateChatExtensions.kt`, `ThreadUsageAndDialogs.kt`)**:
+  - Fixed Usage dialog displaying only BYOK `activeByokProvider()` instead of the active official backend (`OpenAI Codex`, `DeepSeek DSH`, `Antigravity`) via `activeSessionModelDisplayLabel()`. Official backends now honestly display account/subscription quota instead of bogus BYOK cost estimates.
+  - Wired `UsageAccumulator` (`markTurnStart`, `markFirstVisible`, `toLlmUsage`) across all 6 warm and cold official-backend turn paths to record real `ttftMs` (send → first visible text or reasoning delta) and pure decoding `genMs` (`tok/s`).
+  - Added persisted `ModelUsageBucket` breakdown per model/backend inside `SessionStats` and displayed it in the Usage sheet.
+- **Verification**: **`197 / 197`** unit tests passing (25 suites), **0-error** `lintLiteDebug`, and `check-docs-consistency.sh` green.
 
 ## [1.0.5] - 2026-12-26
 
@@ -31,21 +46,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
   - Proactive `session/resume` + `dshSessionAliases` conflict retry + headless fallback for DSH, stale `codexThreads` eviction & TOML effort quoting for Codex, widened `agy` stream-input error detection & `--effort` fallback, `capPretty(128_000) == "128K"` decimal rounding fix, full unclipped 4-backend tabs & clean account header in model picker, duplicate Settings row removal, and `FlowRow` context presets.
   - Replaced all legacy `docs/media/*.png` screenshots and hero banners with fresh status-bar-cropped `zh` & `en` Liquid Glass v3 captures from `Xiaomi M2012K11AC`.
 - **Verification**: **`188 / 188`** unit tests passing (24 suites), **0-error** `lintLiteDebug`, `DraworkSmokeAndroidTest` **`3 / 3` passing** (`2.206s`), and live incremental DSH streaming verified frame-by-frame on device.
-
-## [1.0.3] - 2026-12-26
-
-### Added
-- **Interactive AI-to-User Question Module (`AskUserQuestionCard.kt`, `UserQuestionModels.kt`, `ToolsCatalog.kt`, `AgentLoop.kt`, `OfficialBackendWarmPool.kt`)**:
-  - Added a sleek, collapsible native Compose question card docked above the chat composer (and mirrored in the Task Panel) supporting **single-select**, **multi-select**, **option descriptions**, **Recommended badges**, **custom & secret (`PasswordVisualTransformation`) text replies**, and **multi-question wizard navigation**.
-  - Bridged end-to-end across Drawork's native `ask_user` tool and all 3 official CLI backends (`codex app-server` `item/tool/requestUserInput`, DeepSeek DSH `question/request`, and Antigravity `ask_user_question`) with warm-pool turn deadline pause while awaiting human input.
-
-### Fixed (Full 115-Item Stability, Security & Lifecycle Audit: 28 P0 + 52 P1 + 35 P2)
-- **Multi-Backend & PRoot Container**:
-  - Fixed Stop permanently cancelling future turns in the same session (`clearExactAbort` + active warm-pool cancel key tracking), added `prootSetupLock` + atomic symlink/wrapper writes (`Os.rename`), fixed DSH `session.status=idle` premature turn completion, replaced non-blocking warm-pool `offer()` with blocking `put()` + 60s idle reaper, eliminated >64 KB stdin pipe deadlocks, fixed `agy` `event:error` termination and legacy `is_error:true` handling, and hardened tar PAX byte-offset & premature-EOF checks.
-- **Android Services, Phone-use & Lifecycle**:
-  - Removed `android:directBootAware="true"` from `DraAccessibilityService` (fixes Direct-Boot crash after reboot), declared `rikka.shizuku.ShizukuProvider` in `AndroidManifest.xml`, fixed `LocalRunService` FGS failure `stopSelf` + broadcast-based notification Stop + synchronized WakeLock/WifiLock, fixed `SessionStore.flushNow()` concurrent stale-snapshot overwrite, fixed Shizuku `ServiceConnection`/`TX_DESTROY` & VirtualScreen overlay pause/stop/mutating-batch confirmation, isolated pending attachments per session, and implemented `onRenderProcessGone` across all 4 `WebView` instances.
-- **Native Kernel, Tools & Security**:
-  - Added single-GIL-safe CPython timeout protection (no concurrent `nativeInit`), blocked `.env` leakage in `trySelfHealToolError` and `walkFiles`, encrypted MCP `headers` via `ByokVaultCrypto`, preserved binary files (`<= 256 KB`) as Base64 in `TurnCheckpointStore`, fixed FUSE self-move & case-only rename in `FileNode.moveTo`, tightened `SandboxPolicy` token/path checks and `git clone` SSRF protection, added nesting depth caps to `JsonCodec`/`evalCalc` (and fixed `-2^2 == -4`), and bounded PDF/directory snapshot memory.
-- **Compose UI, Packaging & Compliance**:
-  - Fixed 4 duplicate `LazyColumn` key crashes, bounded `RGB_565` long-image/table share exports, fixed `BuiltinWavRecorder` thread-safety & cancel-zone auto-send, fixed UI safety gate bypasses (`allowSessionBypass` + `FullAccessRiskDialog`), upgraded **CameraX `1.3.4 -> 1.4.1`** (16KB page-aligned `libimage_processing_util_jni.so`), excluded unused 32-bit `.so` ABIs (`-17.9 MB` universal APK), removed unused `dsh_minimal.zip` (`-3.42 MB`), completed `THIRD_PARTY_NOTICES.md`, and fixed `AppUpdateEngine` `### Verification` stripping & SemVer prerelease comparison.
-- **Verification**: **`180 / 180`** unit & regression tests green across 23 suites (`V103StabilityAndQuestionTest` + 22 core suites), `compileFullDebugKotlin` + `compileLiteDebugAndroidTestKotlin` + `jacocoVerifyThresholds` (`harness 61.21% >= 60%`, `data/local 71.21% >= 65%`) + `0`-error `lintLiteDebug` + `140 / 140` `verify-binaries` + `check-docs-consistency` passing, 38-item independent second-pass full-diff regression audit completed, and physical `Xiaomi M2012K11AC` smoke verified.

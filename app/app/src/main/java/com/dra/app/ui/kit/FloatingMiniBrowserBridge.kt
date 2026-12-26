@@ -436,21 +436,19 @@ fun loadPreviewTargetIntoWebView(wv: WebView, rawTarget: String, app: DraApp) {
         return
     }
     when (ext) {
-        "html", "htm", "svg" -> {
-            val html = node.text().orEmpty()
-            wv.loadDataWithBaseURL(base, html, if (ext == "svg") "image/svg+xml" else "text/html", "utf-8", null)
-        }
-        "png", "jpg", "jpeg", "webp", "gif" -> {
-            val raw = (node as? com.dra.app.harness.FileNode)?.rawFile()
-            if (raw != null && raw.isFile) {
-                val imgUrl = Uri.fromFile(raw).toString()
-                wv.loadDataWithBaseURL(
-                    base,
-                    "<html><body style='margin:0;background:#111;display:flex;align-items:center;justify-content:center;min-height:100vh'><img src='$imgUrl' style='max-width:100%;max-height:100vh;object-fit:contain'/></body></html>",
-                    "text/html",
-                    "utf-8",
-                    null
-                )
+        "html", "htm", "svg", "png", "jpg", "jpeg", "webp", "gif", "pdf" -> {
+            // Serve via on-demand loopback HTTP server so relative CSS/JS/ES modules/SVG/images/fonts render completely!
+            val loopbackUrl = com.dra.app.harness.LocalWorkspaceHttpServer.urlFor(app, clean)
+            if (loopbackUrl != null) {
+                wv.settings.useWideViewPort = true
+                wv.settings.loadWithOverviewMode = true
+                wv.settings.allowFileAccess = false
+                wv.loadUrl(loopbackUrl)
+                return
+            }
+            if (ext == "html" || ext == "htm" || ext == "svg") {
+                val html = node.text().orEmpty()
+                wv.loadDataWithBaseURL(base, html, if (ext == "svg") "image/svg+xml" else "text/html", "utf-8", null)
             } else {
                 val bytes = node.bytes() ?: ByteArray(0)
                 val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)

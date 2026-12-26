@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
 import com.dra.app.DraApp
 import com.dra.app.data.local.AgentSpace
 import com.dra.app.data.local.ChatMessage
+import com.dra.app.data.local.ModelUsageBucket
 import com.dra.app.data.local.CrashGuard
 import com.dra.app.data.local.CrashSnapshot
 import com.dra.app.data.local.IslandOverlayService
@@ -784,6 +785,38 @@ fun AppState.sendMessage(
                 val nextTotalComp = cur.stats.completionTokens + estComp
                 val nextTotalCached = cur.stats.totalCachedTokens + turnCached
                 val nextSubTok = cur.stats.subagentTokens + subTok
+                val bucketKeyLabel = effectiveModelLabel.ifBlank { effectiveBackend.titleEn }
+                val prevBuckets = cur.stats.modelBuckets.toMutableList()
+                val bIdx = prevBuckets.indexOfFirst { it.modelLabel == bucketKeyLabel && it.backendId == effectiveBackend.wireId }
+                val updatedBucket = if (bIdx >= 0) {
+                    val b = prevBuckets[bIdx]
+                    b.copy(
+                        turnsCount = b.turnsCount + 1,
+                        promptTokens = b.promptTokens + estPrompt,
+                        completionTokens = b.completionTokens + estComp,
+                        cachedTokens = b.cachedTokens + turnCached,
+                        totalTokens = b.totalTokens + estPrompt + estComp,
+                        lastTtftMs = res.usage.ttftMs,
+                        lastGenMs = turnGenMs,
+                        lastCompletionTokens = estComp,
+                        usageReported = b.usageReported || res.usage.usageReported
+                    )
+                } else {
+                    ModelUsageBucket(
+                        modelLabel = bucketKeyLabel,
+                        backendId = effectiveBackend.wireId,
+                        turnsCount = 1,
+                        promptTokens = estPrompt,
+                        completionTokens = estComp,
+                        cachedTokens = turnCached,
+                        totalTokens = estPrompt + estComp,
+                        lastTtftMs = res.usage.ttftMs,
+                        lastGenMs = turnGenMs,
+                        lastCompletionTokens = estComp,
+                        usageReported = res.usage.usageReported
+                    )
+                }
+                if (bIdx >= 0) prevBuckets[bIdx] = updatedBucket else prevBuckets.add(updatedBucket)
                 ledgerTurnTokens = maxOf(res.usage.totalTokens, estPrompt + estComp + subTok)
                 cur.copy(
                     messages = cur.messages + assistantMsg,
@@ -801,7 +834,10 @@ fun AppState.sendMessage(
                         totalPromptTokens = nextTotalPrompt,
                         totalCachedTokens = nextTotalCached,
                         lastUsageReported = res.usage.usageReported,
-                        subagentTokens = nextSubTok
+                        subagentTokens = nextSubTok,
+                        lastBackendId = effectiveBackend.wireId,
+                        lastModelLabel = bucketKeyLabel,
+                        modelBuckets = prevBuckets
                     )
                 )
             }

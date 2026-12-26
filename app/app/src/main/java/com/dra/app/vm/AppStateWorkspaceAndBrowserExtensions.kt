@@ -298,6 +298,37 @@ fun AppState.launchSystemSmallBrowser(target: String) {
     }
 }
 
+fun AppState.openInUserBrowser(target: String) {
+    val zh = isZh()
+    val clean = target.trim()
+    if (clean.isBlank() || clean == "about:blank") {
+        showToast(if (zh) "当前没有可打开的页面" else "No page to open")
+        return
+    }
+    val url = if (clean.startsWith("http://", true) || clean.startsWith("https://", true)) {
+        clean
+    } else {
+        com.dra.app.harness.LocalWorkspaceHttpServer.urlFor(app, clean)
+    }
+    if (url.isNullOrBlank()) {
+        // Non-web or missing file fallback to chooser
+        openFolderInSystem(clean)
+        return
+    }
+    val baseIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val chooserTitle = if (zh) "选择浏览器打开" else "Open in browser"
+    val ok = runCatching {
+        ctx.startActivity(Intent.createChooser(baseIntent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+    if (!ok) {
+        showToast(if (zh) "未找到可用浏览器" else "No browser app found")
+    }
+}
+
 fun AppState.openExternalSmallWindowOrBrowser(url: String) {
     val clean = url.trim()
     val pm = ctx.packageManager

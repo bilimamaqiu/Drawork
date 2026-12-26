@@ -323,6 +323,7 @@ internal fun MiniBrowserAddressAndModeBars(
     onNavigate: (String) -> Unit,
     onReload: () -> Unit,
     onPopout: () -> Unit,
+    onOpenInBrowser: () -> Unit = {},
     interactMode: String,
     onSetBrowse: () -> Unit,
     onSetPickEdit: () -> Unit,
@@ -406,6 +407,7 @@ internal fun MiniBrowserAddressAndModeBars(
             MiniModeChip(label = if (zh) "↶ 撤销修改" else "↶ Undo", active = false, onClick = onUndo)
         }
         MiniModeChip(label = "Console($consoleCount)", active = showConsole, onClick = onToggleConsole)
+        MiniModeChip(label = if (zh) "浏览器" else "Browser", active = false, onClick = onOpenInBrowser)
     }
 }
 

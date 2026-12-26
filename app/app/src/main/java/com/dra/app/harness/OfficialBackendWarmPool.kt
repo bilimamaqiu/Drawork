@@ -1108,7 +1108,7 @@ internal class OfficialBackendWarmPool(
             val reasonSb = StringBuilder()
             val steps = ArrayList<ProcessStep>()
             val errBox = OfficialBackendEngine.AtomicStringBox()
-            val usageAcc = OfficialBackendModels.UsageAccumulator()
+            val usageAcc = OfficialBackendModels.UsageAccumulator().apply { markTurnStart(t0) }
             val dshStreamState = DshStreamState()
             var prevReasonLen = 0
             val emittedSteps = HashMap<String, ProcessStep>()
@@ -1256,8 +1256,13 @@ internal class OfficialBackendWarmPool(
                         onStep(stItem)
                     }
                 }
-                if (chunk != null) onTextDelta(chunk)
-                prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (chunk != null) {
+                    if (chunk.isNotEmpty()) usageAcc.markFirstVisible(isReasoning = false)
+                    onTextDelta(chunk)
+                }
+                val nextReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (nextReasonLen > prevReasonLen) usageAcc.markFirstVisible(isReasoning = true)
+                prevReasonLen = nextReasonLen
                 if (ended) turnDone = true
             }
 
@@ -1717,7 +1722,7 @@ internal class OfficialBackendWarmPool(
             val reasonSb = StringBuilder()
             val steps = ArrayList<ProcessStep>()
             val errBox = OfficialBackendEngine.AtomicStringBox()
-            val usageAcc = OfficialBackendModels.UsageAccumulator()
+            val usageAcc = OfficialBackendModels.UsageAccumulator().apply { markTurnStart(t0) }
             val sawAgentDelta = OfficialBackendEngine.AtomicBooleanBox()
             val seenDeltaItemIds = HashSet<String>()
             var prevReasonLen = 0
@@ -1841,8 +1846,13 @@ internal class OfficialBackendWarmPool(
                         onStep(stItem)
                     }
                 }
-                if (chunk != null) onTextDelta(chunk)
-                prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (chunk != null) {
+                    if (chunk.isNotEmpty()) usageAcc.markFirstVisible(isReasoning = false)
+                    onTextDelta(chunk)
+                }
+                val nextReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (nextReasonLen > prevReasonLen) usageAcc.markFirstVisible(isReasoning = true)
+                prevReasonLen = nextReasonLen
                 if (ended) turnDone = true
             }
 
@@ -2065,7 +2075,7 @@ internal class OfficialBackendWarmPool(
             val steps = ArrayList<ProcessStep>()
             val sidBox = OfficialBackendEngine.AtomicStringBox()
             val errBox = OfficialBackendEngine.AtomicStringBox()
-            val usageAcc = OfficialBackendModels.UsageAccumulator()
+            val usageAcc = OfficialBackendModels.UsageAccumulator().apply { markTurnStart(t0) }
             val agyState = OfficialBackendModels.AgyStreamState()
             var prevReasonLen = 0
             val emittedSteps = HashMap<String, ProcessStep>()
@@ -2114,8 +2124,13 @@ internal class OfficialBackendWarmPool(
                             onStep(stItem)
                         }
                     }
-                    if (chunk != null) onTextDelta(chunk)
-                    prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                    if (chunk != null) {
+                        if (chunk.isNotEmpty()) usageAcc.markFirstVisible(isReasoning = false)
+                        onTextDelta(chunk)
+                    }
+                    val nextReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                    if (nextReasonLen > prevReasonLen) usageAcc.markFirstVisible(isReasoning = true)
+                    prevReasonLen = nextReasonLen
                     if (ev == "result" || ev == "final" || ev == "error") turnDone = true
                 }
             }
