@@ -10,6 +10,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.Keep
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -319,6 +320,41 @@ object FloatingBrowserBridge {
         """.trimIndent()
         return evalSync(wrapped)
     }
+}
+
+/**
+ * Named `@Keep` JavaScript bridge for Mini-Browser & Workspace Preview WebViews.
+ * Preserved cleanly across R8 minification (see `proguard-rules.pro`).
+ */
+@Keep
+class DraWebJsBridge(
+    private val onPayloadCb: ((String) -> Unit)? = null,
+    private val onElementPickedCb: ((String) -> Unit)? = null,
+    private val onOpenPopupUrlCb: ((String) -> Unit)? = null
+) {
+    @JavascriptInterface
+    fun onPayload(jsonStr: String) {
+        onPayloadCb?.invoke(jsonStr)
+    }
+
+    @JavascriptInterface
+    fun onElementPicked(info: String) {
+        onElementPickedCb?.invoke(info)
+    }
+
+    @JavascriptInterface
+    fun openPopupUrl(rawUrl: String) {
+        onOpenPopupUrlCb?.invoke(rawUrl)
+    }
+}
+
+internal fun isAllowedMiniBrowserPickOrigin(currentUrl: String?): Boolean {
+    val u = currentUrl?.trim().orEmpty()
+    return u.isEmpty() ||
+        u.startsWith("http://", ignoreCase = true) ||
+        u.startsWith("https://", ignoreCase = true) ||
+        u.startsWith("about:", ignoreCase = true) ||
+        u.startsWith("file://", ignoreCase = true)
 }
 
 internal fun isTrustedMiniBrowserBridgeOrigin(currentUrl: String?): Boolean {

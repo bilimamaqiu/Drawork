@@ -60,7 +60,7 @@ object PhoneHttp {
     const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     private val openConns = ConcurrentHashMap<HttpURLConnection, String>()
     private val OVERSEAS_HOST_RX = Regex(
-        """(?:^|\.)(?:youtube\.com|youtu\.be|googlevideo\.com|tiktok\.com|tikwm\.com|instagram\.com|instagr\.am|cdninstagram\.com|x\.com|twitter\.com|t\.co|publish\.twitter\.com|noembed\.com|vimeo\.com|twitch\.tv|duckduckgo\.com|google\.com|google\.co\.[^/]+|news\.google\.com|googleapis\.com|github\.com|githubusercontent\.com|github\.io|gist\.github\.com|gitlab\.com|bitbucket\.org|huggingface\.co|hf\.co|arxiv\.org|wikipedia\.org|wikimedia\.org|stackoverflow\.com|stackexchange\.com|reddit\.com|medium\.com|substack\.com|archive\.org|news\.ycombinator\.com|hacker-news\.firebaseio\.com|pypi\.org|pythonhosted\.org|npmjs\.org|npmjs\.com|repo\.maven\.apache\.org|openai\.com|chatgpt\.com|x\.ai|openrouter\.ai|groq\.com|together\.xyz|perplexity\.ai|mistral\.ai|ollama\.com)$|^piped[^.]*\.|^invidious[^.]*\.""",
+        """(?:^|\.)(?:youtube\.com|youtu\.be|googlevideo\.com|tiktok\.com|tikwm\.com|instagram\.com|instagr\.am|cdninstagram\.com|x\.com|twitter\.com|t\.co|publish\.twitter\.com|noembed\.com|vimeo\.com|twitch\.tv|duckduckgo\.com|google\.com|google\.co\.[^/]+|news\.google\.com|googleapis\.com|run\.app|nodejs\.org|linuxcontainers\.org|github\.com|githubusercontent\.com|github\.io|gist\.github\.com|gitlab\.com|bitbucket\.org|huggingface\.co|hf\.co|arxiv\.org|wikipedia\.org|wikimedia\.org|stackoverflow\.com|stackexchange\.com|reddit\.com|medium\.com|substack\.com|archive\.org|news\.ycombinator\.com|hacker-news\.firebaseio\.com|pypi\.org|pythonhosted\.org|npmjs\.org|npmjs\.com|repo\.maven\.apache\.org|openai\.com|chatgpt\.com|x\.ai|openrouter\.ai|groq\.com|together\.xyz|perplexity\.ai|mistral\.ai|ollama\.com)$|^piped[^.]*\.|^invidious[^.]*\.""",
         RegexOption.IGNORE_CASE
     )
     private val DOMESTIC_DIRECT_RX = Regex(
@@ -253,7 +253,10 @@ object PhoneHttp {
      */
     fun openConnection(rawUrl: String, bypassProxy: Boolean = false): HttpURLConnection {
         val uObj = URL(rawUrl)
-        val proxyPair = if (!bypassProxy && isOverseasUrl(rawUrl)) resolveProxyConfig(rawUrl) else null
+        val cfgMode = runCatching { proxyConfigProvider().mode.trim().lowercase() }.getOrDefault("auto")
+        val host = uObj.host.orEmpty().lowercase()
+        val shouldProxy = !bypassProxy && !isPrivateIpLiteral(host) && (cfgMode == "manual" || isOverseasUrl(rawUrl))
+        val proxyPair = if (shouldProxy) resolveProxyConfig(rawUrl) else null
         return (if (proxyPair != null) uObj.openConnection(proxyPair.first) else uObj.openConnection()) as HttpURLConnection
     }
 
@@ -278,28 +281,34 @@ object PhoneHttp {
         }
     }
 
+    private fun disconnectOffMain(conns: List<HttpURLConnection>) {
+        if (conns.isEmpty()) return
+        val onMain = runCatching { android.os.Looper.myLooper() == android.os.Looper.getMainLooper() }.getOrDefault(false)
+        if (onMain) {
+            Thread({ for (c in conns) runCatching { c.disconnect() } }, "dra-http-cancel").apply { isDaemon = true; start() }
+        } else {
+            for (c in conns) runCatching { c.disconnect() }
+        }
+    }
+
     fun cancelAll() {
         val list = openConns.keys.toList()
         openConns.clear()
-        for (c in list) runCatching { c.disconnect() }
+        disconnectOffMain(list)
     }
 
     fun cancelTag(tag: String) {
         if (tag.isBlank()) return
         val targets = openConns.entries.filter { it.value == tag }.map { it.key }
-        for (c in targets) {
-            openConns.remove(c)
-            runCatching { c.disconnect() }
-        }
+        for (c in targets) openConns.remove(c)
+        disconnectOffMain(targets)
     }
 
     fun cancelTagPrefix(prefix: String) {
         if (prefix.isBlank()) return
         val targets = openConns.entries.filter { it.value.startsWith(prefix) }.map { it.key }
-        for (c in targets) {
-            openConns.remove(c)
-            runCatching { c.disconnect() }
-        }
+        for (c in targets) openConns.remove(c)
+        disconnectOffMain(targets)
     }
 
     private fun isAvoided(url: String, avoidHosts: List<String>): Boolean {

@@ -57,17 +57,21 @@ object SandboxPolicy {
 
     private val DESTRUCTIVE_SHELL_RX = Regex("""(?:^|[;&|\s])(?:rm|unlink|shred|truncate|mv\s+.*>/dev/null|>\s*['"]?/)""", RegexOption.IGNORE_CASE)
 
+    private val APP_DATA_PATH_RX = Regex("""(?:/data/data/|/data/user/\d+/)com\.dra\.app[^\s'"`;|&><]*""", RegexOption.IGNORE_CASE)
+
     /** True if path/cmd targets an internal keystore or encrypted pref file outside normal workspaces. */
     fun isKeystoreTarget(raw: String, workspaceRoot: File? = null): Boolean {
         val low = raw.trim().lowercase().replace('\\', '/')
         if (low.isBlank()) return false
         if (SENSITIVE_KEYSTORE_FRAGMENTS.any { it in low }) return true
-        if ("/data/data/com.dra.app" in low || "/data/user/0/com.dra.app" in low) {
-            val wsCanon = workspaceRoot?.let { runCatching { it.canonicalPath.lowercase().replace('\\', '/') }.getOrNull() }.orEmpty()
-            // Never mistake active workspace (`.../files/workshop` or `.../files/workspaces/...`) for private keystores!
-            if (wsCanon.isNotBlank() && low.contains(wsCanon)) return false
-            if ("/files/workshop" in low || "/files/workspaces" in low) return false
-            return true
+        val wsCanon = workspaceRoot?.let { runCatching { it.canonicalPath.lowercase().replace('\\', '/') }.getOrNull() }.orEmpty()
+        // Inspect every matched app-data path independently so appending `/files/workshop` cannot mask a keystore target.
+        for (m in APP_DATA_PATH_RX.findAll(low)) {
+            val seg = m.value.trimEnd('/', '.', ',', ')')
+            val inWs = (wsCanon.isNotBlank() && (seg == wsCanon || seg.startsWith("$wsCanon/"))) ||
+                seg.contains("/files/workshop/") || seg.endsWith("/files/workshop") ||
+                seg.contains("/files/workspaces/") || seg.endsWith("/files/workspaces")
+            if (!inWs) return true
         }
         return false
     }
@@ -165,7 +169,9 @@ object SandboxPolicy {
             HarnessCore.mapStr(args, "code"),
             pathArg,
             HarnessCore.mapStr(args, "src"),
-            HarnessCore.mapStr(args, "dst")
+            HarnessCore.mapStr(args, "dst"),
+            HarnessCore.mapStr(args, "from"),
+            HarnessCore.mapStr(args, "to")
         ).joinToString(" ").lowercase()
 
         if (isKeystoreTarget(cmdOrCode, workspaceRoot)) {
@@ -200,28 +206,39 @@ object SandboxPolicy {
 
         // 3. WORKSPACE_WRITE prevents path escapes outside workspace and external raw /sdcard mutation
         if (mode == SandboxMode.WORKSPACE_WRITE) {
-            if (toolName in setOf("read_file", "write_file", "edit_file", "delete_file", "move_file", "read_table", "export_file", "list_dir") && pathArg.isNotBlank()) {
-                val pLow = pathArg.trim().lowercase()
-                if (!isSafWorkspace && EXTERNAL_SYSTEM_PREFIXES.any { pLow.startsWith(it) }) {
-                    return SandboxDecision(
-                        allowed = false,
-                        mode = mode,
-                        reasonZh = "「工作区内可修改」沙箱限制访问工作区外系统路径 ($pathArg)，如需跨目录操作请切换「完全访问」。",
-                        reasonEn = "Workspace-Write sandbox blocks paths outside active workspace ($pathArg). Switch to Full Access if needed."
-                    )
-                }
-                if (pathArg.contains("..") && workspaceRoot != null && !isSafWorkspace) {
-                    val resolved = runCatching { File(workspaceRoot, pathArg).canonicalPath }.getOrNull().orEmpty()
-                    val rootCanon = runCatching { workspaceRoot.canonicalPath }.getOrNull().orEmpty()
-                    if (resolved.isNotBlank() && rootCanon.isNotBlank() &&
-                        resolved != rootCanon && !resolved.startsWith(rootCanon + File.separator)
-                    ) {
+            val pathsToCheck = listOf(
+                pathArg,
+                HarnessCore.mapStr(args, "src"),
+                HarnessCore.mapStr(args, "dst"),
+                HarnessCore.mapStr(args, "source"),
+                HarnessCore.mapStr(args, "dest"),
+                HarnessCore.mapStr(args, "from"),
+                HarnessCore.mapStr(args, "to")
+            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (toolName in setOf("read_file", "write_file", "edit_file", "delete_file", "move_file", "read_table", "export_file", "list_dir") && pathsToCheck.isNotEmpty()) {
+                for (p in pathsToCheck) {
+                    val pLow = p.lowercase()
+                    if (!isSafWorkspace && EXTERNAL_SYSTEM_PREFIXES.any { pLow.startsWith(it) }) {
                         return SandboxDecision(
                             allowed = false,
                             mode = mode,
-                            reasonZh = "沙箱拦截越界路径跳转：$pathArg",
-                            reasonEn = "Sandbox blocked directory escape traversal: $pathArg"
+                            reasonZh = "「工作区内可修改」沙箱限制访问工作区外系统路径 ($p)，如需跨目录操作请切换「完全访问」。",
+                            reasonEn = "Workspace-Write sandbox blocks paths outside active workspace ($p). Switch to Full Access if needed."
                         )
+                    }
+                    if (p.contains("..") && workspaceRoot != null && !isSafWorkspace) {
+                        val resolved = runCatching { File(workspaceRoot, p).canonicalPath }.getOrNull().orEmpty()
+                        val rootCanon = runCatching { workspaceRoot.canonicalPath }.getOrNull().orEmpty()
+                        if (resolved.isNotBlank() && rootCanon.isNotBlank() &&
+                            resolved != rootCanon && !resolved.startsWith(rootCanon + File.separator)
+                        ) {
+                            return SandboxDecision(
+                                allowed = false,
+                                mode = mode,
+                                reasonZh = "沙箱拦截越界路径跳转：$p",
+                                reasonEn = "Sandbox blocked directory escape traversal: $p"
+                            )
+                        }
                     }
                 }
             }

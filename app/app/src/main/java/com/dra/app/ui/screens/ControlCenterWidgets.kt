@@ -10,7 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,6 +136,7 @@ internal fun KernelControlBar(
 
         // 3-tier quick sandbox selector strip
         val curSandbox = st.sandboxMode
+        var confirmFullAccessStrip by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -165,8 +166,23 @@ internal fun KernelControlBar(
                     bg = pillColor,
                     fg = fgColor,
                     border = if (selected) fgColor.copy(0.4f) else skin.hair
-                ) { st.setSandboxMode(mode) }
+                ) {
+                    if (mode == SandboxMode.FULL_ACCESS && curSandbox != SandboxMode.FULL_ACCESS) {
+                        confirmFullAccessStrip = true
+                    } else {
+                        st.setSandboxMode(mode)
+                    }
+                }
             }
+        }
+        if (confirmFullAccessStrip) {
+            FullAccessRiskDialog(
+                onDismiss = { confirmFullAccessStrip = false },
+                onConfirm = {
+                    confirmFullAccessStrip = false
+                    st.setSandboxMode(SandboxMode.FULL_ACCESS)
+                }
+            )
         }
     }
 }
@@ -321,7 +337,7 @@ internal fun ControlCenterRuntimesColumn(
                             .padding(vertical = 3.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(skin.card2)
-                            .clickable { st.inspectingSubagentId = sub.id }
+                            .clickable { st.openSubagentDrawer(sub.id) }
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -341,7 +357,7 @@ internal fun ControlCenterRuntimesColumn(
                             .padding(vertical = 3.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(skin.card2)
-                            .clickable { st.inspectingJobId = job.id }
+                            .clickable { st.openBgJobDrawer(job.id) }
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -364,6 +380,7 @@ internal fun ControlCenterSandboxColumn(
     zh: Boolean
 ) {
     val skin = LocalSkin.current
+    var confirmFullAccessTab by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WarmCard {
             Txt(
@@ -386,7 +403,13 @@ internal fun ControlCenterSandboxColumn(
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (active) skin.accentSoft else skin.card2)
                         .border(0.75.dp, if (active) skin.accent.copy(0.45f) else skin.hair, RoundedCornerShape(10.dp))
-                        .clickable { st.setSandboxMode(mode) }
+                        .clickable {
+                            if (mode == SandboxMode.FULL_ACCESS && st.sandboxMode != SandboxMode.FULL_ACCESS) {
+                                confirmFullAccessTab = true
+                            } else {
+                                st.setSandboxMode(mode)
+                            }
+                        }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -400,6 +423,15 @@ internal fun ControlCenterSandboxColumn(
                     }
                 }
             }
+        }
+        if (confirmFullAccessTab) {
+            FullAccessRiskDialog(
+                onDismiss = { confirmFullAccessTab = false },
+                onConfirm = {
+                    confirmFullAccessTab = false
+                    st.setSandboxMode(SandboxMode.FULL_ACCESS)
+                }
+            )
         }
 
         WarmCard {

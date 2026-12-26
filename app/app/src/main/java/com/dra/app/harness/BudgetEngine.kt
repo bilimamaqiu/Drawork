@@ -66,6 +66,8 @@ object ModelPricingCatalog {
                 ModelPricingRate(0.55, 2.19, 0.14)
             norm.contains("deepseek") ->
                 ModelPricingRate(0.27, 1.10, 0.07)
+            norm.contains("gpt-6") ->
+                ModelPricingRate(2.00, 12.00, 0.25)
             norm.contains("gpt-5") ->
                 ModelPricingRate(1.25, 10.00, 0.125)
             norm.contains("gpt-4o-mini") ->
@@ -390,8 +392,9 @@ class BudgetLedgerStore internal constructor(private val ledgerFile: File) {
 
     private fun saveLocked() {
         runCatching {
-            val trimmedTasks = taskSpentMap.entries.toList().takeLast(60).associate { it.key to it.value }
-            val trimmedBonuses = taskBonusMap.entries.toList().takeLast(60).associate { it.key to it.value }
+            val recentKeys = (taskSpentMap.keys + taskBonusMap.keys).distinct().sortedDescending().take(60).toSet()
+            val trimmedTasks = taskSpentMap.filterKeys { it in recentKeys }
+            val trimmedBonuses = taskBonusMap.filterKeys { it in recentKeys }
             val ratesJson = customRateMap.mapValues { (_, r) ->
                 linkedMapOf("input" to r.inputUsdPer1M, "output" to r.outputUsdPer1M, "cached" to r.cachedInputUsdPer1M)
             }

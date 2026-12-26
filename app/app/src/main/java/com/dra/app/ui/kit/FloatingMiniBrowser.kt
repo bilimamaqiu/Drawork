@@ -7,12 +7,14 @@ import android.os.Looper
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -90,7 +92,18 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var popupUrl by remember(st.miniBrowserTarget, st.miniBrowserNonce) { mutableStateOf<String?>(null) }
     var popupCurrentUrl by remember { mutableStateOf("") }
+    val pendingChildWebViews = remember { mutableListOf<WebView>() }
     val consoleLogs = remember { mutableStateListOf<String>() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            mainHandler.removeCallbacksAndMessages(null)
+            pendingChildWebViews.toList().forEach { cw ->
+                runCatching { cw.stopLoading(); cw.destroy() }
+            }
+            pendingChildWebViews.clear()
+        }
+    }
 
     // Mode: "browse" | "click" | "box"
     var interactMode by remember { mutableStateOf("browse") }
@@ -178,6 +191,21 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
         val wv = webViewRef ?: return@LaunchedEffect
         wv.evaluateJavascript(DRA_INSPECTOR_JS, null)
         wv.evaluateJavascript("window.__draSetMode && window.__draSetMode(${JsonCodec.write(interactMode)}, ${JsonCodec.write(if (zh) "zh" else "en")});", null)
+    }
+
+    BackHandler(enabled = !st.miniBrowserMinimized) {
+        when {
+            !popupUrl.isNullOrBlank() -> {
+                popupUrl = null
+                st.recheckHeadlessAuthNow()
+            }
+            picked != null -> {
+                picked = null
+                confirmedBox = null
+                webViewRef?.evaluateJavascript("window.__draClearSelection && window.__draClearSelection();", null)
+            }
+            else -> st.miniBrowserMinimized = true
+        }
     }
 
     Box(
@@ -292,7 +320,12 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                             onUrlInputChange = { urlInput = it },
                             activeTarget = activeTarget,
                             webViewRef = webViewRef,
-                            onNavigate = { tgt -> activeTarget = tgt; st.miniBrowserTarget = tgt; reloadNonce++ },
+                            onNavigate = { tgt ->
+                                val same = tgt == activeTarget
+                                activeTarget = tgt
+                                st.miniBrowserTarget = tgt
+                                if (same) reloadNonce++
+                            },
                             onReload = { reloadNonce++ },
                             onPopout = { st.launchSystemSmallBrowser(activeTarget) },
                             interactMode = interactMode,
@@ -335,37 +368,35 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                             CookieManager.getInstance().setAcceptCookie(true)
                                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                         }
-                                        addJavascriptInterface(object {
-                                            @JavascriptInterface
-                                            fun onPayload(jsonStr: String) {
-                                                mainHandler.post {
-                                                    if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
-                                                    if (latestInteractMode == "browse") return@post
-                                                    val p = parsePickedPayload(jsonStr.take(64_000)) ?: return@post
-                                                    applyPickedPayload(p)
+                                        addJavascriptInterface(
+                                            DraWebJsBridge(
+                                                onPayloadCb = { jsonStr ->
+                                                    mainHandler.post {
+                                                        if (!isAllowedMiniBrowserPickOrigin(url)) return@post
+                                                        if (latestInteractMode == "browse") return@post
+                                                        val p = parsePickedPayload(jsonStr.take(64_000)) ?: return@post
+                                                        applyPickedPayload(p)
+                                                    }
+                                                },
+                                                onElementPickedCb = { info ->
+                                                    mainHandler.post {
+                                                        if (!isAllowedMiniBrowserPickOrigin(url)) return@post
+                                                        if (latestInteractMode == "browse") return@post
+                                                        st.previewPickedElement = info.take(240)
+                                                    }
+                                                },
+                                                onOpenPopupUrlCb = { rawUrl ->
+                                                    val u = rawUrl.trim()
+                                                    if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) return@DraWebJsBridge
+                                                    mainHandler.post {
+                                                        if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
+                                                        popupUrl = u
+                                                        popupCurrentUrl = u
+                                                    }
                                                 }
-                                            }
-
-                                            @JavascriptInterface
-                                            fun onElementPicked(info: String) {
-                                                mainHandler.post {
-                                                    if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
-                                                    if (latestInteractMode == "browse") return@post
-                                                    st.previewPickedElement = info.take(240)
-                                                }
-                                            }
-
-                                            @JavascriptInterface
-                                            fun openPopupUrl(rawUrl: String) {
-                                                val u = rawUrl.trim()
-                                                if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) return
-                                                mainHandler.post {
-                                                    if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
-                                                    popupUrl = u
-                                                    popupCurrentUrl = u
-                                                }
-                                            }
-                                        }, "DraBridge")
+                                            ),
+                                            "DraBridge"
+                                        )
                                         webChromeClient = object : WebChromeClient() {
                                             override fun onReceivedTitle(view: WebView?, title: String?) {
                                                 if (!title.isNullOrBlank()) pageTitle = title
@@ -378,9 +409,27 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                 resultMsg: android.os.Message?
                                             ): Boolean {
                                                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                                fun scheduleChildDestroy(cw: WebView?, renderGone: Boolean = false) {
+                                                    if (cw == null) return
+                                                    mainHandler.post {
+                                                        if (!pendingChildWebViews.remove(cw)) return@post
+                                                        runCatching {
+                                                            if (!renderGone) {
+                                                                cw.stopLoading()
+                                                                cw.loadUrl("about:blank")
+                                                            }
+                                                            cw.destroy()
+                                                        }
+                                                    }
+                                                }
                                                 val child = WebView(ctx).apply {
                                                     settings.javaScriptEnabled = true
                                                     webViewClient = object : WebViewClient() {
+                                                        override fun onRenderProcessGone(v: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                                                            scheduleChildDestroy(v, renderGone = true)
+                                                            return true
+                                                        }
+
                                                         override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
                                                             val u = req?.url?.toString().orEmpty()
                                                             if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
@@ -388,7 +437,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                                     popupUrl = u
                                                                     popupCurrentUrl = u
                                                                 }
-                                                                runCatching { v?.destroy() }
+                                                                scheduleChildDestroy(v)
                                                                 return true
                                                             }
                                                             return false
@@ -401,11 +450,13 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                                     popupUrl = u
                                                                     popupCurrentUrl = u
                                                                 }
-                                                                runCatching { v?.stopLoading(); v?.destroy() }
+                                                                scheduleChildDestroy(v)
                                                             }
                                                         }
                                                     }
                                                 }
+                                                pendingChildWebViews.add(child)
+                                                mainHandler.postDelayed({ scheduleChildDestroy(child) }, 12_000L)
                                                 transport.webView = child
                                                 resultMsg.sendToTarget()
                                                 return true
@@ -419,6 +470,19 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                             }
                                         }
                                         webViewClient = object : WebViewClient() {
+                                            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                                                com.dra.app.harness.DraLog.w(
+                                                    "MiniBrowser",
+                                                    "WebView render process gone (didCrash=${detail?.didCrash()})"
+                                                )
+                                                mainHandler.post {
+                                                    FloatingBrowserBridge.unregister(this@apply)
+                                                    st.closeMiniBrowser()
+                                                    st.showToast(if (zh) "内置浏览器渲染进程已重启，请重新打开" else "Browser renderer recycled; please reopen")
+                                                }
+                                                return true
+                                            }
+
                                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                                 val u = request?.url?.toString().orEmpty()
                                                 if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
@@ -584,6 +648,11 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                     }
                                                 }
                                                 webViewClient = object : WebViewClient() {
+                                                    override fun onRenderProcessGone(v: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                                                        mainHandler.post { popupUrl = null }
+                                                        return true
+                                                    }
+
                                                     override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
                                                         val u = req?.url?.toString().orEmpty()
                                                         if (u.startsWith("http://", true) || u.startsWith("https://", true)) {

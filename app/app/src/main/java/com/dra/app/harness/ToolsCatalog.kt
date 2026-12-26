@@ -148,8 +148,17 @@ object ToolsCatalog {
             "按 ID 删除指定的长期记忆条目。", "Delete a memory entry by id.",
             objSchema(mapOf("id" to sProp("Memory id")), listOf("id"))),
         ToolSpec("ask_user", "mem", AccessTier.ACT_FS_READ, false, "停下向你问", "ask user",
-            "当遇到关键歧义或需人工决策时，向用户展示单选问题。", "Pause and ask the user one or more clarifying questions.",
-            objSchema(mapOf("question" to sProp("Question to user")), listOf("question"))),
+            "当遇到关键歧义或需人工决策时，向用户展示交互式单选/多选/自定义输入提问卡片（支持多题向导）。",
+            "Pause and present an interactive question card to the user with structured options (single/multi-select, recommended badge, custom input, or multi-step questions).",
+            objSchema(mapOf(
+                "title" to sProp("Optional short card title"),
+                "question" to sProp("Single question text (optional if `questions` array is provided)"),
+                "header" to sProp("Optional short category chip for single question"),
+                "options" to mapOf("type" to "array", "description" to "Optional choice list: strings or {label, description, recommended}"),
+                "multi_select" to bProp("Allow selecting multiple options"),
+                "allow_custom_input" to bProp("Allow free-text 'Other' answer (default true)"),
+                "questions" to mapOf("type" to "array", "description" to "Optional list of {id, header, question, options, multi_select, allow_custom_input} for multi-step questionnaires")
+            ))),
 
         // 6. Planning & Decisions (3 tools)
         ToolSpec("todo_write", "plan", AccessTier.ACT_FS_WRITE, false, "记任务清单", "update todo list",
@@ -260,6 +269,18 @@ object ToolsCatalog {
 
     fun find(name: String): ToolSpec? = ALL.firstOrNull { it.name == name }
 
+    fun mcpWireToolName(serverId: String, toolName: String): String {
+        val raw = "mcp__${serverId}__${toolName}"
+        if (raw.length <= 64) return raw
+        val hash = runCatching {
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.toByteArray(Charsets.UTF_8))
+                .take(4)
+                .joinToString("") { "%02x".format(it) }
+        }.getOrDefault(raw.hashCode().toUInt().toString(16).take(8))
+        return raw.take(55) + "_" + hash
+    }
+
     fun toOpenAiSchemas(includeDesktopTools: Boolean, mcpTools: List<McpToolDef>): List<Map<String, Any>> {
         val list = ArrayList<Map<String, Any>>()
         for (t in ALL) {
@@ -277,7 +298,7 @@ object ToolsCatalog {
             list.add(linkedMapOf(
                 "type" to "function",
                 "function" to linkedMapOf(
-                    "name" to "mcp__${mt.serverId}__${mt.name}".take(64),
+                    "name" to mcpWireToolName(mt.serverId, mt.name),
                     "description" to "[MCP:${mt.serverName}] ${mt.description}",
                     "parameters" to mt.inputSchema
                 )

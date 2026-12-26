@@ -66,9 +66,9 @@ jobs:
         working-directory: app
         run: ./gradlew :app:jacocoVerifyThresholds --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
-      - name: Verify APK & androidTest instrumentation builds
+      - name: Verify APK, Full flavor Kotlin compile & androidTest instrumentation builds
         working-directory: app
-        run: ./gradlew :app:assembleLiteDebug :app:assembleLiteDebugAndroidTest --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
+        run: ./gradlew :app:assembleLiteDebug :app:compileFullDebugKotlin :app:assembleLiteDebugAndroidTest --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
       - name: Upload JUnit, JaCoCo & Lint reports
         if: always()

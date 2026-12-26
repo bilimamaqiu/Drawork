@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -334,7 +335,7 @@ fun ComposerControlBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                st.pendingAttachments.forEach { file ->
+                st.pendingAttachmentsFor(sessionId).forEach { file ->
                     val isImg = st.isImageAttachment(file)
                     val isVid = !isImg && st.isVideoAttachment(file)
                     val szLabel by produceState(initialValue = "", file, st.activeWorkspace.id) {
@@ -359,7 +360,7 @@ fun ComposerControlBar(
                                     .size(22.dp)
                                     .clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.65f))
-                                    .clickable { st.pendingAttachments.remove(file) },
+                                    .clickable { st.removePendingAttachment(file, sessionId) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Lu.X, contentDescription = "Remove", tint = Color.White, modifier = Modifier.size(11.dp))
@@ -388,7 +389,7 @@ fun ComposerControlBar(
                                         .background(Color.Black.copy(alpha = 0.56f))
                                         .clickable {
                                             st.addReserveFile(sess.id, file)
-                                            st.pendingAttachments.remove(file)
+                                            st.removePendingAttachment(file, sessionId)
                                         }
                                         .padding(horizontal = 4.dp, vertical = 1.dp)
                                 ) {
@@ -413,7 +414,7 @@ fun ComposerControlBar(
                                     .size(22.dp)
                                     .clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.68f))
-                                    .clickable { st.pendingAttachments.remove(file) },
+                                    .clickable { st.removePendingAttachment(file, sessionId) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Lu.X, contentDescription = "Remove video", tint = Color.White, modifier = Modifier.size(11.dp))
@@ -477,7 +478,7 @@ fun ComposerControlBar(
                                         color = skin.accent,
                                         modifier = Modifier.clickable {
                                             st.addReserveFile(sess.id, file)
-                                            st.pendingAttachments.remove(file)
+                                            st.removePendingAttachment(file, sessionId)
                                         }
                                     )
                                 }
@@ -486,7 +487,7 @@ fun ComposerControlBar(
                                     modifier = Modifier
                                         .size(26.dp)
                                         .clip(CircleShape)
-                                        .clickable { st.pendingAttachments.remove(file) },
+                                        .clickable { st.removePendingAttachment(file, sessionId) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Lu.X, contentDescription = "Remove", tint = skin.sub, modifier = Modifier.size(13.dp))
@@ -988,7 +989,7 @@ private fun MobileModelEffortSheet(
                             }
                         }
                     } else {
-                        items(bState.models, key = { "ext_${activeTab.wireId}_${it.id}" }) { bm ->
+                        itemsIndexed(bState.models, key = { idx, bm -> "ext_${activeTab.wireId}_${idx}_${bm.id}" }) { _, bm ->
                             val curM = st.activeBackendModelForSession(sessionId).ifBlank { bState.selectedModelId }
                             val selected = st.activeBackendForSession(sessionId) == activeTab && curM == bm.id
                             WarmCard(
@@ -1045,7 +1046,7 @@ private fun MobileModelEffortSheet(
                     }
                 } else {
                     readyByokProviders.forEach { prov ->
-                        items(prov.models, key = { "byok_${prov.id}_$it" }) { mid ->
+                        itemsIndexed(prov.models, key = { idx, mid -> "byok_${prov.id}_${idx}_$mid" }) { _, mid ->
                             val selected = st.activeProviderId == prov.id && st.activeModelId == mid
                             val cfg = prov.configFor(mid)
                             val dispName = cfg.name.ifBlank { mid }

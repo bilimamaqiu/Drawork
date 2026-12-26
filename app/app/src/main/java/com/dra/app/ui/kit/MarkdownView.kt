@@ -1314,7 +1314,7 @@ internal fun buildOfflineChartPreviewHtml(src: String, dark: Boolean, zh: Boolea
           root.addEventListener('click', function(ev){
             var el = ev.target;
             if (el && el.getAttribute && el.getAttribute('data-v') !== null) {
-              tip.textContent = el.getAttribute('data-l') + '：' + el.getAttribute('data-v');
+              tip.textContent = el.getAttribute('data-l') + ': ' + el.getAttribute('data-v');
             }
           });
         })();

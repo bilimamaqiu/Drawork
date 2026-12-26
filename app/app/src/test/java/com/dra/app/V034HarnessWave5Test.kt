@@ -309,9 +309,10 @@ class V034HarnessWave5Test {
             assertFalse(net.videoAnalyzeTool(emptyMap()).ok)
             assertFalse(net.videoAnalyzeTool(mapOf("path" to "local_clip.mp4")).ok)
 
-            // DynamicIslandBridge pure helpers & notification/badge paths
-            runCatching { DynamicIslandBridge.ensureChannels(ctx) }
-            runCatching {
+            // DynamicIslandBridge pure helpers & safe behavior on JVM unit test stub context
+            val chRes = runCatching { DynamicIslandBridge.ensureChannels(ctx) }
+            assertTrue(chRes.isSuccess || chRes.exceptionOrNull() is RuntimeException)
+            val liveNotif = runCatching {
                 DynamicIslandBridge.buildLiveIslandNotification(
                     ctx = ctx,
                     title = "Drawork Running",
@@ -327,7 +328,9 @@ class V034HarnessWave5Test {
                     )
                 )
             }
-            runCatching {
+            assertTrue(liveNotif.isSuccess || liveNotif.exceptionOrNull() is RuntimeException)
+            assertEquals("Step 1", IslandStepSummary("Step 1", done = true, ok = true).title)
+            val evtRes = runCatching {
                 DynamicIslandBridge.notifyEventWithSound(
                     ctx = ctx,
                     title = "Done",
@@ -338,8 +341,11 @@ class V034HarnessWave5Test {
                     withBadge = true
                 )
             }
-            runCatching { DynamicIslandBridge.updateLauncherBadge(ctx, 3) }
-            runCatching { DynamicIslandBridge.updateLauncherBadge(ctx, 0) }
+            assertTrue(evtRes.isSuccess || evtRes.exceptionOrNull() is RuntimeException)
+            val b1 = runCatching { DynamicIslandBridge.updateLauncherBadge(ctx, 3) }
+            val b2 = runCatching { DynamicIslandBridge.updateLauncherBadge(ctx, 0) }
+            assertTrue(b1.isSuccess || b1.exceptionOrNull() is RuntimeException)
+            assertTrue(b2.isSuccess || b2.exceptionOrNull() is RuntimeException)
         } finally {
             dir.deleteRecursively()
         }

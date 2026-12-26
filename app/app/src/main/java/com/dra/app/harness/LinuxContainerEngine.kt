@@ -151,6 +151,7 @@ class LinuxContainerEngine(
                 .map { it.value.trimEnd('.', ',', ';') }
                 .filter { u ->
                     u.contains("openai.com", true) ||
+                        u.contains("chatgpt.com", true) ||
                         u.contains("accounts.google.com", true) ||
                         u.contains("deepseek.com", true) ||
                         u.contains("127.0.0.1:", true) ||
@@ -171,7 +172,9 @@ class LinuxContainerEngine(
                     urls.firstOrNull { (it.contains("127.0.0.1") || it.contains("localhost")) && it.contains("token=", true) }
                         ?: urls.firstOrNull { it.contains("127.0.0.1:") || it.contains("localhost:") }
                 OfficialBackendId.CODEX ->
-                    urls.firstOrNull { it.contains("openai.com", true) || it.contains("chatgpt.com", true) }
+                    urls.firstOrNull { it.contains("auth.openai.com", true) }
+                        ?: urls.firstOrNull { (it.contains("openai.com", true) || it.contains("chatgpt.com", true)) && (it.contains("oauth", true) || it.contains("device", true) || it.contains("auth", true) || it.contains("login", true)) }
+                        ?: urls.firstOrNull { it.contains("openai.com", true) || it.contains("chatgpt.com", true) }
                 OfficialBackendId.ANTIGRAVITY ->
                     urls.firstOrNull { it.contains("accounts.google.com", true) }
                 OfficialBackendId.DRAWORK -> null
@@ -194,11 +197,16 @@ class LinuxContainerEngine(
     private val lastErrorFile: File get() = File(baseDir, "last_error.txt")
 
     private val installMutex = Any()
+    private val prootSetupLock = Any()
+    private val slotLock = Any()
     private val isolatedSlots = ConcurrentHashMap<OfficialBackendId, BackgroundBackendProcess>()
     private val activeTurnProcesses = ConcurrentHashMap<String, Process>()
     private val cancelledKeys = ConcurrentHashMap.newKeySet<String>()
     private val backendLogBuffers = ConcurrentHashMap<OfficialBackendId, ArrayDeque<String>>()
     private val logLock = Any()
+    @Volatile private var cachedDiskUsageMb: Int = 0
+    @Volatile private var cachedDiskUsageAtMs: Long = 0L
+    @Volatile var onBeforeRootfsChange: (() -> Unit)? = null
 
     // Test hooks for unit testing without real PRoot hardware
     internal var abiOverrideForTest: Boolean? = null
@@ -368,7 +376,8 @@ class LinuxContainerEngine(
         isolatedSlots[id]?.takeIf { it.isAlive }
 
     fun stopBackgroundSlot(id: OfficialBackendId) {
-        isolatedSlots.remove(id)?.close()
+        val removed = synchronized(slotLock) { isolatedSlots.remove(id) }
+        removed?.close()
         appendBackendLog(id, "Stopped background slot.")
     }
 
@@ -398,16 +407,34 @@ class LinuxContainerEngine(
         cancelledKeys.removeIf { it.startsWith("$cancelKey::") }
     }
 
+    fun clearExactCancelledKey(key: String) {
+        if (key.isBlank()) return
+        cancelledKeys.remove(key)
+    }
+
+    internal fun isKeyCancelled(cancelKey: String): Boolean {
+        if (cancelKey.isBlank()) return false
+        if (cancelledKeys.contains(cancelKey)) return true
+        val prefix = cancelKey.substringBefore("::")
+        return prefix.isNotBlank() && cancelledKeys.contains(prefix)
+    }
+
     fun sweepIdleBackgroundSlots() {
         val now = System.currentTimeMillis()
-        isolatedSlots.entries.toList().forEach { (id, slot) ->
-            if (!slot.isAlive) {
-                isolatedSlots.remove(id, slot)
-            } else if (slot.kind == "daemon" && (now - slot.lastActiveAtMs.get()) > BACKEND_IDLE_SLEEP_MS) {
-                appendBackendLog(id, "Auto-sleeping idle daemon to save battery/RAM.")
-                isolatedSlots.remove(id, slot)
-                slot.close()
+        val toClose = ArrayList<Pair<OfficialBackendId, BackgroundBackendProcess>>()
+        synchronized(slotLock) {
+            isolatedSlots.entries.toList().forEach { (id, slot) ->
+                if (!slot.isAlive) {
+                    isolatedSlots.remove(id, slot)
+                } else if (slot.kind == "daemon" && (now - slot.lastActiveAtMs.get()) > BACKEND_IDLE_SLEEP_MS) {
+                    isolatedSlots.remove(id, slot)
+                    toClose += id to slot
+                }
             }
+        }
+        toClose.forEach { (id, slot) ->
+            appendBackendLog(id, "Auto-sleeping idle daemon to save battery/RAM.")
+            slot.close()
         }
     }
 
@@ -425,58 +452,59 @@ class LinuxContainerEngine(
         if (!isRootfsReady()) {
             return Result.failure(IllegalStateException("Debian Linux runtime is not installed yet."))
         }
-        stopBackgroundSlot(id)
         val isoEnv = LinkedHashMap(isolatedEnvFor(id))
         isoEnv.putAll(extraEnv)
         val built = buildProotCommand(listOf("/bin/bash", "-c", bashScript), guestWorkDir, hostWorkspaceDir = hostWorkspaceDir)
             ?: return Result.failure(IllegalStateException("PRoot runtime unavailable"))
         return runCatching {
-            val pb = ProcessBuilder(built.first)
-            pb.redirectErrorStream(true)
-            val pe = pb.environment()
-            pe.clear()
-            built.second.forEach { (k, v) -> pe[k] = v }
-            isoEnv.forEach { (k, v) -> pe[k] = v }
-            appendBackendLog(id, "Spawning $kind slot in ${guestBackendHome(id)}")
-            val proc = pb.start()
-            val slot = BackgroundBackendProcess(proc, id, kind, guestBackendHome(id), port)
-            isolatedSlots[id] = slot
+            val (proc, slot) = synchronized(slotLock) {
+                isolatedSlots.remove(id)?.close()
+                val pb = ProcessBuilder(built.first)
+                pb.redirectErrorStream(true)
+                val pe = pb.environment()
+                pe.clear()
+                built.second.forEach { (k, v) -> pe[k] = v }
+                isoEnv.forEach { (k, v) -> pe[k] = v }
+                appendBackendLog(id, "Spawning $kind slot in ${guestBackendHome(id)}")
+                val p = pb.start()
+                val created = BackgroundBackendProcess(p, id, kind, guestBackendHome(id), port)
+                isolatedSlots.put(id, created)?.close()
+                p to created
+            }
             Thread({
                 runCatching {
-                    val buf = ByteArray(2048)
-                    val inp = proc.inputStream
+                    val buf = CharArray(2048)
+                    val reader = java.io.InputStreamReader(proc.inputStream, Charsets.UTF_8)
                     val lineCarry = StringBuilder()
+                    fun handleLine(ln: String) {
+                        val picked = pickBackendAuthUrl(id, ln)
+                        if (picked.isNotBlank()) {
+                            val cur = slot.detectedUrl
+                            if (cur.isBlank() || (picked.contains("token=", true) && !cur.contains("token=", true))) {
+                                slot.detectedUrl = picked
+                            }
+                        }
+                        val code = extractDeviceCode(ln)
+                        if (code.isNotBlank() && slot.detectedDeviceCode.isBlank()) slot.detectedDeviceCode = code
+                        appendBackendLog(id, ln)
+                        onLine(ln)
+                    }
                     while (true) {
-                        val n = inp.read(buf)
+                        val n = reader.read(buf)
                         if (n <= 0) break
                         slot.touch()
-                        val chunk = String(buf, 0, n, Charsets.UTF_8)
-                        lineCarry.append(chunk)
+                        lineCarry.append(buf, 0, n)
                         while (true) {
                             val nl = lineCarry.indexOf('\n')
                             if (nl < 0) break
                             val ln = lineCarry.substring(0, nl).trimEnd('\r')
                             lineCarry.delete(0, nl + 1)
-                            if (ln.isNotBlank()) {
-                                val picked = pickBackendAuthUrl(id, ln)
-                                if (picked.isNotBlank() && slot.detectedUrl.isBlank()) slot.detectedUrl = picked
-                                val code = extractDeviceCode(ln)
-                                if (code.isNotBlank() && slot.detectedDeviceCode.isBlank()) slot.detectedDeviceCode = code
-                                appendBackendLog(id, ln)
-                                onLine(ln)
-                            }
+                            if (ln.isNotBlank()) handleLine(ln)
                         }
                     }
                     if (lineCarry.isNotEmpty()) {
                         val tail = lineCarry.toString().trimEnd('\r')
-                        if (tail.isNotBlank()) {
-                            val picked = pickBackendAuthUrl(id, tail)
-                            if (picked.isNotBlank() && slot.detectedUrl.isBlank()) slot.detectedUrl = picked
-                            val code = extractDeviceCode(tail)
-                            if (code.isNotBlank() && slot.detectedDeviceCode.isBlank()) slot.detectedDeviceCode = code
-                            appendBackendLog(id, tail)
-                            onLine(tail)
-                        }
+                        if (tail.isNotBlank()) handleLine(tail)
                     }
                 }
                 val rc = runCatching { proc.waitFor() }.getOrDefault(-1)
@@ -583,7 +611,30 @@ class LinuxContainerEngine(
         return markerOk && prootOk && bashOk
     }
 
-    fun quickStatus(): LinuxContainerStatus {
+    private fun isValidGuestBinaryOrWrapper(guestBin: File, packagedLibName: String, requireCodexHost: Boolean = false): Boolean {
+        val nDir = nativeLibDir()
+        val hasPackaged = nDir != null && File(nDir, packagedLibName).let { it.isFile && it.length() > 1_000_000L }
+        if (hasPackaged) {
+            return if (requireCodexHost) isCodexCodeModeHostReady() else true
+        }
+        if (!guestBin.exists()) return false
+        if (guestBin.isFile && guestBin.length() == 0L) return false
+        if (guestBin.isFile && guestBin.length() < 512L) {
+            val txt = runCatching { guestBin.readText(Charsets.UTF_8) }.getOrDefault("")
+            val soMatch = Regex("""/dra_libs/(lib[a-zA-Z0-9_]+\.so)""").find(txt)?.groupValues?.getOrNull(1)
+            if (!soMatch.isNullOrBlank()) {
+                val targetLib = nDir?.let { File(it, soMatch) }
+                if (targetLib == null || !targetLib.isFile || targetLib.length() <= 1_000_000L) return false
+            }
+            if (txt.contains("/usr/local/lib/codex/bin/codex")) {
+                val realBin = File(rootfsDir, "usr/local/lib/codex/bin/codex")
+                if (!realBin.isFile || realBin.length() <= 1_000_000L) return false
+            }
+        }
+        return if (requireCodexHost) isCodexCodeModeHostReady() else true
+    }
+
+    fun quickStatus(includeDiskUsage: Boolean = true): LinuxContainerStatus {
         val abiOk = isArm64Device()
         val abiReason = if (abiOk) "" else {
             val primary = runCatching { Build.SUPPORTED_ABIS.firstOrNull().orEmpty() }.getOrDefault("")
@@ -595,11 +646,11 @@ class LinuxContainerEngine(
             runCatching { File(rootfsDir, "etc/debian_version").readText().trim() }.getOrDefault("12")
         } else ""
         val nodeOk = ready && File(rootfsDir, "usr/local/bin/node").let { it.isFile && it.length() > 10_000_000L }
-        val codexOk = ready && (File(rootfsDir, "usr/local/bin/codex").exists() || nativeLibDir()?.let { File(it, "libcodex_cli.so").isFile } == true)
+        val codexOk = ready && isValidGuestBinaryOrWrapper(File(rootfsDir, "usr/local/bin/codex"), "libcodex_cli.so", requireCodexHost = true)
         val dshOk = ready && File(rootfsDir, "usr/local/bin/dsh").isFile &&
             (File(rootfsDir, "usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh/lib/bin.js").isFile ||
                 File(rootfsDir, "usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js").isFile)
-        val agyOk = ready && (File(rootfsDir, "usr/local/bin/agy").exists() || nativeLibDir()?.let { File(it, "libagy_cli.so").isFile } == true)
+        val agyOk = ready && isValidGuestBinaryOrWrapper(File(rootfsDir, "usr/local/bin/agy"), "libagy_cli.so")
         val tools = linkedMapOf(
             "codex" to codexOk,
             "dsh" to dshOk,
@@ -616,7 +667,20 @@ class LinuxContainerEngine(
             "dsh" to if (!abiOk) "unsupported" else if (dshOk) "ready" else "missing",
             "agy" to if (!abiOk) "unsupported" else if (agyOk) "ready" else "missing"
         )
-        val diskMb = if (rootfsDir.isDirectory) LinuxContainerArchives.computeDirSizeMb(rootfsDir) else 0
+        val now = System.currentTimeMillis()
+        val diskMb = when {
+            !rootfsDir.isDirectory -> {
+                cachedDiskUsageMb = 0
+                cachedDiskUsageAtMs = 0L
+                0
+            }
+            !includeDiskUsage -> cachedDiskUsageMb
+            cachedDiskUsageMb > 0 && cachedDiskUsageAtMs > 0L && (now - cachedDiskUsageAtMs < 30_000L) -> cachedDiskUsageMb
+            else -> LinuxContainerArchives.computeDirSizeMb(rootfsDir).also {
+                cachedDiskUsageMb = it
+                cachedDiskUsageAtMs = now
+            }
+        }
         return LinuxContainerStatus(
             supportedAbi = abiOk,
             abiUnsupportedReason = abiReason,
@@ -632,7 +696,7 @@ class LinuxContainerEngine(
         )
     }
 
-    private fun ensureProotSupportLibs(): Boolean {
+    private fun ensureProotSupportLibs(): Boolean = synchronized(prootSetupLock) {
         val talloc = prootTalloc() ?: return false
         val shmem = prootShmem()
         prootLibDir.mkdirs()
@@ -642,7 +706,7 @@ class LinuxContainerEngine(
         if (shmem != null) {
             LinuxContainerArchives.createSymlinkForce(shmem.absolutePath, File(prootLibDir, "libandroid-shmem.so"))
         }
-        return true
+        true
     }
 
     internal fun buildProotCommand(
@@ -759,16 +823,13 @@ class LinuxContainerEngine(
             val proc = pb.start()
             if (cancelKey.isNotBlank()) {
                 activeTurnProcesses[cancelKey] = proc
+                if (isCancelKeyTriggered(cancelKey)) {
+                    LinuxContainerArchives.killProcessTree(proc)
+                    activeTurnProcesses.remove(cancelKey, proc)
+                    return -3 to "[Cancelled]"
+                }
             }
             try {
-                if (stdinText.isNotEmpty()) {
-                    proc.outputStream.use { os ->
-                        os.write(stdinText.toByteArray(Charsets.UTF_8))
-                        os.flush()
-                    }
-                } else {
-                    runCatching { proc.outputStream.close() }
-                }
                 val sb = StringBuilder()
                 val readerThread = Thread {
                     runCatching {
@@ -780,6 +841,19 @@ class LinuxContainerEngine(
                         }
                     }
                 }.apply { isDaemon = true; start() }
+
+                if (stdinText.isNotEmpty()) {
+                    Thread({
+                        runCatching {
+                            proc.outputStream.use { os ->
+                                os.write(stdinText.toByteArray(Charsets.UTF_8))
+                                os.flush()
+                            }
+                        }
+                    }, "dra-proot-stdin").apply { isDaemon = true; start() }
+                } else {
+                    runCatching { proc.outputStream.close() }
+                }
 
                 val deadlineMs = System.currentTimeMillis() + timeoutSec.toLong().coerceIn(5L, 600L) * 1000L
                 var timedOut = false
@@ -796,6 +870,12 @@ class LinuxContainerEngine(
                         LinuxContainerArchives.killProcessTree(proc)
                         break
                     }
+                }
+                if (!cancelled && cancelKey.isNotBlank() && isCancelKeyTriggered(cancelKey)) {
+                    cancelled = true
+                }
+                if (cancelled || timedOut) {
+                    runCatching { proc.inputStream.close() }
                 }
                 readerThread.join(1200)
                 when {
@@ -901,13 +981,13 @@ class LinuxContainerEngine(
             val proc = pb.start()
             val session = LinuxInteractiveSession(proc, title, backendId)
             Thread({
-                val buf = ByteArray(2048)
-                val inp = proc.inputStream
+                val buf = CharArray(2048)
+                val reader = java.io.InputStreamReader(proc.inputStream, Charsets.UTF_8)
                 runCatching {
                     while (true) {
-                        val n = inp.read(buf)
+                        val n = reader.read(buf)
                         if (n <= 0) break
-                        onChunk(String(buf, 0, n, Charsets.UTF_8))
+                        onChunk(String(buf, 0, n))
                     }
                 }
                 val code = runCatching { proc.waitFor() }.getOrDefault(-1)
@@ -942,7 +1022,7 @@ class LinuxContainerEngine(
         baseDir.mkdirs()
         val requiredBytes = minFreeBytesForTest ?: MIN_INSTALL_FREE_BYTES
         val usable = baseDir.usableSpace
-        if (usable in 1 until requiredBytes) {
+        if (usable < requiredBytes) {
             val needMb = requiredBytes / (1024 * 1024)
             val haveMb = usable / (1024 * 1024)
             val msg = "INSUFFICIENT_STORAGE: 剩余存储空间不足（需至少 ${needMb} MB，当前可用 ${haveMb} MB）。"
@@ -1031,19 +1111,23 @@ class LinuxContainerEngine(
             }
             val (rc, out) = selfTestOverrideForTest?.invoke(stageDir)
                 ?: execInLinux(selfTestCmd, timeoutSec = 30, targetRootfs = stageDir, skipReadyCheck = true)
-            if (rc != 0 || !out.contains("v26.", ignoreCase = true) && selfTestOverrideForTest == null) {
+            val expectedNodeMajor = NODE_VER.substringBefore('.') + "."
+            if (rc != 0 || (!out.contains(expectedNodeMajor, ignoreCase = true) && selfTestOverrideForTest == null)) {
                 throw IllegalStateException("SELF_TEST_FAILED (rc=$rc): ${out.take(260)}")
             }
 
-            // Preserve existing user backend homes (OAuth logins) across upgrades when present
+            // Preserve existing user backend homes (OAuth logins) across upgrades without dereferencing guest symlinks
             if (rootfsDir.isDirectory) {
                 val oldBackends = File(rootfsDir, "var/drawork/backends")
                 if (oldBackends.isDirectory) {
-                    runCatching { oldBackends.copyRecursively(File(stageDir, "var/drawork/backends"), overwrite = true) }
+                    runCatching {
+                        LinuxContainerArchives.copyTreePreservingSymlinks(oldBackends, File(stageDir, "var/drawork/backends"))
+                    }
                 }
             }
 
-            // Atomic swap: current -> backup, stage -> current
+            // Atomic swap: shut down warm workers & background slots before rotating rootfs
+            runCatching { onBeforeRootfsChange?.invoke() }
             stopAllBackgroundSlots()
             if (backupRootfsDir.exists()) backupRootfsDir.deleteRecursively()
             if (rootfsDir.exists() && !rootfsDir.renameTo(backupRootfsDir)) {
@@ -1072,6 +1156,8 @@ class LinuxContainerEngine(
             )
             HarnessCore.writeTextAtomic(readyMarker, markerJson)
             runCatching { legacyReadyMarker.delete() }
+            runCatching { if (backupRootfsDir.exists()) backupRootfsDir.deleteRecursively() }
+            cachedDiskUsageAtMs = 0L
             persistLastError("")
             onProgress(1.0f, "Debian ${out.lines().firstOrNull()?.trim().orEmpty()} + Node $NODE_VER 就绪！")
             Result.success(quickStatus())
@@ -1086,11 +1172,14 @@ class LinuxContainerEngine(
     }
 
     fun uninstallDebianLinux() = synchronized(installMutex) {
+        runCatching { onBeforeRootfsChange?.invoke() }
         stopAllBackgroundSlots()
         runCatching { readyMarker.delete() }
         runCatching { legacyReadyMarker.delete() }
         runCatching { rootfsDir.deleteRecursively() }
         runCatching { backupRootfsDir.deleteRecursively() }
+        cachedDiskUsageMb = 0
+        cachedDiskUsageAtMs = 0L
         persistLastError("")
     }
 
@@ -1236,7 +1325,27 @@ class LinuxContainerEngine(
         }.getOrDefault(false)
     }
 
-    fun linkPackagedFullBackendsIntoLinux(root: File = rootfsDir) {
+    private fun writeFileAtomicIfChanged(target: File, content: String, executable: Boolean = false) {
+        val unchanged = target.isFile &&
+            (!executable || target.canExecute()) &&
+            runCatching { target.readText(Charsets.UTF_8) == content }.getOrDefault(false)
+        if (unchanged) return
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, ".${target.name}.tmp.${Thread.currentThread().id}.${System.nanoTime()}")
+        runCatching {
+            tmp.writeText(content, Charsets.UTF_8)
+            if (executable) tmp.setExecutable(true, false)
+            if (!tmp.renameTo(target)) {
+                target.writeText(content, Charsets.UTF_8)
+                if (executable) target.setExecutable(true, false)
+                tmp.delete()
+            }
+        }.onFailure {
+            runCatching { tmp.delete() }
+        }
+    }
+
+    fun linkPackagedFullBackendsIntoLinux(root: File = rootfsDir) = synchronized(prootSetupLock) {
         val nDir = nativeLibDir() ?: return
         val binDir = File(root, "usr/local/bin").apply { mkdirs() }
         // Remove legacy v0.3.3 Claude wrapper if migrating an existing rootfs to v0.3.4+.
@@ -1256,18 +1365,15 @@ class LinuxContainerEngine(
             codexPkgBin.mkdirs()
             codexPkgPath.mkdirs()
             File(codexPkgBin, "codex").apply { if (!exists()) runCatching { createNewFile() } }
-            runCatching { File(codexPkgRoot, "codex-package.json").writeText(CODEX_PACKAGE_MANIFEST_JSON, Charsets.UTF_8) }
-            codexWrapper.writeText("#!/bin/sh\nexec /usr/local/lib/codex/bin/codex \"\$@\"\n", Charsets.UTF_8)
-            codexWrapper.setExecutable(true, false)
+            writeFileAtomicIfChanged(File(codexPkgRoot, "codex-package.json"), CODEX_PACKAGE_MANIFEST_JSON, executable = false)
+            writeFileAtomicIfChanged(codexWrapper, "#!/bin/sh\nexec /usr/local/lib/codex/bin/codex \"\$@\"\n", executable = true)
             if (codexCmhSo.isFile && codexCmhSo.length() > 1_000_000L) {
                 File(codexPkgBin, "codex-code-mode-host").apply { if (!exists()) runCatching { createNewFile() } }
-                cmhWrapper.writeText("#!/bin/sh\nexec /usr/local/lib/codex/bin/codex-code-mode-host \"\$@\"\n", Charsets.UTF_8)
-                cmhWrapper.setExecutable(true, false)
+                writeFileAtomicIfChanged(cmhWrapper, "#!/bin/sh\nexec /usr/local/lib/codex/bin/codex-code-mode-host \"\$@\"\n", executable = true)
             }
             if (codexRgSo.isFile && codexRgSo.length() > 100_000L) {
                 File(codexPkgPath, "rg").apply { if (!exists()) runCatching { createNewFile() } }
-                rgWrapper.writeText("#!/bin/sh\nexec /usr/local/lib/codex/codex-path/rg \"\$@\"\n", Charsets.UTF_8)
-                rgWrapper.setExecutable(true, false)
+                writeFileAtomicIfChanged(rgWrapper, "#!/bin/sh\nexec /usr/local/lib/codex/codex-path/rg \"\$@\"\n", executable = true)
             }
         } else if (codexWrapper.isFile && codexWrapper.length() < 512L) {
             val txt = runCatching { codexWrapper.readText(Charsets.UTF_8) }.getOrDefault("")
@@ -1285,8 +1391,7 @@ class LinuxContainerEngine(
         val agySo = File(nDir, "libagy_cli.so")
         val agyWrapper = File(binDir, "agy")
         if (agySo.isFile && agySo.length() > 1_000_000L) {
-            agyWrapper.writeText("#!/bin/sh\nexec /dra_libs/libagy_cli.so \"\$@\"\n", Charsets.UTF_8)
-            agyWrapper.setExecutable(true, false)
+            writeFileAtomicIfChanged(agyWrapper, "#!/bin/sh\nexec /dra_libs/libagy_cli.so \"\$@\"\n", executable = true)
         } else if (agyWrapper.isFile && agyWrapper.length() < 512L) {
             val txt = runCatching { agyWrapper.readText(Charsets.UTF_8) }.getOrDefault("")
             if (txt.contains("/dra_libs/libagy_cli.so")) {
@@ -1376,6 +1481,7 @@ class LinuxContainerEngine(
                         runCatching { codexWrap.delete() }
                         return Result.failure(IllegalStateException("Codex 自检失败 (rc=$rc): ${v.trim().take(200)}"))
                     }
+                    cachedDiskUsageAtMs = 0L
                     Result.success(v.trim().ifBlank { "codex ${PinnedBackendLock.CODEX_VERSION}" })
                 } catch (t: Throwable) {
                     Result.failure(t)
@@ -1407,6 +1513,7 @@ class LinuxContainerEngine(
                         runCatching { dst.delete() }
                         return Result.failure(IllegalStateException("Antigravity agy 自检失败 (rc=$rc): ${v.trim().take(200)}"))
                     }
+                    cachedDiskUsageAtMs = 0L
                     Result.success(v.trim().ifBlank { PinnedBackendLock.AGY_VERSION })
                 } catch (t: Throwable) {
                     Result.failure(t)
@@ -1419,6 +1526,7 @@ class LinuxContainerEngine(
                 if (unpackBundledDshCliIntoLinux { p, m -> onProgress(0.60f + p * 0.35f, m) }) {
                     val (rc, ver) = execInLinux("dsh --version 2>&1", timeoutSec = 20)
                     if (rc != 0) return Result.failure(IllegalStateException("DSH 离线自检失败 (rc=$rc): ${ver.take(200)}"))
+                    cachedDiskUsageAtMs = 0L
                     onProgress(1.0f, "官方 DeepSeek DSH CLI 已离线就绪")
                     return Result.success(ver.trim().ifBlank { "@deepseek-ai/dsh@${PinnedBackendLock.DSH_VERSION}" })
                 }
@@ -1457,6 +1565,7 @@ class LinuxContainerEngine(
                     if (vrc != 0) {
                         return Result.failure(IllegalStateException("DSH 自检失败 (rc=$vrc): ${vout.take(200)}"))
                     }
+                    cachedDiskUsageAtMs = 0L
                     onProgress(1.0f, "官方 DeepSeek DSH CLI 已安装就绪")
                     Result.success(vout.trim().ifBlank { "@deepseek-ai/dsh@$dshVer" })
                 } catch (t: Throwable) {

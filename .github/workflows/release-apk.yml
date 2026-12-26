@@ -54,6 +54,9 @@ jobs:
       - name: Verify binary provenance
         run: bash scripts/verify-binaries.sh
 
+      - name: Verify docs, lockfile, license and NO-CLAUDE consistency
+        run: bash scripts/check-docs-consistency.sh
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -117,6 +120,8 @@ jobs:
           bash scripts/stage-full-backends.sh
           for f in \
             app/app/src/full/jniLibs/arm64-v8a/libcodex_cli.so \
+            app/app/src/full/jniLibs/arm64-v8a/libcodex_code_mode_host.so \
+            app/app/src/full/jniLibs/arm64-v8a/libcodex_rg.so \
             app/app/src/full/jniLibs/arm64-v8a/libagy_cli.so \
             app/app/src/full/assets/linux/debian-bookworm-arm64-rootfs.tar.xz \
             app/app/src/full/assets/linux/node-linux-arm64.tgz \
@@ -155,10 +160,22 @@ jobs:
           X86_APK="Drawork-${VER}-lite-x86_64-stable.apk"
           UNI_APK="Drawork-${VER}-lite-universal-stable.apk"
 
-          cp "$LITE_DIR/app-lite-arm64-v8a-release.apk" "dist/$ARM_APK"
-          cp "$LITE_DIR/app-lite-x86_64-release.apk" "dist/$X86_APK"
-          cp "$LITE_DIR/app-lite-universal-release.apk" "dist/$UNI_APK"
-          cp "$FULL_DIR/app-full-arm64-v8a-release.apk" "dist/$FULL_APK"
+          pick_apk() {
+            local dir="$1" stem="$2"
+            if [ -f "$dir/${stem}-release.apk" ]; then
+              echo "$dir/${stem}-release.apk"
+            elif [ -f "$dir/${stem}-release-unsigned.apk" ]; then
+              echo "$dir/${stem}-release-unsigned.apk"
+            else
+              echo "ERROR: Missing APK matching ${stem}-release*.apk in $dir" >&2
+              exit 1
+            fi
+          }
+
+          cp "$(pick_apk "$LITE_DIR" "app-lite-arm64-v8a")" "dist/$ARM_APK"
+          cp "$(pick_apk "$LITE_DIR" "app-lite-x86_64")" "dist/$X86_APK"
+          cp "$(pick_apk "$LITE_DIR" "app-lite-universal")" "dist/$UNI_APK"
+          cp "$(pick_apk "$FULL_DIR" "app-full-arm64-v8a")" "dist/$FULL_APK"
 
           CERT_SHA256=""
           EXPECTED_CERT_SHA256="837f61e2c02ca21a429992218339859a9f7858934fc42a2fcde4b538d2c34124"
@@ -335,19 +352,38 @@ jobs:
             IS_PRE="--prerelease"
           fi
 
-          gh release create "v${VER}" \
-            dist/* \
-            --repo "$REPO" \
-            --draft \
-            $IS_PRE \
-            --title "Drawork v${VER}" \
-            --notes-file "$NOTES_FILE"
-
+          if gh release view "v${VER}" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "v${VER}" dist/* --repo "$REPO" --clobber
+            gh release edit "v${VER}" --repo "$REPO" --draft=false --title "Drawork v${VER}" --notes-file "$NOTES_FILE"
+          else
+            gh release create "v${VER}" \
+              dist/* \
+              --repo "$REPO" \
+              --draft \
+              $IS_PRE \
+              --title "Drawork v${VER}" \
+              --notes-file "$NOTES_FILE"
+            gh release edit "v${VER}" --draft=false --repo "$REPO"
+          fi
           rm -f "$NOTES_FILE"
-          gh release edit "v${VER}" --draft=false --repo "$REPO"
 
-          # Keep only the latest 3 releases and matching remote tags
-          OLD_TAGS="$(gh release list --repo "$REPO" --limit 50 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' | sort -V -r | tail -n +4)"
+          # Keep only the latest 3 releases and matching remote tags (SemVer-aware: v1.0.3 > v1.0.3-rc1 > v1.0.2)
+          OLD_TAGS="$(gh release list --repo "$REPO" --limit 50 --json tagName --jq '.[].tagName' | python3 -c '
+          import re, sys
+          def key(t):
+              m = re.match(r"^v(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z0-9.-]+))?$", t)
+              if not m:
+                  return None
+              major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+              pre = (m.group(4) or "").lower()
+              is_final = 1 if (not pre or pre == "stable") else 0
+              pre_parts = tuple((0, int(p)) if p.isdigit() else (1, p) for p in re.split(r"[.-]", pre) if p)
+              return (major, minor, patch, is_final, pre_parts)
+          tags = [ln.strip() for ln in sys.stdin if ln.strip() and key(ln.strip()) is not None]
+          tags.sort(key=key, reverse=True)
+          for t in tags[3:]:
+              print(t)
+          ')"
           for old_tag in $OLD_TAGS; do
             echo "Pruning old release & tag: $old_tag"
             gh release delete "$old_tag" --repo "$REPO" --yes --cleanup-tag || true

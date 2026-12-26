@@ -472,11 +472,12 @@ internal fun AppState.requestApprovalSync(sid: String, req: PendingApproval): Ap
     val def = CompletableDeferred<ApprovalOutcome>()
     approvalDeferreds.put(sid, def)?.complete(ApprovalOutcome.DENY)
     scope.launch {
+        if (app.harness.isAborted(sid) || approvalDeferreds[sid] !== def) return@launch
         updateLive(sid) { it.copy(pendingApproval = req) }
         val notHere = !appInForeground || (currentRoute !is Route.Approval && !(currentRoute is Route.Home && (currentRoute as Route.Home).tab == 1))
         if (!appInForeground && badgeEnabled) {
-            unreadBadgeCount += 1
-            DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
+            val b = incrementUnreadBadgeSafe()
+            DynamicIslandBridge.updateLauncherBadge(ctx, b)
         }
         if (notHere) {
             DynamicIslandBridge.notifyEventWithSound(
@@ -498,30 +499,41 @@ internal fun AppState.requestApprovalSync(sid: String, req: PendingApproval): Ap
             navigate(Route.Approval)
         }
     }
-    if (app.harness.isAborted(sid)) {
+    return try {
+        if (app.harness.isAborted(sid)) {
+            ApprovalOutcome.DENY
+        } else {
+            runBlocking { def.await() }
+        }
+    } finally {
         approvalDeferreds.remove(sid, def)
-        return ApprovalOutcome.DENY
+        scope.launch {
+            updateLive(sid) { if (it.pendingApproval?.id == req.id) it.copy(pendingApproval = null) else it }
+        }
     }
-    return runBlocking { def.await() }
 }
 
-internal fun AppState.askUserQuestionSync(sid: String, question: String): String {
-    if (app.harness.isAborted(sid)) return "Cancelled"
-    val def = CompletableDeferred<String>()
-    questionDeferreds.put(sid, def)?.complete("")
+internal fun AppState.askUserQuestionRequestSync(
+    sid: String,
+    req: com.dra.app.harness.UserQuestionRequest
+): com.dra.app.harness.UserQuestionResponse {
+    if (app.harness.isAborted(sid)) return com.dra.app.harness.UserQuestionResponse(cancelled = true, plainSummary = "Cancelled")
+    val def = CompletableDeferred<com.dra.app.harness.UserQuestionResponse>()
+    questionResponseDeferreds.put(sid, def)?.complete(com.dra.app.harness.UserQuestionResponse(cancelled = true, plainSummary = "Cancelled"))
     scope.launch {
-        updateLive(sid) { it.copy(pendingQuestion = question) }
+        if (app.harness.isAborted(sid) || questionResponseDeferreds[sid] !== def) return@launch
+        updateLive(sid) { it.copy(pendingQuestion = req.summaryText, pendingQuestionRequest = req) }
         val inCurrentChat = (currentRoute is Route.Home && (currentRoute as Route.Home).tab == 0 && currentSessionId == sid) ||
             (currentRoute as? Route.Thread)?.sessionId == sid
         if (!appInForeground || !inCurrentChat) {
             if (!appInForeground && badgeEnabled) {
-                unreadBadgeCount += 1
-                DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
+                val b = incrementUnreadBadgeSafe()
+                DynamicIslandBridge.updateLauncherBadge(ctx, b)
             }
             DynamicIslandBridge.notifyEventWithSound(
                 ctx = ctx,
                 title = if (isZh()) "Drawork 等待你的回复" else "Drawork Awaits Reply",
-                body = question.replace('\n', ' ').take(96),
+                body = req.summaryText.replace('\n', ' ').take(96),
                 sessionId = sid,
                 badgeCount = unreadBadgeCount,
                 withSound = notifSoundEnabled,
@@ -534,10 +546,25 @@ internal fun AppState.askUserQuestionSync(sid: String, question: String): String
             MessageSoundEngine.playChime(ctx, notifSoundStyle)
         }
     }
-    if (app.harness.isAborted(sid)) {
-        questionDeferreds.remove(sid, def)
-        return "Cancelled"
+    return try {
+        if (app.harness.isAborted(sid)) {
+            com.dra.app.harness.UserQuestionResponse(cancelled = true, plainSummary = "Cancelled")
+        } else {
+            runBlocking { def.await() }
+        }
+    } finally {
+        questionResponseDeferreds.remove(sid, def)
+        scope.launch {
+            updateLive(sid) {
+                if (it.pendingQuestionRequest?.id == req.id) it.copy(pendingQuestion = null, pendingQuestionRequest = null) else it
+            }
+        }
     }
-    return runBlocking { def.await() }
+}
+
+internal fun AppState.askUserQuestionSync(sid: String, question: String): String {
+    val req = com.dra.app.harness.UserQuestionCodec.fromLegacyString(question)
+    val resp = askUserQuestionRequestSync(sid, req)
+    return if (resp.cancelled) "Cancelled" else resp.plainSummary.ifBlank { "OK" }
 }
 

@@ -181,9 +181,11 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
             Build.SUPPORTED_64_BIT_ABIS?.isNotEmpty() == true
     }
 
-    // ── Python 3.13 (Recoverable single-thread 4MB-stack executor, P1-6) ───────
+    // ── Python 3.13 (Single-GIL-safe 4MB-stack executor — never double-init native CPython) ──
     @Volatile private var pyCached: Pyx? = null
     @Volatile private var pyFailed = false
+    @Volatile private var pyBusyStuck = false
+    @Volatile private var pyWorkerThread: Thread? = null
     @Volatile private var pyPool: ExecutorService = newPyExecutor()
 
     private fun newPyExecutor(): ExecutorService = Executors.newSingleThreadExecutor { r ->
@@ -191,12 +193,19 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
     }
 
     @Synchronized
-    private fun recyclePyExecutorAfterTimeout() {
-        val old = pyPool
-        pyCached = null
-        pyFailed = false
-        pyPool = newPyExecutor()
-        runCatching { old.shutdownNow() }
+    private fun handlePyTimeoutOrInterrupt() {
+        // NEVER spawn a second OS thread calling `nativeInit` while the original thread still holds CPython's GIL
+        // (doing so triggers native SIGSEGV / GIL corruption inside libpython3.13.so).
+        val t = pyWorkerThread
+        if (t != null && t.isAlive) {
+            t.interrupt()
+            runCatching { t.join(350L) }
+            if (t.isAlive) {
+                pyBusyStuck = true
+                return
+            }
+        }
+        pyBusyStuck = false
     }
 
     private fun stdlibZipFile(): File? {
@@ -299,18 +308,36 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
             append("if 'result' in _dra_ns: print(json.dumps(_dra_ns['result'], ensure_ascii=False, default=str))\n")
         }
         return try {
+            if (pyBusyStuck) {
+                val stuckThread = pyWorkerThread
+                if (stuckThread == null || !stuckThread.isAlive) {
+                    pyBusyStuck = false
+                } else {
+                    return ToolOutput(
+                        false,
+                        "run_python busy (previous script still unwinding)",
+                        "ERROR: Embedded CPython is still finishing a timed-out script on its single GIL thread. Use `run_js` or `shell`, or retry once the prior script exits."
+                    )
+                }
+            }
             val timeoutMs = activeScriptTimeoutMs.coerceIn(5_000L, 180_000L)
             val fut = pyPool.submit(Callable<String> {
-                val py = ensurePy() ?: return@Callable "ERROR: CPython 3.13 failed to start."
-                py.exec(script)
+                pyWorkerThread = Thread.currentThread()
+                try {
+                    val py = ensurePy() ?: return@Callable "ERROR: CPython 3.13 failed to start."
+                    py.exec(script)
+                } finally {
+                    pyBusyStuck = false
+                    pyWorkerThread = null
+                }
             })
             val out = try {
                 fut.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
                 fut.cancel(true)
-                recyclePyExecutorAfterTimeout()
+                handlePyTimeoutOrInterrupt()
                 recordTrackedDirMutations(wsDir, beforeSnap, t0)
-                return ToolOutput(false, "run_python timeout (${timeoutMs / 1000}s)", "Python execution timed out after ${timeoutMs / 1000}s (interpreter worker recycled for next run).")
+                return ToolOutput(false, "run_python timeout (${timeoutMs / 1000}s)", "Python execution timed out after ${timeoutMs / 1000}s.")
             }
             recordTrackedDirMutations(wsDir, beforeSnap, t0)
             ws.syncMirrorToSafSince(t0)
@@ -322,8 +349,8 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 ToolOutput(true, "run_python finished", "$baseBody$suffix")
             }
         } catch (e: InterruptedException) {
-            recyclePyExecutorAfterTimeout()
-            ToolOutput(false, "run_python interrupted", "Python execution interrupted (interpreter worker recycled).")
+            handlePyTimeoutOrInterrupt()
+            ToolOutput(false, "run_python interrupted", "Python execution interrupted.")
         } catch (e: Exception) {
             ToolOutput(false, "run_python failed", "ERROR: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -332,6 +359,11 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
     internal fun snapshotDirForChangeTracking(root: File): Map<String, Pair<Long, String?>> {
         val snap = LinkedHashMap<String, Pair<Long, String?>>()
         val skip = setOf(".git", ".drawork", "node_modules", "__pycache__", "build", "checkpoints")
+        var totalBytesRead = 0L
+        var filesRead = 0
+        val maxTotalBytes = 4L * 1024L * 1024L // 4 MB safety cap (prevents 200 MB RAM OOM spikes)
+        val maxFileBytes = 64L * 1024L
+        val maxTextFiles = 60
         fun walk(dir: File, prefix: String, depth: Int) {
             if (depth > 4 || snap.size >= 200) return
             for (f in dir.listFiles() ?: emptyArray()) {
@@ -339,7 +371,13 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
                 if (f.isDirectory) walk(f, rel, depth + 1)
                 else if (f.isFile) {
-                    val txt = if (f.length() <= 512_000L) runCatching { f.readText(Charsets.UTF_8) }.getOrNull() else null
+                    val len = f.length()
+                    val txt = if (len <= maxFileBytes && filesRead < maxTextFiles && totalBytesRead + len <= maxTotalBytes) {
+                        runCatching { f.readText(Charsets.UTF_8) }.getOrNull()?.also {
+                            totalBytesRead += len
+                            filesRead++
+                        }
+                    } else null
                     snap[rel] = f.lastModified() to txt
                 }
             }
@@ -482,25 +520,40 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
                 runCatching { p.outputStream.close() }
                 job.proc = p
                 if (job.status == "killed") {
-                    runCatching { p.destroyForcibly() }
+                    LinuxContainerArchives.killProcessTree(p)
                     return@Thread
                 }
-                p.inputStream.bufferedReader().use { br ->
-                    var line: String?
-                    while (br.readLine().also { line = it } != null) {
-                        synchronized(job.output) {
-                            if (job.output.length < 500_000) job.output.append(line).append('\n')
+                val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+                val watchdog = Thread({
+                    try {
+                        if (!p.waitFor(10, TimeUnit.MINUTES)) {
+                            timedOut.set(true)
+                            synchronized(job.output) { job.output.append("\n[timeout after 10m]\n") }
+                            LinuxContainerArchives.killProcessTree(p)
+                        }
+                    } catch (_: InterruptedException) {
+                        // process finished before timeout
+                    }
+                }, "dra-job-wd-$id").apply { isDaemon = true; start() }
+                try {
+                    p.inputStream.bufferedReader().use { br ->
+                        var line: String?
+                        while (br.readLine().also { line = it } != null) {
+                            synchronized(job.output) {
+                                if (job.output.length < 500_000) job.output.append(line).append('\n')
+                            }
                         }
                     }
+                    p.waitFor(5, TimeUnit.SECONDS)
+                } finally {
+                    watchdog.interrupt()
                 }
-                val finished = p.waitFor(10, TimeUnit.MINUTES)
-                if (!finished) {
-                    runCatching { p.destroyForcibly() }
+                if (timedOut.get()) {
                     job.finishedAt = System.currentTimeMillis()
                     if (job.status == "running") job.status = "failed"
                     return@Thread
                 }
-                val rc = p.exitValue()
+                val rc = runCatching { p.exitValue() }.getOrDefault(-1)
                 job.exitCode = rc
                 job.finishedAt = System.currentTimeMillis()
                 if (job.status == "running") job.status = if (rc == 0) "done" else "failed"

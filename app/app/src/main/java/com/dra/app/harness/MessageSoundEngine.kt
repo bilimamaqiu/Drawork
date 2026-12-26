@@ -187,20 +187,26 @@ object MessageSoundEngine {
                 runCatching { old.release() }
             }
             val mp = MediaPlayer()
-            mp.setAudioAttributes(buildAudioAttributes(useMediaForPreview = useMediaStream))
-            mp.setDataSource(appCtx, uri)
-            mp.setOnCompletionListener { player ->
-                activePlayer.compareAndSet(player, null)
-                runCatching { player.release() }
+            try {
+                mp.setAudioAttributes(buildAudioAttributes(useMediaForPreview = useMediaStream))
+                mp.setDataSource(appCtx, uri)
+                mp.setOnCompletionListener { player ->
+                    activePlayer.compareAndSet(player, null)
+                    runCatching { player.release() }
+                }
+                mp.setOnErrorListener { player, _, _ ->
+                    activePlayer.compareAndSet(player, null)
+                    runCatching { player.release() }
+                    true
+                }
+                mp.prepare()
+                activePlayer.set(mp)
+                mp.start()
+            } catch (t: Throwable) {
+                activePlayer.compareAndSet(mp, null)
+                runCatching { mp.release() }
+                throw t
             }
-            mp.setOnErrorListener { player, _, _ ->
-                activePlayer.compareAndSet(player, null)
-                runCatching { player.release() }
-                true
-            }
-            mp.prepare()
-            activePlayer.set(mp)
-            mp.start()
         }
     }
 

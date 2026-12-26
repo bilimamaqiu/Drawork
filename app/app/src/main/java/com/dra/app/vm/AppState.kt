@@ -89,6 +89,7 @@ data class SessionLiveState(
     val videoProgress: VideoProgressState? = null,
     val pendingApproval: PendingApproval? = null,
     val pendingQuestion: String? = null,
+    val pendingQuestionRequest: UserQuestionRequest? = null,
     val missingPermission: String? = null,
     val pendingSteers: List<String> = emptyList(),
     val streamFirstTokAt: Long = 0L,
@@ -129,7 +130,8 @@ data class ComposerChip(
 data class QueuedComposerTurn(
     val text: String,
     val goalMode: Boolean = false,
-    val multiModels: List<Pair<String, String>> = emptyList()
+    val multiModels: List<Pair<String, String>> = emptyList(),
+    val attachments: List<String> = emptyList()
 )
 
 class AppState(context: Context) {
@@ -343,6 +345,27 @@ class AppState(context: Context) {
     internal val turnGenerations = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
     internal val approvalDeferreds = ConcurrentHashMap<String, CompletableDeferred<ApprovalOutcome>>()
     internal val questionDeferreds = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    internal val questionResponseDeferreds = ConcurrentHashMap<String, CompletableDeferred<UserQuestionResponse>>()
+    internal val unreadBadgeAtomic = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun incrementUnreadBadgeSafe(): Int {
+        val next = unreadBadgeAtomic.incrementAndGet()
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            unreadBadgeCount = next
+        } else {
+            scope.launch(Dispatchers.Main) { unreadBadgeCount = next }
+        }
+        return next
+    }
+
+    fun resetUnreadBadgeSafe() {
+        unreadBadgeAtomic.set(0)
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            unreadBadgeCount = 0
+        } else {
+            scope.launch(Dispatchers.Main) { unreadBadgeCount = 0 }
+        }
+    }
 
     internal fun nextTurnGeneration(sessionId: String): Long =
         turnGenerations.computeIfAbsent(sessionId) { java.util.concurrent.atomic.AtomicLong(0L) }.incrementAndGet()
@@ -366,7 +389,33 @@ class AppState(context: Context) {
     val streamingReasoning: String get() = liveOf(currentSessionId).streamingReasoning
     var showProcessInline by mutableStateOf(uiPrefs.getBoolean("show_process_inline", true))
     var showThinkingInline by mutableStateOf(uiPrefs.getBoolean("show_thinking_inline", false))
-    val pendingAttachments = mutableStateListOf<String>()
+    internal val sessionAttachments = mutableStateMapOf<String, List<String>>()
+    val pendingAttachments: List<String>
+        get() = sessionAttachments[currentSessionId].orEmpty()
+
+    fun pendingAttachmentsFor(sessionId: String? = null): List<String> =
+        sessionAttachments[sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId].orEmpty()
+
+    fun addPendingAttachment(path: String, sessionId: String? = null) {
+        val clean = path.trim()
+        if (clean.isBlank()) return
+        val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+        val cur = sessionAttachments[sid].orEmpty()
+        if (clean !in cur) sessionAttachments[sid] = cur + clean
+    }
+
+    fun removePendingAttachment(path: String, sessionId: String? = null) {
+        val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+        val cur = sessionAttachments[sid].orEmpty()
+        val next = cur.filterNot { it == path }
+        if (next.isEmpty()) sessionAttachments.remove(sid) else sessionAttachments[sid] = next
+    }
+
+    fun takePendingAttachments(sessionId: String? = null): List<String> {
+        val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+        return sessionAttachments.remove(sid).orEmpty()
+    }
+
     val composerChipsMap = mutableStateMapOf<String, List<ComposerChip>>()
     val sessionQueues = mutableStateMapOf<String, List<String>>()
     internal val sessionQueuedTurns = mutableStateMapOf<String, List<QueuedComposerTurn>>()
@@ -386,11 +435,15 @@ class AppState(context: Context) {
     val pendingApproval: PendingApproval?
         get() = liveOf(currentSessionId).pendingApproval ?: liveStates.values.firstNotNullOfOrNull { it.pendingApproval }
     val pendingApprovalSessionId: String?
-        get() = liveStates.entries.firstOrNull { it.value.pendingApproval != null }?.key
+        get() = if (liveOf(currentSessionId).pendingApproval != null) currentSessionId
+        else liveStates.entries.firstOrNull { it.value.pendingApproval != null }?.key
     val pendingQuestion: String?
         get() = liveOf(currentSessionId).pendingQuestion ?: liveStates.values.firstNotNullOfOrNull { it.pendingQuestion }
+    val pendingQuestionRequest: UserQuestionRequest?
+        get() = liveOf(currentSessionId).pendingQuestionRequest ?: liveStates.values.firstNotNullOfOrNull { it.pendingQuestionRequest }
     val pendingQuestionSessionId: String?
-        get() = liveStates.entries.firstOrNull { it.value.pendingQuestion != null }?.key
+        get() = if (liveOf(currentSessionId).let { it.pendingQuestionRequest != null || it.pendingQuestion != null }) currentSessionId
+        else liveStates.entries.firstOrNull { it.value.pendingQuestionRequest != null || it.value.pendingQuestion != null }?.key
 
     // Local Harness live states
     var tier by mutableStateOf(AccessTier.normalize(uiPrefs.getString("tier", AccessTier.GUARDED)))
@@ -434,7 +487,7 @@ class AppState(context: Context) {
     var backendStates by mutableStateOf(app.backends.snapshotAll())
     var backendProbe by mutableStateOf<BackendRuntimeProbe?>(null)
     var wirelessAdbStatus by mutableStateOf(app.wirelessAdb.status())
-    var linuxStatus by mutableStateOf(app.linux.quickStatus())
+    var linuxStatus by mutableStateOf(app.linux.quickStatus(includeDiskUsage = false))
     var linuxInstalling by mutableStateOf(false)
     var linuxInstallProgress by mutableFloatStateOf(0f)
     var linuxInstallStatusText by mutableStateOf("")
@@ -447,12 +500,13 @@ class AppState(context: Context) {
     var headlessAuthTargetSessionId by mutableStateOf("")
     val sessionBackendOverrides = mutableStateMapOf<String, Pair<OfficialBackendId, String>>()
     internal var lastBackendsProbeAtMs: Long = 0L
-    internal var backendsProbeInFlight: Boolean = false
+    internal val backendsProbeInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     var backendBusyId by mutableStateOf<String?>(null)
     var backendProgressFraction by mutableFloatStateOf(0f)
     var backendProgressText by mutableStateOf("")
     var warmupState by mutableStateOf(BackendWarmupState())
     var warmupDismissedStartMs by mutableLongStateOf(0L)
+    var warmupAutoHiddenReadyAtMs by mutableLongStateOf(0L)
     var phoneUseSelfCheckReport by mutableStateOf<VirtualSelfCheckReport?>(null)
     var phoneUseSelfCheckBusy by mutableStateOf(false)
     var phoneUseBenchReport by mutableStateOf<PhoneUseBenchReport?>(null)
@@ -503,11 +557,35 @@ class AppState(context: Context) {
         app.linux.mirrorMode = linuxMirrorMode
         app.backends.setWarmupStateListener { next ->
             scope.launch(Dispatchers.Main) {
+                val activeBid = activeBackendForSession(currentSessionId)
+                val isLinuxLevel = next.phase == BackendWarmupPhase.LINUX_INSTALLING ||
+                    next.backendId == OfficialBackendId.DRAWORK
+                if (!isLinuxLevel && next.backendId != activeBid) {
+                    return@launch
+                }
                 val prevStart = warmupState.startedAtMs
                 warmupState = next
                 if (next.startedAtMs != prevStart && next.isActive) {
                     warmupDismissedStartMs = 0L
+                    warmupAutoHiddenReadyAtMs = 0L
                 }
+            }
+        }
+        app.phoneUse.onConfirmMutatingBatch = { targetSid, pkg, reason ->
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                false
+            } else {
+                val sid = targetSid.ifBlank { currentSessionId }
+                val req = PendingApproval(
+                    id = "pu_${System.currentTimeMillis()}",
+                    tool = "phone_use",
+                    act = AccessTier.ACT_SYSTEM,
+                    title = if (isZh()) "确认操作外部应用 ($pkg)" else "Confirm action on $pkg",
+                    detail = reason,
+                    riskClass = RiskClass.IRREVERSIBLE,
+                    allowSessionBypass = false
+                )
+                requestApprovalSync(sid, req) != ApprovalOutcome.DENY
             }
         }
         if (isFullEdition() && !app.linux.isRootfsReady() && app.linux.hasBundledAsset(LinuxContainerEngine.ASSET_FULL_DEBIAN)) {
@@ -521,6 +599,7 @@ class AppState(context: Context) {
             while (true) {
                 delay(60_000L)
                 runCatching { app.linux.sweepIdleBackgroundSlots() }
+                runCatching { app.backends.reapIdleWarmBackends() }
             }
         }
         DraAccessibilityService.onConnectionChanged = {
@@ -528,7 +607,7 @@ class AppState(context: Context) {
         }
         DynamicIslandBridge.onStopCallback = {
             scope.launch {
-                runningSessionIds.toList().forEach { stopTurn(it) }
+                runningSessionIds.toList().forEach { stopTurn(it, drainSlot = false) }
                 IslandOverlayService.hide(ctx)
             }
         }

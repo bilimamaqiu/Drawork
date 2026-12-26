@@ -176,7 +176,7 @@ fun AppState.toggleBadgeCount() {
     badgeEnabled = !badgeEnabled
     app.avatarStore.setBadgeEnabled(badgeEnabled)
     if (!badgeEnabled) {
-        unreadBadgeCount = 0
+        resetUnreadBadgeSafe()
         DynamicIslandBridge.updateLauncherBadge(ctx, 0)
     }
 }
@@ -192,7 +192,7 @@ fun AppState.toggleFloatingIsland() {
 fun AppState.onAppForegroundChanged(foreground: Boolean) {
     appInForeground = foreground
     if (foreground) {
-        unreadBadgeCount = 0
+        resetUnreadBadgeSafe()
         DynamicIslandBridge.updateLauncherBadge(ctx, 0)
         DynamicIslandBridge.clearEventNotification(ctx)
     } else {
@@ -230,10 +230,13 @@ fun AppState.availableLinkableChatSessions(): List<SessionEntry> =
 
 fun AppState.linkedChatSessionIdFor(museSid: String): String {
     if (museSid.isBlank()) return ""
-    val inMem = museLinkedSourceMap[museSid]
-    if (!inMem.isNullOrBlank()) return inMem
+    val isMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+    if (isMain) {
+        val inMem = museLinkedSourceMap[museSid]
+        if (!inMem.isNullOrBlank()) return inMem
+    }
     val persisted = uiPrefs.getString("muse_link_$museSid", "").orEmpty()
-    if (persisted.isNotBlank()) museLinkedSourceMap[museSid] = persisted
+    if (persisted.isNotBlank() && isMain) museLinkedSourceMap[museSid] = persisted
     return persisted
 }
 
@@ -366,10 +369,31 @@ fun AppState.launchSpacePrompt(
     sendMessage(sid, prompt, goalMode = goalMode)
 }
 
+fun AppState.resolveQuestionResponse(
+    response: com.dra.app.harness.UserQuestionResponse,
+    sessionId: String? = null
+) {
+    val sid = sessionId ?: pendingQuestionSessionId ?: currentSessionId
+    updateLive(sid) { it.copy(pendingQuestion = null, pendingQuestionRequest = null) }
+    questionResponseDeferreds.remove(sid)?.complete(response)
+    questionDeferreds.remove(sid)?.complete(if (response.cancelled) "Cancelled" else response.plainSummary)
+}
+
 fun AppState.resolveQuestion(answer: String, sessionId: String? = null) {
     val sid = sessionId ?: pendingQuestionSessionId ?: currentSessionId
-    updateLive(sid) { it.copy(pendingQuestion = null) }
-    questionDeferreds.remove(sid)?.complete(answer)
+    val req = liveOf(sid).pendingQuestionRequest
+    val isCancelled = answer.equals("Cancelled", ignoreCase = true)
+    val answersById = if (!isCancelled && req != null && req.questions.isNotEmpty()) {
+        mapOf(req.questions.first().id to listOf(answer))
+    } else emptyMap()
+    resolveQuestionResponse(
+        com.dra.app.harness.UserQuestionResponse(
+            cancelled = isCancelled,
+            answersById = answersById,
+            plainSummary = answer
+        ),
+        sid
+    )
 }
 
 // ── Todos, Files, Workspaces, SAF ─────────────────────────────────────────

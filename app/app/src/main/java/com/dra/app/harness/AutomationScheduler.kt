@@ -420,8 +420,7 @@ class AutomationScheduler(private val ctx: Context) {
         val withBadge = runCatching { app.avatarStore.badgeEnabled() }.getOrDefault(true)
         val badgeCount = runCatching {
             if (withBadge && !app.appState.appInForeground) {
-                app.appState.unreadBadgeCount += 1
-                app.appState.unreadBadgeCount
+                app.appState.incrementUnreadBadgeSafe()
             } else 1
         }.getOrDefault(1)
         DynamicIslandBridge.notifyEventWithSound(
@@ -471,7 +470,11 @@ class AutomationScheduler(private val ctx: Context) {
                         postTaskNotification(app, task, "网页监控异常 · ${task.title}", msg, sid)
                         false to msg
                     } else {
-                        val normalized = fetched.body.replace(Regex("\\s+"), " ").trim().take(24_000)
+                        // Strip volatile spill footer (contains System.currentTimeMillis() filename) before hashing
+                        val stripped = fetched.body
+                            .replace(Regex("""\n*\[Full output \(\d+ chars\) saved to workspace file:[^\]]*]"""), "")
+                            .replace(Regex("""\n*\[Output truncated[^\]]*]"""), "")
+                        val normalized = stripped.replace(Regex("\\s+"), " ").trim().take(24_000)
                         val hash = sha256Short(normalized)
                         val changed = task.lastHash.isNotBlank() && task.lastHash != hash
                         val isFirst = task.lastHash.isBlank()
@@ -611,7 +614,15 @@ class DraAutomationWorker(
             ?: return@withContext if (runAttemptCount < 3) Result.retry() else Result.failure()
         val task = app.scheduler.get(taskId) ?: return@withContext Result.success()
         if (!task.enabled) return@withContext Result.success()
-        runCatching { setForeground(buildForegroundInfo(task.title)) }
+        val canPromoteFgs = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            runCatching {
+                val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                pm?.isIgnoringBatteryOptimizations(applicationContext.packageName) == true
+            }.getOrDefault(false) ||
+            app.appState.appInForeground
+        if (canPromoteFgs) {
+            runCatching { setForeground(buildForegroundInfo(task.title)) }
+        }
         val (ok, _) = app.scheduler.executeTaskSync(taskId, manual = false)
         if (ok) Result.success() else if (runAttemptCount < 2) Result.retry() else Result.failure()
     }

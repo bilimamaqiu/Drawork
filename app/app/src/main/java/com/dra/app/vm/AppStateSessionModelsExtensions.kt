@@ -213,7 +213,11 @@ fun AppState.forkSession(id: String) {
 }
 
 fun AppState.archiveSession(id: String) {
-    if (isSessionRunning(id)) stopTurn(id)
+    sessionQueuedTurns.remove(id)
+    sessionQueues.remove(id)
+    slotWaitQueue.remove(id)
+    sessionAttachments.remove(id)
+    if (isSessionRunning(id)) stopTurn(id, drainSlot = false)
     app.kernelTasks.listAll().filter { it.sessionId == id && it.state.isActive }.forEach { t ->
         app.kernelTasks.transition(t.id, KernelTaskState.CANCELLED)
     }
@@ -228,7 +232,11 @@ fun AppState.archiveSession(id: String) {
 }
 
 fun AppState.deleteSession(id: String) {
-    if (isSessionRunning(id)) stopTurn(id)
+    sessionQueuedTurns.remove(id)
+    sessionQueues.remove(id)
+    slotWaitQueue.remove(id)
+    sessionAttachments.remove(id)
+    if (isSessionRunning(id)) stopTurn(id, drainSlot = false)
     app.kernelTasks.listAll().filter { it.sessionId == id && it.state.isActive }.forEach { t ->
         app.kernelTasks.transition(t.id, KernelTaskState.CANCELLED)
     }
@@ -433,7 +441,7 @@ internal fun AppState.consumeComposerTurnSpec(sessionId: String?, rawPrompt: Str
     chips.forEach { chip ->
         when (chip.kind) {
             "file" -> if (chip.value.isNotBlank()) {
-                if (!pendingAttachments.contains(chip.value)) pendingAttachments.add(chip.value)
+                addPendingAttachment(chip.value, sessionId ?: currentSessionId)
                 prefixes.add(if (zh) "【引用工作区文件：${chip.value}】" else "[Workspace File: ${chip.value}]")
             }
             "session" -> if (chip.value.isNotBlank()) prefixes.add(if (zh) "【引用了会话：${chip.value}】" else "[Referenced Session: ${chip.value}]")
@@ -524,26 +532,38 @@ fun AppState.exportTurnMarkdownForComposer(sessionId: String?) {
 
 fun AppState.sendPromptFromSessions(rawPrompt: String) {
     val (merged, goalMode, multiModels) = consumeComposerTurnSpec(null, rawPrompt)
-    if (merged.isBlank() && pendingAttachments.isEmpty()) return
+    val capturedAttaches = takePendingAttachments(currentSessionId)
+    if (merged.isBlank() && capturedAttaches.isEmpty()) return
     val s = createNewSession(openThread = true)
-    sendMessage(s.id, merged, goalMode = goalMode, multiModels = multiModels)
+    sendMessage(s.id, merged, goalMode = goalMode, multiModels = multiModels, explicitAttachments = capturedAttaches)
 }
 
 fun AppState.queueOrSendMessage(sessionId: String, rawText: String) {
     val (merged, goalMode, multiModels) = consumeComposerTurnSpec(sessionId, rawText)
-    if (merged.isBlank() && pendingAttachments.isEmpty()) return
+    val capturedAttaches = pendingAttachmentsFor(sessionId)
+    if (merged.isBlank() && capturedAttaches.isEmpty()) return
     if (isSessionRunning(sessionId)) {
-        if (merged.isNotBlank() && steerActiveTurn(sessionId, merged)) {
+        val steerBody = buildString {
+            append(merged)
+            if (capturedAttaches.isNotEmpty()) {
+                if (isNotEmpty()) append("\n")
+                append("[Attached files: ").append(capturedAttaches.joinToString(", ")).append("]")
+            }
+        }
+        if (steerBody.isNotBlank() && steerActiveTurn(sessionId, steerBody)) {
+            takePendingAttachments(sessionId)
             return
         }
-        val curTurns = sessionQueuedTurns[sessionId].orEmpty() + QueuedComposerTurn(merged, goalMode, multiModels)
+        val taken = takePendingAttachments(sessionId)
+        val curTurns = sessionQueuedTurns[sessionId].orEmpty() + QueuedComposerTurn(merged, goalMode, multiModels, taken)
         sessionQueuedTurns[sessionId] = curTurns
-        sessionQueues[sessionId] = curTurns.map { it.text }
+        sessionQueues[sessionId] = curTurns.map { it.text.ifBlank { "[${it.attachments.size} attachment(s)]" } }
         showToast("Queued (${curTurns.size})")
     } else if (runningSessionIds.size >= maxConcurrentTurns) {
-        val curTurns = sessionQueuedTurns[sessionId].orEmpty() + QueuedComposerTurn(merged, goalMode, multiModels)
+        val taken = takePendingAttachments(sessionId)
+        val curTurns = sessionQueuedTurns[sessionId].orEmpty() + QueuedComposerTurn(merged, goalMode, multiModels, taken)
         sessionQueuedTurns[sessionId] = curTurns
-        sessionQueues[sessionId] = curTurns.map { it.text }
+        sessionQueues[sessionId] = curTurns.map { it.text.ifBlank { "[${it.attachments.size} attachment(s)]" } }
         if (!slotWaitQueue.contains(sessionId)) slotWaitQueue.addLast(sessionId)
         showToast(if (com.dra.app.ui.S.lang(ctx) == "en") "Concurrency limit (${runningSessionIds.size}/$maxConcurrentTurns) — queued" else "当前并发已满 (${runningSessionIds.size}/$maxConcurrentTurns)，已自动排队")
     } else {
@@ -561,13 +581,13 @@ fun AppState.removeQueuedPrompt(sessionId: String, idx: Int) {
             slotWaitQueue.remove(sessionId)
         } else {
             sessionQueuedTurns[sessionId] = curTurns
-            sessionQueues[sessionId] = curTurns.map { it.text }
+            sessionQueues[sessionId] = curTurns.map { it.text.ifBlank { "[${it.attachments.size} attachment(s)]" } }
         }
     }
 }
 
 
-fun AppState.stopTurn(sessionId: String = currentSessionId) {
+fun AppState.stopTurn(sessionId: String = currentSessionId, drainSlot: Boolean = true) {
     val zh = com.dra.app.ui.S.lang(ctx) != "en"
     val snapLive = liveOf(sessionId)
     val sessSnap = app.sessions.get(sessionId)
@@ -608,6 +628,66 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
             rawTurnChanges.isNotEmpty()
         )
 
+    // Persist partial assistant message synchronously in memory BEFORE flipping running=false so an immediate
+    // follow-up sendMessage()/continuePausedTurn() sees exact chronological history [U1, A1_stopped, U2, A2].
+    if (hasPartialToPersist) {
+        val effTurnId = stoppedTurnId.ifBlank { "stopped_${System.currentTimeMillis()}" }
+        val changedFiles = rawTurnChanges.map { tc ->
+            TurnFileChange(
+                path = tc.path,
+                op = when (tc.status) {
+                    "A" -> "create"
+                    "D" -> "delete"
+                    else -> "modify"
+                },
+                adds = tc.additions,
+                dels = tc.deletions,
+                diffText = tc.diffText
+            )
+        }
+        val stoppedBody = AppState.buildFinalReplyText(
+            content = streamedContent,
+            reasoning = streamedReasoning,
+            error = "",
+            wasPaused = true,
+            steps = streamedSteps,
+            zh = zh
+        )
+        val stoppedMsgId = "a_stop_${System.currentTimeMillis()}"
+        val stoppedMsg = ChatMessage(
+            id = stoppedMsgId,
+            role = "assistant",
+            content = stoppedBody,
+            reasoning = streamedReasoning,
+            fileChanges = changedFiles,
+            steps = streamedSteps,
+            checkpointId = "",
+            backendId = stoppedBackendId,
+            modelLabel = stoppedModelLabel
+        )
+        app.sessions.update(sessionId) { cur ->
+            cur.copy(messages = cur.messages + stoppedMsg)
+        }
+        refreshSessions()
+        scope.launch {
+            val savedCp = if (rawTurnChanges.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    app.checkpoints.saveFromTrackedChanges(effTurnId, sessionId, targetWsId, rawTurnChanges)
+                }
+            } else null
+            withContext(Dispatchers.IO) {
+                if (savedCp != null) {
+                    app.sessions.update(sessionId) { cur ->
+                        cur.copy(messages = cur.messages.map { m -> if (m.id == stoppedMsgId) m.copy(checkpointId = savedCp.id) else m })
+                    }
+                }
+                app.sessions.flushNow()
+            }
+            refreshSessions()
+            fileChanges = app.workspaces.getChanges(activeWorkspace.id)
+        }
+    }
+
     updateLive(sessionId) { cur ->
         val vp = cur.videoProgress
         val nextVp = if (vp?.state == "running") {
@@ -618,76 +698,16 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
             running = false,
             videoProgress = nextVp,
             pendingSteers = emptyList(),
-            streamingText = if (hasPartialToPersist) cur.streamingText else "",
-            streamingReasoning = if (hasPartialToPersist) cur.streamingReasoning else "",
-            currentTurnId = if (hasPartialToPersist) cur.currentTurnId else "",
-            currentTurnSteps = if (hasPartialToPersist) cur.currentTurnSteps else emptyList()
+            streamingText = "",
+            streamingReasoning = "",
+            currentTurnId = "",
+            currentTurnSteps = emptyList(),
+            streamFirstTokAt = 0L,
+            streamEstTokens = 0,
+            streamGenMs = 0L,
+            turnBackendId = "",
+            turnModelLabel = ""
         )
-    }
-
-    if (hasPartialToPersist) {
-        val effTurnId = stoppedTurnId.ifBlank { "stopped_${System.currentTimeMillis()}" }
-        scope.launch {
-            val savedCp = if (rawTurnChanges.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    app.checkpoints.saveFromTrackedChanges(effTurnId, sessionId, targetWsId, rawTurnChanges)
-                }
-            } else null
-            val changedFiles = rawTurnChanges.map { tc ->
-                TurnFileChange(
-                    path = tc.path,
-                    op = when (tc.status) {
-                        "A" -> "create"
-                        "D" -> "delete"
-                        else -> "modify"
-                    },
-                    adds = tc.additions,
-                    dels = tc.deletions,
-                    diffText = tc.diffText
-                )
-            }
-            val stoppedBody = AppState.buildFinalReplyText(
-                content = streamedContent,
-                reasoning = streamedReasoning,
-                error = "",
-                wasPaused = true,
-                steps = streamedSteps,
-                zh = zh
-            )
-            val stoppedMsg = ChatMessage(
-                id = "a_stop_${System.currentTimeMillis()}",
-                role = "assistant",
-                content = stoppedBody,
-                reasoning = streamedReasoning,
-                fileChanges = changedFiles,
-                steps = streamedSteps,
-                checkpointId = savedCp?.id.orEmpty(),
-                backendId = stoppedBackendId,
-                modelLabel = stoppedModelLabel
-            )
-            withContext(Dispatchers.IO) {
-                app.sessions.update(sessionId) { cur ->
-                    cur.copy(messages = cur.messages + stoppedMsg)
-                }
-                app.sessions.flushNow()
-            }
-            refreshSessions()
-            fileChanges = app.workspaces.getChanges(activeWorkspace.id)
-            updateLive(sessionId) { cur ->
-                if (currentTurnGeneration(sessionId) != stoppedGen) cur
-                else cur.copy(
-                    streamingText = "",
-                    streamingReasoning = "",
-                    currentTurnId = "",
-                    currentTurnSteps = emptyList(),
-                    streamFirstTokAt = 0L,
-                    streamEstTokens = 0,
-                    streamGenMs = 0L,
-                    turnBackendId = "",
-                    turnModelLabel = ""
-                )
-            }
-        }
     }
 
     if (!anyRunning) {
@@ -698,6 +718,9 @@ fun AppState.stopTurn(sessionId: String = currentSessionId) {
     }
     resolveApproval(ApprovalOutcome.DENY, sessionId)
     resolveQuestion("Cancelled", sessionId)
+    if (drainSlot) {
+        drainNextQueuedSlot(sessionId, drainSameSession = false, drainWaitQueue = true)
+    }
 }
 
 fun AppState.continuePausedTurn(sessionId: String) {
@@ -729,8 +752,19 @@ fun AppState.retryFromMessage(sessionId: String, msgIdx: Int) {
 fun AppState.forkAtMessage(sessionId: String, msgIdx: Int) {
     val s = app.sessions.get(sessionId) ?: return
     val sliced = s.messages.take((msgIdx + 1).coerceAtMost(s.messages.size))
-    val forked = app.sessions.create("${s.title.take(28)} (Fork)", s.mode)
-    app.sessions.update(forked.id) { it.copy(messages = sliced, reserves = s.reserves) }
+    val forked = app.sessions.create("${s.title.take(28)} (Fork)", s.mode, workspaceId = s.workspaceId.ifBlank { activeWorkspace.id })
+    app.sessions.update(forked.id) {
+        it.copy(
+            messages = sliced,
+            reserves = s.reserves,
+            workspaceId = s.workspaceId.ifBlank { activeWorkspace.id },
+            backendId = s.backendId,
+            backendModelId = s.backendModelId
+        )
+    }
+    if (s.backendId.isNotBlank()) {
+        sessionBackendOverrides[forked.id] = OfficialBackendId.fromWireId(s.backendId) to s.backendModelId
+    }
     refreshSessions()
     currentSessionId = forked.id
     navigate(Route.Thread(forked.id))

@@ -133,12 +133,16 @@ internal fun ThreadUserMessageBubble(
                                                 .border(0.8.dp, skin.hair, RoundedCornerShape(14.dp))
                                                 .clickable {
                                                     runCatching {
-                                                        val playUri = if (vidPath.startsWith("content://", true)) {
-                                                            Uri.parse(vidPath)
-                                                        } else {
-                                                            val f = com.dra.app.harness.HarnessCore.inside(st.app.workspaces.activeDir(), vidPath)
-                                                                ?: throw IllegalStateException("File not found")
-                                                            FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+                                                        val playUri = when {
+                                                            vidPath.startsWith("content://", true) -> Uri.parse(vidPath)
+                                                            else -> {
+                                                                val node = st.app.workspaces.nodeFor(vidPath)
+                                                                val f = (node as? com.dra.app.harness.FileNode)?.rawFile()
+                                                                    ?: com.dra.app.harness.HarnessCore.inside(st.app.workspaces.activeDir(), vidPath)
+                                                                    ?: java.io.File(vidPath).takeIf { it.isFile }
+                                                                    ?: throw IllegalStateException("File not found")
+                                                                FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+                                                            }
                                                         }
                                                         val intent = Intent(Intent.ACTION_VIEW).apply {
                                                             setDataAndType(playUri, "video/*")

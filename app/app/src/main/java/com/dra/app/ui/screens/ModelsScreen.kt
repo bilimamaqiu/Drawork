@@ -156,6 +156,11 @@ fun ModelsScreen(st: AppState) {
         statusOk = ""
     }
 
+    androidx.activity.compose.BackHandler(enabled = draft != null) {
+        draft = null
+        resetEditorTransient()
+    }
+
     fun startAddCustom() {
         resetEditorTransient()
         showAddModeChooser = false
@@ -910,7 +915,11 @@ fun ModelsScreen(st: AppState) {
                                             tint = skin.bad,
                                             modifier = Modifier.size(16.dp).clickable {
                                                 draft = editing.copy(models = editing.models.filterIndexed { j, _ -> j != idx })
-                                                if (expandedModelIdx == idx) expandedModelIdx = null
+                                                expandedModelIdx = when {
+                                                    expandedModelIdx == idx -> null
+                                                    expandedModelIdx != null && expandedModelIdx!! > idx -> expandedModelIdx!! - 1
+                                                    else -> expandedModelIdx
+                                                }
                                             }
                                         )
                                     }

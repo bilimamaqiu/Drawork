@@ -206,9 +206,13 @@ fun AppState.recallAndEditUserMessage(sessionId: String, msgIdx: Int): String? {
 fun AppState.saveDoodledBitmap(relPath: String, bmp: Bitmap) {
     scope.launch {
         val ok = withContext(Dispatchers.IO) {
-            val bos = java.io.ByteArrayOutputStream()
-            bmp.compress(Bitmap.CompressFormat.JPEG, 92, bos)
-            app.workspaces.nodeFor(relPath)?.putBytes(bos.toByteArray(), append = false) == true
+            try {
+                val bos = java.io.ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 92, bos)
+                app.workspaces.nodeFor(relPath)?.putBytes(bos.toByteArray(), append = false) == true
+            } finally {
+                runCatching { if (!bmp.isRecycled) bmp.recycle() }
+            }
         }
         doodleImagePath = null
         if (ok) {
@@ -260,7 +264,7 @@ fun AppState.handleIncomingShare(sharedText: String?, sharedUris: List<Uri>) {
 fun AppState.emergencyStopAllAutomation() {
     EmergencyStopOverlay.emergencyFlag.set(true)
     EmergencyStopOverlay.hide()
-    runningSessionIds.toList().forEach { stopTurn(it) }
+    runningSessionIds.toList().forEach { stopTurn(it, drainSlot = false) }
     subagents.filter { it.status == "running" }.forEach { app.harness.abortSubagent(it.id) }
     app.harness.abort(null)
     subagents = app.harness.allSubagents()
@@ -332,8 +336,7 @@ fun AppState.sendVoiceMessage(sessionId: String, clip: com.dra.app.ui.kit.Record
     EmergencyStopOverlay.resetFlag()
     rememberLastSession(sid)
 
-    val attaches = pendingAttachments.toList()
-    pendingAttachments.clear()
+    val attaches = takePendingAttachments(sid)
     val sessCur = app.sessions.get(sid)
     val reservesList = sessCur?.reserves.orEmpty()
     val relPath = app.voiceStorage.saveWav(clip.wavBytes)

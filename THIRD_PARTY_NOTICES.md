@@ -2,7 +2,7 @@
 
 Drawork（包名 `com.dra.app.open`，Apache License 2.0）在端侧智能体运行环境、语音推理、版本控制、文档处理与界面构建中集成了以下开源项目与公开模型资源。我们尊重并遵守各上游项目的开源协议；下表按组件类别逐一列明项目来源、许可证与在 Drawork 中的用途。
 
-> **二进制来源与 SHA-256 校验**：仓内随附的全部 134 个预编译二进制文件（132 个 `.so`、`sherpa-onnx-2.0.3.aar`、`gradle-wrapper.jar`）的完整上游地址与 SHA-256 校验值请见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)；依赖稳定版治理清单见 [DEPENDENCIES.md](DEPENDENCIES.md)。
+> **二进制来源与 SHA-256 校验**：仓内随附的全部 140 个预编译二进制文件（138 个 `.so` / 含 PRoot 与支撑库、`sherpa-onnx-2.0.3.aar`、`gradle-wrapper.jar`）的完整上游地址与 SHA-256 校验值请见 [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)；依赖稳定版治理清单见 [DEPENDENCIES.md](DEPENDENCIES.md)。
 
 Drawork incorporates or references the following open-source software, native runtimes, and on-demand open model weights under their respective licenses.
 
@@ -17,6 +17,12 @@ Drawork incorporates or references the following open-source software, native ru
 | **Javet (`javet-node-android`)** | `6.0.2` (`libjavet-node-android.v.6.0.2.so`) | https://github.com/caoccao/Javet | Apache-2.0 | 嵌入式 V8 + Node.js v26 引擎（`run_js` 与纯 JS npm 扩展沙盒） |
 | **Node.js & V8** | v26 bundled in Javet | https://nodejs.org/ / https://v8.dev/ | MIT / BSD-3-Clause | JavaScript 标准库与 V8 运行时内核 |
 | **Eclipse JGit** | `5.13.5.202508271544-r` | https://www.eclipse.org/jgit/ | EDL-1.0 (3-Clause BSD) | 会话工作区独立 Git 仓库管理、状态、Diff 与日志查看 |
+| **PRoot (`termux/proot`)** | `libproot.so`, `libproot_loader.so` | https://github.com/termux/proot | GPL-2.0 | 免 Root Linux 用户态文件系统隔离与路径映射（独立外部进程执行） |
+| **Samba talloc** | `libproot_talloc.so` | https://talloc.samba.org/ | LGPL-3.0 | PRoot 分层内存池运行时支撑库 |
+| **libandroid-shmem** | `libandroid-shmem.so` | https://github.com/termux/libandroid-shmem | Apache-2.0 | Android 匿名共享内存（ashmem）POSIX SysV IPC 适配层 |
+| **GNU GCC libatomic** | `libatomic.so.1` | https://gcc.gnu.org/ | GPL-3.0 with GCC Runtime Library Exception | Debian 12 ARM64 内 Node.js v26 原子操作运行时支撑库 |
+| **musl libc** | Bundled static runtime in official Linux CLI binaries | https://musl.libc.org/ | MIT | 静态链接 Linux `aarch64` CLI 二进制的标准 C 运行库 |
+| **XZ for Java (`org.tukaani:xz`)** | `1.10` | https://tukaani.org/xz/java.html | Public Domain | 纯 JVM 流式解压 Debian 12 ARM64 `.tar.xz` 根文件系统 |
 
 ---
 
@@ -39,7 +45,7 @@ Drawork incorporates or references the following open-source software, native ru
 | **Jetpack Compose BOM & Material 3** | `androidx.compose:compose-bom:2024.12.01`, `activity-compose:1.9.3`, `navigation-compose:2.8.3` | https://developer.android.com/jetpack/compose | Apache-2.0 | 声明式 UI、Warm Paper 主题与单页路由导航 |
 | **Android Keystore (`AES-256-GCM`)** | Platform API (`Android SDK 26+`) | Android Security Keystore | Apache-2.0 | 使用系统级硬件/TEE 保护的 `AndroidKeyStore` (`dra_byok_aes256_v1`) 进行本地 API Key AES-256-GCM 加密存储（已于 v0.2.2 替换旧 `security-crypto` alpha 依赖） |
 | **AndroidX WorkManager** | `androidx.work:work-runtime-ktx:2.9.1` | https://developer.android.com/jetpack/androidx/releases/work | Apache-2.0 | 周期定时简报与网页监控后台调度 |
-| **AndroidX CameraX** | `androidx.camera:camera-{camera2,lifecycle,view}:1.3.4` | https://developer.android.com/jetpack/androidx/releases/camera | Apache-2.0 | 相机图像采集与扫码预览 |
+| **AndroidX CameraX** | `androidx.camera:camera-{camera2,lifecycle,view}:1.4.1` | https://developer.android.com/jetpack/androidx/releases/camera | Apache-2.0 | 相机图像采集与扫码预览（支持 Android 15 16KB 页对齐） |
 | **AndroidX Lifecycle, Core, DocumentFile** | `lifecycle-*:2.8.7`, `core-ktx:1.13.1`, `documentfile:1.0.1` | https://developer.android.com/jetpack | Apache-2.0 | SAF 外部目录授权读写与生命周期管理 |
 | **Android Core Library Desugaring** | `com.android.tools:desugar_jdk_libs_nio:2.1.5` | https://github.com/google/desugar_jdk_libs | BSD / GPL+Classpath | 低版本 Android 的 Java 17 / NIO API 兼容支持 |
 | **Google ML Kit Barcode Scanning** | `com.google.mlkit:barcode-scanning:17.3.0` | https://developers.google.com/ml-kit/vision/barcode-scanning | Google APIs Terms / Apache-2.0 SDK wrapper | 本地离线二维码/条码识别能力 |
@@ -51,7 +57,7 @@ Drawork incorporates or references the following open-source software, native ru
 ## 4. 协议与规范兼容 / Protocol Specifications
 
 - **Model Context Protocol (MCP)** (https://modelcontextprotocol.io/): JSON-RPC 2.0 外部工具接入规范，Drawork 在 `SkillMarketMcp.kt` 中实现了纯客户端 HTTP/离线 MCP 桥接。
-- **OpenAI Chat/Responses & Anthropic Messages API Specifications**: 标准模型流式（SSE）对话、推理努力度（reasoning effort）与多模态视觉输入协议适配。
+- **OpenAI Chat/Responses & Generic Messages API Specifications**: 标准模型流式（SSE）对话、推理努力度（reasoning effort）与多模态视觉输入协议适配。
 
 ---
 

@@ -148,9 +148,9 @@ class LocalRunService : Service() {
 
         /** Removes a single finished session without clobbering other concurrently running sessions. */
         fun stopSession(ctx: Context, sessionId: String) {
-            if (sessionId.isNotBlank()) {
-                sessionNotices.remove(sessionId)
-            }
+            val key = sessionId.ifBlank { "_default" }
+            sessionNotices.remove(key)
+            if (sessionId.isNotBlank()) sessionNotices.remove("_default")
             val next = resolveDisplayNotice()
             if (next == null) {
                 stop(ctx)
@@ -182,12 +182,13 @@ class LocalRunService : Service() {
         private var activeInstance: LocalRunService? = null
     }
 
+    private val lockGuard = Any()
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun acquireRunLocks() {
+    private fun acquireRunLocks() = synchronized(lockGuard) {
         runCatching {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
             if (pm != null) {
@@ -215,7 +216,7 @@ class LocalRunService : Service() {
         }
     }
 
-    private fun releaseRunLocks() {
+    private fun releaseRunLocks() = synchronized(lockGuard) {
         runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
             .onFailure { e -> DraLog.w("LocalRunService", "release wakeLock failed", e) }
         wakeLock = null
@@ -224,22 +225,22 @@ class LocalRunService : Service() {
         wifiLock = null
     }
 
-    private fun promoteForegroundSafe(notif: android.app.Notification) {
-        runCatching {
+    private fun promoteForegroundSafe(notif: android.app.Notification): Boolean {
+        return runCatching {
             val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             } else 0
             ServiceCompat.startForeground(this, DynamicIslandBridge.NOTIF_LIVE_ID, notif, type)
+            true
         }.onFailure { e ->
             DraLog.w("LocalRunService", "startForeground failed", e)
-        }
+        }.getOrDefault(false)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         activeInstance = this
         val zh = com.dra.app.ui.S.isZh(this)
         if (intent?.action == DynamicIslandBridge.ACTION_STOP_FROM_ISLAND) {
-            // Android 8+ requires startForeground before stopSelf to avoid ForegroundServiceDidNotStartInTimeException.
             val stopNotif = DynamicIslandBridge.buildLiveIslandNotification(
                 ctx = this,
                 title = "Drawork",
@@ -257,7 +258,6 @@ class LocalRunService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        acquireRunLocks()
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Drawork"
         val body = intent?.getStringExtra(EXTRA_BODY) ?: if (zh) "正在处理本机任务…" else "Running local task…"
         val done = intent?.getIntExtra(EXTRA_DONE, 0) ?: 0
@@ -277,11 +277,18 @@ class LocalRunService : Service() {
             sessionId = sid,
             steps = stepsForSid
         )
-        promoteForegroundSafe(notif)
+        if (!promoteForegroundSafe(notif)) {
+            releaseRunLocks()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        acquireRunLocks()
         return START_NOT_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        sessionNotices.clear()
+        activeFocusSessionId = ""
         releaseRunLocks()
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         stopSelf(startId)
@@ -295,5 +302,21 @@ class LocalRunService : Service() {
             else @Suppress("DEPRECATION") stopForeground(true)
         }
         super.onDestroy()
+    }
+}
+
+/**
+ * BroadcastReceiver for notification "Stop" action so stopping tasks never triggers a
+ * background `startForegroundService()` call (which fails on Android 12–15 when FGS quota expires).
+ */
+class LocalRunStopReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != DynamicIslandBridge.ACTION_STOP_FROM_ISLAND) return
+        LocalRunService.stop(context)
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(DynamicIslandBridge.NOTIF_LIVE_ID)
+        }
+        DynamicIslandBridge.onStopCallback?.invoke()
     }
 }

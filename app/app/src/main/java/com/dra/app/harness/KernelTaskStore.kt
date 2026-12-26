@@ -266,10 +266,17 @@ class KernelTaskStore internal constructor(private val dir: File) {
         touched.sortedByDescending { it.updatedAt }
     }
 
+    private fun deleteTaskFilesLocked(taskId: String): Boolean {
+        val f = fileFor(taskId)
+        val bak = File(f.parentFile, "${f.name}.bak")
+        val okMain = !f.exists() || f.delete()
+        runCatching { if (bak.exists()) bak.delete() }
+        return okMain
+    }
+
     fun deleteTask(taskId: String): Boolean = synchronized(lock) {
         cache.remove(taskId)
-        val f = fileFor(taskId)
-        !f.exists() || f.delete()
+        deleteTaskFilesLocked(taskId)
     }
 
     fun clearSessionTasks(sessionId: String): Int = synchronized(lock) {
@@ -277,7 +284,7 @@ class KernelTaskStore internal constructor(private val dir: File) {
         var removed = 0
         for (id in ids) {
             cache.remove(id)
-            if (fileFor(id).delete()) removed++
+            if (deleteTaskFilesLocked(id)) removed++
         }
         removed
     }
@@ -360,7 +367,7 @@ class KernelTaskStore internal constructor(private val dir: File) {
             .take((cache.size - maxKeep).coerceAtLeast(0))
         for (v in victims) {
             cache.remove(v.id)
-            fileFor(v.id).delete()
+            deleteTaskFilesLocked(v.id)
         }
     }
 

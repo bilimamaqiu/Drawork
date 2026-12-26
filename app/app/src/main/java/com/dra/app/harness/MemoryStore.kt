@@ -315,12 +315,13 @@ class MemoryStore(private val rootDir: File) {
 
     companion object {
         private val SECRET_PATTERNS = listOf(
+            Regex("""-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"""),
+            Regex("""-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^\r\n]*(?:\r?\n[A-Za-z0-9+/=\s]{16,})*"""),
             Regex("""\bsk-[A-Za-z0-9_-]{16,}\b"""),
             Regex("""\bAIza[0-9A-Za-z_-]{28,}\b"""),
             Regex("""\bgh[pousr]_[A-Za-z0-9_]{24,}\b"""),
             Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b"""),
-            Regex("""(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|x-dsh-auth-token)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{12,}['"]?"""),
-            Regex("""-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----""")
+            Regex("""(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|x-dsh-auth-token)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{12,}['"]?""")
         )
 
         fun containsSensitiveSecret(raw: String): Boolean =

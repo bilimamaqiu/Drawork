@@ -26,8 +26,46 @@ internal object LinuxContainerArchives {
 
     fun createSymlinkForce(target: String, linkFile: File) {
         linkFile.parentFile?.mkdirs()
-        runCatching { if (linkFile.exists() || isSymlink(linkFile)) linkFile.delete() }
-        runCatching { Os.symlink(target, linkFile.absolutePath) }
+        val alreadyMatches = runCatching { Os.readlink(linkFile.absolutePath) == target }.getOrDefault(false)
+        if (alreadyMatches) return
+        val tmpLink = File(linkFile.parentFile, ".${linkFile.name}.tmp.${Thread.currentThread().id}.${System.nanoTime()}")
+        val replacedAtomically = runCatching {
+            runCatching { tmpLink.delete() }
+            Os.symlink(target, tmpLink.absolutePath)
+            Os.rename(tmpLink.absolutePath, linkFile.absolutePath)
+            true
+        }.getOrDefault(false)
+        if (!replacedAtomically) {
+            runCatching { tmpLink.delete() }
+            runCatching { if (linkFile.exists() || isSymlink(linkFile)) linkFile.delete() }
+            runCatching { Os.symlink(target, linkFile.absolutePath) }
+        }
+    }
+
+    /**
+     * Copies a directory tree while preserving symlinks (without dereferencing guest-absolute
+     * symlinks) and skipping unreadable special entries safely.
+     */
+    fun copyTreePreservingSymlinks(src: File, dst: File) {
+        if (isSymlink(src)) {
+            val target = runCatching { Os.readlink(src.absolutePath) }.getOrNull() ?: return
+            createSymlinkForce(target, dst)
+            return
+        }
+        if (src.isDirectory) {
+            if (isSymlink(dst)) dst.delete()
+            dst.mkdirs()
+            src.listFiles()?.forEach { child ->
+                runCatching { copyTreePreservingSymlinks(child, File(dst, child.name)) }
+            }
+            return
+        }
+        if (src.isFile) {
+            dst.parentFile?.mkdirs()
+            if (isSymlink(dst)) dst.delete()
+            src.copyTo(dst, overwrite = true)
+            if (src.canExecute()) dst.setExecutable(true, false)
+        }
     }
 
     /**
@@ -119,7 +157,7 @@ internal object LinuxContainerArchives {
                     connectTimeout = 20_000
                     readTimeout = 120_000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Drawork/1.0.2 (Android)")
+                    setRequestProperty("User-Agent", "Drawork/${runCatching { com.dra.app.BuildConfig.VERSION_NAME }.getOrDefault("1.0.3")} (Android)")
                 }
                 val code = conn.responseCode
                 if (code in 300..399) {
@@ -274,7 +312,9 @@ internal object LinuxContainerArchives {
             if (typeFlag == 'L' || typeFlag == 'K') {
                 val len = size.toInt().coerceIn(0, 16384)
                 val b = ByteArray(len)
-                readFully(tarStream, b)
+                if (readFully(tarStream, b) < len) throw java.io.EOFException("Truncated tar GNU long header")
+                val excess = size - len.toLong()
+                if (excess > 0L) skipFully(tarStream, excess, scratch)
                 val s = String(b, Charsets.UTF_8).trimEnd('\u0000', '\n', '\r')
                 if (typeFlag == 'L') longName = s else longLink = s
                 val pad = ((512 - (size % 512)) % 512)
@@ -284,21 +324,27 @@ internal object LinuxContainerArchives {
             if (typeFlag == 'x') {
                 val len = size.toInt().coerceIn(0, 32768)
                 val b = ByteArray(len)
-                readFully(tarStream, b)
-                val pax = String(b, Charsets.UTF_8)
+                if (readFully(tarStream, b) < len) throw java.io.EOFException("Truncated tar PAX header")
+                val excess = size - len.toLong()
+                if (excess > 0L) skipFully(tarStream, excess, scratch)
                 var pos = 0
-                while (pos < pax.length) {
-                    val sp = pax.indexOf(' ', pos)
-                    if (sp <= pos) break
-                    val recLen = pax.substring(pos, sp).trim().toIntOrNull() ?: break
-                    val nextPos = (pos + recLen).coerceAtMost(pax.length)
-                    val kv = pax.substring(sp + 1, nextPos).trimEnd('\n', '\r')
-                    val eq = kv.indexOf('=')
-                    if (eq > 0) {
-                        val k = kv.substring(0, eq)
-                        val v = kv.substring(eq + 1)
-                        if (k == "path" && v.isNotBlank()) longName = v
-                        else if (k == "linkpath" && v.isNotBlank()) longLink = v
+                while (pos < b.size) {
+                    var sp = pos
+                    while (sp < b.size && b[sp] != ' '.code.toByte()) sp++
+                    if (sp <= pos || sp >= b.size) break
+                    val recLen = String(b, pos, sp - pos, Charsets.US_ASCII).trim().toIntOrNull() ?: break
+                    if (recLen <= 0) break
+                    val nextPos = (pos + recLen).coerceAtMost(b.size)
+                    val kvStart = sp + 1
+                    if (kvStart < nextPos) {
+                        val kv = String(b, kvStart, nextPos - kvStart, Charsets.UTF_8).trimEnd('\n', '\r')
+                        val eq = kv.indexOf('=')
+                        if (eq > 0) {
+                            val k = kv.substring(0, eq)
+                            val v = kv.substring(eq + 1)
+                            if (k == "path" && v.isNotBlank()) longName = v
+                            else if (k == "linkpath" && v.isNotBlank()) longLink = v
+                        }
                     }
                     if (nextPos <= pos) break
                     pos = nextPos
@@ -380,7 +426,7 @@ internal object LinuxContainerArchives {
                             var rem = size
                             while (rem > 0L) {
                                 val chunk = tarStream.read(scratch, 0, minOf(rem, scratch.size.toLong()).toInt())
-                                if (chunk <= 0) break
+                                if (chunk <= 0) throw java.io.EOFException("Truncated tar entry: $fullName ($rem bytes remaining)")
                                 fos.write(scratch, 0, chunk)
                                 rem -= chunk
                             }

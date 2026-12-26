@@ -190,15 +190,21 @@ class AvatarProfileStore(private val ctx: Context) {
             if (ctx != null) {
                 val decoded = runCatching { BitmapFactory.decodeResource(ctx.resources, R.drawable.brand) }.getOrNull()
                 if (decoded != null) {
-                    val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-                    val c = Canvas(out)
-                    val p = Paint(Paint.ANTI_ALIAS_FLAG)
-                    p.color = 0xFFFFFFFF.toInt()
-                    c.drawCircle(sizePx * 0.5f, sizePx * 0.5f, sizePx * 0.49f, p)
-                    val scaled = Bitmap.createScaledBitmap(decoded, sizePx, sizePx, true)
-                    p.shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                    c.drawCircle(sizePx * 0.5f, sizePx * 0.5f, sizePx * 0.47f, p)
-                    return out
+                    var scaled: Bitmap? = null
+                    try {
+                        val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                        val c = Canvas(out)
+                        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                        p.color = 0xFFFFFFFF.toInt()
+                        c.drawCircle(sizePx * 0.5f, sizePx * 0.5f, sizePx * 0.49f, p)
+                        scaled = Bitmap.createScaledBitmap(decoded, sizePx, sizePx, true)
+                        p.shader = BitmapShader(scaled, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                        c.drawCircle(sizePx * 0.5f, sizePx * 0.5f, sizePx * 0.47f, p)
+                        return out
+                    } finally {
+                        if (scaled != null && scaled !== decoded && !scaled.isRecycled) runCatching { scaled.recycle() }
+                        if (!decoded.isRecycled) runCatching { decoded.recycle() }
+                    }
                 }
             }
             val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)

@@ -145,70 +145,80 @@ class SessionStore internal constructor(
         }
     }
 
-    private fun load() = synchronized(lock) {
-        list.clear()
-        val loadedIds = HashSet<String>()
-        if (indexFile.isFile) {
-            val rawIds = JsonCodec.parseList(runCatching { indexFile.readText() }.getOrDefault("[]"))
-                .mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotBlank() } }
-            for (sid in rawIds) {
-                val sf = safeFileFor(sid)
-                if (!sf.isFile) continue
-                val map = runCatching { JsonCodec.parseMap(sf.readText()) }.getOrNull() ?: continue
-                parseSession(map)?.let {
-                    list.add(it)
-                    loadedIds.add(it.id)
+    private fun load() {
+        var shouldFlush = false
+        var migratedLegacy = false
+        synchronized(lock) {
+            list.clear()
+            val loadedIds = HashSet<String>()
+            if (indexFile.isFile) {
+                val rawIds = JsonCodec.parseList(runCatching { indexFile.readText() }.getOrDefault("[]"))
+                    .mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotBlank() } }
+                for (sid in rawIds) {
+                    val sf = safeFileFor(sid)
+                    if (!sf.isFile) continue
+                    val map = runCatching { JsonCodec.parseMap(sf.readText()) }.getOrNull() ?: continue
+                    parseSession(map)?.let {
+                        list.add(it)
+                        loadedIds.add(it.id)
+                    }
+                }
+            } else if (legacyFile.isFile) {
+                // One-time lossless migration from monolithic sessions.json
+                val arr = JsonCodec.parseList(runCatching { legacyFile.readText() }.getOrDefault("[]"))
+                for (raw in arr) {
+                    val m = raw as? Map<*, *> ?: continue
+                    parseSession(m)?.let {
+                        list.add(it)
+                        loadedIds.add(it.id)
+                    }
+                }
+                if (list.isNotEmpty()) {
+                    list.forEach { dirtyIds.add(it.id) }
+                    indexDirty = true
+                    shouldFlush = true
+                    migratedLegacy = true
                 }
             }
-        } else if (legacyFile.isFile) {
-            // One-time lossless migration from monolithic sessions.json
-            val arr = JsonCodec.parseList(runCatching { legacyFile.readText() }.getOrDefault("[]"))
-            for (raw in arr) {
-                val m = raw as? Map<*, *> ?: continue
-                parseSession(m)?.let {
-                    list.add(it)
-                    loadedIds.add(it.id)
+
+            // P0-2: ALWAYS scan sessionsDir for s_*.json files even when index.json is missing or corrupted
+            sessionsDir.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { f ->
+                if (f.isFile && f.name.startsWith("s_") && f.name.endsWith(".json")) {
+                    val map = runCatching { JsonCodec.parseMap(f.readText()) }.getOrNull() ?: return@forEach
+                    val parsed = parseSession(map) ?: return@forEach
+                    if (parsed.id.isNotBlank() && parsed.id !in loadedIds) {
+                        list.add(parsed)
+                        loadedIds.add(parsed.id)
+                        indexDirty = true
+                    }
                 }
             }
-            if (list.isNotEmpty()) {
-                list.forEach { dirtyIds.add(it.id) }
+
+            if (list.isEmpty()) {
+                list.add(
+                    SessionEntry(
+                        id = "sess_welcome",
+                        title = "New Local Session",
+                        mode = "local",
+                        messages = emptyList(),
+                        todos = emptyList()
+                    )
+                )
+                dirtyIds.add("sess_welcome")
                 indexDirty = true
-                flushLockedSync()
+                shouldFlush = true
+            } else if (indexDirty || !indexFile.isFile) {
+                indexDirty = true
+                shouldFlush = true
+            }
+        }
+        if (shouldFlush) {
+            flushNow()
+            if (migratedLegacy) {
                 val backup = File(sessionsDir, "sessions.legacy.bak")
                 if (backup.exists()) backup.delete()
                 runCatching { legacyFile.renameTo(backup) }
             }
-        }
-
-        // P0-2: ALWAYS scan sessionsDir for s_*.json files even when index.json is missing or corrupted
-        sessionsDir.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { f ->
-            if (f.isFile && f.name.startsWith("s_") && f.name.endsWith(".json")) {
-                val map = runCatching { JsonCodec.parseMap(f.readText()) }.getOrNull() ?: return@forEach
-                val parsed = parseSession(map) ?: return@forEach
-                if (parsed.id.isNotBlank() && parsed.id !in loadedIds) {
-                    list.add(parsed)
-                    loadedIds.add(parsed.id)
-                    indexDirty = true
-                }
-            }
-        }
-
-        if (list.isEmpty()) {
-            list.add(
-                SessionEntry(
-                    id = "sess_welcome",
-                    title = "New Local Session",
-                    mode = "local",
-                    messages = emptyList(),
-                    todos = emptyList()
-                )
-            )
-            dirtyIds.add("sess_welcome")
-            indexDirty = true
-            flushLockedSync()
-        } else if (indexDirty || !indexFile.isFile) {
-            indexDirty = true
-            flushLockedSync()
         }
     }
 
@@ -450,63 +460,45 @@ class SessionStore internal constructor(
         )
     )
 
-    private fun scheduleAsyncFlushLocked() {
-        if (debounceMs <= 0L) {
-            flushLockedSync()
-            return
-        }
+    private fun scheduleAsyncFlushLocked(): Boolean {
+        if (debounceMs <= 0L) return true
         pendingFlush?.cancel(false)
         pendingFlush = ioExec.schedule({ flushNow() }, debounceMs, TimeUnit.MILLISECONDS)
-    }
-
-    private fun flushLockedSync() {
-        val toWrite = dirtyIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
-        val toDelete = deletedIds.toList()
-        val writeIdx = indexDirty
-        val orderIds = list.map { it.id }
-        dirtyIds.clear()
-        deletedIds.clear()
-        indexDirty = false
-        for (s in toWrite) {
-            runCatching { atomicWrite(safeFileFor(s.id), JsonCodec.write(serializeSession(s))) }
-        }
-        for (delId in toDelete) {
-            runCatching { safeFileFor(delId).delete() }
-        }
-        if (writeIdx) {
-            runCatching { atomicWrite(indexFile, JsonCodec.write(orderIds)) }
-        }
+        return false
     }
 
     /** Immediately writes all pending dirty session files to disk (safe to call on app backgrounding). */
     fun flushNow() {
-        val toWrite: List<SessionEntry>
-        val toDelete: List<String>
+        val dirtySnap: List<String>
+        val deleteSnap: List<String>
         val writeIdx: Boolean
-        val orderIds: List<String>
         synchronized(lock) {
             pendingFlush?.cancel(false)
             pendingFlush = null
             if (dirtyIds.isEmpty() && deletedIds.isEmpty() && !indexDirty) return
-            toWrite = dirtyIds.mapNotNull { id -> list.firstOrNull { it.id == id } }
-            toDelete = deletedIds.toList()
+            dirtySnap = dirtyIds.toList()
+            deleteSnap = deletedIds.toList()
             writeIdx = indexDirty
-            orderIds = list.map { it.id }
             dirtyIds.clear()
             deletedIds.clear()
             indexDirty = false
         }
         // Serialize disk writes with ioLock outside memory lock so UI reads never stall and files never corrupt.
-        // P1-18: re-check live deletion tombstones inside ioLock so an older flush can never resurrect a deleted session.
+        // Always re-fetch the freshest live SessionEntry inside ioLock so a slower thread can never overwrite newer edits.
         synchronized(ioLock) {
-            for (s in toWrite) {
-                val stillAlive = synchronized(lock) { list.any { it.id == s.id } && s.id !in deletedIds }
-                if (stillAlive) {
-                    runCatching { atomicWrite(safeFileFor(s.id), JsonCodec.write(serializeSession(s))) }
+            for (sid in dirtySnap) {
+                val latest = synchronized(lock) {
+                    if (sid in deletedIds) null else list.firstOrNull { it.id == sid }
+                }
+                if (latest != null) {
+                    runCatching { atomicWrite(safeFileFor(latest.id), JsonCodec.write(serializeSession(latest))) }
                 }
             }
-            for (delId in toDelete) {
-                runCatching { safeFileFor(delId).delete() }
+            for (delId in deleteSnap) {
+                val stillGone = synchronized(lock) { list.none { it.id == delId } }
+                if (stillGone) {
+                    runCatching { safeFileFor(delId).delete() }
+                }
             }
             if (writeIdx) {
                 val latestOrder = synchronized(lock) { list.map { it.id } }
@@ -527,55 +519,74 @@ class SessionStore internal constructor(
     private fun nextSessionId(): String =
         "sess_${System.currentTimeMillis().toString(36)}_${idSeq.incrementAndGet().toString(36)}"
 
-    fun create(title: String = "New Session", mode: String = "local", workspaceId: String = "default"): SessionEntry = synchronized(lock) {
-        val s = SessionEntry(nextSessionId(), title, mode, workspaceId = workspaceId.ifBlank { "default" })
-        list.add(0, s)
-        deletedIds.remove(s.id)
-        dirtyIds.add(s.id)
-        indexDirty = true
-        scheduleAsyncFlushLocked()
-        s
+    fun create(title: String = "New Session", mode: String = "local", workspaceId: String = "default"): SessionEntry {
+        var flushSync = false
+        val s = synchronized(lock) {
+            val created = SessionEntry(nextSessionId(), title, mode, workspaceId = workspaceId.ifBlank { "default" })
+            list.add(0, created)
+            deletedIds.remove(created.id)
+            dirtyIds.add(created.id)
+            indexDirty = true
+            flushSync = scheduleAsyncFlushLocked()
+            created
+        }
+        if (flushSync) flushNow()
+        return s
     }
 
     /** Upserts a synced Desktop/remote session without clobbering existing messages unless explicitly provided. */
-    fun upsertExternal(entry: SessionEntry): SessionEntry = synchronized(lock) {
-        val idx = list.indexOfFirst { it.id == entry.id }
-        if (idx >= 0) {
-            list[idx] = entry
-        } else {
-            list.add(0, entry)
-            indexDirty = true
+    fun upsertExternal(entry: SessionEntry): SessionEntry {
+        var flushSync = false
+        synchronized(lock) {
+            val idx = list.indexOfFirst { it.id == entry.id }
+            if (idx >= 0) {
+                list[idx] = entry
+            } else {
+                list.add(0, entry)
+                indexDirty = true
+            }
+            deletedIds.remove(entry.id)
+            dirtyIds.add(entry.id)
+            flushSync = scheduleAsyncFlushLocked()
         }
-        deletedIds.remove(entry.id)
-        dirtyIds.add(entry.id)
-        scheduleAsyncFlushLocked()
-        entry
+        if (flushSync) flushNow()
+        return entry
     }
 
-    fun update(id: String, transform: (SessionEntry) -> SessionEntry): SessionEntry? = synchronized(lock) {
-        val idx = list.indexOfFirst { it.id == id }
-        if (idx < 0) return null
-        val updated = transform(list[idx]).copy(updatedAt = System.currentTimeMillis())
-        list[idx] = updated
-        dirtyIds.add(id)
-        scheduleAsyncFlushLocked()
-        updated
+    fun update(id: String, transform: (SessionEntry) -> SessionEntry): SessionEntry? {
+        var flushSync = false
+        val updated = synchronized(lock) {
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx < 0) return null
+            val next = transform(list[idx]).copy(updatedAt = System.currentTimeMillis())
+            list[idx] = next
+            dirtyIds.add(id)
+            flushSync = scheduleAsyncFlushLocked()
+            next
+        }
+        if (flushSync) flushNow()
+        return updated
     }
 
-    fun fork(id: String, newTitleSuffix: String = " (Fork)"): SessionEntry? = synchronized(lock) {
-        val src = list.firstOrNull { it.id == id } ?: return null
-        val copy = src.copy(
-            id = nextSessionId(),
-            title = src.title.take(36) + newTitleSuffix,
-            pinned = false,
-            archived = false,
-            updatedAt = System.currentTimeMillis()
-        )
-        list.add(0, copy)
-        dirtyIds.add(copy.id)
-        indexDirty = true
-        scheduleAsyncFlushLocked()
-        copy
+    fun fork(id: String, newTitleSuffix: String = " (Fork)"): SessionEntry? {
+        var flushSync = false
+        val copy = synchronized(lock) {
+            val src = list.firstOrNull { it.id == id } ?: return null
+            val forked = src.copy(
+                id = nextSessionId(),
+                title = src.title.take(36) + newTitleSuffix,
+                pinned = false,
+                archived = false,
+                updatedAt = System.currentTimeMillis()
+            )
+            list.add(0, forked)
+            dirtyIds.add(forked.id)
+            indexDirty = true
+            flushSync = scheduleAsyncFlushLocked()
+            forked
+        }
+        if (flushSync) flushNow()
+        return copy
     }
 
     fun deleteIds(ids: Set<String>) {

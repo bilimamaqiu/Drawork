@@ -124,96 +124,117 @@ private class BuiltinWavRecorder(
     private val sampleRate: Int = 16_000,
     private val maxSeconds: Int = 60
 ) {
+    private val recLock = Any()
     private val recording = AtomicBoolean(false)
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
     private var audioRecord: AudioRecord? = null
     private var worker: Thread? = null
     private val pcmOut = ByteArrayOutputStream()
     private var startedAtMs: Long = 0L
 
+    data class StopClipResult(
+        val clip: RecordedVoiceClip? = null,
+        val alreadyClaimed: Boolean = false
+    )
+
     @SuppressLint("MissingPermission")
     fun start(
         onAmplitude: (Float) -> Unit,
         onElapsedSec: (Int) -> Unit,
-        onAutoFinished: (RecordedVoiceClip) -> Unit
-    ): Boolean {
-        if (recording.get()) return true
-        val minBuf = AudioRecord.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(4096)
-        val rec = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+        onAutoFinished: (Long, RecordedVoiceClip) -> Unit
+    ): Long {
+        synchronized(recLock) {
+            if (recording.get()) return generation.get()
+            val minBuf = AudioRecord.getMinBufferSize(
                 sampleRate,
                 AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            )
-        }.getOrNull() ?: return false
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            runCatching { rec.release() }
-            return false
-        }
-        synchronized(pcmOut) { pcmOut.reset() }
-        audioRecord = rec
-        startedAtMs = System.currentTimeMillis()
-        recording.set(true)
-        runCatching { rec.startRecording() }.onFailure {
-            recording.set(false)
-            runCatching { rec.release() }
-            audioRecord = null
-            return false
-        }
-        val maxBytes = sampleRate * 2 * maxSeconds
-        worker = Thread {
-            val buf = ByteArray(minBuf)
-            var autoHitLimit = false
-            var lastUiEmit = 0L
-            var lastSec = -1
-            try {
-                while (recording.get()) {
-                    val n = rec.read(buf, 0, buf.size)
-                    if (n > 0) {
-                        val totalBytes: Int
-                        synchronized(pcmOut) {
-                            pcmOut.write(buf, 0, n)
-                            totalBytes = pcmOut.size()
-                            if (totalBytes >= maxBytes) {
-                                autoHitLimit = true
-                                recording.set(false)
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(4096)
+            val rec = runCatching {
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2
+                )
+            }.getOrNull() ?: return 0L
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { rec.release() }
+                return 0L
+            }
+            synchronized(pcmOut) { pcmOut.reset() }
+            audioRecord = rec
+            startedAtMs = System.currentTimeMillis()
+            val myGen = generation.incrementAndGet()
+            recording.set(true)
+            runCatching { rec.startRecording() }.onFailure {
+                recording.set(false)
+                audioRecord = null
+                runCatching { rec.release() }
+                return 0L
+            }
+            val maxBytes = sampleRate * 2 * maxSeconds
+            worker = Thread {
+                val buf = ByteArray(minBuf)
+                var autoHitLimit = false
+                var lastUiEmit = 0L
+                var lastSec = -1
+                try {
+                    while (recording.get() && generation.get() == myGen) {
+                        val n = rec.read(buf, 0, buf.size)
+                        if (n > 0) {
+                            var stale = false
+                            var totalBytes = 0
+                            synchronized(pcmOut) {
+                                if (generation.get() != myGen) {
+                                    stale = true
+                                } else {
+                                    pcmOut.write(buf, 0, n)
+                                    totalBytes = pcmOut.size()
+                                    if (totalBytes >= maxBytes) {
+                                        autoHitLimit = true
+                                        recording.set(false)
+                                    }
+                                }
                             }
-                        }
-                        val now = System.currentTimeMillis()
-                        if (now - lastUiEmit >= 50L) {
-                            lastUiEmit = now
-                            onAmplitude(VoiceAudioCodec.chunkRmsLevel(buf, n))
-                            val sec = ((totalBytes.toLong() * 1000L) / (sampleRate * 2L) / 1000L).toInt()
-                            if (sec != lastSec) {
-                                lastSec = sec
-                                onElapsedSec(sec)
+                            if (stale) break
+                            val now = System.currentTimeMillis()
+                            if (now - lastUiEmit >= 50L) {
+                                lastUiEmit = now
+                                onAmplitude(VoiceAudioCodec.chunkRmsLevel(buf, n))
+                                val sec = ((totalBytes.toLong() * 1000L) / (sampleRate * 2L) / 1000L).toInt()
+                                if (sec != lastSec) {
+                                    lastSec = sec
+                                    onElapsedSec(sec)
+                                }
                             }
+                        } else if (n < 0) {
+                            break
                         }
-                    } else if (n < 0) {
-                        break
+                    }
+                } catch (e: Exception) {
+                    com.dra.app.harness.DraLog.w("VoiceRecorder", "AudioRecord loop ended with exception", e)
+                } finally {
+                    // Detach references under recLock BEFORE releasing native AudioRecord to prevent stop()/release() races
+                    synchronized(recLock) {
+                        if (audioRecord === rec) audioRecord = null
+                        if (worker === Thread.currentThread()) worker = null
+                    }
+                    runCatching { rec.stop() }
+                    runCatching { rec.release() }
+                    if (autoHitLimit && generation.compareAndSet(myGen, myGen + 1L)) {
+                        val pcm = synchronized(pcmOut) { pcmOut.toByteArray() }
+                        buildClipFromPcm(pcm)?.let { clip -> onAutoFinished(myGen, clip) }
                     }
                 }
-            } catch (e: Exception) {
-                com.dra.app.harness.DraLog.w("VoiceRecorder", "AudioRecord loop ended with exception", e)
-            } finally {
-                runCatching { rec.stop() }
-                runCatching { rec.release() }
-                if (autoHitLimit) {
-                    val pcm = synchronized(pcmOut) { pcmOut.toByteArray() }
-                    buildClipFromPcm(pcm)?.let(onAutoFinished)
-                }
+            }.apply {
+                name = "dra-voice-rec-$myGen"
+                isDaemon = true
+                start()
             }
-        }.apply {
-            name = "dra-voice-rec"
-            isDaemon = true
-            start()
+            return myGen
         }
-        return true
     }
 
     private fun buildClipFromPcm(pcm: ByteArray): RecordedVoiceClip? {
@@ -230,24 +251,41 @@ private class BuiltinWavRecorder(
         )
     }
 
-    fun stopAndBuildClip(): RecordedVoiceClip? {
-        recording.set(false)
-        runCatching { audioRecord?.stop() }
-        runCatching { worker?.join(1200) }
-        runCatching { audioRecord?.release() }
-        worker = null
-        audioRecord = null
+    fun stopAndBuildClip(expectedGen: Long = -1L): StopClipResult {
+        if (expectedGen > 0L && !generation.compareAndSet(expectedGen, expectedGen + 1L)) {
+            return StopClipResult(clip = null, alreadyClaimed = true)
+        }
+        val w: Thread?
+        synchronized(recLock) {
+            recording.set(false)
+            runCatching { audioRecord?.stop() }
+            w = worker
+        }
+        runCatching { w?.join(1200) }
         val pcm = synchronized(pcmOut) { pcmOut.toByteArray() }
-        return buildClipFromPcm(pcm)
+        return StopClipResult(clip = buildClipFromPcm(pcm), alreadyClaimed = false)
     }
 
-    fun cancel() {
-        recording.set(false)
-        runCatching { audioRecord?.stop() }
-        runCatching { worker?.join(600) }
-        runCatching { audioRecord?.release() }
-        audioRecord = null
-        worker = null
+    fun cancelAsync(expectedGen: Long = -1L) {
+        synchronized(recLock) {
+            if (expectedGen > 0L && generation.get() != expectedGen) return
+            generation.incrementAndGet()
+            recording.set(false)
+            runCatching { audioRecord?.stop() }
+        }
+        synchronized(pcmOut) { pcmOut.reset() }
+    }
+
+    fun cancel(expectedGen: Long = -1L) {
+        val w: Thread?
+        synchronized(recLock) {
+            if (expectedGen > 0L && generation.get() != expectedGen) return
+            generation.incrementAndGet()
+            recording.set(false)
+            runCatching { audioRecord?.stop() }
+            w = worker
+        }
+        runCatching { w?.join(600) }
         synchronized(pcmOut) { pcmOut.reset() }
     }
 }
@@ -284,6 +322,8 @@ fun rememberVoiceHoldController(
     var cancelZone by remember { mutableStateOf(false) }
     var elapsedSec by remember { mutableIntStateOf(0) }
     var amplitude by remember { mutableFloatStateOf(0f) }
+    var activeRecordGen by remember { mutableLongStateOf(0L) }
+    var lastCancelledGen by remember { mutableLongStateOf(0L) }
 
     val wavRecorder = remember { BuiltinWavRecorder() }
     val voiceScope = rememberCoroutineScope()
@@ -311,7 +351,7 @@ fun rememberVoiceHoldController(
         cancelZone = false
         elapsedSec = 0
         amplitude = 0.08f
-        val ok = wavRecorder.start(
+        val gen = wavRecorder.start(
             onAmplitude = { amp ->
                 mainHandler.post {
                     if (recording) amplitude = (amplitude * 0.45f + amp * 0.55f).coerceIn(0f, 1f)
@@ -322,19 +362,31 @@ fun rememberVoiceHoldController(
                     if (recording) elapsedSec = sec
                 }
             },
-            onAutoFinished = { clip ->
+            onAutoFinished = { finishedGen, clip ->
                 mainHandler.post {
-                    recording = false
-                    cancelZone = false
-                    amplitude = 0f
-                    elapsedSec = 0
-                    latestOnClip(clip)
+                    if (finishedGen == lastCancelledGen) return@post
+                    val wasStillActive = recording && activeRecordGen == finishedGen
+                    val wasCancelled = wasStillActive && cancelZone
+                    if (wasStillActive) {
+                        activeRecordGen = 0L
+                        recording = false
+                        cancelZone = false
+                        amplitude = 0f
+                        elapsedSec = 0
+                    }
+                    if (wasCancelled) {
+                        latestOnToast(if (zh) "已取消发送语音" else "Voice message cancelled")
+                    } else {
+                        latestOnClip(clip)
+                    }
                 }
             }
         )
-        if (ok) {
+        if (gen > 0L) {
+            activeRecordGen = gen
             recording = true
         } else {
+            activeRecordGen = 0L
             recording = false
             latestOnToast(if (zh) "无法打开麦克风，请检查录音权限" else "Unable to open microphone")
         }
@@ -342,29 +394,34 @@ fun rememberVoiceHoldController(
 
     fun finishRecording(cancelled: Boolean) {
         if (!recording) return
+        val genToFinish = activeRecordGen
+        activeRecordGen = 0L
         recording = false
         val wasCancelled = cancelled || cancelZone
         cancelZone = false
         amplitude = 0f
         elapsedSec = 0
         if (wasCancelled) {
-            voiceScope.launch(Dispatchers.IO) { wavRecorder.cancel() }
+            lastCancelledGen = genToFinish
+            voiceScope.launch(Dispatchers.IO) { wavRecorder.cancel(genToFinish) }
             latestOnToast(if (zh) "已取消发送语音" else "Voice message cancelled")
             return
         }
         voiceScope.launch {
-            val clip = withContext(Dispatchers.IO) { wavRecorder.stopAndBuildClip() }
-            if (clip == null) {
+            val res = withContext(Dispatchers.IO) { wavRecorder.stopAndBuildClip(genToFinish) }
+            if (res.alreadyClaimed) return@launch
+            if (res.clip == null) {
                 latestOnToast(if (zh) "说话时间太短" else "Recording too short")
             } else {
-                latestOnClip(clip)
+                latestOnClip(res.clip)
             }
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            wavRecorder.cancel()
+            mainHandler.removeCallbacksAndMessages(null)
+            wavRecorder.cancelAsync()
         }
     }
 
@@ -376,7 +433,7 @@ fun rememberVoiceHoldController(
         amplitude = amplitude,
         toggleVoiceMode = {
             if (recording) {
-                wavRecorder.cancel()
+                wavRecorder.cancelAsync()
                 recording = false
                 cancelZone = false
                 amplitude = 0f
@@ -390,7 +447,7 @@ fun rememberVoiceHoldController(
         },
         exitVoiceMode = {
             if (recording) {
-                wavRecorder.cancel()
+                wavRecorder.cancelAsync()
                 recording = false
                 cancelZone = false
                 amplitude = 0f
@@ -1060,6 +1117,10 @@ fun ImageDoodleOverlay(st: AppState) {
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
 
+    androidx.activity.compose.BackHandler {
+        st.doodleImagePath = null
+    }
+
     var bitmap by remember(relPath) { mutableStateOf<Bitmap?>(null) }
     var strokes by remember(relPath) { mutableStateOf<List<DoodleStroke>>(emptyList()) }
     val activePoints = remember(relPath) { mutableStateListOf<Offset>() }
@@ -1141,8 +1202,8 @@ fun ImageDoodleOverlay(st: AppState) {
                 }
             }
 
-            // Drawing area
-            Box(
+            // Drawing area (fits both width and height constraints cleanly for tall/wide images)
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -1154,11 +1215,13 @@ fun ImageDoodleOverlay(st: AppState) {
                     Txt(value = if (zh) "正在加载图片…" else "Loading image…", style = T.cap, color = Color.White.copy(0.7f))
                 } else {
                     val imgBmp = remember(bmp) { bmp.asImageBitmap() }
-                    val aspect = (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.35f, 2.8f)
+                    val aspect = (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 3.5f)
+                    val boxAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else aspect
+                    val matchHeight = aspect < boxAspect
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(aspect, matchHeightConstraintsFirst = false)
+                            .let { m -> if (matchHeight) m.fillMaxHeight() else m.fillMaxWidth() }
+                            .aspectRatio(aspect, matchHeightConstraintsFirst = matchHeight)
                             .clip(RoundedCornerShape(12.dp))
                             .onSizeChanged { canvasSize = it }
                     ) {
@@ -1290,7 +1353,13 @@ fun ImageDoodleOverlay(st: AppState) {
 }
 
 private fun renderDoodledBitmap(src: Bitmap, canvasSize: IntSize, strokes: List<DoodleStroke>): Bitmap {
-    val out = src.copy(Bitmap.Config.ARGB_8888, true)
+    val out = src.copy(Bitmap.Config.ARGB_8888, true) ?: Bitmap.createBitmap(
+        src.width.coerceAtLeast(1),
+        src.height.coerceAtLeast(1),
+        Bitmap.Config.ARGB_8888
+    ).also {
+        android.graphics.Canvas(it).drawBitmap(src, 0f, 0f, null)
+    }
     if (strokes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) return out
     val canvas = android.graphics.Canvas(out)
     val sx = out.width.toFloat() / canvasSize.width.toFloat()

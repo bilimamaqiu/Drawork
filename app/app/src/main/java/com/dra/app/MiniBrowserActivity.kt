@@ -49,19 +49,24 @@ import com.dra.app.ui.skinOf
  * Launched when the user taps "系统小窗" inside FloatingMiniBrowser or opens links in freeform mode.
  */
 class MiniBrowserActivity : ComponentActivity() {
+    private var currentTarget by mutableStateOf("about:blank")
+    private var currentTitle by mutableStateOf("Drawork Browser")
+    private var incomingNonce by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val initialTarget = intent?.getStringExtra("target") ?: "about:blank"
-        val initialTitle = intent?.getStringExtra("title") ?: "Drawork Browser"
+        currentTarget = intent?.getStringExtra("target") ?: "about:blank"
+        currentTitle = intent?.getStringExtra("title") ?: "Drawork Browser"
         val lang = S.lang(this)
 
         setContent {
             val skin = skinOf(S.appear(this))
             DraTheme(skin = skin, lang = lang, textScale = S.scaleFactor(S.scaleKey(this))) {
                 MiniBrowserWindowScreen(
-                    initialTarget = initialTarget,
-                    initialTitle = initialTitle,
+                    initialTarget = currentTarget,
+                    initialTitle = currentTitle,
+                    incomingNonce = incomingNonce,
                     onClose = { finish() },
                     onOpenExternal = { u ->
                         runCatching {
@@ -74,6 +79,16 @@ class MiniBrowserActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val nextTarget = intent.getStringExtra("target")?.takeIf { it.isNotBlank() }
+        val nextTitle = intent.getStringExtra("title")?.takeIf { it.isNotBlank() }
+        if (nextTarget != null) currentTarget = nextTarget
+        if (nextTitle != null) currentTitle = nextTitle
+        incomingNonce++
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -81,6 +96,7 @@ class MiniBrowserActivity : ComponentActivity() {
 private fun MiniBrowserWindowScreen(
     initialTarget: String,
     initialTitle: String,
+    incomingNonce: Int,
     onClose: () -> Unit,
     onOpenExternal: (String) -> Unit
 ) {
@@ -91,7 +107,18 @@ private fun MiniBrowserWindowScreen(
     var pageTitle by remember { mutableStateOf(initialTitle) }
     var showConsole by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewEpoch by remember { mutableIntStateOf(0) }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val consoleLogs = remember { mutableStateListOf<String>() }
+
+    LaunchedEffect(initialTarget, initialTitle, incomingNonce) {
+        if (incomingNonce > 0) {
+            urlInput = initialTarget
+            activeTarget = initialTarget
+            pageTitle = initialTitle
+            reloadNonce++
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -196,77 +223,93 @@ private fun MiniBrowserWindowScreen(
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        webViewRef = this
-                        FloatingBrowserBridge.register(this)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.allowFileAccess = false
-                        settings.allowFileAccessFromFileURLs = false
-                        settings.allowUniversalAccessFromFileURLs = false
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onReceivedTitle(view: WebView?, title: String?) {
-                                if (!title.isNullOrBlank()) pageTitle = title
-                            }
+            key(webViewEpoch) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewRef = this
+                            FloatingBrowserBridge.register(this)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowFileAccessFromFileURLs = false
+                            settings.allowUniversalAccessFromFileURLs = false
+                            settings.builtInZoomControls = true
+                            settings.displayZoomControls = false
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onReceivedTitle(view: WebView?, title: String?) {
+                                    if (!title.isNullOrBlank()) pageTitle = title
+                                }
 
-                            override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
-                                cm ?: return super.onConsoleMessage(null)
-                                consoleLogs.add("[${cm.messageLevel()}] L${cm.lineNumber()}: ${cm.message()}")
-                                if (consoleLogs.size > 60) consoleLogs.removeAt(0)
-                                return true
+                                override fun onConsoleMessage(cm: ConsoleMessage?): Boolean {
+                                    cm ?: return super.onConsoleMessage(null)
+                                    consoleLogs.add("[${cm.messageLevel()}] L${cm.lineNumber()}: ${cm.message()}")
+                                    if (consoleLogs.size > 60) consoleLogs.removeAt(0)
+                                    return true
+                                }
+                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                                    val u = request?.url?.toString().orEmpty()
+                                    if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                                        view?.settings?.allowFileAccess = false
+                                        view?.settings?.allowFileAccessFromFileURLs = false
+                                        view?.settings?.allowUniversalAccessFromFileURLs = false
+                                        urlInput = u
+                                        return false
+                                    }
+                                    return !u.startsWith("about:", true) && !u.startsWith("file://", true)
+                                }
+
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                    if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
+                                        view?.settings?.allowFileAccess = false
+                                    }
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (!url.isNullOrBlank() && !url.startsWith("data:") && !url.startsWith("file://")) {
+                                        urlInput = url
+                                    }
+                                }
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: android.webkit.RenderProcessGoneDetail?
+                                ): Boolean {
+                                    if (view != null) {
+                                        FloatingBrowserBridge.unregister(view)
+                                        runCatching { (view.parent as? android.view.ViewGroup)?.removeView(view) }
+                                        runCatching { view.destroy() }
+                                    }
+                                    if (webViewRef === view) webViewRef = null
+                                    mainHandler.post { webViewEpoch++ }
+                                    return true
+                                }
                             }
                         }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
-                                val u = request?.url?.toString().orEmpty()
-                                if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
-                                    view?.settings?.allowFileAccess = false
-                                    view?.settings?.allowFileAccessFromFileURLs = false
-                                    view?.settings?.allowUniversalAccessFromFileURLs = false
-                                    urlInput = u
-                                    return false
-                                }
-                                return !u.startsWith("about:", true) && !u.startsWith("file://", true)
-                            }
-
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                                if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
-                                    view?.settings?.allowFileAccess = false
-                                }
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                if (!url.isNullOrBlank() && !url.startsWith("data:") && !url.startsWith("file://")) {
-                                    urlInput = url
-                                }
-                            }
+                    },
+                    update = { wv ->
+                        webViewRef = wv
+                        FloatingBrowserBridge.register(wv)
+                        val key = "$activeTarget#$reloadNonce#$webViewEpoch"
+                        if (wv.tag != key) {
+                            wv.tag = key
+                            loadPreviewTargetIntoWebView(wv, activeTarget, DraApp.instance)
                         }
+                    },
+                    onRelease = { wv ->
+                        FloatingBrowserBridge.unregister(wv)
+                        runCatching {
+                            wv.stopLoading()
+                            wv.loadUrl("about:blank")
+                            wv.destroy()
+                        }
+                        if (webViewRef === wv) webViewRef = null
                     }
-                },
-                update = { wv ->
-                    webViewRef = wv
-                    FloatingBrowserBridge.register(wv)
-                    val key = "$activeTarget#$reloadNonce"
-                    if (wv.tag != key) {
-                        wv.tag = key
-                        loadPreviewTargetIntoWebView(wv, activeTarget, DraApp.instance)
-                    }
-                },
-                onRelease = { wv ->
-                    FloatingBrowserBridge.unregister(wv)
-                    runCatching {
-                        wv.stopLoading()
-                        wv.loadUrl("about:blank")
-                        wv.destroy()
-                    }
-                    if (webViewRef === wv) webViewRef = null
-                }
-            )
+                )
+            }
         }
 
         if (showConsole) {

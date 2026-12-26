@@ -221,26 +221,31 @@ class VideoFrameEngine(
 
                 val scaled = scaleDownBitmap(raw, maxFrameWidth)
                 if (scaled !== raw) runCatching { raw.recycle() }
-
-                val numStr = (idx + 1).toString().padStart(2, '0')
-                val fileName = "frame_$numStr.jpg"
-                val relPath = "$outDirRel/$fileName"
-                val outFile = File(outDirAbs, fileName)
-                FileOutputStream(outFile).use { fos ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
-                }
-                val label = formatTimeLabel(sec)
-                extractedItems.add(
-                    ExtractedFrameItem(
-                        index = idx + 1,
-                        timeSec = sec,
-                        timeLabel = label,
-                        relPath = relPath,
-                        width = scaled.width,
-                        height = scaled.height
+                var addedToGrid = false
+                try {
+                    val numStr = (idx + 1).toString().padStart(2, '0')
+                    val fileName = "frame_$numStr.jpg"
+                    val relPath = "$outDirRel/$fileName"
+                    val outFile = File(outDirAbs, fileName)
+                    FileOutputStream(outFile).use { fos ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+                    }
+                    val label = formatTimeLabel(sec)
+                    extractedItems.add(
+                        ExtractedFrameItem(
+                            index = idx + 1,
+                            timeSec = sec,
+                            timeLabel = label,
+                            relPath = relPath,
+                            width = scaled.width,
+                            height = scaled.height
+                        )
                     )
-                )
-                bitmapsForGrid.add(label to scaled)
+                    bitmapsForGrid.add(label to scaled)
+                    addedToGrid = true
+                } finally {
+                    if (!addedToGrid) runCatching { if (!scaled.isRecycled) scaled.recycle() }
+                }
             }
 
             if (extractedItems.isEmpty()) {
@@ -503,37 +508,37 @@ class VideoFrameEngine(
         val totalH = rows * cellH + (rows + 1) * pad
 
         val canvasBmp = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(canvasBmp)
-        canvas.drawColor(Color.parseColor("#121214"))
-
-        val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(190, 14, 14, 18)
-            style = Paint.Style.FILL
-        }
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = (cellW * 0.068f).coerceIn(18f, 26f)
-            isFakeBoldText = true
-        }
-        val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
-        items.forEachIndexed { i, (tsLabel, bmp) ->
-            val r = i / cols
-            val c = i % cols
-            val left = pad + c * (cellW + pad)
-            val top = pad + r * (cellH + pad)
-            val dst = Rect(left, top, left + cellW, top + cellH)
-            canvas.drawBitmap(bmp, null, dst, bmpPaint)
-
-            val label = "#${i + 1} $tsLabel"
-            val tw = textPaint.measureText(label)
-            val th = textPaint.textSize
-            val badgeRect = RectF(left + 8f, top + 8f, left + 22f + tw, top + 18f + th)
-            canvas.drawRoundRect(badgeRect, 8f, 8f, badgePaint)
-            canvas.drawText(label, left + 15f, top + 12f + th * 0.85f, textPaint)
-        }
-
         return try {
+            val canvas = Canvas(canvasBmp)
+            canvas.drawColor(Color.parseColor("#121214"))
+
+            val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(190, 14, 14, 18)
+                style = Paint.Style.FILL
+            }
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = (cellW * 0.068f).coerceIn(18f, 26f)
+                isFakeBoldText = true
+            }
+            val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+            items.forEachIndexed { i, (tsLabel, bmp) ->
+                val r = i / cols
+                val c = i % cols
+                val left = pad + c * (cellW + pad)
+                val top = pad + r * (cellH + pad)
+                val dst = Rect(left, top, left + cellW, top + cellH)
+                canvas.drawBitmap(bmp, null, dst, bmpPaint)
+
+                val label = "#${i + 1} $tsLabel"
+                val tw = textPaint.measureText(label)
+                val th = textPaint.textSize
+                val badgeRect = RectF(left + 8f, top + 8f, left + 22f + tw, top + 18f + th)
+                canvas.drawRoundRect(badgeRect, 8f, 8f, badgePaint)
+                canvas.drawText(label, left + 15f, top + 12f + th * 0.85f, textPaint)
+            }
+
             FileOutputStream(outFile).use { fos ->
                 canvasBmp.compress(Bitmap.CompressFormat.JPEG, 84, fos)
             }
@@ -541,7 +546,7 @@ class VideoFrameEngine(
         } catch (_: Throwable) {
             false
         } finally {
-            runCatching { canvasBmp.recycle() }
+            runCatching { if (!canvasBmp.isRecycled) canvasBmp.recycle() }
         }
     }
 

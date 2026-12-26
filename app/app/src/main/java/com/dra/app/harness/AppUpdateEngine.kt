@@ -47,6 +47,34 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v1.0.3",
+            version = "1.0.3",
+            name = "Drawork v1.0.3",
+            publishedAt = "2026-12-26",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v1.0.3",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **New Interactive AI-to-User Question Module (`AskUserQuestionCard.kt`, `UserQuestionModels.kt`, `AgentLoop.kt`, `OfficialBackendWarmPool.kt`)**:
+                  - Added a docked native Compose question card supporting single-select, multi-select, option descriptions, Recommended badges, custom & secret free-text replies, multi-question wizard steps, and collapse-to-pill across both Drawork's native `ask_user` tool and official CLI backends (`codex app-server` `item/tool/requestUserInput`, DSH `question/request`, `agy` `ask_user_question`).
+                - **Comprehensive 115-Item Stability, Security & Lifecycle Overhaul (28 P0 + 52 P1 + 35 P2)**:
+                  - **Multi-Backend & PRoot**: Fixed permanent per-session cancellation after Stop (`clearExactAbort`), atomic PRoot symlink/wrapper updates (`prootSetupLock`), DSH `session.status=idle` premature completion, warm-pool blocking queues & idle reaper, stdin >64 KB pipe deadlock, `agy` error termination, and tar PAX/truncation parsing.
+                  - **Android Services, Phone-use & Lifecycle**: Removed `directBootAware` crash on `DraAccessibilityService`, declared `rikka.shizuku.ShizukuProvider`, fixed `LocalRunService` foreground/broadcast stop/WakeLock leaks, `SessionStore.flushNow()` stale overwrite, `PhoneUseVirtualDisplay` Shizuku `TX_DESTROY` & overlay pause/stop/confirmation gates, per-session attachments, and all 4 `WebView` `onRenderProcessGone` handlers.
+                  - **Kernel, Tools & Security**: Single-GIL-safe CPython timeout handling, `.env` self-heal & `walkFiles` isolation, encrypted MCP headers, `TurnCheckpointStore` binary Base64 rollback, FUSE-safe `FileNode.moveTo`, `SandboxPolicy` token/path checks & `git clone` SSRF guard, `JsonCodec`/`evalCalc` depth caps, and bounded PDF/directory memory caps.
+                  - **Compose UI & Packaging**: Fixed 4 duplicate `LazyColumn` keys, `RGB_565` bounded share exports, `BuiltinWavRecorder` concurrency, UI safety gate bypasses, upgraded CameraX `1.3.4 -> 1.4.1` (16KB ELF alignment for `libimage_processing_util_jni.so`), stripped unused 32-bit `.so` ABIs (`-17.9 MB`), and removed dead `dsh_minimal.zip` (`-3.42 MB`).
+
+                ### 中文更新日志
+                - **新增「AI 对用户交互式提问」模块（`AskUserQuestionCard.kt`、`UserQuestionModels.kt`、`AgentLoop.kt`、`OfficialBackendWarmPool.kt`）**：
+                  - 在聊天输入区上方与任务面板新增原生交互式提问卡片，完整支持单选/多选卡片、选项说明、推荐徽标、自定义/私密输入、多题步骤导航与折叠收起，全面打通 Drawork 原生 `ask_user` 工具及三家官方 CLI 后端（Codex `item/tool/requestUserInput`、DSH `question/request`、`agy` `ask_user_question`）。
+                - **全量 115 项稳定性、安全与生命周期专项修复（28 项 P0 + 52 项 P1 + 35 项 P2）**：
+                  - **多后端与 PRoot**：根治按一次「停止」永久废掉该会话官方后端、PRoot 并发更新符号链接/脚本竞争、DSH `session.status=idle` 提前空回复、热池丢帧与空闲回收、stdin 超 64KB 死锁、`agy` 错误干等、Tar PAX 偏移与截断校验。
+                  - **Android 生命周期与 Phone-use**：移除无障碍 Direct-Boot 重启必崩、补齐 `ShizukuProvider`、修复 `LocalRunService` 前台服务/广播停止与锁泄漏、`SessionStore` 并发旧快照覆盖、虚拟屏浮窗暂停/停止/高危确认、`WebView` `onRenderProcessGone` 全覆盖与按会话隔离待发附件。
+                  - **内核、工具链与安全**：CPython 单 GIL 安全超时保护、彻底封堵 `.env` 自愈与检索泄漏、MCP 鉴权头 KeyStore 加密、二进制文件 Base64 检查点无损回滚、大小写改名防删源文件、`git clone` SSRF 防护、`JsonCodec`/`evalCalc` 深度防栈溢出与内存上限收敛。
+                  - **Compose UI 与构建打包**：修复 4 处 `LazyColumn` 重复 Key 闪退、导出长图 OOM、录音并发双释放与 UI 安全门禁绕过；升级 CameraX 至 `1.4.1`（`libimage_processing_util_jni.so` 达 16KB 页对齐）、剔除泄漏的 32 位 `.so`（通用包直降 ~17.9 MB）并移除 3.42 MB 废弃 `dsh_minimal.zip`。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v1.0.2",
             version = "1.0.2",
             name = "Drawork v1.0.2",
@@ -367,7 +395,7 @@ object AppUpdateEngine {
 
         val enHeader = Regex("""(?im)^#{2,4}\s*(English Changelog|English Release Notes|English)\s*$""")
         val zhHeader = Regex("""(?im)^#{2,4}\s*(中文更新日志|中文说明|中文)\s*$""")
-        val footerHeader = Regex("""(?im)^#{2,4}\s*(Downloads & Integrity|Downloads|下载与校验)\s*$""")
+        val footerHeader = Regex("""(?im)^#{2,4}\s*(Downloads & Integrity|Downloads|下载与校验|Verification|校验与完整性|校验说明)\s*$""")
 
         val enMatch = enHeader.find(normalized)
         val zhMatch = zhHeader.find(normalized)
@@ -528,7 +556,15 @@ object AppUpdateEngine {
         }
     }
 
-    /** Returns >0 when [latest] is strictly newer than [current]. */
+    private fun extractPrerelease(raw: String): String {
+        val stripped = raw.trim().removePrefix("v").removePrefix("V").substringBefore('+')
+        val dash = stripped.indexOf('-')
+        if (dash < 0) return ""
+        val pre = stripped.substring(dash + 1).trim().lowercase()
+        return if (pre.isBlank() || pre == "stable") "" else pre
+    }
+
+    /** Returns >0 when [latest] is strictly newer than [current] (SemVer 2.0 prerelease aware; `-stable` == release). */
     fun compareSemver(latest: String, current: String): Int {
         val a = parseSemverParts(latest)
         val b = parseSemverParts(current)
@@ -537,6 +573,27 @@ object AppUpdateEngine {
             val av = a.getOrElse(i) { 0 }
             val bv = b.getOrElse(i) { 0 }
             if (av != bv) return av.compareTo(bv)
+        }
+        val preA = extractPrerelease(latest)
+        val preB = extractPrerelease(current)
+        if (preA == preB) return 0
+        if (preA.isEmpty()) return 1   // 1.0.2 > 1.0.2-rc1
+        if (preB.isEmpty()) return -1  // 1.0.2-rc1 < 1.0.2
+        val segA = preA.split('.', '-')
+        val segB = preB.split('.', '-')
+        val mLen = maxOf(segA.size, segB.size)
+        for (i in 0 until mLen) {
+            val sa = segA.getOrNull(i) ?: return -1
+            val sb = segB.getOrNull(i) ?: return 1
+            val na = sa.toIntOrNull()
+            val nb = sb.toIntOrNull()
+            val cmp = when {
+                na != null && nb != null -> na.compareTo(nb)
+                na != null -> -1
+                nb != null -> 1
+                else -> sa.compareTo(sb)
+            }
+            if (cmp != 0) return cmp
         }
         return 0
     }

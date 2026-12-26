@@ -1,6 +1,7 @@
 package com.dra.app.ui.kit
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -281,7 +282,7 @@ fun AttachmentPickerModal(
                                     .background(if (already) skin.accentSoft else skin.card2)
                                     .border(0.75.dp, if (already) skin.accent.copy(alpha = 0.35f) else skin.hair, RoundedCornerShape(12.dp))
                                     .clickable {
-                                        if (already) st.pendingAttachments.remove(rel)
+                                        if (already) st.removePendingAttachment(rel)
                                         else st.attachWorkspaceFile(rel)
                                         st.showAttachmentSheet = false
                                     }
@@ -352,14 +353,22 @@ private fun AttachTile(
 fun ImageLightboxOverlay(st: AppState) {
     val path = st.imagePreviewPath
     val zh = LocalLang.current != "en"
+    BackHandler(enabled = path != null) {
+        st.imagePreviewPath = null
+    }
     AnimatedVisibility(
         visible = path != null,
         enter = fadeIn() + scaleIn(initialScale = 0.94f),
         exit = fadeOut() + scaleOut(targetScale = 0.94f)
     ) {
         val activePath = path ?: return@AnimatedVisibility
-        val fullBmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, activePath, st.activeWorkspace.id) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val loadState by produceState<Pair<Boolean, androidx.compose.ui.graphics.ImageBitmap?>>(
+            initialValue = false to null,
+            activePath,
+            st.activeWorkspace.id
+        ) {
+            value = false to null
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val raw = st.loadAttachmentThumbnailBytes(activePath) ?: return@withContext null
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
@@ -368,7 +377,9 @@ fun ImageLightboxOverlay(st: AppState) {
                 BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
                     ?.asImageBitmap()
             }
+            value = true to bmp
         }
+        val (loaded, fullBmp) = loadState
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -438,6 +449,10 @@ fun ImageLightboxOverlay(st: AppState) {
                         .padding(horizontal = 14.dp)
                         .clip(RoundedCornerShape(16.dp))
                 )
+            } else if (!loaded) {
+                Box(Modifier.align(Alignment.Center)) {
+                    DraSpinRing(size = 24.dp, color = Color.White, strokeWidth = 2.dp)
+                }
             } else {
                 Box(Modifier.align(Alignment.Center)) {
                     Txt(

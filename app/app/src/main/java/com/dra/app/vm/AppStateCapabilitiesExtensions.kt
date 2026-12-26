@@ -292,6 +292,7 @@ fun AppState.spawnManualSubagent(
                             ToolOutput(false, "Desktop relay disabled", "On-device execution only.")
                         override fun requestApproval(req: PendingApproval) = requestApprovalSync(sessionId, req)
                         override fun askUserQuestion(question: String) = askUserQuestionSync(sessionId, question)
+                        override fun askUserQuestionRequest(req: com.dra.app.harness.UserQuestionRequest) = askUserQuestionRequestSync(sessionId, req)
                         override fun onTodosUpdated(todos: List<SessionTodo>) {}
                         override fun onSubagentUpdated(records: List<SubagentRecord>) {
                             scope.launch {
@@ -314,7 +315,12 @@ fun AppState.spawnManualSubagent(
 }
 
 fun AppState.stopSubagent(subId: String) {
+    val targetSid = app.harness.getSubagent(subId)?.sessionId?.takeIf { it.isNotBlank() }
     app.harness.abortSubagent(subId)
+    if (targetSid != null) {
+        resolveApproval(ApprovalOutcome.DENY, targetSid)
+        resolveQuestion("Cancelled", targetSid)
+    }
     subagents = app.harness.allSubagents()
     showToast(if (isZh()) "已请求停止子智能体" else "Requested subagent stop")
 }
@@ -345,6 +351,7 @@ fun AppState.messageSubagent(subId: String, message: String) {
                             ToolOutput(false, "Desktop relay disabled", "On-device execution only.")
                         override fun requestApproval(req: PendingApproval) = requestApprovalSync(sid, req)
                         override fun askUserQuestion(question: String) = askUserQuestionSync(sid, question)
+                        override fun askUserQuestionRequest(req: com.dra.app.harness.UserQuestionRequest) = askUserQuestionRequestSync(sid, req)
                         override fun onTodosUpdated(todos: List<SessionTodo>) {}
                         override fun onSubagentUpdated(records: List<SubagentRecord>) {
                             scope.launch {

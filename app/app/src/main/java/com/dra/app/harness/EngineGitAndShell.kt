@@ -157,7 +157,16 @@ internal object EngineGitShell {
                     }
                     "git_commit" -> openOrInitGit(dir).use { g ->
                         val msg = HarnessCore.mapStr(args, "message", "Drawork checkpoint")
-                        g.add().addFilepattern(".").call()
+                        val stageAll = HarnessCore.mapBool(args, "all", false)
+                        val st = g.status().call()
+                        if (stageAll || (st.added.isEmpty() && st.changed.isEmpty() && st.removed.isEmpty())) {
+                            // Only auto-stage tracked/modified files unless `all=true` explicitly requested
+                            if (stageAll || (st.modified.isEmpty() && st.missing.isEmpty())) {
+                                g.add().addFilepattern(".").call()
+                            } else {
+                                g.add().setUpdate(true).addFilepattern(".").call()
+                            }
+                        }
                         val rev = g.commit().setMessage(msg).setAuthor("Drawork Mobile", "drawork@local").call()
                         ToolOutput(true, "committed ${rev.name.take(7)}", "Committed ${rev.name.take(7)}: ${rev.shortMessage}")
                     }
@@ -290,11 +299,13 @@ internal object EngineGitShell {
                     "clone" -> {
                         val args = rest.drop(1).filter { !it.startsWith("-") }
                         val uri = args.getOrNull(0) ?: return ToolOutput(false, "git clone", "Repository URL required.")
-                        val folderName = args.getOrNull(1) ?: uri.trimEnd('/').substringAfterLast('/').removeSuffix(".git").ifBlank { "repo" }
+                        val safeUri = HarnessCore.safeUrlWithPolicy(uri.trim(), allowPrivateLan = false, requireHttpsForPublic = true)
+                            ?: return ToolOutput(false, "git clone blocked", "Blocked or unsafe Git repository URL (HTTPS public URLs only): $uri")
+                        val folderName = args.getOrNull(1) ?: safeUri.trimEnd('/').substringAfterLast('/').removeSuffix(".git").ifBlank { "repo" }
                         val dest = HarnessCore.inside(repoDir, folderName)
                             ?: return ToolOutput(false, "git clone", "Invalid destination path: $folderName")
-                        Git.cloneRepository().setURI(uri).setDirectory(dest).call().close()
-                        ToolOutput(true, "git clone", "Cloned $uri into $folderName")
+                        Git.cloneRepository().setURI(safeUri).setDirectory(dest).call().close()
+                        ToolOutput(true, "git clone", "Cloned $safeUri into $folderName")
                     }
                     else -> ToolOutput(
                         false,
@@ -429,7 +440,11 @@ internal object EngineGitShell {
                                         val f = File(target)
                                         if (f.isAbsolute) f.canonicalFile else File(curDir, target).canonicalFile
                                     } else {
-                                        HarnessCore.inside(curDir, target)
+                                        // Allow `cd sub && cd ..` as long as canonical destination stays within workspace `rootDir`.
+                                        val cand = File(curDir, target).canonicalFile
+                                        val rootCanon = rootDir.canonicalFile
+                                        val rootPath = rootCanon.path
+                                        if (cand.path == rootPath || cand.path.startsWith(rootPath + File.separator)) cand else null
                                     }
                                     if (next == null) return ToolOutput(false, "cd failed", "Invalid or outside-workspace directory: $target")
                                     if (!next.isDirectory) return ToolOutput(false, "cd failed", "No such directory: $target")
@@ -482,39 +497,47 @@ internal object EngineGitShell {
                     SandboxPolicy.sanitizeEnv(environment())
                 }
                 val p = pb.start()
-                runCatching { p.outputStream.close() }
-                val outBuf = StringBuilder()
-                val readerThread = Thread {
-                    runCatching {
-                        p.inputStream.bufferedReader().use { br ->
-                            val buf = CharArray(2048)
-                            var n: Int
-                            while (br.read(buf).also { n = it } != -1) {
-                                synchronized(outBuf) {
-                                    if (outBuf.length < 512_000) {
-                                        outBuf.append(buf, 0, minOf(n, 512_000 - outBuf.length))
+                try {
+                    runCatching { p.outputStream.close() }
+                    val outBuf = StringBuilder()
+                    val readerThread = Thread {
+                        runCatching {
+                            p.inputStream.bufferedReader().use { br ->
+                                val buf = CharArray(2048)
+                                var n: Int
+                                while (br.read(buf).also { n = it } != -1) {
+                                    synchronized(outBuf) {
+                                        if (outBuf.length < 512_000) {
+                                            outBuf.append(buf, 0, minOf(n, 512_000 - outBuf.length))
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                }.apply { isDaemon = true; start() }
+                    }.apply { isDaemon = true; start() }
 
-                val finished = p.waitFor(safeTimeout, TimeUnit.MILLISECONDS)
-                if (!finished) {
-                    runCatching { p.destroyForcibly() }
-                    runCatching { readerThread.join(300L) }
-                    val partial = synchronized(outBuf) { outBuf.toString().trim() }
-                    val msg = buildString {
-                        append("Shell command timed out after ${safeTimeout / 1000}s and was terminated.")
-                        if (partial.isNotBlank()) append("\nPartial output:\n").append(partial.takeLast(4000))
+                    val finished = p.waitFor(safeTimeout, TimeUnit.MILLISECONDS)
+                    if (!finished) {
+                        LinuxContainerArchives.killProcessTree(p)
+                        runCatching { p.inputStream.close() }
+                        runCatching { readerThread.join(300L) }
+                        val partial = synchronized(outBuf) { outBuf.toString().trim() }
+                        val msg = buildString {
+                            append("Shell command timed out after ${safeTimeout / 1000}s and was terminated.")
+                            if (partial.isNotBlank()) append("\nPartial output:\n").append(partial.takeLast(4000))
+                        }
+                        return ToolOutput(false, "shell timeout (${safeTimeout / 1000}s)", msg)
                     }
-                    return ToolOutput(false, "shell timeout (${safeTimeout / 1000}s)", msg)
+                    runCatching { readerThread.join(500L) }
+                    val code = p.exitValue()
+                    val out = synchronized(outBuf) { outBuf.toString() }
+                    ToolOutput(code == 0, "shell (exit $code)", out.ifBlank { "(exit $code, no output)" })
+                } catch (ie: InterruptedException) {
+                    LinuxContainerArchives.killProcessTree(p)
+                    runCatching { p.inputStream.close() }
+                    Thread.currentThread().interrupt()
+                    ToolOutput(false, "shell interrupted", "Shell command interrupted and terminated.")
                 }
-                runCatching { readerThread.join(500L) }
-                val code = p.exitValue()
-                val out = synchronized(outBuf) { outBuf.toString() }
-                ToolOutput(code == 0, "shell (exit $code)", out.ifBlank { "(exit $code, no output)" })
             } catch (e: Exception) {
                 ToolOutput(false, "shell failed", "Shell error: ${e.message ?: e.javaClass.simpleName}")
             }

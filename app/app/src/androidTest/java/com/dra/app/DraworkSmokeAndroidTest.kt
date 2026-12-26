@@ -65,6 +65,10 @@ class DraworkSmokeAndroidTest {
     }
 
     private fun scrollAndWaitForText(vararg candidates: String, maxSwipes: Int = 10): String {
+        val dm = ApplicationProvider.getApplicationContext<Context>().resources.displayMetrics
+        val minY = dm.heightPixels * 0.10f
+        val maxY = dm.heightPixels * 0.88f
+        val swipeDelta = (dm.heightPixels * 0.14f).coerceIn(120f, 320f)
         repeat(maxSwipes) {
             val hit = candidates.firstOrNull { text ->
                 runCatching {
@@ -72,14 +76,14 @@ class DraworkSmokeAndroidTest {
                     if (nodes.isEmpty()) false
                     else {
                         val b = nodes.first().boundsInRoot
-                        b.top >= 240f && b.bottom <= 2100f
+                        b.top >= minY && b.bottom <= maxY
                     }
                 }.getOrDefault(false)
             }
             if (hit != null) return hit
             runCatching {
                 composeRule.onAllNodes(hasScrollAction()).onFirst().performTouchInput {
-                    swipeUp(startY = centerY + 260f, endY = centerY - 260f, durationMillis = 300L)
+                    swipeUp(startY = centerY + swipeDelta, endY = centerY - swipeDelta, durationMillis = 300L)
                 }
             }
             composeRule.waitForIdle()

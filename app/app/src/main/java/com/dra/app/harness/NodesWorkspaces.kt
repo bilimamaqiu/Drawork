@@ -123,6 +123,31 @@ class FileNode(private val root: File, val rel: String, private val prefix: Stri
         if (!src.exists()) return false
         if (target is FileNode) {
             val dst = target.f() ?: return false
+            val srcCanon = runCatching { src.canonicalFile }.getOrDefault(src.absoluteFile)
+            val dstCanon = runCatching { dst.canonicalFile }.getOrDefault(dst.absoluteFile)
+            // Identical path (`./a.txt -> a.txt`): no-op success instead of deleting source!
+            // Note: on case-insensitive FS (Android FUSE / Windows), canonicalFile resolves `report.txt`
+            // to existing `Report.txt`, so require exact `src.name == dst.name` before treating as no-op.
+            if (srcCanon.path == dstCanon.path && src.name == dst.name) return true
+            // Case-only rename on case-insensitive /sdcard FUSE (`Foo.txt -> foo.txt`): 2-step rename via temp sibling.
+            val sameCaseInsensitive = srcCanon.parentFile?.path.equals(dstCanon.parentFile?.path, ignoreCase = false) &&
+                srcCanon.name.equals(dstCanon.name, ignoreCase = true)
+            if (sameCaseInsensitive) {
+                val tmp = File(src.parentFile, ".dra_rename_${System.nanoTime()}_${src.name}")
+                return if (src.renameTo(tmp)) {
+                    if (dst.exists()) {
+                        if (!overwrite || !dst.deleteRecursively()) {
+                            runCatching { tmp.renameTo(src) }
+                            return false
+                        }
+                    }
+                    if (tmp.renameTo(dst)) true
+                    else {
+                        runCatching { tmp.renameTo(src) }
+                        false
+                    }
+                } else false
+            }
             if (dst.exists()) {
                 if (!overwrite) return false
                 if (!dst.deleteRecursively()) return false
@@ -143,7 +168,8 @@ class FileNode(private val root: File, val rel: String, private val prefix: Stri
         val out = ArrayList<FsNode>()
         fun dfs(n: FsNode) {
             for (k in n.kids()) {
-                if (k.nameOf().startsWith(".") && k.nameOf() != ".env") continue
+                // Never index dotfiles including `.env*` secrets during `search_text` / workspace walks
+                if (k.nameOf().startsWith(".")) continue
                 if (k.isDir()) {
                     if (k.nameOf() !in setOf("node_modules", ".git", "build", "__pycache__")) dfs(k)
                 } else {
@@ -685,17 +711,25 @@ class WorkspaceManager internal constructor(
             if (inToolScope && wsId != cur.id) null else allWs.firstOrNull { it.id == wsId }
         } else null
         val target = explicitWs ?: cur
-        val prefixes = listOf("ws/${target.id}", target.pathPrefix, target.name, "saf", "workshop")
+        // Only strip workspace display-name prefix if no real directory of that name exists at workspace root
+        // (prevents stripping `"app/"` from a real `app/Main.kt` inside a workspace named `"app"`).
+        val targetRootDir = if (target.id == "default") baseDir else File(wsContainer, target.id)
+        val prefixes = listOf("ws/${target.id}", target.pathPrefix, "saf", "workshop")
             .filter { it.isNotBlank() }
             .distinct()
         var rel = p
+        var stripped = false
         for (pre in prefixes) {
             if (rel == pre) {
-                rel = ""; break
+                rel = ""; stripped = true; break
             }
             if (rel.startsWith("$pre/")) {
-                rel = rel.removePrefix("$pre/"); break
+                rel = rel.removePrefix("$pre/"); stripped = true; break
             }
+        }
+        if (!stripped && target.name.isNotBlank() && !File(targetRootDir, target.name).exists()) {
+            if (rel == target.name) rel = ""
+            else if (rel.startsWith("${target.name}/")) rel = rel.removePrefix("${target.name}/")
         }
         if (target.isSaf) {
             resolveDirectSafDir(target.safUri)?.let { realDir ->
@@ -923,8 +957,10 @@ class WorkspaceManager internal constructor(
 
     fun revertChange(path: String): Boolean {
         val c = synchronized(changes) { changes[path] } ?: return false
-        val node = nodeFor(path) ?: return false
-        val ok = if (c.beforeContent == null) node.delete() else node.put(c.beforeContent, append = false)
+        val ok = withScope(c.workspaceId, "") {
+            val node = nodeFor(path) ?: return@withScope false
+            if (c.beforeContent == null) node.delete() else node.put(c.beforeContent, append = false)
+        }
         if (ok) synchronized(changes) { changes.remove(path) }
         return ok
     }

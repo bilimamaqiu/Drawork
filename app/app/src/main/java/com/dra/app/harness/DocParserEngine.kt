@@ -179,20 +179,56 @@ object DocParserEngine {
             }
         }
 
-        // 2. Parse workbook.xml sheet names
-        val sheetNames = ArrayList<String>()
-        entries["xl/workbook.xml"]?.let { wb ->
-            val raw = String(wb, Charsets.UTF_8)
-            val shRe = Regex("""<sheet\b[^>]*\bname="([^"]+)"""")
-            for (m in shRe.findAll(raw)) {
-                sheetNames.add(unescapeXml(m.groupValues[1]))
+        // 2. Parse workbook.xml sheet names & resolve targets via xl/_rels/workbook.xml.rels when present
+        val relTargets = HashMap<String, String>()
+        entries["xl/_rels/workbook.xml.rels"]?.let { rels ->
+            val raw = String(rels, Charsets.UTF_8)
+            val relRe = Regex("""<Relationship\b([^>]+)/?>""")
+            val idRe = Regex("""\bId="([^"]+)"""")
+            val targetRe = Regex("""\bTarget="([^"]+)"""")
+            for (m in relRe.findAll(raw)) {
+                val attrs = m.groupValues[1]
+                val rid = idRe.find(attrs)?.groupValues?.getOrNull(1).orEmpty()
+                val tgt = targetRe.find(attrs)?.groupValues?.getOrNull(1).orEmpty()
+                if (rid.isNotBlank() && tgt.isNotBlank()) {
+                    val norm = if (tgt.startsWith("/")) tgt.removePrefix("/") else "xl/${tgt.removePrefix("./")}"
+                    relTargets[rid] = norm
+                }
             }
         }
 
-        val sheetKeys = entries.keys
-            .filter { Regex("^xl/worksheets/sheet\\d+\\.xml$").matches(it) }
-            .sortedBy { Regex("\\d+").find(it)?.value?.toIntOrNull() ?: 999 }
-        if (sheetKeys.isEmpty()) return "(XLSX 中未找到工作表)"
+        val orderedSheets = ArrayList<Pair<String, String>>()
+        entries["xl/workbook.xml"]?.let { wb ->
+            val raw = String(wb, Charsets.UTF_8)
+            val shTagRe = Regex("""<sheet\b([^>]+)/?>""")
+            val nameRe = Regex("""\bname="([^"]+)"""")
+            val rIdRe = Regex("""\br:id="([^"]+)"""")
+            for (m in shTagRe.findAll(raw)) {
+                val attrs = m.groupValues[1]
+                val nm = nameRe.find(attrs)?.groupValues?.getOrNull(1)?.let(::unescapeXml).orEmpty()
+                val rid = rIdRe.find(attrs)?.groupValues?.getOrNull(1).orEmpty()
+                val mappedKey = relTargets[rid]?.takeIf { entries.containsKey(it) }
+                if (mappedKey != null) {
+                    orderedSheets.add(nm.ifBlank { "Sheet${orderedSheets.size + 1}" } to mappedKey)
+                }
+            }
+        }
+
+        val resolvedSheets: List<Pair<String, String>> = if (orderedSheets.isNotEmpty()) {
+            orderedSheets
+        } else {
+            val fallbackNames = ArrayList<String>()
+            entries["xl/workbook.xml"]?.let { wb ->
+                val raw = String(wb, Charsets.UTF_8)
+                val shRe = Regex("""<sheet\b[^>]*\bname="([^"]+)"""")
+                for (m in shRe.findAll(raw)) fallbackNames.add(unescapeXml(m.groupValues[1]))
+            }
+            entries.keys
+                .filter { Regex("^xl/worksheets/sheet\\d+\\.xml$").matches(it) }
+                .sortedBy { Regex("\\d+").find(it)?.value?.toIntOrNull() ?: 999 }
+                .mapIndexed { idx, key -> (fallbackNames.getOrNull(idx) ?: "Sheet${idx + 1}") to key }
+        }
+        if (resolvedSheets.isEmpty()) return "(XLSX 中未找到工作表)"
 
         val rowRe = Regex("<row\\b[^>]*>(.*?)</row>", RegexOption.DOT_MATCHES_ALL)
         val cellRe = Regex("<c\\b([^>]*)>(.*?)</c>", RegexOption.DOT_MATCHES_ALL)
@@ -202,8 +238,7 @@ object DocParserEngine {
         val isTagRe = Regex("<is\\b[^>]*>(.*?)</is>", RegexOption.DOT_MATCHES_ALL)
 
         val sb = StringBuilder()
-        sheetKeys.take(maxSheets).forEachIndexed { sIdx, key ->
-            val name = sheetNames.getOrNull(sIdx) ?: "Sheet${sIdx + 1}"
+        resolvedSheets.take(maxSheets).forEach { (name, key) ->
             val xml = String(entries[key] ?: ByteArray(0), Charsets.UTF_8)
             val rows = ArrayList<List<String>>()
             for (rm in rowRe.findAll(xml)) {
@@ -234,8 +269,8 @@ object DocParserEngine {
             val md = formatMarkdownTable(rows, maxRows = maxRowsPerSheet)
             sb.append(md.ifBlank { "*(空工作表)*" })
         }
-        if (sheetKeys.size > maxSheets) {
-            sb.append("\n\n*(共 ${sheetKeys.size} 张工作表，已展示前 $maxSheets 张)*")
+        if (resolvedSheets.size > maxSheets) {
+            sb.append("\n\n*(共 ${resolvedSheets.size} 张工作表，已展示前 $maxSheets 张)*")
         }
         return sb.toString().trim()
     }
@@ -252,7 +287,11 @@ object DocParserEngine {
         contentStreams.add(rawLatin)
 
         var searchPos = 0
-        while (searchPos < bytes.size) {
+        var inflatedStreams = 0
+        var totalInflatedBytes = 0
+        val maxStreams = 48
+        val maxTotalInflatedBytes = 8 * 1024 * 1024
+        while (searchPos < bytes.size && inflatedStreams < maxStreams && totalInflatedBytes < maxTotalInflatedBytes) {
             val streamIdx = indexOfAscii(bytes, "stream", searchPos)
             if (streamIdx < 0) break
             var dataStart = streamIdx + 6
@@ -264,8 +303,11 @@ object DocParserEngine {
             val dictWindow = String(bytes, headerStart, streamIdx - headerStart, Charsets.ISO_8859_1)
             val sliceLen = (endIdx - dataStart).coerceAtMost(2_500_000)
             if (dictWindow.contains("FlateDecode", ignoreCase = true) && sliceLen > 2) {
-                val inflated = tryInflate(bytes, dataStart, sliceLen)
+                val budget = (maxTotalInflatedBytes - totalInflatedBytes).coerceAtMost(2_000_000)
+                val inflated = tryInflate(bytes, dataStart, sliceLen, maxOutBytes = budget)
                 if (inflated != null && inflated.isNotEmpty()) {
+                    inflatedStreams++
+                    totalInflatedBytes += inflated.size
                     val s = String(inflated, Charsets.ISO_8859_1)
                     if (s.contains("BT") || s.contains("Tj") || s.contains("TJ")) {
                         contentStreams.add(s)
@@ -276,33 +318,38 @@ object DocParserEngine {
         }
 
         val btRe = Regex("BT(.*?)ET", RegexOption.DOT_MATCHES_ALL)
-        val tjSingleRe = Regex("\\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\\)\\s*(?:Tj|'|\\\")")
-        val tjHexRe = Regex("<([0-9A-Fa-f\\s]{4,})>\\s*Tj")
-        val tjArrayRe = Regex("\\[(.*?)\\]\\s*TJ", RegexOption.DOT_MATCHES_ALL)
+        val combinedTokenRe = Regex(
+            """\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*(?:Tj|'|\")|<([0-9A-Fa-f\s]{4,})>\s*Tj|\[(.*?)\]\s*TJ""",
+            RegexOption.DOT_MATCHES_ALL
+        )
+        val partRe = Regex("""\(([^()\\]*(?:\\.[^()\\]*)*)\)|<([0-9A-Fa-f\s]{2,})>""")
 
         for (stream in contentStreams) {
             for (bt in btRe.findAll(stream)) {
                 val body = bt.groupValues[1]
                 val lineSb = StringBuilder()
-                // Extract single literal strings
-                for (m in tjSingleRe.findAll(body)) {
-                    val decoded = unescapePdfLiteral(m.groupValues[1])
-                    if (decoded.isNotBlank()) lineSb.append(decoded)
-                }
-                // Extract hex literal strings (UTF-16BE / ASCII)
-                for (m in tjHexRe.findAll(body)) {
-                    val decoded = decodePdfHex(m.groupValues[1])
-                    if (decoded.isNotBlank()) lineSb.append(decoded)
-                }
-                // Extract TJ arrays
-                for (am in tjArrayRe.findAll(body)) {
-                    val inner = am.groupValues[1]
-                    val partRe = Regex("\\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\\)|<([0-9A-Fa-f\\s]{2,})>")
-                    for (pm in partRe.findAll(inner)) {
-                        val lit = pm.groupValues[1]
-                        val hex = pm.groupValues[2]
-                        val chunk = if (lit.isNotEmpty()) unescapePdfLiteral(lit) else decodePdfHex(hex)
-                        lineSb.append(chunk)
+                // Extract Tj literal, Tj hex, and TJ arrays in exact document order
+                for (m in combinedTokenRe.findAll(body)) {
+                    val lit = m.groupValues[1]
+                    val hex = m.groupValues[2]
+                    val arr = m.groupValues[3]
+                    when {
+                        lit.isNotEmpty() -> {
+                            val decoded = unescapePdfLiteral(lit)
+                            if (decoded.isNotBlank()) lineSb.append(decoded)
+                        }
+                        hex.isNotEmpty() -> {
+                            val decoded = decodePdfHex(hex)
+                            if (decoded.isNotBlank()) lineSb.append(decoded)
+                        }
+                        arr.isNotEmpty() -> {
+                            for (pm in partRe.findAll(arr)) {
+                                val pLit = pm.groupValues[1]
+                                val pHex = pm.groupValues[2]
+                                val chunk = if (pLit.isNotEmpty()) unescapePdfLiteral(pLit) else decodePdfHex(pHex)
+                                lineSb.append(chunk)
+                            }
+                        }
                     }
                 }
                 val cleaned = lineSb.toString().replace(Regex("\\s+"), " ").trim()
@@ -346,14 +393,17 @@ object DocParserEngine {
                             val w = (page.width * scale).toInt().coerceIn(320, 1440)
                             val h = (page.height * scale).toInt().coerceIn(320, 2200)
                             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                            Canvas(bmp).drawColor(Color.WHITE)
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val outFile = File(outDir, "${prefix}_p${i + 1}.png")
-                            FileOutputStream(outFile).use { fos ->
-                                bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                            try {
+                                Canvas(bmp).drawColor(Color.WHITE)
+                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val outFile = File(outDir, "${prefix}_p${i + 1}.png")
+                                FileOutputStream(outFile).use { fos ->
+                                    bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                                }
+                                outRelPaths.add(".drawork/pdf_pages/${outFile.name}")
+                            } finally {
+                                runCatching { if (!bmp.isRecycled) bmp.recycle() }
                             }
-                            bmp.recycle()
-                            outRelPaths.add(".drawork/pdf_pages/${outFile.name}")
                         }
                     }
                 }
@@ -383,14 +433,14 @@ object DocParserEngine {
         return -1
     }
 
-    private fun tryInflate(src: ByteArray, offset: Int, length: Int): ByteArray? {
+    private fun tryInflate(src: ByteArray, offset: Int, length: Int, maxOutBytes: Int = 2_000_000): ByteArray? {
         val inf = Inflater()
         return try {
             inf.setInput(src, offset, length)
             val out = ByteArrayOutputStream()
             val buf = ByteArray(8192)
             var total = 0
-            while (!inf.finished() && total < 2_000_000) {
+            while (!inf.finished() && total < maxOutBytes) {
                 val n = inf.inflate(buf)
                 if (n <= 0) break
                 out.write(buf, 0, n)

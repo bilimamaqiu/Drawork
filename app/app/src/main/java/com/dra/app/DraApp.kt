@@ -127,7 +127,7 @@ class DraApp : Application() {
         skills = SkillStore(this)
         skillSdk = SkillSdkEngine(this)
         phoneControl = PhoneControlEngine(this)
-        wirelessAdb = WirelessAdbEngine(this).also { it.startDiscovery() }
+        wirelessAdb = WirelessAdbEngine(this)
         linux = LinuxContainerEngine(this, workspaces)
         phoneUseConfig = PhoneUseConfigStore(this)
         phoneUseVirtualDisplay = PhoneUseVirtualDisplayEngine(this, wirelessAdb)

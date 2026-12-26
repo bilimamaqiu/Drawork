@@ -295,8 +295,9 @@ internal object EngineNodeNpmHelpers {
         Thread(null, r, "drawork-node", 4L * 1024 * 1024).apply { isDaemon = true }
     }
 
-    @Synchronized
-internal fun EngineRuntimes.resetNodeExecutor() {
+    private val v8Lock = Any()
+
+    internal fun EngineRuntimes.resetNodeExecutor() = synchronized(v8Lock) {
         val oldRt = v8Rt
         val oldPool = nodePool
         v8Rt = null
@@ -305,7 +306,7 @@ internal fun EngineRuntimes.resetNodeExecutor() {
         runCatching {
             oldPool.submit { runCatching { oldRt?.close() } }
             oldPool.shutdown()
-            if (!oldPool.awaitTermination(600, TimeUnit.MILLISECONDS)) {
+            if (!oldPool.awaitTermination(1500, TimeUnit.MILLISECONDS)) {
                 oldPool.shutdownNow()
             }
         }
@@ -321,8 +322,7 @@ internal fun EngineRuntimes.prepareJavet() {
         }
     }
 
-    @Synchronized
-internal fun EngineRuntimes.ensureNode(): Boolean {
+internal fun EngineRuntimes.ensureNode(): Boolean = synchronized(v8Lock) {
         if (nodeStarted && v8Rt != null) return true
         if (!is64Bit()) return false
         prepareJavet()
@@ -342,7 +342,7 @@ internal fun EngineRuntimes.ensureNode(): Boolean {
         }
     }
 
-internal fun EngineRuntimes.runJsEvalImpl(code: String): String {
+internal fun EngineRuntimes.runJsEvalImpl(code: String): String = synchronized(v8Lock) {
         if (!ensureNode()) return "ERROR: Node.js (Javet) runtime unavailable on this ABI."
         val timeoutMs = EngineRuntimes.activeScriptTimeoutMs.coerceIn(5_000L, 180_000L)
         val fut = try {
@@ -366,7 +366,7 @@ internal fun EngineRuntimes.runJsEvalImpl(code: String): String {
         }
     }
 
-internal fun EngineRuntimes.runJsImpl(args: Map<String, Any?>): ToolOutput {
+internal fun EngineRuntimes.runJsImpl(args: Map<String, Any?>): ToolOutput = synchronized(v8Lock) {
         val code = HarnessCore.mapStr(args, "code")
         if (code.isBlank()) return ToolOutput(false, "run_js empty code", "Error: 'code' is required.")
         if (!ensureNode()) return ToolOutput(false, "run_js unavailable", "ERROR: Node.js (Javet) runtime unavailable on this ABI.")
@@ -497,14 +497,18 @@ internal fun EngineRuntimes.installToolImpl(
                     continue
                 }
                 val deps = LinkedHashMap<String, String>()
+                val pkgNameRx = Regex("^@?[a-z0-9._-]+(?:/[a-z0-9._-]+)?$")
                 (one["dependencies"] as? Map<*, *>)?.forEach { (k, v) ->
                     val dk = k?.toString()?.trim()?.lowercase().orEmpty()
                     val dv = v?.toString()?.trim().orEmpty()
-                    if (dk.isNotBlank() && dv.isNotBlank()) deps[dk] = dv
+                    if (dk.isNotBlank() && dv.isNotBlank() && pkgNameRx.matches(dk) && !dk.contains("..")) {
+                        deps[dk] = dv
+                    }
                 }
+                val safeVer = ver.replace(Regex("[^A-Za-z0-9._+-]"), "_").take(64).ifBlank { "0.0.0" }
                 return NpmResolvedPkg(
                     name = pkg,
-                    version = ver,
+                    version = safeVer,
                     tarball = tarball,
                     integrity = HarnessCore.mapStr(dist, "integrity"),
                     shasum = HarnessCore.mapStr(dist, "shasum"),
@@ -515,16 +519,23 @@ internal fun EngineRuntimes.installToolImpl(
         }
 
         fun unpackResolvedPkg(item: NpmResolvedPkg, verifyRequire: Boolean): Pair<Boolean, String> {
+            val pkgNameRx = Regex("^@?[a-z0-9._-]+(?:/[a-z0-9._-]+)?$")
+            if (!pkgNameRx.matches(item.name) || item.name.contains("..") || item.version.contains("..") || item.version.contains('/')) {
+                return false to "拒绝非法包名/版本号：${item.name}@${item.version}"
+            }
+            if (item.integrity.isBlank() && item.shasum.isBlank()) {
+                return false to "拒绝安装缺少 integrity/shasum 校验值的包：${item.name}@${item.version}"
+            }
             val tgzResp = PhoneHttp.call(
                 rawUrl = item.tarball,
                 maxBytes = 32_000_000L,
                 connectTimeoutMs = 15_000,
                 readTimeoutMs = 45_000
             )
-            if (!tgzResp.ok || tgzResp.bytes.isEmpty()) {
-                return false to "下载 ${item.name}@${item.version} 失败：HTTP ${tgzResp.code} ${tgzResp.err}".trim()
+            if (!tgzResp.ok || tgzResp.bytes.isEmpty() || tgzResp.truncated) {
+                return false to "下载 ${item.name}@${item.version} 失败或被截断：HTTP ${tgzResp.code} ${tgzResp.err}".trim()
             }
-            val safeFileName = "${item.name.replace('/', '_')}-${item.version}.tgz"
+            val safeFileName = "${item.name.replace('/', '_')}-${item.version.replace(Regex("[^A-Za-z0-9._+-]"), "_")}.tgz"
             val incoming = File(toolsRoot(), "incoming/$safeFileName").apply {
                 parentFile?.mkdirs()
                 writeBytes(tgzResp.bytes)

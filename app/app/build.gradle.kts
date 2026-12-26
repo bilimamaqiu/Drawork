@@ -13,16 +13,24 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "1.0.2"
+        versionName = "1.0.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionName!!.split('.').let { p ->
-            p[0].toInt() * 10000 + (p.getOrNull(1) ?: "0").toInt() * 100 + (p.getOrNull(2) ?: "0").toInt()
+            fun seg(i: Int): Int = (p.getOrNull(i) ?: "0")
+                .substringBefore('-')
+                .substringBefore('+')
+                .takeWhile { it.isDigit() }
+                .ifEmpty { "0" }
+                .toInt()
+            seg(0) * 10000 + seg(1) * 100 + seg(2)
         }
         resourceConfigurations += listOf("zh", "en")
     }
 
+    val requestedTasks = gradle.startParameter.taskNames
     val abiArm64Only = project.hasProperty("abiArm64Only") ||
-        gradle.startParameter.taskNames.any { it.contains("Full", ignoreCase = true) }
+        (requestedTasks.any { it.contains("Full", ignoreCase = true) } &&
+            requestedTasks.none { it.contains("Lite", ignoreCase = true) })
 
     flavorDimensions += "edition"
     productFlavors {
@@ -114,12 +122,13 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            excludes += listOf("**/armeabi-v7a/**", "**/x86/**")
             pickFirsts += listOf("**/libc++_shared.so")
         }
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1,*.SF,*.RSA,*.DSA,DEPENDENCIES}"
     }
     androidResources {
-        noCompress += listOf("xz", "gz")
+        noCompress += listOf("xz", "gz", "tgz")
     }
 }
 
@@ -145,9 +154,9 @@ dependencies {
     implementation("org.eclipse.jgit:org.eclipse.jgit:5.13.5.202508271544-r")
     implementation("com.caoccao.javet:javet-node-android:6.0.2")
     implementation(files("libs/sherpa-onnx-2.0.3.aar"))
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
-    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 
     // Pure-JVM XZ decompression for Debian ARM64 proot rootfs installation

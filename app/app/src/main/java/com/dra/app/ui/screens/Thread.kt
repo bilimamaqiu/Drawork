@@ -159,7 +159,7 @@ fun ThreadScreen(
 
     var programmaticScrolling by remember { mutableStateOf(false) }
 
-    val showScrollToBottom by remember {
+    val showScrollToBottom by remember(sess.id, listState) {
         derivedStateOf {
             !autoFollow && listState.canScrollForward && listState.layoutInfo.totalItemsCount > 2
         }
@@ -216,6 +216,7 @@ fun ThreadScreen(
         live.streamingReasoning.length / 64,
         sess.steps.size,
         live.pendingQuestion,
+        live.pendingQuestionRequest?.id,
         live.videoFastLook,
         live.videoProgress?.pct,
         st.activeHeadlessAuth?.backendId,
@@ -382,6 +383,9 @@ fun ThreadScreen(
                     item("welcome_card") {
                         ThreadWelcomeCard(st = st, sessionId = sess.id, zh = zh)
                     }
+                    item("first_launch_onboarding") {
+                        ThreadFirstLaunchOnboardingCard(st = st, sessionId = sess.id, zh = zh)
+                    }
                 }
 
                 val totalMsgs = sess.messages.size
@@ -411,7 +415,7 @@ fun ThreadScreen(
                     }
                 }
 
-                itemsIndexed(visibleMessages, key = { _, m -> m.id }) { localIdx, m ->
+                itemsIndexed(visibleMessages, key = { localIdx, m -> "${startIdx + localIdx}_${m.id}" }) { localIdx, m ->
                     val idx = startIdx + localIdx
                     if (m.role == "user") {
                         ThreadUserMessageBubble(st = st, sess = sess, idx = idx, m = m, ctx = ctx, clip = clip, zh = zh)
@@ -517,34 +521,6 @@ fun ThreadScreen(
                     }
                 }
 
-                // Interactive `ask_user` suspension card + clickable options
-                live.pendingQuestion?.let { q ->
-                    item("ask_user_card") {
-                        val opts = extractQuickOptions(q)
-                        WarmCard(accentBorder = true) {
-                            Txt(value = q, style = T.bodyBold, color = skin.ink)
-                            if (opts.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    opts.forEach { opt ->
-                                        Pill(opt, skin.accentSoft, skin.accent) { st.resolveQuestion(opt, sess.id) }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            WarmInput(value = askReply, onValueChange = { askReply = it }, placeholder = if (zh) "输入回复…" else "Reply…")
-                            Spacer(Modifier.height(8.dp))
-                            SolidBtn(tr("send_to_chat"), Modifier.fillMaxWidth()) {
-                                val ans = askReply.ifBlank { "OK" }
-                                askReply = ""
-                                st.resolveQuestion(ans, sess.id)
-                            }
-                        }
-                    }
-                }
                 item("bottom_anchor") {
                     Spacer(Modifier.height(4.dp))
                 }
@@ -728,7 +704,37 @@ fun ThreadScreen(
             zh = zh
         )
 
+        // Interactive AI-to-User Question Card docked cleanly above Composer
+        val activeQuestionReq = live.pendingQuestionRequest ?: live.pendingQuestion?.let { legacyQ ->
+            remember(legacyQ, sess.id) {
+                com.dra.app.harness.UserQuestionCodec.fromLegacyString(
+                    legacyQ,
+                    sourceBackend = st.activeBackendForSession(sess.id).wireId
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = activeQuestionReq != null,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            if (activeQuestionReq != null) {
+                AskUserQuestionCard(
+                    request = activeQuestionReq,
+                    zh = zh,
+                    onSubmit = { resp -> st.resolveQuestionResponse(resp, sess.id) },
+                    onCancel = {
+                        st.resolveQuestionResponse(
+                            com.dra.app.harness.UserQuestionResponse(cancelled = true),
+                            sess.id
+                        )
+                    }
+                )
+            }
+        }
+
         val hasThreadChips = st.composerChipsFor(sess.id).isNotEmpty()
+        val curAttachments = st.pendingAttachmentsFor(sess.id)
         ComposerControlBar(
             st = st,
             showProcessToggle = true,
@@ -748,13 +754,13 @@ fun ThreadScreen(
             }
         )
 
-        val showStopAction = live.running && (voiceCtrl.voiceMode || (input.isBlank() && st.pendingAttachments.isEmpty() && !hasThreadChips))
+        val showStopAction = live.running && (voiceCtrl.voiceMode || (input.isBlank() && curAttachments.isEmpty() && !hasThreadChips))
         InputDock(
             text = input,
             onTextChange = { input = it },
             placeholder = tr("dock_hint"),
             running = showStopAction,
-            attachCount = st.pendingAttachments.size,
+            attachCount = curAttachments.size,
             extraCanSend = hasThreadChips,
             selectionIndex = inputCursor,
             onCursorChange = { inputCursor = it },
@@ -770,7 +776,7 @@ fun ThreadScreen(
             onAttach = onPickAttach,
             onSendOrStop = {
                 if (showStopAction) st.stopTurn(sess.id)
-                else if ((!voiceCtrl.voiceMode && input.isNotBlank()) || st.pendingAttachments.isNotEmpty() || hasThreadChips) {
+                else if ((!voiceCtrl.voiceMode && input.isNotBlank()) || curAttachments.isNotEmpty() || hasThreadChips) {
                     val msg = if (voiceCtrl.voiceMode) "" else input
                     input = ""
                     inputCursor = 0

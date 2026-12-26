@@ -561,7 +561,24 @@ internal fun ThreadWelcomeCard(st: AppState, sessionId: String, zh: Boolean) {
                         fg = skin.ink2,
                         border = skin.hair
                     ) {
-                        st.sendMessage(sessionId, prompt)
+                        if (prompt.startsWith("/multi ")) {
+                            val cleanPrompt = prompt.removePrefix("/multi ").trim()
+                            val readyModels = st.byokProviders
+                                .filter { it.hasKey || it.isLocalNoKey }
+                                .flatMap { p -> p.models.map { m -> p.id to m } }
+                                .distinct()
+                            if (readyModels.size >= 2) {
+                                st.sendMessage(sessionId, cleanPrompt, multiModels = readyModels.take(2))
+                            } else {
+                                st.composerDraftOverride = cleanPrompt
+                                st.showToast(
+                                    if (zh) "请先在「模型」配置至少 2 个模型，或点击上方「⚡ 多模型」选择对比模型"
+                                    else "Add at least 2 models or tap Multi-Model above to compare"
+                                )
+                            }
+                        } else {
+                            st.sendMessage(sessionId, prompt)
+                        }
                     }
                 }
             }

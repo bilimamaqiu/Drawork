@@ -231,7 +231,10 @@ class OfflineAsrEngine(private val ctx: Context) {
     private val tokensFile = File(modelDir, "tokens.txt")
 
     private val engineLock = Any()
+    private val downloadLock = Any()
     private val downloadCancelled = AtomicBoolean(false)
+    @Volatile
+    private var activeDownloadConn: HttpURLConnection? = null
     @Volatile
     private var recognizer: OfflineRecognizer? = null
 
@@ -247,6 +250,15 @@ class OfflineAsrEngine(private val ctx: Context) {
 
     fun cancelDownload() {
         downloadCancelled.set(true)
+        val c = activeDownloadConn
+        activeDownloadConn = null
+        if (c != null) {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                Thread({ runCatching { c.disconnect() } }, "dra-asr-cancel").apply { isDaemon = true; start() }
+            } else {
+                runCatching { c.disconnect() }
+            }
+        }
     }
 
     fun clearModel() {
@@ -261,8 +273,8 @@ class OfflineAsrEngine(private val ctx: Context) {
      * Downloads `tokens.txt` (~316 KB) and `model.int8.onnx` (~226 MB) with HTTP Range resume.
      * Tries Mainland China `hf-mirror.com` first, then falls back to `huggingface.co`.
      */
-    fun downloadModel(onProgress: (AsrDownloadProgress) -> Unit): Result<Unit> {
-        if (isModelReady()) return Result.success(Unit)
+    fun downloadModel(onProgress: (AsrDownloadProgress) -> Unit): Result<Unit> = synchronized(downloadLock) {
+        if (isModelReady()) return@synchronized Result.success(Unit)
         downloadCancelled.set(false)
         modelDir.mkdirs()
 
@@ -356,6 +368,7 @@ class OfflineAsrEngine(private val ctx: Context) {
                     }
                 }
                 conn = c
+                activeDownloadConn = c
                 val code = c.responseCode
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location").orEmpty()
@@ -443,6 +456,7 @@ class OfflineAsrEngine(private val ctx: Context) {
         } catch (e: Exception) {
             Result.failure(IllegalStateException(e.message ?: "下载异常"))
         } finally {
+            if (activeDownloadConn === conn) activeDownloadConn = null
             runCatching { conn?.disconnect() }
         }
     }

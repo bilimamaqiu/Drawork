@@ -136,6 +136,7 @@ fun AppState.attachmentDisplayName(pathOrUri: String): String {
  * 避免把数百 MB 视频复制一份进私有目录；若系统未授予持久访问权限则流式落盘到工作区。
  */
 fun AppState.attachLocalVideoUri(uri: Uri) {
+    val targetSid = currentSessionId
     scope.launch {
         val maxBytes = 500L * 1024L * 1024L
         val outcome = withContext(Dispatchers.IO) {
@@ -190,8 +191,8 @@ fun AppState.attachLocalVideoUri(uri: Uri) {
             showToast(err)
             return@launch
         }
-        if (attachRef.isNotBlank() && attachRef !in pendingAttachments) {
-            pendingAttachments.add(attachRef)
+        if (attachRef.isNotBlank()) {
+            addPendingAttachment(attachRef, targetSid)
         }
         showToast(if (isZh()) "已添加视频：$label" else "Added video: $label")
     }
@@ -298,12 +299,13 @@ fun AppState.loadAttachmentThumbnailBytes(relPath: String): ByteArray? =
 
 fun AppState.attachWorkspaceFile(relPath: String) {
     val clean = relPath.trim().trimStart('/')
-    if (clean.isNotBlank() && clean !in pendingAttachments) {
-        pendingAttachments.add(clean)
+    if (clean.isNotBlank()) {
+        addPendingAttachment(clean, currentSessionId)
     }
 }
 
 fun AppState.attachCapturedBitmap(bmp: android.graphics.Bitmap) {
+    val targetSid = currentSessionId
     scope.launch {
         val fileName = "capture_${System.currentTimeMillis()}.jpg"
         withContext(Dispatchers.IO) {
@@ -311,7 +313,7 @@ fun AppState.attachCapturedBitmap(bmp: android.graphics.Bitmap) {
             bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bos)
             app.workspaces.nodeFor(fileName)?.putBytes(bos.toByteArray(), append = false)
         }
-        if (fileName !in pendingAttachments) pendingAttachments.add(fileName)
+        addPendingAttachment(fileName, targetSid)
         fileChanges = app.workspaces.getChanges(activeWorkspace.id)
         showToast(if (isZh()) "已拍摄并添加到发送栏" else "Captured & attached")
     }
@@ -349,6 +351,7 @@ fun AppState.importFileToWorkspaceAndKb(uri: Uri, attachToComposer: Boolean = tr
         attachLocalVideoUri(uri)
         return
     }
+    val targetSid = currentSessionId
     scope.launch {
         var importedName = ""
         var errMsg = ""
@@ -396,8 +399,8 @@ fun AppState.importFileToWorkspaceAndKb(uri: Uri, attachToComposer: Boolean = tr
             showToast(errMsg)
             return@launch
         }
-        if (attachToComposer && importedName.isNotBlank() && importedName !in pendingAttachments) {
-            pendingAttachments.add(importedName)
+        if (attachToComposer && importedName.isNotBlank()) {
+            addPendingAttachment(importedName, targetSid)
         }
         memories = app.memory.all()
         kbDocs = app.memory.allKbDocs()

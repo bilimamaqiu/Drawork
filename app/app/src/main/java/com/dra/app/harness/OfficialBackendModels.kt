@@ -72,7 +72,7 @@ object BackendPathMapper {
     }
 
     fun mapCommandArgsForLinux(cmd: List<String>, hostWorkspaceDir: File): List<String> =
-        cmd.map { arg -> toGuestPath(arg, hostWorkspaceDir) }
+        cmd.map { arg -> if (arg.isBlank()) arg else toGuestPath(arg, hostWorkspaceDir) }
 }
 
 data class BackendModelInfo(
@@ -445,18 +445,22 @@ object OfficialBackendModels {
                 null
             }
             "thinking" -> {
-                val th = HarnessCore.mapStr(doc, "delta")
-                    .ifBlank { HarnessCore.mapStr(doc, "text") }
-                    .ifBlank { HarnessCore.mapStr(doc, "thinking") }
-                if (th.isNotBlank()) {
-                    if (reasoningOut.isNotEmpty()) reasoningOut.append("\n")
-                    reasoningOut.append(th)
+                val rawDelta = HarnessCore.mapStr(doc, "delta")
+                if (rawDelta.isNotEmpty()) {
+                    reasoningOut.append(rawDelta)
+                } else {
+                    val th = HarnessCore.mapStr(doc, "text")
+                        .ifEmpty { HarnessCore.mapStr(doc, "thinking") }
+                    if (th.isNotEmpty()) {
+                        if (reasoningOut.isNotEmpty() && !reasoningOut.endsWith("\n")) reasoningOut.append("\n")
+                        reasoningOut.append(th)
+                    }
                 }
                 null
             }
             "text" -> {
-                val txt = HarnessCore.mapStr(doc, "delta").ifBlank { HarnessCore.mapStr(doc, "text") }
-                if (txt.isNotBlank()) {
+                val txt = HarnessCore.mapStr(doc, "delta").ifEmpty { HarnessCore.mapStr(doc, "text") }
+                if (txt.isNotEmpty()) {
                     textOut.append(txt)
                     txt
                 } else null
@@ -678,9 +682,9 @@ object OfficialBackendModels {
             "text_delta" -> {
                 val td = when (val raw = doc["text_delta"]) {
                     is String -> raw
-                    is Map<*, *> -> HarnessCore.mapStr(raw, "text").ifBlank { HarnessCore.mapStr(raw, "delta") }
+                    is Map<*, *> -> HarnessCore.mapStr(raw, "text").ifEmpty { HarnessCore.mapStr(raw, "delta") }
                     else -> ""
-                }.ifBlank { HarnessCore.mapStr(doc, "delta").ifBlank { HarnessCore.mapStr(doc, "text") } }
+                }.ifEmpty { HarnessCore.mapStr(doc, "delta").ifEmpty { HarnessCore.mapStr(doc, "text") } }
                 if (td.isNotEmpty()) {
                     agyState?.sawTextDelta = true
                     textOut.append(td)
@@ -690,9 +694,9 @@ object OfficialBackendModels {
             "thinking_delta", "thought_delta" -> {
                 val th = when (val raw = doc["thinking_delta"] ?: doc["thought_delta"]) {
                     is String -> raw
-                    is Map<*, *> -> HarnessCore.mapStr(raw, "thinking").ifBlank { HarnessCore.mapStr(raw, "text").ifBlank { HarnessCore.mapStr(raw, "delta") } }
+                    is Map<*, *> -> HarnessCore.mapStr(raw, "thinking").ifEmpty { HarnessCore.mapStr(raw, "text").ifEmpty { HarnessCore.mapStr(raw, "delta") } }
                     else -> ""
-                }.ifBlank { HarnessCore.mapStr(doc, "thinking").ifBlank { HarnessCore.mapStr(doc, "delta") } }
+                }.ifEmpty { HarnessCore.mapStr(doc, "thinking").ifEmpty { HarnessCore.mapStr(doc, "delta") } }
                 if (th.isNotEmpty()) {
                     reasoningOut.append(th)
                 }
@@ -708,7 +712,7 @@ object OfficialBackendModels {
                 val isErr = stepErr.isNotBlank() || status in setOf("error", "failed")
                 (su["usage"] as? Map<*, *>)?.let { usageOut?.addFromMap(it) }
 
-                val thoughtDelta = HarnessCore.mapStr(su, "thinking_delta").ifBlank { HarnessCore.mapStr(su, "thought_delta") }
+                val thoughtDelta = HarnessCore.mapStr(su, "thinking_delta").ifEmpty { HarnessCore.mapStr(su, "thought_delta") }
                 if (thoughtDelta.isNotEmpty()) {
                     reasoningOut.append(thoughtDelta)
                 }
@@ -806,8 +810,11 @@ object OfficialBackendModels {
             "error" -> {
                 val msg = extractNestedErrorMessage(doc["error"])
                     .ifBlank { HarnessCore.mapStr(doc, "message") }
+                    .ifBlank { HarnessCore.mapStr(doc, "detail") }
                     .ifBlank { HarnessCore.mapStr(doc, "text") }
-                if (msg.isNotBlank() && errorOut != null) {
+                    .ifBlank { "Antigravity stream error" }
+                agyState?.completedCleanly = false
+                if (errorOut != null) {
                     errorOut.value = msg
                 }
             }
@@ -862,8 +869,9 @@ object OfficialBackendModels {
                 val deltaType = HarnessCore.mapStr(dObj, "type").lowercase()
                 val txt = if (deltaType == "input_json_delta") "" else HarnessCore.mapStr(dObj, "text")
                 val thought = HarnessCore.mapStr(dObj, "thinking")
-                if (thought.isNotBlank()) reasoningOut.append(thought)
-                if (txt.isNotBlank()) {
+                if (thought.isNotEmpty()) reasoningOut.append(thought)
+                if (txt.isNotEmpty()) {
+                    agyState?.sawTextDelta = true
                     textOut.append(txt)
                     emitted = txt
                 }
@@ -919,13 +927,19 @@ object OfficialBackendModels {
                     steps.replaceAll { if (!it.done) it.copy(done = true, ok = !isErr) else it }
                 } else {
                     (doc["usage"] as? Map<*, *>)?.let { usageOut?.addFromMap(it) }
-                    val isErr = HarnessCore.mapBool(doc, "is_error", false)
+                    val docErr = extractNestedErrorMessage(doc["error"])
+                    val isErr = HarnessCore.mapBool(doc, "is_error", false) || docErr.isNotBlank()
                     val resTxt = HarnessCore.mapStr(doc, "result").ifBlank { HarnessCore.mapStr(doc, "response") }
-                    if (resTxt.isNotBlank() && textOut.isEmpty()) {
-                        textOut.append(resTxt)
-                        emitted = resTxt
-                    }
-                    if (!isErr) {
+                    if (isErr) {
+                        if (errorOut != null) {
+                            errorOut.value = docErr.ifBlank { resTxt }.ifBlank { "Antigravity returned error result" }
+                        }
+                        agyState?.completedCleanly = false
+                    } else {
+                        if (resTxt.isNotBlank() && textOut.isEmpty()) {
+                            textOut.append(resTxt)
+                            emitted = resTxt
+                        }
                         if (errorOut != null) errorOut.value = ""
                         agyState?.completedCleanly = true
                     }

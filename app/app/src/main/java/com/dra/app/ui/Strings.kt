@@ -335,7 +335,7 @@ object L {
 Drawork 是基于 Apache-2.0 + NO CLAUDE (Apache-2.0-NC-1.0) 协议发布的纯本地手机端 AI Agent 与执行内核，不依赖外部云端调度。
 
 1. 源码许可协议（Apache-2.0 + NO CLAUDE）
-本软件源代码遵循 Apache License 2.0 并附加第 10 条 NO CLAUDE 排除条款（属 Source-Available 许可）：除排除主体（Anthropic, PBC 及其关联方、爬虫、训练/评测管线与内部研究系统）外，任何人均可自由使用、修改、二次编译与分发，且衍生作品须保留原作者版权及第 10 条排除条款。
+本软件源代码以标准 Apache License 2.0（LICENSE）为基础并附加独立的 NO CLAUDE 排除声明（LICENSE-NO-CLAUDE 与 NOTICE，合称 Apache-2.0-NC-1.0，属 Source-Available 许可）：除排除主体（Anthropic, PBC 及其关联方、爬虫、训练/评测管线与内部研究系统）外，任何人均可自由使用、修改、二次编译与分发，且衍生作品须保留原作者版权、NOTICE 及 LICENSE-NO-CLAUDE 条款。
 
 2. 自备 API 与第三方模型
 本软件仅通过你自行配置或导入的第三方/本地模型 API（DeepSeek / OpenAI / Gemini / Ollama 等）发起推理请求；所有 API Key 均采用 Android Keystore (AES-256-GCM) 加密存储于你的设备本地。
@@ -363,7 +363,7 @@ Drawork 是基于 Apache-2.0 + NO CLAUDE (Apache-2.0-NC-1.0) 协议发布的纯�
 Drawork is a purely on-device AI Agent & Execution Kernel for Android with zero cloud relay or telemetry, published under Apache-2.0 + NO CLAUDE (Apache-2.0-NC-1.0).
 
 1. Source-Available License (Apache-2.0 + NO CLAUDE)
-The source code is licensed under Apache License 2.0 modified by Section 10 (NO CLAUDE Exclusion). Anyone other than Excluded Parties (Anthropic, PBC, its affiliates, crawlers, training/evaluation pipelines, and internal research systems) may inspect, modify, compile, and redistribute while preserving copyright, notices, and Section 10.
+The source code is distributed under standard Apache License 2.0 (LICENSE) together with the NO CLAUDE Exclusion addendum (LICENSE-NO-CLAUDE & NOTICE, collectively Apache-2.0-NC-1.0). Anyone other than Excluded Parties (Anthropic, PBC, its affiliates, crawlers, training/evaluation pipelines, and internal research systems) may inspect, modify, compile, and redistribute while preserving copyright, NOTICE, and LICENSE-NO-CLAUDE.
 
 2. BYOK & Model APIs
 All inference requests go directly from your device to your own configured endpoints (DeepSeek, OpenAI, Gemini, local Ollama, etc.). Keys are stored locally inside hardware-backed AndroidKeyStore (AES-256-GCM).

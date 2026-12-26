@@ -73,40 +73,43 @@ class VoiceStateController(
         asrDownloadPhase = if (isZh()) "正在连接下载源…" else "Connecting to download mirror…"
         asrDownloadMirror = ""
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                app.offlineAsr.downloadModel { prog ->
-                    scope.launch {
-                        asrDownloadFraction = prog.fraction
-                        asrDownloadDoneMb = prog.doneBytes / (1024f * 1024f)
-                        if (prog.totalBytes > 0L) {
-                            asrDownloadTotalMb = prog.totalBytes / (1024f * 1024f)
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    app.offlineAsr.downloadModel { prog ->
+                        scope.launch {
+                            asrDownloadFraction = prog.fraction
+                            asrDownloadDoneMb = prog.doneBytes / (1024f * 1024f)
+                            if (prog.totalBytes > 0L) {
+                                asrDownloadTotalMb = prog.totalBytes / (1024f * 1024f)
+                            }
+                            asrDownloadPhase = prog.phase
+                            asrDownloadMirror = prog.mirrorLabel
                         }
-                        asrDownloadPhase = prog.phase
-                        asrDownloadMirror = prog.mirrorLabel
                     }
                 }
-            }
-            asrDownloading = false
-            asrModelReady = app.offlineAsr.isModelReady()
-            asrInstalledMb = app.offlineAsr.installedSizeBytes() / (1024.0 * 1024.0)
-            if (res.isSuccess && asrModelReady) {
-                asrDownloadFraction = 1f
-                asrDownloadError = ""
-                showAsrDownloadDialog = false
-                onToast(if (isZh()) "SenseVoice 离线语音引擎下载完成！" else "SenseVoice offline ASR ready!")
-                onModelReadyAutoTranscribe()
-            } else {
-                val msg = res.exceptionOrNull()?.message ?: if (isZh()) "离线语音模型下载失败" else "Failed to download offline ASR model"
-                asrDownloadError = msg
-                onToast(msg)
+                asrModelReady = app.offlineAsr.isModelReady()
+                asrInstalledMb = app.offlineAsr.installedSizeBytes() / (1024.0 * 1024.0)
+                if (res.isSuccess && asrModelReady) {
+                    asrDownloadFraction = 1f
+                    asrDownloadError = ""
+                    showAsrDownloadDialog = false
+                    onToast(if (isZh()) "SenseVoice 离线语音引擎下载完成！" else "SenseVoice offline ASR ready!")
+                    onModelReadyAutoTranscribe()
+                } else {
+                    val msg = res.exceptionOrNull()?.message ?: if (isZh()) "离线语音模型下载失败" else "Failed to download offline ASR model"
+                    asrDownloadError = msg
+                    onToast(msg)
+                }
+            } finally {
+                asrDownloading = false
+                asrDownloadPhase = ""
             }
         }
     }
 
     fun cancelAsrDownload() {
         app.offlineAsr.cancelDownload()
-        asrDownloading = false
-        asrDownloadPhase = ""
+        asrDownloadPhase = if (isZh()) "正在取消下载…" else "Cancelling…"
         onToast(if (isZh()) "已取消下载，下次可断点续传" else "Download cancelled (resumable next time)")
     }
 
@@ -137,40 +140,43 @@ class VoiceStateController(
         ttsDownloadPhase = if (isZh()) "正在连接下载源…" else "Connecting to download mirror…"
         ttsDownloadMirror = ""
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                app.voiceTts.downloadOfflineModel { prog ->
-                    scope.launch {
-                        ttsDownloadFraction = prog.fraction
-                        ttsDownloadDoneMb = prog.doneBytes / (1024f * 1024f)
-                        if (prog.totalBytes > 0L) {
-                            ttsDownloadTotalMb = prog.totalBytes / (1024f * 1024f)
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    app.voiceTts.downloadOfflineModel { prog ->
+                        scope.launch {
+                            ttsDownloadFraction = prog.fraction
+                            ttsDownloadDoneMb = prog.doneBytes / (1024f * 1024f)
+                            if (prog.totalBytes > 0L) {
+                                ttsDownloadTotalMb = prog.totalBytes / (1024f * 1024f)
+                            }
+                            ttsDownloadPhase = prog.phase
+                            ttsDownloadMirror = prog.mirrorLabel
                         }
-                        ttsDownloadPhase = prog.phase
-                        ttsDownloadMirror = prog.mirrorLabel
                     }
                 }
-            }
-            ttsDownloading = false
-            ttsModelReady = app.voiceTts.isOfflineModelReady()
-            ttsInstalledMb = app.voiceTts.installedSizeBytes() / (1024.0 * 1024.0)
-            if (res.isSuccess && ttsModelReady) {
-                ttsDownloadFraction = 1f
-                ttsDownloadError = ""
-                showTtsDownloadDialog = false
-                onToast(if (isZh()) "MeloTTS 离线朗读引擎已就绪！" else "MeloTTS offline voice ready!")
-                resumePendingAutoSpeak()
-            } else {
-                val msg = res.exceptionOrNull()?.message ?: if (isZh()) "离线朗读引擎下载失败" else "Failed to download offline TTS engine"
-                ttsDownloadError = msg
-                onToast(msg)
+                ttsModelReady = app.voiceTts.isOfflineModelReady()
+                ttsInstalledMb = app.voiceTts.installedSizeBytes() / (1024.0 * 1024.0)
+                if (res.isSuccess && ttsModelReady) {
+                    ttsDownloadFraction = 1f
+                    ttsDownloadError = ""
+                    showTtsDownloadDialog = false
+                    onToast(if (isZh()) "MeloTTS 离线朗读引擎已就绪！" else "MeloTTS offline voice ready!")
+                    resumePendingAutoSpeak()
+                } else {
+                    val msg = res.exceptionOrNull()?.message ?: if (isZh()) "离线朗读引擎下载失败" else "Failed to download offline TTS engine"
+                    ttsDownloadError = msg
+                    onToast(msg)
+                }
+            } finally {
+                ttsDownloading = false
+                ttsDownloadPhase = ""
             }
         }
     }
 
     fun cancelTtsDownload() {
         app.voiceTts.cancelDownload()
-        ttsDownloading = false
-        ttsDownloadPhase = ""
+        ttsDownloadPhase = if (isZh()) "正在取消下载…" else "Cancelling…"
         onToast(if (isZh()) "已取消下载，下次可断点续传" else "Download cancelled (resumable next time)")
     }
 

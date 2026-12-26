@@ -9,6 +9,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Persistent warm stdio runtime pool for Drawork's 3 official CLI backends:
@@ -209,7 +211,8 @@ internal class OfficialBackendWarmPool(
             turnId: String,
             errorOut: OfficialBackendEngine.AtomicStringBox,
             usageOut: OfficialBackendModels.UsageAccumulator,
-            sawAgentDeltaBox: OfficialBackendEngine.AtomicBooleanBox
+            sawAgentDeltaBox: OfficialBackendEngine.AtomicBooleanBox,
+            seenDeltaItemIds: MutableSet<String>? = null
         ): Pair<String?, Boolean> {
             val method = HarnessCore.mapStr(doc, "method")
             val params = doc["params"] as? Map<*, *> ?: return null to false
@@ -220,9 +223,19 @@ internal class OfficialBackendWarmPool(
                 "item/agentMessage/delta" -> {
                     val delta = HarnessCore.mapStr(params, "delta")
                     if (delta.isNotEmpty()) {
+                        val itemId = HarnessCore.mapStr(params, "itemId")
+                            .ifBlank { HarnessCore.mapStr(params, "item_id") }
+                            .ifBlank { HarnessCore.mapStr(params, "id") }
+                        val isNewItem = itemId.isNotBlank() && seenDeltaItemIds != null && seenDeltaItemIds.add(itemId)
+                        var emitted = delta
+                        if (isNewItem && textOut.isNotEmpty() && !textOut.endsWith("\n\n")) {
+                            val sep = if (textOut.endsWith("\n")) "\n" else "\n\n"
+                            textOut.append(sep)
+                            emitted = sep + delta
+                        }
                         sawAgentDeltaBox.value = true
                         textOut.append(delta)
-                        delta to false
+                        emitted to false
                     } else null to false
                 }
                 "item/reasoning/summaryTextDelta", "item/reasoning/textDelta" -> {
@@ -256,14 +269,25 @@ internal class OfficialBackendWarmPool(
                     val item = params["item"] as? Map<*, *> ?: return null to false
                     val done = method == "item/completed"
                     val itType = HarnessCore.mapStr(item, "type").lowercase()
-                    val itId = HarnessCore.mapStr(item, "id").ifBlank { "cx_${steps.size + 1}" }
+                    val rawItemId = HarnessCore.mapStr(item, "id").ifBlank { HarnessCore.mapStr(item, "itemId") }
+                    val itId = rawItemId.ifBlank { "cx_${steps.size + 1}" }
                     when (itType) {
                         "agentmessage", "agent_message" -> {
                             val txt = HarnessCore.mapStr(item, "text")
-                            if (done && txt.isNotBlank() && !sawAgentDeltaBox.value) {
-                                if (textOut.isNotEmpty()) textOut.append("\n\n")
+                            val alreadyStreamed = if (seenDeltaItemIds != null && seenDeltaItemIds.isNotEmpty() && rawItemId.isNotBlank()) {
+                                seenDeltaItemIds.contains(rawItemId)
+                            } else {
+                                sawAgentDeltaBox.value
+                            }
+                            if (done && txt.isNotBlank() && !alreadyStreamed) {
+                                var emitted = txt
+                                if (textOut.isNotEmpty() && !textOut.endsWith("\n\n")) {
+                                    val sep = if (textOut.endsWith("\n")) "\n" else "\n\n"
+                                    textOut.append(sep)
+                                    emitted = sep + txt
+                                }
                                 textOut.append(txt)
-                                txt to false
+                                emitted to false
                             } else null to false
                         }
                         "commandexecution", "command_execution" -> {
@@ -420,9 +444,18 @@ internal class OfficialBackendWarmPool(
         @Volatile var lastUsedAt: Long = System.currentTimeMillis(),
         val rpcSeq: AtomicInteger = AtomicInteger(1),
         val codexThreads: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
-        val warmedSessions: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val warmedSessions: MutableSet<String> = ConcurrentHashMap.newKeySet(),
+        @Volatile var stdoutClosed: Boolean = false,
+        @Volatile var readerThread: Thread? = null,
+        @Volatile var stderrThread: Thread? = null
     ) {
-        fun isAlive(): Boolean = runCatching { proc.isAlive }.getOrDefault(false)
+        fun isAlive(): Boolean = !stdoutClosed && runCatching { proc.isAlive }.getOrDefault(false)
+
+        fun pollLine(timeoutMs: Long): String? {
+            if (stdoutClosed && lines.isEmpty()) return EOF_SENTINEL
+            val ln = lines.poll(timeoutMs, TimeUnit.MILLISECONDS)
+            return ln ?: if (stdoutClosed && lines.isEmpty()) EOF_SENTINEL else null
+        }
 
         fun sendLine(jsonLine: String): Boolean = runCatching {
             synchronized(writer) {
@@ -434,18 +467,33 @@ internal class OfficialBackendWarmPool(
         }.getOrDefault(false)
 
         fun destroy() {
+            stdoutClosed = true
             runCatching { writer.close() }
+            runCatching { proc.inputStream.close() }
+            runCatching { proc.errorStream.close() }
             LinuxContainerArchives.killProcessTree(proc)
+            runCatching { readerThread?.interrupt() }
+            runCatching { stderrThread?.interrupt() }
+            lines.clear()
+            lines.offer(EOF_SENTINEL)
         }
     }
 
     private val backendLocks = mapOf(
-        OfficialBackendId.CODEX to Any(),
-        OfficialBackendId.DSH to Any(),
-        OfficialBackendId.ANTIGRAVITY to Any()
+        OfficialBackendId.CODEX to ReentrantLock(),
+        OfficialBackendId.DSH to ReentrantLock(),
+        OfficialBackendId.ANTIGRAVITY to ReentrantLock()
+    )
+    private val fallbackLock = ReentrantLock()
+    private val generationByBackend = mapOf(
+        OfficialBackendId.CODEX to AtomicLong(0L),
+        OfficialBackendId.DSH to AtomicLong(0L),
+        OfficialBackendId.ANTIGRAVITY to AtomicLong(0L)
     )
     private val workers = ConcurrentHashMap<OfficialBackendId, WarmWorker>()
+    private val bootingProcesses = ConcurrentHashMap<OfficialBackendId, Process>()
     private val activeCancelKeyByBackend = ConcurrentHashMap<OfficialBackendId, String>()
+    @Volatile private var lastCodexSelfHealAttemptAtMs: Long = 0L
 
     internal var processSpawnerForTest: ((OfficialBackendId, String, List<String>) -> Process?)? = null
     @Volatile var onWarmupStateChanged: ((BackendWarmupState) -> Unit)? = null
@@ -456,22 +504,41 @@ internal class OfficialBackendWarmPool(
         runCatching { onWarmupStateChanged?.invoke(state) }
     }
 
-    private fun lockFor(id: OfficialBackendId): Any = backendLocks[id] ?: this
+    private fun lockFor(id: OfficialBackendId): ReentrantLock = backendLocks[id] ?: fallbackLock
+    private fun generationOf(id: OfficialBackendId): Long = generationByBackend[id]?.get() ?: 0L
+
+    private fun acquireBackendLockCancellable(id: OfficialBackendId, cancelKey: String): ReentrantLock? {
+        val lock = lockFor(id)
+        while (!lock.tryLock(150L, TimeUnit.MILLISECONDS)) {
+            if (cancelKey.isNotBlank() && engine.isCancelKeyActive(cancelKey)) return null
+        }
+        return lock
+    }
 
     fun shutdown(id: OfficialBackendId) {
+        generationByBackend[id]?.incrementAndGet()
+        bootingProcesses.remove(id)?.let { LinuxContainerArchives.killProcessTree(it) }
         workers.remove(id)?.destroy()
     }
 
     fun shutdownAll() {
-        for (id in workers.keys.toList()) {
-            workers.remove(id)?.destroy()
+        for (id in listOf(OfficialBackendId.CODEX, OfficialBackendId.DSH, OfficialBackendId.ANTIGRAVITY)) {
+            shutdown(id)
         }
+    }
+
+    fun collectActiveCancelKeys(sessionIdOrCancelKey: String): List<String> {
+        if (sessionIdOrCancelKey.isBlank()) return emptyList()
+        return activeCancelKeyByBackend.values.filter { activeKey ->
+            activeKey == sessionIdOrCancelKey || activeKey.startsWith("$sessionIdOrCancelKey::")
+        }.distinct()
     }
 
     fun abortIfMatching(sessionIdOrCancelKey: String) {
         if (sessionIdOrCancelKey.isBlank()) return
         for ((bid, activeKey) in activeCancelKeyByBackend.entries.toList()) {
             if (activeKey == sessionIdOrCancelKey || activeKey.startsWith("$sessionIdOrCancelKey::")) {
+                bootingProcesses.remove(bid)?.let { LinuxContainerArchives.killProcessTree(it) }
                 workers.remove(bid)?.destroy()
             }
         }
@@ -480,6 +547,7 @@ internal class OfficialBackendWarmPool(
     fun reapIdleWorkers() {
         val now = System.currentTimeMillis()
         for ((id, w) in workers.entries.toList()) {
+            if (activeCancelKeyByBackend.containsKey(id)) continue
             if (!w.isAlive() || (now - w.lastUsedAt) > IDLE_TTL_MS) {
                 if (workers.remove(id, w)) w.destroy()
             }
@@ -497,20 +565,21 @@ internal class OfficialBackendWarmPool(
         sandboxMode: SandboxMode,
         wsDir: File
     ) {
+        if (backendId == OfficialBackendId.DRAWORK) return
         reapIdleWorkers()
         val st = engine.stateOf(backendId)
         if (!st.signedIn || st.authMode == "desktop_host") return
-        when (backendId) {
-            OfficialBackendId.DSH -> synchronized(lockFor(backendId)) {
-                ensureDshSdkWorkerLocked(modelId, effortLevel, sandboxMode, wsDir)
+        val lock = lockFor(backendId)
+        if (!lock.tryLock()) return
+        try {
+            when (backendId) {
+                OfficialBackendId.DSH -> ensureDshSdkWorkerLocked(modelId, effortLevel, sandboxMode, wsDir)
+                OfficialBackendId.CODEX -> ensureCodexAppServerLocked(wsDir)
+                OfficialBackendId.ANTIGRAVITY -> ensureAgyWarmWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, sessionKey = "")
+                OfficialBackendId.DRAWORK -> Unit
             }
-            OfficialBackendId.CODEX -> synchronized(lockFor(backendId)) {
-                ensureCodexAppServerLocked(wsDir)
-            }
-            OfficialBackendId.ANTIGRAVITY -> synchronized(lockFor(backendId)) {
-                ensureAgyWarmWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, sessionKey = "")
-            }
-            OfficialBackendId.DRAWORK -> Unit
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -562,30 +631,49 @@ internal class OfficialBackendWarmPool(
     private fun wrapProcess(id: OfficialBackendId, configKey: String, proc: Process): WarmWorker {
         val lines = LinkedBlockingQueue<String>(2048)
         val writer = BufferedWriter(OutputStreamWriter(proc.outputStream, Charsets.UTF_8))
-        Thread({
-            runCatching {
+        val worker = WarmWorker(id, configKey, proc, writer, lines)
+        val outThread = Thread({
+            try {
                 BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).useLines { seq ->
-                    seq.forEach { ln -> lines.offer(ln) }
+                    for (ln in seq) {
+                        if (worker.stdoutClosed) break
+                        try {
+                            lines.put(ln)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // stream closed on shutdown
+            } finally {
+                worker.stdoutClosed = true
+                while (!lines.offer(EOF_SENTINEL)) {
+                    lines.poll()
                 }
             }
-            lines.offer(EOF_SENTINEL)
         }, "dra-warm-out-${id.wireId}").apply { isDaemon = true; start() }
-        Thread({
+        val errThread = Thread({
             runCatching {
                 BufferedReader(InputStreamReader(proc.errorStream, Charsets.UTF_8)).useLines { seq ->
                     seq.forEach { ln -> engine.linuxRef?.appendBackendLog(id, ln) }
                 }
             }
         }, "dra-warm-err-${id.wireId}").apply { isDaemon = true; start() }
-        return WarmWorker(id, configKey, proc, writer, lines)
+        worker.readerThread = outThread
+        worker.stderrThread = errThread
+        return worker
     }
 
     private fun ensureDshSdkWorkerLocked(
         modelId: String,
         effortLevel: String,
         sandboxMode: SandboxMode,
-        wsDir: File
+        wsDir: File,
+        cancelKey: String = ""
     ): WarmWorker? {
+        val genStart = generationOf(OfficialBackendId.DSH)
+        if (cancelKey.isNotBlank() && engine.isCancelKeyActive(cancelKey)) return null
         val dshBin = if (processSpawnerForTest != null) {
             "linux:/usr/local/bin/dsh"
         } else {
@@ -611,7 +699,8 @@ internal class OfficialBackendWarmPool(
             SandboxMode.READ_ONLY -> "read-only"
             SandboxMode.WORKSPACE_WRITE, SandboxMode.FULL_ACCESS -> "danger-full-access"
         }
-        val key = "$dshProvider|$effectiveModel|$dshEffort|${wsDir.absolutePath}|$dshPermMode"
+        val credFp = engine.credentialFingerprint(OfficialBackendId.DSH)
+        val key = "$dshProvider|$effectiveModel|$dshEffort|${wsDir.absolutePath}|$dshPermMode|$credFp"
         val existing = workers[OfficialBackendId.DSH]
         if (existing != null && existing.isAlive() && existing.configKey == key) {
             existing.lastUsedAt = System.currentTimeMillis()
@@ -656,50 +745,36 @@ internal class OfficialBackendWarmPool(
             return null
         }
 
+        bootingProcesses[OfficialBackendId.DSH] = proc
         val worker = wrapProcess(OfficialBackendId.DSH, key, proc)
-        emitWarmup(
-            BackendWarmupState(
-                backendId = OfficialBackendId.DSH,
-                phase = BackendWarmupPhase.HANDSHAKING,
-                progress = 0.65f,
-                messageZh = "正在与 DeepSeek DSH 建立常驻协议握手与工作区挂载…",
-                messageEn = "Handshaking DeepSeek DSH SDK runtime & workspace…",
-                startedAtMs = bootStart
-            )
-        )
-        val initId = worker.rpcSeq.getAndIncrement()
-        val initParams = linkedMapOf<String, Any?>(
-            "cwd" to BackendPathMapper.GUEST_WORKSPACE,
-            "provider" to dshProvider,
-            "model" to effectiveModel,
-            "approvalRequests" to true
-        )
-        if (dshEffort.isNotBlank()) initParams["reasoningEffort"] = dshEffort
-        val initReq = JsonCodec.write(
-            linkedMapOf(
-                "jsonrpc" to "2.0",
-                "id" to initId,
-                "method" to "initialize",
-                "params" to initParams
-            )
-        )
-        if (!worker.sendLine(initReq)) {
-            worker.destroy()
+        try {
             emitWarmup(
                 BackendWarmupState(
                     backendId = OfficialBackendId.DSH,
-                    phase = BackendWarmupPhase.FAILED,
-                    startedAtMs = bootStart,
-                    elapsedMs = System.currentTimeMillis() - bootStart,
-                    error = "DSH stdin closed during handshake"
+                    phase = BackendWarmupPhase.HANDSHAKING,
+                    progress = 0.65f,
+                    messageZh = "正在与 DeepSeek DSH 建立常驻协议握手与工作区挂载…",
+                    messageEn = "Handshaking DeepSeek DSH SDK runtime & workspace…",
+                    startedAtMs = bootStart
                 )
             )
-            return null
-        }
-        val deadline = System.currentTimeMillis() + 35_000L
-        while (System.currentTimeMillis() < deadline) {
-            val ln = worker.lines.poll(250, TimeUnit.MILLISECONDS) ?: continue
-            if (ln == EOF_SENTINEL) {
+            val initId = worker.rpcSeq.getAndIncrement()
+            val initParams = linkedMapOf<String, Any?>(
+                "cwd" to BackendPathMapper.GUEST_WORKSPACE,
+                "provider" to dshProvider,
+                "model" to effectiveModel,
+                "approvalRequests" to true
+            )
+            if (dshEffort.isNotBlank()) initParams["reasoningEffort"] = dshEffort
+            val initReq = JsonCodec.write(
+                linkedMapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to initId,
+                    "method" to "initialize",
+                    "params" to initParams
+                )
+            )
+            if (!worker.sendLine(initReq)) {
                 worker.destroy()
                 emitWarmup(
                     BackendWarmupState(
@@ -707,18 +782,20 @@ internal class OfficialBackendWarmPool(
                         phase = BackendWarmupPhase.FAILED,
                         startedAtMs = bootStart,
                         elapsedMs = System.currentTimeMillis() - bootStart,
-                        error = "DSH exited during initialization"
+                        error = "DSH stdin closed during handshake"
                     )
                 )
                 return null
             }
-            val t = ln.trim()
-            if (!t.startsWith("{")) continue
-            val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
-            val respId = (doc["id"] as? Number)?.toInt()
-            if (respId == initId) {
-                if (doc["error"] != null) {
-                    val errTxt = OfficialBackendModels.extractNestedErrorMessage(doc["error"]).ifBlank { "DSH initialize error" }
+            val deadline = System.currentTimeMillis() + 35_000L
+            while (System.currentTimeMillis() < deadline) {
+                if ((cancelKey.isNotBlank() && engine.isCancelKeyActive(cancelKey)) || generationOf(OfficialBackendId.DSH) != genStart) {
+                    worker.destroy()
+                    emitWarmup(BackendWarmupState(backendId = OfficialBackendId.DSH, phase = BackendWarmupPhase.IDLE))
+                    return null
+                }
+                val ln = worker.pollLine(150) ?: continue
+                if (ln == EOF_SENTINEL) {
                     worker.destroy()
                     emitWarmup(
                         BackendWarmupState(
@@ -726,40 +803,67 @@ internal class OfficialBackendWarmPool(
                             phase = BackendWarmupPhase.FAILED,
                             startedAtMs = bootStart,
                             elapsedMs = System.currentTimeMillis() - bootStart,
-                            error = errTxt
+                            error = "DSH exited during initialization"
                         )
                     )
                     return null
                 }
-                val now = System.currentTimeMillis()
-                worker.lastUsedAt = now
-                workers[OfficialBackendId.DSH] = worker
-                emitWarmup(
-                    BackendWarmupState(
-                        backendId = OfficialBackendId.DSH,
-                        phase = BackendWarmupPhase.READY,
-                        progress = 1f,
-                        messageZh = "DeepSeek DSH 常驻环境已就绪 · 对话秒级响应",
-                        messageEn = "DeepSeek DSH warm runtime ready · Instant replies",
-                        startedAtMs = bootStart,
-                        readyAtMs = now,
-                        elapsedMs = (now - bootStart).coerceAtLeast(1L)
+                val t = ln.trim()
+                if (!t.startsWith("{")) continue
+                val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+                val respId = (doc["id"] as? Number)?.toInt()
+                if (respId == initId) {
+                    if (doc["error"] != null) {
+                        val errTxt = OfficialBackendModels.extractNestedErrorMessage(doc["error"]).ifBlank { "DSH initialize error" }
+                        worker.destroy()
+                        emitWarmup(
+                            BackendWarmupState(
+                                backendId = OfficialBackendId.DSH,
+                                phase = BackendWarmupPhase.FAILED,
+                                startedAtMs = bootStart,
+                                elapsedMs = System.currentTimeMillis() - bootStart,
+                                error = errTxt
+                            )
+                        )
+                        return null
+                    }
+                    if (generationOf(OfficialBackendId.DSH) != genStart || (processSpawnerForTest == null && !engine.stateOf(OfficialBackendId.DSH).signedIn)) {
+                        worker.destroy()
+                        emitWarmup(BackendWarmupState(backendId = OfficialBackendId.DSH, phase = BackendWarmupPhase.IDLE))
+                        return null
+                    }
+                    val now = System.currentTimeMillis()
+                    worker.lastUsedAt = now
+                    workers[OfficialBackendId.DSH] = worker
+                    emitWarmup(
+                        BackendWarmupState(
+                            backendId = OfficialBackendId.DSH,
+                            phase = BackendWarmupPhase.READY,
+                            progress = 1f,
+                            messageZh = "DeepSeek DSH 常驻环境已就绪 · 对话秒级响应",
+                            messageEn = "DeepSeek DSH warm runtime ready · Instant replies",
+                            startedAtMs = bootStart,
+                            readyAtMs = now,
+                            elapsedMs = (now - bootStart).coerceAtLeast(1L)
+                        )
                     )
-                )
-                return worker
+                    return worker
+                }
             }
-        }
-        worker.destroy()
-        emitWarmup(
-            BackendWarmupState(
-                backendId = OfficialBackendId.DSH,
-                phase = BackendWarmupPhase.FAILED,
-                startedAtMs = bootStart,
-                elapsedMs = System.currentTimeMillis() - bootStart,
-                error = "DSH initialization timed out"
+            worker.destroy()
+            emitWarmup(
+                BackendWarmupState(
+                    backendId = OfficialBackendId.DSH,
+                    phase = BackendWarmupPhase.FAILED,
+                    startedAtMs = bootStart,
+                    elapsedMs = System.currentTimeMillis() - bootStart,
+                    error = "DSH initialization timed out"
+                )
             )
-        )
-        return null
+            return null
+        } finally {
+            bootingProcesses.remove(OfficialBackendId.DSH, proc)
+        }
     }
 
     fun tryRunDshTurn(
@@ -774,12 +878,26 @@ internal class OfficialBackendWarmPool(
         wsDir: File,
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
-        onStep: (ProcessStep) -> Unit
-    ): BackendTurnResult? = synchronized(lockFor(OfficialBackendId.DSH)) {
+        onStep: (ProcessStep) -> Unit,
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+    ): BackendTurnResult? {
         val t0 = System.currentTimeMillis()
-        activeCancelKeyByBackend[OfficialBackendId.DSH] = cancelKey
+        val lock = acquireBackendLockCancellable(OfficialBackendId.DSH, cancelKey) ?: return BackendTurnResult(
+            false,
+            "",
+            error = "Cancelled",
+            elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L),
+            cancelled = true
+        )
         try {
-            val worker = ensureDshSdkWorkerLocked(modelId, effortLevel, sandboxMode, wsDir) ?: return null
+            activeCancelKeyByBackend[OfficialBackendId.DSH] = cancelKey
+            val worker = ensureDshSdkWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, cancelKey) ?: run {
+                if (engine.isCancelKeyActive(cancelKey)) {
+                    val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    return BackendTurnResult(false, "", error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                }
+                return null
+            }
             val st = engine.stateOf(OfficialBackendId.DSH)
             val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
             val sdkSid = "dra_${sessionId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(48).ifBlank { "default" }}"
@@ -805,6 +923,7 @@ internal class OfficialBackendWarmPool(
                 )
             )
             if (!worker.sendLine(promptReq)) {
+                if (isFirstTurnInWarmSession) worker.warmedSessions.remove(sdkSid)
                 shutdown(OfficialBackendId.DSH)
                 return null
             }
@@ -820,16 +939,20 @@ internal class OfficialBackendWarmPool(
             var sawRunning = false
             var turnDone = false
 
-            val deadline = System.currentTimeMillis() + 240_000L
+            var deadline = System.currentTimeMillis() + 240_000L
             while (!turnDone && System.currentTimeMillis() < deadline) {
                 if (engine.isCancelKeyActive(cancelKey)) {
                     shutdown(OfficialBackendId.DSH)
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
                 }
-                val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                val ln = worker.pollLine(150) ?: continue
                 if (ln == EOF_SENTINEL) {
                     shutdown(OfficialBackendId.DSH)
+                    if (engine.isCancelKeyActive(cancelKey)) {
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                    }
                     if (textSb.isEmpty() && errBox.value.isBlank()) return null
                     break
                 }
@@ -839,6 +962,27 @@ internal class OfficialBackendWarmPool(
                 val msgId = doc["id"]
                 val method = HarnessCore.mapStr(doc, "method")
 
+                // Server->client interactive user question request
+                if (msgId != null && (method.contains("question", true) || method.contains("userInput", true) || method.contains("ask_user", true))) {
+                    val waitStart = System.currentTimeMillis()
+                    val qReq = UserQuestionCodec.fromDshRpcParams(doc["params"] as? Map<*, *>)
+                    val qResp = onAskUserQuestion?.invoke(qReq) ?: UserQuestionResponse(cancelled = true)
+                    deadline += (System.currentTimeMillis() - waitStart).coerceAtLeast(0L)
+                    worker.sendLine(
+                        JsonCodec.write(
+                            linkedMapOf(
+                                "jsonrpc" to "2.0",
+                                "id" to msgId,
+                                "result" to linkedMapOf(
+                                    "answers" to qResp.answersById,
+                                    "answer" to qResp.plainSummary,
+                                    "cancelled" to qResp.cancelled
+                                )
+                            )
+                        )
+                    )
+                    continue
+                }
                 // Server->client approval request
                 if (msgId != null && method == "approval/request") {
                     val outcome = if (sandboxMode == SandboxMode.READ_ONLY) "rejected" else "allowed-once"
@@ -873,9 +1017,9 @@ internal class OfficialBackendWarmPool(
                         if (stVal == "running") sawRunning = true
                         if (stVal == "idle" && sawRunning) {
                             turnDone = true
-                            continue
                         }
                     }
+                    continue
                 }
                 val (chunk, ended) = parseDshSdkNotification(doc, sdkSid, textSb, reasonSb, steps, turnId, errBox, usageAcc)
                 for (stItem in steps) {
@@ -889,9 +1033,16 @@ internal class OfficialBackendWarmPool(
                 if (ended) turnDone = true
             }
 
+            if (engine.isCancelKeyActive(cancelKey)) {
+                shutdown(OfficialBackendId.DSH)
+                val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+            }
             worker.lastUsedAt = System.currentTimeMillis()
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             val ok = errBox.value.isBlank() && turnDone
+            if (!ok && isFirstTurnInWarmSession) worker.warmedSessions.remove(sdkSid)
+            if (!turnDone) shutdown(OfficialBackendId.DSH)
             onStep(
                 ProcessStep(
                     id = "dsh_cli_$turnId",
@@ -904,7 +1055,6 @@ internal class OfficialBackendWarmPool(
                 )
             )
             if (!turnDone && textSb.isEmpty() && errBox.value.isBlank()) {
-                shutdown(OfficialBackendId.DSH)
                 return null
             }
             return OfficialBackendModels.finalizeCliTurnResult(
@@ -923,13 +1073,29 @@ internal class OfficialBackendWarmPool(
             )
         } finally {
             activeCancelKeyByBackend.remove(OfficialBackendId.DSH, cancelKey)
+            lock.unlock()
         }
     }
 
-    private fun ensureCodexAppServerLocked(wsDir: File): WarmWorker? {
+    private fun ensureCodexAppServerLocked(
+        wsDir: File,
+        cancelKey: String = "",
+        requireSignedIn: Boolean = true
+    ): WarmWorker? {
+        val genStart = generationOf(OfficialBackendId.CODEX)
+        if (cancelKey.isNotBlank() && engine.isCancelKeyActive(cancelKey)) return null
         val lx = engine.linuxRef
-        // Self-heal legacy Lite Codex installs from v1.0.0/v1.0.1 that extracted `codex` without `codex-code-mode-host`.
-        if (processSpawnerForTest == null && lx != null && lx.isRootfsReady() && !lx.hasPackagedFullCodex() && !lx.isCodexCodeModeHostReady()) {
+        // Self-heal legacy Lite Codex installs from v1.0.0/v1.0.1 (with 5-min cooldown to avoid offline loops).
+        val nowAttempt = System.currentTimeMillis()
+        if (
+            processSpawnerForTest == null &&
+            lx != null &&
+            lx.isRootfsReady() &&
+            !lx.hasPackagedFullCodex() &&
+            !lx.isCodexCodeModeHostReady() &&
+            (nowAttempt - lastCodexSelfHealAttemptAtMs) > 5 * 60_000L
+        ) {
+            lastCodexSelfHealAttemptAtMs = nowAttempt
             val healStart = System.currentTimeMillis()
             emitWarmup(
                 BackendWarmupState(
@@ -942,10 +1108,12 @@ internal class OfficialBackendWarmPool(
                 )
             )
             runCatching { lx.installBackendInLinux(OfficialBackendId.CODEX) }
+            engine.clearResolvedBinCache(OfficialBackendId.CODEX)
         }
         val bin = if (processSpawnerForTest != null) "linux:/usr/local/bin/codex" else engine.detectCodexBinPath(false)
         if (bin.isBlank()) return null
-        val key = "$bin|${wsDir.absolutePath}"
+        val credFp = engine.credentialFingerprint(OfficialBackendId.CODEX)
+        val key = "$bin|${wsDir.absolutePath}|$credFp"
         val existing = workers[OfficialBackendId.CODEX]
         if (existing != null && existing.isAlive() && existing.configKey == key) {
             existing.lastUsedAt = System.currentTimeMillis()
@@ -985,45 +1153,32 @@ internal class OfficialBackendWarmPool(
             return null
         }
 
+        bootingProcesses[OfficialBackendId.CODEX] = proc
         val worker = wrapProcess(OfficialBackendId.CODEX, key, proc)
-        emitWarmup(
-            BackendWarmupState(
-                backendId = OfficialBackendId.CODEX,
-                phase = BackendWarmupPhase.HANDSHAKING,
-                progress = 0.72f,
-                messageZh = "正在与 Codex 建立协议握手与代码执行宿主连接…",
-                messageEn = "Handshaking Codex JSON-RPC & code-mode runtime…",
-                startedAtMs = bootStart
-            )
-        )
-        val initId = worker.rpcSeq.getAndIncrement()
-        val initReq = JsonCodec.write(
-            linkedMapOf(
-                "jsonrpc" to "2.0",
-                "id" to initId,
-                "method" to "initialize",
-                "params" to linkedMapOf(
-                    "clientInfo" to linkedMapOf("name" to "drawork", "version" to "1.0.2")
-                )
-            )
-        )
-        if (!worker.sendLine(initReq)) {
-            worker.destroy()
+        try {
             emitWarmup(
                 BackendWarmupState(
                     backendId = OfficialBackendId.CODEX,
-                    phase = BackendWarmupPhase.FAILED,
-                    startedAtMs = bootStart,
-                    elapsedMs = System.currentTimeMillis() - bootStart,
-                    error = "Codex stdin closed during handshake"
+                    phase = BackendWarmupPhase.HANDSHAKING,
+                    progress = 0.72f,
+                    messageZh = "正在与 Codex 建立协议握手与代码执行宿主连接…",
+                    messageEn = "Handshaking Codex JSON-RPC & code-mode runtime…",
+                    startedAtMs = bootStart
                 )
             )
-            return null
-        }
-        val deadline = System.currentTimeMillis() + 25_000L
-        while (System.currentTimeMillis() < deadline) {
-            val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
-            if (ln == EOF_SENTINEL) {
+            val initId = worker.rpcSeq.getAndIncrement()
+            val appVer = runCatching { com.dra.app.BuildConfig.VERSION_NAME }.getOrDefault("1.0.3")
+            val initReq = JsonCodec.write(
+                linkedMapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to initId,
+                    "method" to "initialize",
+                    "params" to linkedMapOf(
+                        "clientInfo" to linkedMapOf("name" to "drawork", "version" to appVer)
+                    )
+                )
+            )
+            if (!worker.sendLine(initReq)) {
                 worker.destroy()
                 emitWarmup(
                     BackendWarmupState(
@@ -1031,18 +1186,20 @@ internal class OfficialBackendWarmPool(
                         phase = BackendWarmupPhase.FAILED,
                         startedAtMs = bootStart,
                         elapsedMs = System.currentTimeMillis() - bootStart,
-                        error = "Codex exited during initialization"
+                        error = "Codex stdin closed during handshake"
                     )
                 )
                 return null
             }
-            val t = ln.trim()
-            if (!t.startsWith("{")) continue
-            val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
-            val respId = (doc["id"] as? Number)?.toInt()
-            if (respId == initId) {
-                if (doc["error"] != null) {
-                    val errTxt = OfficialBackendModels.extractNestedErrorMessage(doc["error"]).ifBlank { "Codex initialize failed" }
+            val deadline = System.currentTimeMillis() + 25_000L
+            while (System.currentTimeMillis() < deadline) {
+                if ((cancelKey.isNotBlank() && engine.isCancelKeyActive(cancelKey)) || generationOf(OfficialBackendId.CODEX) != genStart) {
+                    worker.destroy()
+                    emitWarmup(BackendWarmupState(backendId = OfficialBackendId.CODEX, phase = BackendWarmupPhase.IDLE))
+                    return null
+                }
+                val ln = worker.pollLine(150) ?: continue
+                if (ln == EOF_SENTINEL) {
                     worker.destroy()
                     emitWarmup(
                         BackendWarmupState(
@@ -1050,81 +1207,116 @@ internal class OfficialBackendWarmPool(
                             phase = BackendWarmupPhase.FAILED,
                             startedAtMs = bootStart,
                             elapsedMs = System.currentTimeMillis() - bootStart,
-                            error = errTxt
+                            error = "Codex exited during initialization"
                         )
                     )
                     return null
                 }
-                worker.sendLine("""{"jsonrpc":"2.0","method":"initialized"}""")
-                val now = System.currentTimeMillis()
-                worker.lastUsedAt = now
-                workers[OfficialBackendId.CODEX] = worker
-                emitWarmup(
-                    BackendWarmupState(
-                        backendId = OfficialBackendId.CODEX,
-                        phase = BackendWarmupPhase.READY,
-                        progress = 1f,
-                        messageZh = "Codex 常驻引擎与代码执行宿主已就绪",
-                        messageEn = "Codex warm engine & code-mode host ready",
-                        startedAtMs = bootStart,
-                        readyAtMs = now,
-                        elapsedMs = (now - bootStart).coerceAtLeast(1L)
+                val t = ln.trim()
+                if (!t.startsWith("{")) continue
+                val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+                val respId = (doc["id"] as? Number)?.toInt()
+                if (respId == initId) {
+                    if (doc["error"] != null) {
+                        val errTxt = OfficialBackendModels.extractNestedErrorMessage(doc["error"]).ifBlank { "Codex initialize failed" }
+                        worker.destroy()
+                        emitWarmup(
+                            BackendWarmupState(
+                                backendId = OfficialBackendId.CODEX,
+                                phase = BackendWarmupPhase.FAILED,
+                                startedAtMs = bootStart,
+                                elapsedMs = System.currentTimeMillis() - bootStart,
+                                error = errTxt
+                            )
+                        )
+                        return null
+                    }
+                    if (generationOf(OfficialBackendId.CODEX) != genStart || (requireSignedIn && processSpawnerForTest == null && !engine.stateOf(OfficialBackendId.CODEX).signedIn)) {
+                        worker.destroy()
+                        emitWarmup(BackendWarmupState(backendId = OfficialBackendId.CODEX, phase = BackendWarmupPhase.IDLE))
+                        return null
+                    }
+                    worker.sendLine("""{"jsonrpc":"2.0","method":"initialized"}""")
+                    val now = System.currentTimeMillis()
+                    worker.lastUsedAt = now
+                    workers[OfficialBackendId.CODEX] = worker
+                    emitWarmup(
+                        BackendWarmupState(
+                            backendId = OfficialBackendId.CODEX,
+                            phase = BackendWarmupPhase.READY,
+                            progress = 1f,
+                            messageZh = "Codex 常驻引擎与代码执行宿主已就绪",
+                            messageEn = "Codex warm engine & code-mode host ready",
+                            startedAtMs = bootStart,
+                            readyAtMs = now,
+                            elapsedMs = (now - bootStart).coerceAtLeast(1L)
+                        )
                     )
-                )
-                return worker
+                    return worker
+                }
             }
-        }
-        worker.destroy()
-        emitWarmup(
-            BackendWarmupState(
-                backendId = OfficialBackendId.CODEX,
-                phase = BackendWarmupPhase.FAILED,
-                startedAtMs = bootStart,
-                elapsedMs = System.currentTimeMillis() - bootStart,
-                error = "Codex initialization timed out"
+            worker.destroy()
+            emitWarmup(
+                BackendWarmupState(
+                    backendId = OfficialBackendId.CODEX,
+                    phase = BackendWarmupPhase.FAILED,
+                    startedAtMs = bootStart,
+                    elapsedMs = System.currentTimeMillis() - bootStart,
+                    error = "Codex initialization timed out"
+                )
             )
-        )
-        return null
+            return null
+        } finally {
+            bootingProcesses.remove(OfficialBackendId.CODEX, proc)
+        }
     }
 
     /**
      * Queries the signed-in ChatGPT / OpenAI Codex account's real available models via
-     * `codex app-server` JSON-RPC `model/list`, reusing the persistent warm server.
+     * `codex app-server` JSON-RPC `model/list`, reusing any alive warm server without tearing down active workspaces.
      */
-    fun listCodexAccountModels(wsDir: File): List<BackendModelInfo> = synchronized(lockFor(OfficialBackendId.CODEX)) {
-        val worker = ensureCodexAppServerLocked(wsDir) ?: return emptyList()
-        worker.lines.clear()
-        val reqId = worker.rpcSeq.getAndIncrement()
-        val req = JsonCodec.write(
-            linkedMapOf(
-                "jsonrpc" to "2.0",
-                "id" to reqId,
-                "method" to "model/list",
-                "params" to linkedMapOf("includeHidden" to false)
+    fun listCodexAccountModels(wsDir: File): List<BackendModelInfo> {
+        val lock = lockFor(OfficialBackendId.CODEX)
+        if (!lock.tryLock(3L, TimeUnit.SECONDS)) return emptyList()
+        try {
+            val worker = workers[OfficialBackendId.CODEX]?.takeIf { it.isAlive() }
+                ?: ensureCodexAppServerLocked(wsDir, requireSignedIn = false)
+                ?: return emptyList()
+            worker.lines.clear()
+            val reqId = worker.rpcSeq.getAndIncrement()
+            val req = JsonCodec.write(
+                linkedMapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to reqId,
+                    "method" to "model/list",
+                    "params" to linkedMapOf("includeHidden" to false)
+                )
             )
-        )
-        if (!worker.sendLine(req)) {
-            shutdown(OfficialBackendId.CODEX)
-            return emptyList()
-        }
-        val deadline = System.currentTimeMillis() + 15_000L
-        while (System.currentTimeMillis() < deadline) {
-            val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
-            if (ln == EOF_SENTINEL) {
+            if (!worker.sendLine(req)) {
                 shutdown(OfficialBackendId.CODEX)
                 return emptyList()
             }
-            val t = ln.trim()
-            if (!t.startsWith("{")) continue
-            val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
-            val respId = (doc["id"] as? Number)?.toInt() ?: continue
-            if (respId != reqId) continue
-            worker.lastUsedAt = System.currentTimeMillis()
-            if (doc["error"] != null) return emptyList()
-            val result = doc["result"] as? Map<*, *> ?: return emptyList()
-            return OfficialBackendModels.parseCodexModelListResult(result)
+            val deadline = System.currentTimeMillis() + 15_000L
+            while (System.currentTimeMillis() < deadline) {
+                val ln = worker.pollLine(150) ?: continue
+                if (ln == EOF_SENTINEL) {
+                    shutdown(OfficialBackendId.CODEX)
+                    return emptyList()
+                }
+                val t = ln.trim()
+                if (!t.startsWith("{")) continue
+                val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+                val respId = (doc["id"] as? Number)?.toInt() ?: continue
+                if (respId != reqId) continue
+                worker.lastUsedAt = System.currentTimeMillis()
+                if (doc["error"] != null) return emptyList()
+                val result = doc["result"] as? Map<*, *> ?: return emptyList()
+                return OfficialBackendModels.parseCodexModelListResult(result)
+            }
+            return emptyList()
+        } finally {
+            lock.unlock()
         }
-        emptyList()
     }
 
     fun tryRunCodexTurn(
@@ -1139,20 +1331,31 @@ internal class OfficialBackendWarmPool(
         wsDir: File,
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
-        onStep: (ProcessStep) -> Unit
-    ): BackendTurnResult? = synchronized(lockFor(OfficialBackendId.CODEX)) {
+        onStep: (ProcessStep) -> Unit,
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+    ): BackendTurnResult? {
         val t0 = System.currentTimeMillis()
-        activeCancelKeyByBackend[OfficialBackendId.CODEX] = cancelKey
+        val lock = acquireBackendLockCancellable(OfficialBackendId.CODEX, cancelKey) ?: return BackendTurnResult(
+            false,
+            "",
+            error = "Cancelled",
+            elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L),
+            cancelled = true
+        )
         try {
-            val worker = ensureCodexAppServerLocked(wsDir) ?: return null
+            activeCancelKeyByBackend[OfficialBackendId.CODEX] = cancelKey
+            val worker = ensureCodexAppServerLocked(wsDir, cancelKey) ?: run {
+                if (engine.isCancelKeyActive(cancelKey)) {
+                    val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    return BackendTurnResult(false, "", error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                }
+                return null
+            }
             val st = engine.stateOf(OfficialBackendId.CODEX)
             val effectiveModel = modelId.ifBlank { st.selectedModelId }
             val effort = normalizeEffortForCodex(effortLevel)
             val runsInLinux = engine.linuxRef?.isRootfsReady() == true
             val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
-            // Inside Android PRoot, bubblewrap user namespaces are unavailable (`cannot establish app-server
-            // socket mount isolation`), so always pass `danger-full-access` inside PRoot (which already confines
-            // mounts to `/workspace`) and enforce READ_ONLY via `approvalPolicy="untrusted"` + auto-decline.
             val sandboxFlag = when {
                 runsInLinux || sandboxMode == SandboxMode.FULL_ACCESS -> "danger-full-access"
                 sandboxMode == SandboxMode.READ_ONLY -> "read-only"
@@ -1189,9 +1392,18 @@ internal class OfficialBackendWarmPool(
                 }
                 val tDeadline = System.currentTimeMillis() + 20_000L
                 while (System.currentTimeMillis() < tDeadline) {
-                    val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                    if (engine.isCancelKeyActive(cancelKey)) {
+                        shutdown(OfficialBackendId.CODEX)
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        return BackendTurnResult(false, "", error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                    }
+                    val ln = worker.pollLine(150) ?: continue
                     if (ln == EOF_SENTINEL) {
                         shutdown(OfficialBackendId.CODEX)
+                        if (engine.isCancelKeyActive(cancelKey)) {
+                            val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                            return BackendTurnResult(false, "", error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                        }
                         return null
                     }
                     val doc = JsonCodec.parseOrNull(ln.trim()) as? Map<*, *> ?: continue
@@ -1263,20 +1475,25 @@ internal class OfficialBackendWarmPool(
             val errBox = OfficialBackendEngine.AtomicStringBox()
             val usageAcc = OfficialBackendModels.UsageAccumulator()
             val sawAgentDelta = OfficialBackendEngine.AtomicBooleanBox()
+            val seenDeltaItemIds = HashSet<String>()
             var prevReasonLen = 0
             val emittedSteps = HashMap<String, ProcessStep>()
             var turnDone = false
 
-            val deadline = System.currentTimeMillis() + 240_000L
+            var deadline = System.currentTimeMillis() + 240_000L
             while (!turnDone && System.currentTimeMillis() < deadline) {
                 if (engine.isCancelKeyActive(cancelKey)) {
                     shutdown(OfficialBackendId.CODEX)
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
                 }
-                val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                val ln = worker.pollLine(150) ?: continue
                 if (ln == EOF_SENTINEL) {
                     shutdown(OfficialBackendId.CODEX)
+                    if (engine.isCancelKeyActive(cancelKey)) {
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                    }
                     if (textSb.isEmpty() && errBox.value.isBlank()) return null
                     break
                 }
@@ -1286,18 +1503,34 @@ internal class OfficialBackendWarmPool(
                 val msgId = doc["id"]
                 val method = HarnessCore.mapStr(doc, "method")
 
-                // Auto-handle server->client approval requests so turn never hangs
+                // Handle server->client user-question requests (`item/tool/requestUserInput`) interactively
                 if (msgId != null && method.isNotBlank()) {
-                    val decision = if (sandboxMode == SandboxMode.READ_ONLY) "decline" else "accept"
-                    worker.sendLine(
-                        JsonCodec.write(
-                            linkedMapOf(
-                                "jsonrpc" to "2.0",
-                                "id" to msgId,
-                                "result" to linkedMapOf("decision" to decision)
+                    if (method.contains("requestUserInput", true) || method.contains("askUser", true) || method.contains("userInput", true)) {
+                        val waitStart = System.currentTimeMillis()
+                        val qReq = UserQuestionCodec.fromCodexRpcParams(doc["params"] as? Map<*, *>)
+                        val qResp = onAskUserQuestion?.invoke(qReq) ?: UserQuestionResponse(cancelled = true)
+                        deadline += (System.currentTimeMillis() - waitStart).coerceAtLeast(0L)
+                        worker.sendLine(
+                            JsonCodec.write(
+                                linkedMapOf(
+                                    "jsonrpc" to "2.0",
+                                    "id" to msgId,
+                                    "result" to UserQuestionCodec.toCodexRpcResult(qReq, qResp)
+                                )
                             )
                         )
-                    )
+                    } else {
+                        val decision = if (sandboxMode == SandboxMode.READ_ONLY) "decline" else "accept"
+                        worker.sendLine(
+                            JsonCodec.write(
+                                linkedMapOf(
+                                    "jsonrpc" to "2.0",
+                                    "id" to msgId,
+                                    "result" to linkedMapOf("decision" to decision)
+                                )
+                            )
+                        )
+                    }
                     continue
                 }
                 if (msgId != null && method.isBlank()) {
@@ -1314,7 +1547,7 @@ internal class OfficialBackendWarmPool(
                     continue
                 }
                 val (chunk, ended) = parseCodexAppServerNotification(
-                    doc, threadId, textSb, reasonSb, steps, turnId, errBox, usageAcc, sawAgentDelta
+                    doc, threadId, textSb, reasonSb, steps, turnId, errBox, usageAcc, sawAgentDelta, seenDeltaItemIds
                 )
                 for (stItem in steps) {
                     if (emittedSteps[stItem.id] != stItem) {
@@ -1327,9 +1560,15 @@ internal class OfficialBackendWarmPool(
                 if (ended) turnDone = true
             }
 
+            if (engine.isCancelKeyActive(cancelKey)) {
+                shutdown(OfficialBackendId.CODEX)
+                val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+            }
             worker.lastUsedAt = System.currentTimeMillis()
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             val ok = errBox.value.isBlank() && turnDone
+            if (!turnDone) shutdown(OfficialBackendId.CODEX)
             onStep(
                 ProcessStep(
                     id = "codex_boot_$turnId",
@@ -1342,7 +1581,6 @@ internal class OfficialBackendWarmPool(
                 )
             )
             if (!turnDone && textSb.isEmpty() && errBox.value.isBlank()) {
-                shutdown(OfficialBackendId.CODEX)
                 return null
             }
             return OfficialBackendModels.finalizeCliTurnResult(
@@ -1361,6 +1599,7 @@ internal class OfficialBackendWarmPool(
             )
         } finally {
             activeCancelKeyByBackend.remove(OfficialBackendId.CODEX, cancelKey)
+            lock.unlock()
         }
     }
 
@@ -1369,8 +1608,11 @@ internal class OfficialBackendWarmPool(
         effortLevel: String,
         sandboxMode: SandboxMode,
         wsDir: File,
-        sessionKey: String
+        sessionKey: String,
+        cancelKey: String = ""
     ): WarmWorker? {
+        val genStart = generationOf(OfficialBackendId.ANTIGRAVITY)
+        if (cancelKey.isNotBlank() && engine.isCancelKeyActive(cancelKey)) return null
         val bin = if (processSpawnerForTest != null) {
             "linux:/usr/local/bin/agy"
         } else {
@@ -1382,7 +1624,8 @@ internal class OfficialBackendWarmPool(
         val effort = normalizeEffortForAgy(effortLevel)
         val runsInLinux = engine.linuxRef?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
-        val baseKey = "$bin|$effectiveModel|$effort|${sandboxMode.wireId}|${wsDir.absolutePath}"
+        val credFp = engine.credentialFingerprint(OfficialBackendId.ANTIGRAVITY)
+        val baseKey = "$bin|$effectiveModel|$effort|${sandboxMode.wireId}|${wsDir.absolutePath}|$credFp"
         val existing = workers[OfficialBackendId.ANTIGRAVITY]
         if (existing != null && existing.isAlive()) {
             // Reuse if pre-warmed (no session bound yet) or bound to the same Drawork session
@@ -1448,6 +1691,11 @@ internal class OfficialBackendWarmPool(
         }
 
         val worker = wrapProcess(OfficialBackendId.ANTIGRAVITY, baseKey, proc)
+        if (generationOf(OfficialBackendId.ANTIGRAVITY) != genStart || (processSpawnerForTest == null && !engine.stateOf(OfficialBackendId.ANTIGRAVITY).signedIn)) {
+            worker.destroy()
+            emitWarmup(BackendWarmupState(backendId = OfficialBackendId.ANTIGRAVITY, phase = BackendWarmupPhase.IDLE))
+            return null
+        }
         workers[OfficialBackendId.ANTIGRAVITY] = worker
         val now = System.currentTimeMillis()
         emitWarmup(
@@ -1477,12 +1725,26 @@ internal class OfficialBackendWarmPool(
         wsDir: File,
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
-        onStep: (ProcessStep) -> Unit
-    ): BackendTurnResult? = synchronized(lockFor(OfficialBackendId.ANTIGRAVITY)) {
+        onStep: (ProcessStep) -> Unit,
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
+    ): BackendTurnResult? {
         val t0 = System.currentTimeMillis()
-        activeCancelKeyByBackend[OfficialBackendId.ANTIGRAVITY] = cancelKey
+        val lock = acquireBackendLockCancellable(OfficialBackendId.ANTIGRAVITY, cancelKey) ?: return BackendTurnResult(
+            false,
+            "",
+            error = "Cancelled",
+            elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L),
+            cancelled = true
+        )
         try {
-            val worker = ensureAgyWarmWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, sessionId) ?: return null
+            activeCancelKeyByBackend[OfficialBackendId.ANTIGRAVITY] = cancelKey
+            val worker = ensureAgyWarmWorkerLocked(modelId, effortLevel, sandboxMode, wsDir, sessionId, cancelKey) ?: run {
+                if (engine.isCancelKeyActive(cancelKey)) {
+                    val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    return BackendTurnResult(false, "", error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                }
+                return null
+            }
             val st = engine.stateOf(OfficialBackendId.ANTIGRAVITY)
             val effectiveModel = modelId.ifBlank { st.selectedModelId }
             val effort = normalizeEffortForAgy(effortLevel)
@@ -1507,6 +1769,7 @@ internal class OfficialBackendWarmPool(
                 )
             )
             if (!worker.sendLine(buildAgyStreamInputLine(fullPrompt))) {
+                if (isFirstTurnInWarmSession) worker.warmedSessions.remove(sessionId)
                 shutdown(OfficialBackendId.ANTIGRAVITY)
                 return null
             }
@@ -1522,42 +1785,65 @@ internal class OfficialBackendWarmPool(
             val emittedSteps = HashMap<String, ProcessStep>()
             var turnDone = false
 
-            val deadline = System.currentTimeMillis() + 240_000L
+            var deadline = System.currentTimeMillis() + 240_000L
             while (!turnDone && System.currentTimeMillis() < deadline) {
                 if (engine.isCancelKeyActive(cancelKey)) {
                     shutdown(OfficialBackendId.ANTIGRAVITY)
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
                 }
-                val ln = worker.lines.poll(150, TimeUnit.MILLISECONDS) ?: continue
+                val ln = worker.pollLine(150) ?: continue
                 if (ln == EOF_SENTINEL) {
                     shutdown(OfficialBackendId.ANTIGRAVITY)
+                    if (engine.isCancelKeyActive(cancelKey)) {
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                    }
                     if (textSb.isEmpty() && errBox.value.isBlank()) return null
                     break
                 }
-                val chunk = OfficialBackendModels.parseUnifiedStreamJsonLine(
-                    ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
-                )
-                for (stItem in steps) {
-                    if (emittedSteps[stItem.id] != stItem) {
-                        emittedSteps[stItem.id] = stItem
-                        onStep(stItem)
-                    }
-                }
-                if (chunk != null) onTextDelta(chunk)
-                prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
-
                 val trimmed = ln.trim()
                 if (trimmed.startsWith("{")) {
                     val doc = JsonCodec.parseOrNull(trimmed) as? Map<*, *>
                     val ev = HarnessCore.mapStr(doc, "event").ifBlank { HarnessCore.mapStr(doc, "type") }.lowercase()
-                    if (ev == "result" || ev == "final") turnDone = true
+                    if (ev == "ask_user_question" || ev == "question" || ev == "user_input_request") {
+                        val waitStart = System.currentTimeMillis()
+                        val payloadMap = (doc?.get(ev) as? Map<*, *>) ?: doc
+                        val argMap = LinkedHashMap<String, Any?>().apply {
+                            payloadMap?.forEach { (k, v) -> if (k != null) put(k.toString(), v) }
+                        }
+                        val qReq = UserQuestionCodec.fromToolArgs(argMap, sourceBackend = "agy")
+                        val qResp = onAskUserQuestion?.invoke(qReq) ?: UserQuestionResponse(cancelled = true)
+                        deadline += (System.currentTimeMillis() - waitStart).coerceAtLeast(0L)
+                        val replyText = if (qResp.cancelled) "Cancelled" else qResp.plainSummary.ifBlank { "OK" }
+                        worker.sendLine(buildAgyStreamInputLine(replyText))
+                        continue
+                    }
+                    val chunk = OfficialBackendModels.parseUnifiedStreamJsonLine(
+                        ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
+                    )
+                    for (stItem in steps) {
+                        if (emittedSteps[stItem.id] != stItem) {
+                            emittedSteps[stItem.id] = stItem
+                            onStep(stItem)
+                        }
+                    }
+                    if (chunk != null) onTextDelta(chunk)
+                    prevReasonLen = OfficialBackendModels.emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                    if (ev == "result" || ev == "final" || ev == "error") turnDone = true
                 }
             }
 
+            if (engine.isCancelKeyActive(cancelKey)) {
+                shutdown(OfficialBackendId.ANTIGRAVITY)
+                val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+            }
             worker.lastUsedAt = System.currentTimeMillis()
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             val ok = errBox.value.isBlank() && (agyState.completedCleanly || (turnDone && textSb.isNotBlank()))
+            if (!ok && isFirstTurnInWarmSession) worker.warmedSessions.remove(sessionId)
+            if (!turnDone) shutdown(OfficialBackendId.ANTIGRAVITY)
             // If warm stream-json hits an input-protocol mismatch or exits before emitting any reply,
             // shut down the warm worker and return null so `OfficialBackendEngine` transparently falls
             // back to one-shot `agy -p -` instead of failing the user's turn.
@@ -1592,6 +1878,7 @@ internal class OfficialBackendWarmPool(
             )
         } finally {
             activeCancelKeyByBackend.remove(OfficialBackendId.ANTIGRAVITY, cancelKey)
+            lock.unlock()
         }
     }
 }

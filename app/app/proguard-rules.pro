@@ -46,6 +46,7 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.dra.app.ui.kit.FloatingBrowserBridge { *; }
+-keep class com.dra.app.ui.kit.DraWebJsBridge { *; }
 -keep class com.dra.app.harness.HeadlessWebBridge { *; }
 -keep class com.dra.app.harness.HeadlessWebBridge$* { *; }
 
@@ -54,15 +55,13 @@
 -keep class com.dra.app.harness.DraAutomationWorker { *; }
 -keep class com.dra.app.harness.AutomationAlarmReceiver { *; }
 -keep class com.dra.app.data.local.LocalRunService { *; }
+-keep class com.dra.app.data.local.LocalRunStopReceiver { *; }
 -keep class com.dra.app.data.local.IslandOverlayService { *; }
 -keep class com.dra.app.DraApp { *; }
 -keep class com.dra.app.MainActivity { *; }
 -keep class com.dra.app.MiniBrowserActivity { *; }
 
-# 8. Shizuku UserService Binder (Phone-use v2 VirtualDisplay daemon)
+# 8. Shizuku Provider & UserService Binder (Phone-use v2 VirtualDisplay daemon)
 -keep class com.dra.app.harness.PhoneUseUserService { *; }
 -keep class rikka.shizuku.** { *; }
-
-# 8. Keep Crypto/Security providers (EncryptedSharedPreferences / Tink)
--keep class com.google.crypto.tink.** { *; }
--keep class androidx.security.crypto.** { *; }
+-keep class moe.shizuku.** { *; }

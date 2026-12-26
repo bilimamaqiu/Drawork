@@ -280,8 +280,12 @@ class PhoneUseEngine(
                     )
                 )
                 latestObservation = obs
-                virtualDisplay.copyLatestFrameBitmap()?.let { bmp ->
-                    VirtualScreenOverlay.show(ctx, "Virtual #$did · ${obs.app.pkg}", bmp)
+                val canOverlay = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M ||
+                    android.provider.Settings.canDrawOverlays(ctx)
+                if (canOverlay) {
+                    virtualDisplay.copyLatestFrameBitmap()?.let { bmp ->
+                        VirtualScreenOverlay.show(ctx, "Virtual #$did · ${obs.app.pkg}", bmp)
+                    }
                 }
                 appendTrace(obs, "Observed VirtualDisplay #$did (${obs.app.pkg})", true)
                 return Result.success(obs)
@@ -323,7 +327,7 @@ class PhoneUseEngine(
         return Result.success(obs)
     }
 
-    fun executeToolCall(args: Map<String, Any?>): ToolOutput {
+    fun executeToolCall(args: Map<String, Any?>, sessionId: String = ""): ToolOutput {
         val op = HarnessCore.mapStr(args, "op").ifBlank { HarnessCore.mapStr(args, "action") }.trim().lowercase()
         val taskId = HarnessCore.mapStr(args, "task_id", "phoneuse_task")
 
@@ -331,7 +335,7 @@ class PhoneUseEngine(
             release()
             return ToolOutput(false, "phone_use stopped", "User pressed Stop on the virtual screen preview.")
         }
-        if (VirtualScreenOverlay.handoffRequestedFlag.get() || paused) {
+        if (VirtualScreenOverlay.handoffRequestedFlag.get() || VirtualScreenOverlay.pausedFlag.get() || paused) {
             return ToolOutput(
                 false,
                 "phone_use paused/handoff",
@@ -392,13 +396,13 @@ class PhoneUseEngine(
             }
             "batch" -> {
                 val rawJson = HarnessCore.mapStr(args, "batch_json").ifBlank { JsonCodec.write(args) }
-                executeBatchJson(taskId, rawJson)
+                executeBatchJson(taskId, rawJson, sessionId)
             }
             else -> ToolOutput(false, "unknown phone_use op '$op'", "Supported ops: status | observe | batch | zoom | handoff | close_virtual")
         }
     }
 
-    fun executeBatchJson(taskId: String, rawBatchJson: String): ToolOutput {
+    fun executeBatchJson(taskId: String, rawBatchJson: String, sessionId: String = ""): ToolOutput {
         val tier = effectiveRuntimeTier()
         if (tier == PhoneUseTier.TIER_0_DISABLED) {
             return ToolOutput(false, "phone_use disabled", "Enable Phone-use v2 in Settings -> Permission & Phone-use first.")
@@ -416,6 +420,19 @@ class PhoneUseEngine(
             appendTrace(latest, "BLOCKED (${validation.code}): ${validation.messageEn}", false)
             return ToolOutput(false, validation.code, validation.messageEn)
         }
+        if (validation.requiresUserConfirm) {
+            val confirmCb = onConfirmMutatingBatch
+            val approved = if (confirmCb != null) {
+                confirmCb.invoke(sessionId, latest.app.pkg, validation.messageEn)
+            } else {
+                false
+            }
+            if (!approved) {
+                triggerHandoff("Confirmation required for ${latest.app.pkg}: ${validation.messageEn}")
+                appendTrace(latest, "CONFIRM_REQUIRED: ${validation.messageEn}", false)
+                return ToolOutput(false, "CONFIRM_BEFORE_ACTION", "User confirmation required before mutating ${latest.app.pkg}. ${validation.messageEn}")
+            }
+        }
 
         val logs = ArrayList<String>()
         val isRigorous = batch.mode == "rigorous"
@@ -426,7 +443,7 @@ class PhoneUseEngine(
         }
         val isVirtual = latest.display == "virtual" && tier.level >= PhoneUseTier.TIER_2_VIRTUAL_DISPLAY.level
         for ((idx, act) in batch.actions.withIndex()) {
-            if (VirtualScreenOverlay.stoppedFlag.get() || paused) {
+            if (VirtualScreenOverlay.stoppedFlag.get() || VirtualScreenOverlay.pausedFlag.get() || paused) {
                 logs += "Step ${idx + 1} (${act.type}) halted due to Pause/Stop."
                 appendTrace(latest, logs.joinToString("; "), false)
                 return ToolOutput(false, "batch paused/stopped", logs.joinToString("\n"))
@@ -523,6 +540,21 @@ class PhoneUseEngine(
         }
     }
 
+    @Volatile var onConfirmMutatingBatch: ((sessionId: String, pkg: String, reason: String) -> Boolean)? = null
+
+    init {
+        VirtualScreenOverlay.onPauseToggle = { isPaused ->
+            paused = isPaused
+        }
+        VirtualScreenOverlay.onStop = {
+            paused = true
+            release(clearStopFlags = false)
+        }
+        VirtualScreenOverlay.onHandoff = {
+            triggerHandoff("User tapped Takeover on virtual screen preview")
+        }
+    }
+
     fun setPausedState(pause: Boolean) {
         paused = pause
         VirtualScreenOverlay.pausedFlag.set(pause)
@@ -541,7 +573,14 @@ class PhoneUseEngine(
         VirtualScreenOverlay.resetSessionFlags()
     }
 
-    fun release() {
+    fun release(clearStopFlags: Boolean = true) {
+        if (clearStopFlags) {
+            paused = false
+            handoffPendingReason = ""
+            VirtualScreenOverlay.resetSessionFlags()
+        } else {
+            handoffPendingReason = ""
+        }
         VirtualScreenOverlay.hide()
         virtualDisplay.releaseVirtualDisplay()
     }

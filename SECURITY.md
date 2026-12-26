@@ -1,16 +1,16 @@
 # Drawork Security Policy & Threat Model
 
-> **Drawork** — Source-available local-first AI workspace for Android (`bilimamaqiu/Drawork`, licensed under `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)`).
+> **Drawork** — Source-available local-first AI workspace for Android (`bilimamaqiu/Drawork`, distributed under `Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE` addendum, `Apache-2.0-NC-1.0`).
 > Strict BYOK privacy architecture: zero backend telemetry, zero cloud proxies, zero analytics SDKs.
 
 ## 1. Supported Versions
 
 | Version | Security & Bugfix Support | Release Channel |
 | :--- | :--- | :--- |
-| **`v0.3.4`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.4) |
-| **`v0.3.3`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.3) |
-| **`v0.3.2`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.2) |
-| `< v0.3.2` | End-of-Life (Upgrade recommended) | Pruned from Releases |
+| **`v1.0.3`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.3) |
+| **`v1.0.2`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.2) |
+| **`v1.0.1`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.1) |
+| `< v1.0.1` | End-of-Life (Upgrade recommended) | Pruned from Releases |
 
 ## 2. Data Boundary & Threat Model
 

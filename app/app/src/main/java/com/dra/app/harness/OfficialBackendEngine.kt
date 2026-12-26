@@ -61,6 +61,8 @@ class OfficialBackendEngine internal constructor(
     internal fun isCancelKeyActive(cancelKey: String): Boolean = isKeyCancelled(cancelKey)
 
     private val lock = Any()
+    private val keyLock = Any()
+    @Volatile private var cachedSecretKey: SecretKey? = null
     private val secMem = ConcurrentHashMap<String, String>()
     private val secPrefs: SharedPreferences? = runCatching {
         ctx?.getSharedPreferences("dra_backends_sec", Context.MODE_PRIVATE)
@@ -68,6 +70,7 @@ class OfficialBackendEngine internal constructor(
 
     private val states = LinkedHashMap<OfficialBackendId, BackendClientState>()
     private val activeDirectProcesses = ConcurrentHashMap<String, Process>()
+    private val activeRunTurnKeys = ConcurrentHashMap.newKeySet<String>()
     private val cancelledKeys = ConcurrentHashMap.newKeySet<String>()
     private val resolvedBinCache = ConcurrentHashMap<OfficialBackendId, String>()
     internal val warmPool = OfficialBackendWarmPool(this)
@@ -79,7 +82,6 @@ class OfficialBackendEngine internal constructor(
         const val CODEX_BIN_REL = "codex/bin/codex"
         const val DSH_NPM_PKG = PinnedBackendLock.DSH_PACKAGE
         const val DSH_NPM_VER = PinnedBackendLock.DSH_VERSION
-        const val DSH_BUNDLE_ASSET = "node/dsh_minimal.zip"
         const val AGY_MANIFEST_URL = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json"
         const val AGY_HOME_REL = "agy_home"
         const val AGY_BIN_REL = "agy/bin/agy"
@@ -158,8 +160,8 @@ class OfficialBackendEngine internal constructor(
             OfficialBackendModels.serializeStatesPayload(states)
     }
 
-    class AtomicStringBox(var value: String = "")
-    class AtomicBooleanBox(var value: Boolean = false)
+    class AtomicStringBox(@Volatile var value: String = "")
+    class AtomicBooleanBox(@Volatile var value: Boolean = false)
 
     init {
         stateFile.parentFile?.mkdirs()
@@ -171,23 +173,33 @@ class OfficialBackendEngine internal constructor(
             states[id] = BackendClientState(id = id)
         }
         loadStateLocked()
+        linux?.onBeforeRootfsChange = { shutdownAllWarmBackends() }
     }
 
-    private fun getOrCreateKey(): SecretKey? = runCatching {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(KS_ALIAS, null) as? SecretKey)?.let { return it }
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        gen.init(
-            KeyGenParameterSpec.Builder(KS_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-        )
-        gen.generateKey()
-    }.onFailure { e ->
-        DraLog.w("OfficialBackends", "AndroidKeyStore unavailable; backend secrets stay memory-only", e)
-    }.getOrNull()
+    private fun getOrCreateKey(): SecretKey? {
+        cachedSecretKey?.let { return it }
+        return synchronized(keyLock) {
+            cachedSecretKey?.let { return@synchronized it }
+            runCatching {
+                val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                val existing = ks.getKey(KS_ALIAS, null) as? SecretKey
+                val resolved = existing ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").let { gen ->
+                    gen.init(
+                        KeyGenParameterSpec.Builder(KS_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .build()
+                    )
+                    gen.generateKey()
+                }
+                cachedSecretKey = resolved
+                resolved
+            }.onFailure { e ->
+                DraLog.w("OfficialBackends", "AndroidKeyStore unavailable; backend secrets stay memory-only", e)
+            }.getOrNull()
+        }
+    }
 
     internal fun setSecret(key: String, plain: String) {
         val clean = plain.trim()
@@ -222,19 +234,35 @@ class OfficialBackendEngine internal constructor(
             if (plain.isNotBlank()) secMem[key] = plain
             return plain
         }
-        val migrated = runCatching {
+        var definitiveCorruption = false
+        val migrated = try {
             val packed = Base64.getDecoder().decode(stored)
-            if (packed.size < 29) return@runCatching ""
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, sk, GCMParameterSpec(128, packed, 0, 12))
-            String(cipher.doFinal(packed, 12, packed.size - 12), Charsets.UTF_8)
-        }.getOrDefault("")
+            if (packed.size < 29) {
+                definitiveCorruption = true
+                ""
+            } else {
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, sk, GCMParameterSpec(128, packed, 0, 12))
+                String(cipher.doFinal(packed, 12, packed.size - 12), Charsets.UTF_8)
+            }
+        } catch (e: javax.crypto.AEADBadTagException) {
+            definitiveCorruption = true
+            ""
+        } catch (e: IllegalArgumentException) {
+            definitiveCorruption = true
+            ""
+        } catch (e: Throwable) {
+            DraLog.w("OfficialBackends", "Transient error decrypting legacy secret '$key'; preserving entry", e)
+            ""
+        }
         if (migrated.isNotBlank()) {
             secMem[key] = migrated
             runCatching { prefs.edit().putString("sec_$key", ByokVaultCrypto.encrypt(sk, migrated)).apply() }
             return migrated
         }
-        prefs.edit().remove("sec_$key").apply()
+        if (definitiveCorruption) {
+            prefs.edit().remove("sec_$key").apply()
+        }
         return ""
     }
 
@@ -263,6 +291,17 @@ class OfficialBackendEngine internal constructor(
     fun abortTurn(sessionIdOrCancelKey: String) {
         if (sessionIdOrCancelKey.isBlank()) return
         cancelledKeys.add(sessionIdOrCancelKey)
+        for (rk in activeRunTurnKeys.toList()) {
+            if (rk == sessionIdOrCancelKey || rk.startsWith("$sessionIdOrCancelKey::")) {
+                cancelledKeys.add(rk)
+                linux?.cancelTurnProcesses(rk)
+            }
+        }
+        val warmKeys = warmPool.collectActiveCancelKeys(sessionIdOrCancelKey)
+        for (wk in warmKeys) {
+            cancelledKeys.add(wk)
+            linux?.cancelTurnProcesses(wk)
+        }
         warmPool.abortIfMatching(sessionIdOrCancelKey)
         linux?.cancelTurnProcesses(sessionIdOrCancelKey)
         PhoneHttp.cancelTag(sessionIdOrCancelKey)
@@ -274,6 +313,30 @@ class OfficialBackendEngine internal constructor(
             activeDirectProcesses.remove(k, proc)
             LinuxContainerArchives.killProcessTree(proc)
         }
+    }
+
+    fun reapIdleWarmBackends() {
+        warmPool.reapIdleWorkers()
+    }
+
+    internal fun clearResolvedBinCache(id: OfficialBackendId? = null) {
+        if (id == null) resolvedBinCache.clear() else resolvedBinCache.remove(id)
+    }
+
+    internal fun credentialFingerprint(id: OfficialBackendId): String {
+        val st = stateOf(id)
+        val raw = when (id) {
+            OfficialBackendId.CODEX -> "${st.authMode}|${getSecret("openai_api_key")}|${st.accountLabel}"
+            OfficialBackendId.DSH -> "${st.authMode}|${getSecret("deepseek_api_key")}|${st.accountLabel}"
+            OfficialBackendId.ANTIGRAVITY -> "${st.authMode}|${getSecret("gemini_api_key")}|${st.accountLabel}"
+            OfficialBackendId.DRAWORK -> "drawork"
+        }
+        return runCatching {
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.toByteArray(Charsets.UTF_8))
+                .take(6)
+                .joinToString("") { "%02x".format(it) }
+        }.getOrDefault(st.authMode)
     }
 
     fun prewarmBackend(
@@ -318,7 +381,13 @@ class OfficialBackendEngine internal constructor(
         linux?.clearCancelledKey(sessionIdOrCancelKey)
     }
 
-    private fun isKeyCancelled(cancelKey: String): Boolean {
+    internal fun clearExactAbort(key: String) {
+        if (key.isBlank()) return
+        cancelledKeys.remove(key)
+        linux?.clearExactCancelledKey(key)
+    }
+
+    internal fun isKeyCancelled(cancelKey: String): Boolean {
         if (cancelKey.isBlank()) return false
         if (cancelledKeys.contains(cancelKey)) return true
         val prefix = cancelKey.substringBefore("::")
@@ -340,23 +409,33 @@ class OfficialBackendEngine internal constructor(
         val proxy = PhoneHttp.detectedProxyLabel()
         val edition = runCatching { com.dra.app.BuildConfig.EDITION_NAME }.getOrDefault("lite")
 
+        val nativeDir = ctx?.applicationInfo?.nativeLibraryDir.orEmpty()
         synchronized(lock) {
             fun markBin(id: OfficialBackendId, path: String) {
-                if (path.isBlank()) return
                 val cur = stateOf(id)
-                val isBuiltin = path.contains("/lib/") || path.endsWith(".so")
+                if (path.isBlank()) {
+                    if (cur.authMode != "desktop_host") {
+                        states[id] = cur.copy(installed = false, binOrPkgPath = "", packagedBuiltin = false)
+                    }
+                    return
+                }
+                val isBuiltin = (nativeDir.isNotBlank() && path.startsWith(nativeDir)) ||
+                    (id == OfficialBackendId.CODEX && linux?.hasPackagedFullCodex() == true) ||
+                    (id == OfficialBackendId.ANTIGRAVITY && detectNativeLibFile("libagy_cli.so") != null)
                 states[id] = cur.copy(installed = true, binOrPkgPath = path, packagedBuiltin = isBuiltin)
             }
             markBin(OfficialBackendId.CODEX, codexBin)
             markBin(OfficialBackendId.ANTIGRAVITY, agyBin)
+            val dsh = stateOf(OfficialBackendId.DSH)
             if (dshPkg) {
-                val dsh = stateOf(OfficialBackendId.DSH)
                 states[OfficialBackendId.DSH] = dsh.copy(
                     installed = true,
                     version = DSH_NPM_VER,
                     binOrPkgPath = dshBin.ifBlank { detectDshPackageDir()?.absolutePath.orEmpty() },
                     packagedBuiltin = linux?.hasBundledAsset(LinuxContainerEngine.ASSET_FULL_DSH) == true
                 )
+            } else if (dsh.authMode != "desktop_host") {
+                states[OfficialBackendId.DSH] = dsh.copy(installed = false, binOrPkgPath = "", packagedBuiltin = false)
             }
             saveStateLocked()
         }
@@ -398,7 +477,8 @@ class OfficialBackendEngine internal constructor(
                 Thread.sleep(600L)
                 if (!slot.isAlive) break
             }
-            val st = refreshBackendById(id)
+            shutdownWarmBackend(id)
+            val st = refreshBackendById(id, preferAccount = true)
             return if (st.signedIn) Result.success(st)
             else Result.failure(IllegalStateException("已提交授权码但尚未检测到登录态，请检查网络代理或重试。"))
         }
@@ -414,10 +494,10 @@ class OfficialBackendEngine internal constructor(
         updateState(id) { it.copy(deviceAuthUrl = "", deviceAuthCode = "") }
     }
 
-    fun refreshBackendById(id: OfficialBackendId): BackendClientState = when (id) {
-        OfficialBackendId.CODEX -> refreshCodexAccountAndModels()
-        OfficialBackendId.DSH -> refreshDshAccountAndModels()
-        OfficialBackendId.ANTIGRAVITY -> refreshAntigravityAccountAndModels()
+    fun refreshBackendById(id: OfficialBackendId, preferAccount: Boolean = false): BackendClientState = when (id) {
+        OfficialBackendId.CODEX -> refreshCodexAccountAndModels(preferAccount)
+        OfficialBackendId.DSH -> refreshDshAccountAndModels(preferAccount)
+        OfficialBackendId.ANTIGRAVITY -> refreshAntigravityAccountAndModels(preferAccount)
         OfficialBackendId.DRAWORK -> stateOf(id)
     }
 
@@ -464,8 +544,15 @@ class OfficialBackendEngine internal constructor(
         checkShell: Boolean = isAnyShellRunnerReady()
     ): String {
         resolvedBinCache[id]?.takeIf { cached ->
-            cached.isNotBlank() && (cached.startsWith("linux:") || runCatching { File(cached).isFile }.getOrDefault(false))
+            if (cached.isBlank()) false
+            else if (cached.startsWith("linux:")) {
+                linux?.isRootfsReady() == true && detectLinuxGuestBin(id) == cached
+            } else {
+                val linuxReady = linux?.isRootfsReady() == true && detectLinuxGuestBin(id).isNotBlank()
+                !linuxReady && runCatching { File(cached).isFile }.getOrDefault(false)
+            }
         }?.let { return it }
+        resolvedBinCache.remove(id)
         detectLinuxGuestBin(id).takeIf { it.isNotBlank() }?.let { resolvedBinCache[id] = it; return it }
         detectNativeLibFile(nativeLibName)?.let { resolvedBinCache[id] = it.absolutePath; return it.absolutePath }
         val candidates = ArrayList<String>()
@@ -491,7 +578,7 @@ class OfficialBackendEngine internal constructor(
                 }
             }
         }
-        return stateOf(id).binOrPkgPath.takeIf { it.isNotBlank() && stateOf(id).installed }.orEmpty()
+        return ""
     }
 
     fun detectCodexBinPath(shizukuReady: Boolean = isAnyShellRunnerReady()): String =
@@ -539,7 +626,10 @@ class OfficialBackendEngine internal constructor(
                 else -> null
             }
             return if (resolvedId != null) {
-                val isStatusPoll = script.contains("login status") || script.contains("auth status")
+                val rawCmdLine = cmd.joinToString(" ")
+                val isStatusPoll = rawCmdLine.contains("login status", true) ||
+                    rawCmdLine.contains("login --status", true) ||
+                    rawCmdLine.contains("auth status", true)
                 lx.execForBackend(
                     id = resolvedId,
                     bashScript = script,
@@ -575,16 +665,15 @@ class OfficialBackendEngine internal constructor(
                 val pe = pb.environment()
                 env.forEach { (k, v) -> pe[k] = v }
                 val proc = pb.start()
-                if (cancelKey.isNotBlank()) activeDirectProcesses[cancelKey] = proc
-                try {
-                    if (stdinText.isNotEmpty()) {
-                        proc.outputStream.use { os ->
-                            os.write(stdinText.toByteArray(Charsets.UTF_8))
-                            os.flush()
-                        }
-                    } else {
-                        runCatching { proc.outputStream.close() }
+                if (cancelKey.isNotBlank()) {
+                    activeDirectProcesses[cancelKey] = proc
+                    if (isKeyCancelled(cancelKey)) {
+                        LinuxContainerArchives.killProcessTree(proc)
+                        activeDirectProcesses.remove(cancelKey, proc)
+                        return -3 to "[Cancelled]"
                     }
+                }
+                try {
                     val sb = StringBuilder()
                     val readerThread = Thread {
                         runCatching {
@@ -596,6 +685,18 @@ class OfficialBackendEngine internal constructor(
                             }
                         }
                     }.apply { isDaemon = true; start() }
+                    if (stdinText.isNotEmpty()) {
+                        Thread({
+                            runCatching {
+                                proc.outputStream.use { os ->
+                                    os.write(stdinText.toByteArray(Charsets.UTF_8))
+                                    os.flush()
+                                }
+                            }
+                        }, "dra-direct-stdin").apply { isDaemon = true; start() }
+                    } else {
+                        runCatching { proc.outputStream.close() }
+                    }
                     val deadlineMs = System.currentTimeMillis() + timeoutSec.toLong().coerceIn(5L, 300L) * 1000L
                     var timedOut = false
                     var cancelled = false
@@ -612,6 +713,8 @@ class OfficialBackendEngine internal constructor(
                             break
                         }
                     }
+                    if (!cancelled && isKeyCancelled(cancelKey)) cancelled = true
+                    if (cancelled || timedOut) runCatching { proc.inputStream.close() }
                     readerThread.join(1200)
                     when {
                         cancelled -> -3 to "${synchronized(sb) { sb.toString() }}\n[Cancelled]"
@@ -680,9 +783,15 @@ class OfficialBackendEngine internal constructor(
 
     private fun shellSq(raw: String): String = "'" + raw.replace("'", "'\"'\"'") + "'"
 
-    private fun backendHomeDir(rel: String): File {
+    private fun isExternalShellRunnerReady(): Boolean {
+        val shi = virtualDisplay?.isShizukuBinderAlive() == true && virtualDisplay.hasShizukuPermission()
+        if (shi) return true
+        return wirelessAdb?.isConnected() == true
+    }
+
+    private fun backendHomeDir(rel: String, nativeLibName: String = "libcodex_cli.so"): File {
         val shellBase = File("${PhoneUseUserService.BACKEND_ROOT_DIR}/$rel")
-        return if (isAnyShellRunnerReady() && detectNativeLibFile("libcodex_cli.so") == null) {
+        return if (isExternalShellRunnerReady() && detectNativeLibFile(nativeLibName) == null) {
             shellBase
         } else {
             val localBase = File(ctx?.filesDir ?: ws.baseDir, "official_backends/$rel")
@@ -700,25 +809,31 @@ class OfficialBackendEngine internal constructor(
         return null
     }
 
-    internal fun codexHomeDirPath(): String = backendHomeDir(CODEX_HOME_REL).absolutePath
+    internal fun codexHomeDirPath(): String = backendHomeDir(CODEX_HOME_REL, "libcodex_cli.so").absolutePath
 
-    internal fun codexEnv(apiKeyOverride: String = ""): Map<String, String> {
+    internal fun codexEnv(apiKeyOverride: String = "", includeApiKey: Boolean = true): Map<String, String> {
         val env = LinkedHashMap<String, String>()
         env["HOME"] = codexHomeDirPath()
         env["CODEX_HOME"] = codexHomeDirPath()
         env["TERM"] = "dumb"
-        val key = apiKeyOverride.ifBlank { getSecret("openai_api_key") }
-        if (key.isNotBlank()) env["OPENAI_API_KEY"] = key
+        val shouldInclude = includeApiKey && (apiKeyOverride.isNotBlank() || stateOf(OfficialBackendId.CODEX).authMode != "account")
+        if (shouldInclude) {
+            val key = apiKeyOverride.ifBlank { getSecret("openai_api_key") }
+            if (key.isNotBlank()) env["OPENAI_API_KEY"] = key
+        }
         env.putAll(PhoneHttp.resolveProxyEnvMap())
         return env
     }
 
-    internal fun agyEnv(apiKeyOverride: String = ""): Map<String, String> {
+    internal fun agyEnv(apiKeyOverride: String = "", includeApiKey: Boolean = true): Map<String, String> {
         val env = LinkedHashMap<String, String>()
-        env["HOME"] = backendHomeDir(AGY_HOME_REL).absolutePath
+        env["HOME"] = backendHomeDir(AGY_HOME_REL, "libagy_cli.so").absolutePath
         env["TERM"] = "dumb"
-        val key = apiKeyOverride.ifBlank { getSecret("gemini_api_key") }
-        if (key.isNotBlank()) env["GEMINI_API_KEY"] = key
+        val shouldInclude = includeApiKey && (apiKeyOverride.isNotBlank() || stateOf(OfficialBackendId.ANTIGRAVITY).authMode != "account")
+        if (shouldInclude) {
+            val key = apiKeyOverride.ifBlank { getSecret("gemini_api_key") }
+            if (key.isNotBlank()) env["GEMINI_API_KEY"] = key
+        }
         env.putAll(PhoneHttp.resolveProxyEnvMap())
         return env
     }
@@ -733,14 +848,14 @@ class OfficialBackendEngine internal constructor(
 
     fun startCodexDeviceLogin() = OfficialBackendAuth.startCodexDeviceLogin(this)
     fun loginCodexWithApiKey(apiKey: String) = OfficialBackendAuth.loginCodexWithApiKey(this, apiKey)
-    fun refreshCodexAccountAndModels() = OfficialBackendAuth.refreshCodexAccountAndModels(this)
+    fun refreshCodexAccountAndModels(preferAccount: Boolean = false) = OfficialBackendAuth.refreshCodexAccountAndModels(this, preferAccount)
     fun connectDshWithApiKey(apiKey: String) = OfficialBackendAuth.connectDshWithApiKey(this, apiKey)
     fun connectDshDesktopHost(hostUrl: String, token: String) = OfficialBackendAuth.connectDshDesktopHost(this, hostUrl, token)
-    fun refreshDshAccountAndModels() = OfficialBackendAuth.refreshDshAccountAndModels(this)
+    fun refreshDshAccountAndModels(preferAccount: Boolean = false) = OfficialBackendAuth.refreshDshAccountAndModels(this, preferAccount)
     fun startAntigravityWebLogin() = OfficialBackendAuth.startAntigravityWebLogin(this)
     fun completeAntigravityWebCode(codeOrUrl: String) = OfficialBackendAuth.completeAntigravityWebCode(this, codeOrUrl)
     fun loginAntigravityWithApiKey(apiKey: String) = OfficialBackendAuth.loginAntigravityWithApiKey(this, apiKey)
-    fun refreshAntigravityAccountAndModels() = OfficialBackendAuth.refreshAntigravityAccountAndModels(this)
+    fun refreshAntigravityAccountAndModels(preferAccount: Boolean = false) = OfficialBackendAuth.refreshAntigravityAccountAndModels(this, preferAccount)
     fun connectBackendDesktopBridge(id: OfficialBackendId, hostUrl: String, token: String) =
         OfficialBackendAuth.connectBackendDesktopBridge(this, id, hostUrl, token)
     fun signOut(id: OfficialBackendId) = OfficialBackendAuth.signOut(this, id)
@@ -766,12 +881,16 @@ class OfficialBackendEngine internal constructor(
         onReasoningDelta: (String) -> Unit,
         onStep: (ProcessStep) -> Unit,
         workspaceId: String = "",
-        effortLevel: String = ""
+        effortLevel: String = "",
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
     ): BackendTurnResult {
         val sandboxMode = SandboxMode.fromRaw(AccessTier.normalize(accessTier))
         val targetWsId = workspaceId.ifBlank { ws.activeWorkspaceId() }
         val cancelKey = "$sessionId::$turnId"
+        // Clear any bare sessionId poison from a prior Stop, while preserving prior exact `sessionId::oldTurnId` keys.
+        clearExactAbort(sessionId)
         clearAbort(cancelKey)
+        activeRunTurnKeys.add(cancelKey)
         SandboxPolicy.audit(
             sessionId = sessionId,
             toolName = "backend:${backendId.wireId}",
@@ -780,25 +899,30 @@ class OfficialBackendEngine internal constructor(
             target = modelId.ifBlank { stateOf(backendId).selectedModelId },
             reason = "Official backend dispatch (${sandboxMode.wireId}, ws=$targetWsId)"
         )
-        return ws.withScope(targetWsId, sessionId) {
-            when (backendId) {
-                OfficialBackendId.CODEX -> if (stateOf(backendId).authMode == "desktop_host") {
-                    runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
-                } else {
-                    runCodexTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
+        return try {
+            ws.withScope(targetWsId, sessionId) {
+                when (backendId) {
+                    OfficialBackendId.CODEX -> if (stateOf(backendId).authMode == "desktop_host") {
+                        runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
+                    } else {
+                        runCodexTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep, onAskUserQuestion)
+                    }
+                    OfficialBackendId.DSH -> if (stateOf(backendId).authMode == "desktop_host") {
+                        runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
+                    } else {
+                        runDshCliTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep, onAskUserQuestion)
+                    }
+                    OfficialBackendId.ANTIGRAVITY -> if (stateOf(backendId).authMode == "desktop_host") {
+                        runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
+                    } else {
+                        runAntigravityTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep, onAskUserQuestion)
+                    }
+                    OfficialBackendId.DRAWORK -> BackendTurnResult(false, "", error = "Drawork uses the native kernel directly.")
                 }
-                OfficialBackendId.DSH -> if (stateOf(backendId).authMode == "desktop_host") {
-                    runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
-                } else {
-                    runDshCliTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
-                }
-                OfficialBackendId.ANTIGRAVITY -> if (stateOf(backendId).authMode == "desktop_host") {
-                    runDesktopBridgeTurn(backendId, modelId, prompt, conversationBridge, sandboxMode, turnId, cancelKey, onTextDelta, onStep)
-                } else {
-                    runAntigravityTurn(modelId, effortLevel, prompt, conversationBridge, sandboxMode, sessionId, turnId, cancelKey, onTextDelta, onReasoningDelta, onStep)
-                }
-                OfficialBackendId.DRAWORK -> BackendTurnResult(false, "", error = "Drawork uses the native kernel directly.")
             }
+        } finally {
+            activeRunTurnKeys.remove(cancelKey)
+            clearExactAbort(cancelKey)
         }
     }
 
@@ -919,7 +1043,8 @@ class OfficialBackendEngine internal constructor(
         cancelKey: String,
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
-        onStep: (ProcessStep) -> Unit
+        onStep: (ProcessStep) -> Unit,
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
     ): BackendTurnResult {
         val t0 = System.currentTimeMillis()
         val st = stateOf(OfficialBackendId.DSH)
@@ -952,7 +1077,8 @@ class OfficialBackendEngine internal constructor(
             wsDir = wsDir,
             onTextDelta = onTextDelta,
             onReasoningDelta = onReasoningDelta,
-            onStep = onStep
+            onStep = onStep,
+            onAskUserQuestion = onAskUserQuestion
         )
         if (warmRes != null) {
             val changedPublic = ArrayList<String>()
@@ -960,6 +1086,7 @@ class OfficialBackendEngine internal constructor(
             return warmRes.copy(changedPublicPaths = changedPublic.distinct())
         }
         val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
+        val dshEffort = OfficialBackendWarmPool.normalizeEffortForDsh(effortLevel)
 
         // Resolve provider route: DeepSeek Account (`deepseek-account`) vs API Key (`deepseek-official`).
         val apiKey = getSecret("deepseek_api_key")
@@ -971,15 +1098,16 @@ class OfficialBackendEngine internal constructor(
             else -> "deepseek-account"
         }
 
-        // Write per-turn overlay patch so `dsh --profile headless` routes to the active provider & selected model.
+        // Write per-turn overlay patch so `dsh --profile headless` routes to the active provider, model & reasoning effort.
         val safeTurnName = turnId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(48).ifBlank { "turn" }
         val hostTmpDir = File(lx.rootfsDir, "var/drawork/backends/dsh/tmp").apply { mkdirs() }
         val hostPatchFile = File(hostTmpDir, "dra_turn_$safeTurnName.yml")
         val guestPatchPath = "${lx.guestBackendRoot(OfficialBackendId.DSH)}/tmp/dra_turn_$safeTurnName.yml"
         val safeModelYaml = effectiveModel.replace("\"", "").replace("\n", "").replace("\r", "")
+        val effortYamlLine = if (dshEffort.isNotBlank()) "    reasoningEffort: \"$dshEffort\"\n" else ""
         runCatching {
             hostPatchFile.writeText(
-                "- id: agent-default-model\n  config:\n    provider: $dshProvider\n    model: \"$safeModelYaml\"\n",
+                "- id: agent-default-model\n  config:\n    provider: $dshProvider\n    model: \"$safeModelYaml\"\n$effortYamlLine",
                 Charsets.UTF_8
             )
         }
@@ -1029,6 +1157,7 @@ class OfficialBackendEngine internal constructor(
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
 
+        val parseLock = Any()
         val (rc, rawOut) = try {
             runCommandAcrossRunners(
                 cmd = cmd,
@@ -1040,15 +1169,22 @@ class OfficialBackendEngine internal constructor(
                 backendId = OfficialBackendId.DSH,
                 cancelKey = cancelKey,
                 onLine = { ln ->
-                    val chunk = parseDshJsonlStreamLine(ln, textSb, reasonSb, steps, turnId, sidBox, errBox, usageAcc)
-                    for (stItem in steps) {
-                        if (emittedSteps[stItem.id] != stItem) {
-                            emittedSteps[stItem.id] = stItem
-                            onStep(stItem)
+                    val (chunk, pendingSteps, reasonInc) = synchronized(parseLock) {
+                        val c = parseDshJsonlStreamLine(ln, textSb, reasonSb, steps, turnId, sidBox, errBox, usageAcc)
+                        val changed = ArrayList<ProcessStep>()
+                        for (stItem in steps) {
+                            if (emittedSteps[stItem.id] != stItem) {
+                                emittedSteps[stItem.id] = stItem
+                                changed += stItem
+                            }
                         }
+                        var rDelta: String? = null
+                        prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                        Triple(c, changed, rDelta)
                     }
+                    pendingSteps.forEach(onStep)
                     if (chunk != null) onTextDelta(chunk)
-                    prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                    if (reasonInc != null) onReasoningDelta(reasonInc)
                 }
             )
         } finally {
@@ -1060,6 +1196,9 @@ class OfficialBackendEngine internal constructor(
             recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
         }
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+        val (parsedSnap, reasonSnap, stepsSnap, usageSnap) = synchronized(parseLock) {
+            listOf(textSb.toString(), reasonSb.toString(), steps.toList(), usageAcc.toLlmUsage(elapsed))
+        }
         onStep(
             ProcessStep(
                 id = "dsh_cli_$turnId",
@@ -1071,18 +1210,19 @@ class OfficialBackendEngine internal constructor(
                 turnId = turnId
             )
         )
+        @Suppress("UNCHECKED_CAST")
         return finalizeCliTurnResult(
             backendLabel = "DeepSeek DSH CLI",
             rc = rc,
-            parsedText = textSb.toString(),
+            parsedText = parsedSnap as String,
             rawOut = rawOut,
-            reasoning = reasonSb.toString(),
-            steps = steps,
+            reasoning = reasonSnap as String,
+            steps = stepsSnap as List<ProcessStep>,
             changedPublic = changedPublic.distinct(),
             elapsedMs = elapsed,
             sessionIdHint = sidBox.value,
             explicitError = errBox.value,
-            usage = usageAcc.toLlmUsage(elapsed)
+            usage = usageSnap as LlmUsage
         )
     }
 
@@ -1097,7 +1237,8 @@ class OfficialBackendEngine internal constructor(
         cancelKey: String,
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
-        onStep: (ProcessStep) -> Unit
+        onStep: (ProcessStep) -> Unit,
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
     ): BackendTurnResult {
         val t0 = System.currentTimeMillis()
         val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", true)
@@ -1120,7 +1261,8 @@ class OfficialBackendEngine internal constructor(
             wsDir = wsDir,
             onTextDelta = onTextDelta,
             onReasoningDelta = onReasoningDelta,
-            onStep = onStep
+            onStep = onStep,
+            onAskUserQuestion = onAskUserQuestion
         )
         if (warmRes != null) {
             val changedPublic = ArrayList<String>()
@@ -1181,6 +1323,7 @@ class OfficialBackendEngine internal constructor(
         val agyState = OfficialBackendModels.AgyStreamState()
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
+        val parseLock = Any()
         val (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
             cwd = wsDir.absolutePath,
@@ -1191,37 +1334,48 @@ class OfficialBackendEngine internal constructor(
             backendId = OfficialBackendId.ANTIGRAVITY,
             cancelKey = cancelKey,
             onLine = { ln ->
-                val chunk = parseUnifiedStreamJsonLine(
-                    ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
-                )
-                for (stItem in steps) {
-                    if (emittedSteps[stItem.id] != stItem) {
-                        emittedSteps[stItem.id] = stItem
-                        onStep(stItem)
+                val (chunk, pendingSteps, reasonInc) = synchronized(parseLock) {
+                    val c = parseUnifiedStreamJsonLine(
+                        ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
+                    )
+                    val changed = ArrayList<ProcessStep>()
+                    for (stItem in steps) {
+                        if (emittedSteps[stItem.id] != stItem) {
+                            emittedSteps[stItem.id] = stItem
+                            changed += stItem
+                        }
                     }
+                    var rDelta: String? = null
+                    prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                    Triple(c, changed, rDelta)
                 }
+                pendingSteps.forEach(onStep)
                 if (chunk != null) onTextDelta(chunk)
-                prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (reasonInc != null) onReasoningDelta(reasonInc)
             }
         )
         val changedPublic = ArrayList<String>()
         if (rc != -3) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
 
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-        val agyOk = errBox.value.isBlank() && (rc == 0 || (agyState.completedCleanly && textSb.isNotBlank() && rc != -3 && rc != -2))
+        val (parsedSnap, reasonSnap, stepsSnap, usageSnap) = synchronized(parseLock) {
+            listOf(textSb.toString(), reasonSb.toString(), steps.toList(), usageAcc.toLlmUsage(elapsed))
+        }
+        val agyOk = errBox.value.isBlank() && (rc == 0 || (agyState.completedCleanly && (parsedSnap as String).isNotBlank() && rc != -3 && rc != -2))
         onStep(ProcessStep("agy_boot_$turnId", "Antigravity (${effectiveModel.ifBlank { "auto" }})", if (agyOk) "Completed (${elapsed}ms)" else if (rc == -3) "Cancelled" else "Exit $rc", "backend:agy", true, agyOk, turnId = turnId))
+        @Suppress("UNCHECKED_CAST")
         return finalizeCliTurnResult(
             backendLabel = "Antigravity",
             rc = rc,
-            parsedText = textSb.toString(),
+            parsedText = parsedSnap as String,
             rawOut = rawOut,
-            reasoning = reasonSb.toString(),
-            steps = steps,
+            reasoning = reasonSnap as String,
+            steps = stepsSnap as List<ProcessStep>,
             changedPublic = changedPublic.distinct(),
             elapsedMs = elapsed,
             sessionIdHint = sidBox.value,
             explicitError = errBox.value,
-            usage = usageAcc.toLlmUsage(elapsed),
+            usage = usageSnap as LlmUsage,
             protocolCompletedCleanly = agyState.completedCleanly
         )
     }
@@ -1237,7 +1391,8 @@ class OfficialBackendEngine internal constructor(
         cancelKey: String,
         onTextDelta: (String) -> Unit,
         onReasoningDelta: (String) -> Unit,
-        onStep: (ProcessStep) -> Unit
+        onStep: (ProcessStep) -> Unit,
+        onAskUserQuestion: ((UserQuestionRequest) -> UserQuestionResponse)? = null
     ): BackendTurnResult {
         val t0 = System.currentTimeMillis()
         val bin = detectCodexBinPath(true)
@@ -1264,7 +1419,8 @@ class OfficialBackendEngine internal constructor(
             wsDir = wsDir,
             onTextDelta = onTextDelta,
             onReasoningDelta = onReasoningDelta,
-            onStep = onStep
+            onStep = onStep,
+            onAskUserQuestion = onAskUserQuestion
         )
         if (warmRes != null) {
             val changedPublic = ArrayList<String>()
@@ -1328,6 +1484,7 @@ class OfficialBackendEngine internal constructor(
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
 
+        val parseLock = Any()
         val (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
             cwd = wsDir.absolutePath,
@@ -1338,15 +1495,22 @@ class OfficialBackendEngine internal constructor(
             backendId = OfficialBackendId.CODEX,
             cancelKey = cancelKey,
             onLine = { ln ->
-                val chunk = parseCodexJsonlStreamLine(ln, textSb, reasonSb, steps, turnId, sidBox, errBox, usageAcc, completedBox)
-                for (stItem in steps) {
-                    if (emittedSteps[stItem.id] != stItem) {
-                        emittedSteps[stItem.id] = stItem
-                        onStep(stItem)
+                val (chunk, pendingSteps, reasonInc) = synchronized(parseLock) {
+                    val c = parseCodexJsonlStreamLine(ln, textSb, reasonSb, steps, turnId, sidBox, errBox, usageAcc, completedBox)
+                    val changed = ArrayList<ProcessStep>()
+                    for (stItem in steps) {
+                        if (emittedSteps[stItem.id] != stItem) {
+                            emittedSteps[stItem.id] = stItem
+                            changed += stItem
+                        }
                     }
+                    var rDelta: String? = null
+                    prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                    Triple(c, changed, rDelta)
                 }
+                pendingSteps.forEach(onStep)
                 if (chunk != null) onTextDelta(chunk)
-                prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen, onReasoningDelta)
+                if (reasonInc != null) onReasoningDelta(reasonInc)
             }
         )
 
@@ -1354,7 +1518,10 @@ class OfficialBackendEngine internal constructor(
         if (rc != -3) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
 
         val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-        val codexOk = errBox.value.isBlank() && (rc == 0 || (completedBox.value && textSb.isNotBlank() && rc != -3 && rc != -2))
+        val (parsedSnap, reasonSnap, stepsSnap, usageSnap) = synchronized(parseLock) {
+            listOf(textSb.toString(), reasonSb.toString(), steps.toList(), usageAcc.toLlmUsage(elapsed))
+        }
+        val codexOk = errBox.value.isBlank() && (rc == 0 || (completedBox.value && (parsedSnap as String).isNotBlank() && rc != -3 && rc != -2))
         onStep(
             ProcessStep(
                 id = "codex_boot_$turnId",
@@ -1366,18 +1533,19 @@ class OfficialBackendEngine internal constructor(
                 turnId = turnId
             )
         )
+        @Suppress("UNCHECKED_CAST")
         return finalizeCliTurnResult(
             backendLabel = "Codex",
             rc = rc,
-            parsedText = textSb.toString(),
+            parsedText = parsedSnap as String,
             rawOut = rawOut,
-            reasoning = reasonSb.toString(),
-            steps = steps,
+            reasoning = reasonSnap as String,
+            steps = stepsSnap as List<ProcessStep>,
             changedPublic = changedPublic.distinct(),
             elapsedMs = elapsed,
             sessionIdHint = sidBox.value,
             explicitError = errBox.value,
-            usage = usageAcc.toLlmUsage(elapsed),
+            usage = usageSnap as LlmUsage,
             protocolCompletedCleanly = completedBox.value
         )
     }

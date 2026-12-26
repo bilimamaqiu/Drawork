@@ -341,7 +341,7 @@ fun PhoneUseScreen(st: AppState) {
                         modifier = Modifier.weight(1f),
                         height = 34.dp
                     ) {
-                        st.showToast(AppCapabilityRegistry.all().take(5).joinToString(" · ") { it.labelZh })
+                        st.showToast(AppCapabilityRegistry.all().take(5).joinToString(" · ") { if (zh) it.labelZh else it.labelEn })
                     }
                 }
                 if (benchRep != null) {

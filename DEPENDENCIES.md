@@ -23,7 +23,8 @@ Drawork targets reproducible, stable production dependencies—zero `alpha` / `b
 | `org.eclipse.jgit:org.eclipse.jgit` | `5.13.5.202508271544-r` | Stable | Per-session workspace Git engine |
 | `com.caoccao.javet:javet-node-android` | `6.0.2` | Stable | Embedded Node.js v26 + V8 runtime |
 | `libs/sherpa-onnx-2.0.3.aar` | `2.0.3` | Stable | Offline SenseVoice ASR & MeloTTS inference |
-| `androidx.camera:camera-{camera2,lifecycle,view}` | `1.3.4` | Stable | Camera capture & scanner |
+| `androidx.camera:camera-{camera2,lifecycle,view}` | `1.4.1` | Stable | Camera capture & scanner (16KB page-aligned) |
+| `org.tukaani:xz` | `1.10` | Stable | Pure-JVM `.tar.xz` decompression for Debian ARM64 rootfs |
 | `com.google.mlkit:barcode-scanning` | `17.3.0` | Stable | Offline QR / barcode parsing |
 | `dev.rikka.shizuku:api` & `provider` | `13.1.5` | Stable | Optional Shizuku UID-shell IPC for Tier 2 VirtualDisplay phone-use |
 | `junit:junit` (`testImplementation`) | `4.13.2` | Stable | JVM unit test runner |

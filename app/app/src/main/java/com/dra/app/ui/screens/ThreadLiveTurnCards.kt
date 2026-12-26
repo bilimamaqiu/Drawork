@@ -78,6 +78,67 @@ import com.dra.app.vm.SessionLiveState
 import kotlinx.coroutines.CoroutineScope
 
 @Composable
+internal fun ThreadFirstLaunchOnboardingCard(
+    st: AppState,
+    sessionId: String,
+    zh: Boolean
+) {
+    val skin = LocalSkin.current
+    val curSessBackend = st.activeBackendForSession(sessionId)
+    if (curSessBackend != OfficialBackendId.DRAWORK || st.hasReadyByokProvider()) return
+    WarmCard(accentBorder = true, onClick = { st.navigate(Route.Models) }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SoftIconBadge(Lu.Brain, tint = skin.accent, bg = skin.accentSoft)
+            Column(Modifier.weight(1f)) {
+                Txt(
+                    value = if (zh) "欢迎使用 Drawork" else "Welcome to Drawork",
+                    style = T.bodyBold,
+                    color = skin.ink
+                )
+                Txt(
+                    value = if (zh) "点击导入个人 API Key（支持 DeepSeek / OpenAI / Gemini / Ollama 等）"
+                    else "Tap to add your own API key (DeepSeek, OpenAI, Gemini, Ollama, etc.)",
+                    style = T.micro,
+                    color = skin.sub
+                )
+            }
+            Pill(if (zh) "去配 Key →" else "Add Key →", skin.accent, skin.on)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Pill(
+                text = if (zh) "1.内核✓" else "1.Kernel ✓",
+                bg = skin.ok.copy(alpha = 0.14f),
+                fg = skin.ok
+            ) { st.navigate(Route.Diag) }
+            val netOk = st.connHealthReport?.allPassed == true
+            Pill(
+                text = if (netOk) (if (zh) "2.连接✓" else "2.Net ✓") else (if (zh) "2.连接体检" else "2.Net Check"),
+                bg = if (netOk) skin.ok.copy(alpha = 0.14f) else skin.card2,
+                fg = if (netOk) skin.ok else skin.ink2
+            ) { st.runConnectionHealthCheck() }
+            Pill(
+                text = if (zh) "3.填 Key" else "3.Add Key",
+                bg = skin.accentSoft,
+                fg = skin.accent
+            ) { st.navigate(Route.Models) }
+            Pill(
+                text = if (zh) "4.首任务" else "4.1st Task",
+                bg = skin.card2,
+                fg = skin.ink2
+            ) {
+                st.composerDraftOverride =
+                    if (zh) "在工作区生成并校验一份示例分析表 expense_report.xlsx"
+                    else "Create and verify an example expense_report.xlsx in the workspace"
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ThreadInlineJobsAgentsCard(
     st: AppState,
     sessionJobs: List<EngineRuntimes.BgJob>,
@@ -90,60 +151,6 @@ internal fun ThreadInlineJobsAgentsCard(
 ) {
     val skin = LocalSkin.current
                         val runningCnt = sessionJobs.count { it.status == "running" } + sessionSubs.count { it.status == "running" }
-                        val curSessBackend = st.activeBackendForSession(st.currentSessionId)
-                        if (curSessBackend == com.dra.app.harness.OfficialBackendId.DRAWORK && !st.hasReadyByokProvider()) {
-                            WarmCard(accentBorder = true, onClick = { st.navigate(Route.Models) }) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SoftIconBadge(Lu.Brain, tint = skin.accent, bg = skin.accentSoft)
-                                    Column(Modifier.weight(1f)) {
-                                        Txt(
-                                            value = if (zh) "欢迎使用 Drawork" else "Welcome to Drawork",
-                                            style = T.bodyBold,
-                                            color = skin.ink
-                                        )
-                                        Txt(
-                                            value = if (zh) "点击导入个人 API Key（支持 DeepSeek / OpenAI / Gemini / Ollama 等）"
-                                            else "Tap to add your own API key (DeepSeek, OpenAI, Gemini, Ollama, etc.)",
-                                            style = T.micro,
-                                            color = skin.sub
-                                        )
-                                    }
-                                    Pill(if (zh) "去配 Key →" else "Add Key →", skin.accent, skin.on)
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Pill(
-                                        text = if (zh) "1.内核✓" else "1.Kernel ✓",
-                                        bg = skin.ok.copy(alpha = 0.14f),
-                                        fg = skin.ok
-                                    ) { st.navigate(Route.Diag) }
-                                    val netOk = st.connHealthReport?.allPassed == true
-                                    Pill(
-                                        text = if (netOk) (if (zh) "2.连接✓" else "2.Net ✓") else (if (zh) "2.连接体检" else "2.Net Check"),
-                                        bg = if (netOk) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                                        fg = if (netOk) skin.ok else skin.ink2
-                                    ) { st.runConnectionHealthCheck() }
-                                    Pill(
-                                        text = if (zh) "3.填 Key" else "3.Add Key",
-                                        bg = skin.accentSoft,
-                                        fg = skin.accent
-                                    ) { st.navigate(Route.Models) }
-                                    Pill(
-                                        text = if (zh) "4.首任务" else "4.1st Task",
-                                        bg = skin.card2,
-                                        fg = skin.ink2
-                                    ) {
-                                        st.composerDraftOverride =
-                                            if (zh) "在工作区生成并校验一份示例分析表 expense_report.xlsx"
-                                            else "Create and verify an example expense_report.xlsx in the workspace"
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(10.dp))
-                        }
                         WarmCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth().clickable { onToggleJobsAgentsExpanded() },
@@ -469,14 +476,16 @@ internal fun ThreadRuntimeWarmupCard(
     val warmup = st.warmupState
     val curBackend = st.activeBackendForSession(sessionId)
     val isLinuxInstall = st.linuxInstalling || warmup.phase == BackendWarmupPhase.LINUX_INSTALLING
+    val isLinuxFailure = warmup.phase == BackendWarmupPhase.FAILED &&
+        (warmup.backendId == OfficialBackendId.DRAWORK || !st.linuxStatus.rootfsInstalled)
     val matchesBackend = isLinuxInstall ||
+        isLinuxFailure ||
         (curBackend != OfficialBackendId.DRAWORK && warmup.backendId == curBackend)
 
-    var autoHiddenReadyAtMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(warmup.phase, warmup.readyAtMs) {
-        if (warmup.phase == BackendWarmupPhase.READY && warmup.readyAtMs > 0L) {
+        if (warmup.phase == BackendWarmupPhase.READY && warmup.readyAtMs > 0L && st.warmupAutoHiddenReadyAtMs != warmup.readyAtMs) {
             delay(2_600L)
-            autoHiddenReadyAtMs = warmup.readyAtMs
+            st.warmupAutoHiddenReadyAtMs = warmup.readyAtMs
         }
     }
 
@@ -491,8 +500,13 @@ internal fun ThreadRuntimeWarmupCard(
         }
     }
 
-    val dismissed = warmup.startedAtMs > 0L && st.warmupDismissedStartMs == warmup.startedAtMs && !isLinuxInstall
-    val readyCollapsed = warmup.phase == BackendWarmupPhase.READY && warmup.readyAtMs > 0L && autoHiddenReadyAtMs == warmup.readyAtMs
+    val dismissed = !isLinuxInstall && (
+        (warmup.startedAtMs > 0L && st.warmupDismissedStartMs == warmup.startedAtMs) ||
+            (warmup.startedAtMs == 0L && st.warmupDismissedStartMs < 0L)
+    )
+    val readyCollapsed = warmup.phase == BackendWarmupPhase.READY &&
+        warmup.readyAtMs > 0L &&
+        st.warmupAutoHiddenReadyAtMs == warmup.readyAtMs
     val visible = matchesBackend &&
         warmup.phase != BackendWarmupPhase.IDLE &&
         !dismissed &&
@@ -565,7 +579,9 @@ internal fun ThreadRuntimeWarmupCard(
             BackendWarmupPhase.IDLE -> null
         }
 
-        val step1Done = warmup.phase != BackendWarmupPhase.LINUX_INSTALLING && warmup.phase != BackendWarmupPhase.FAILED
+        val isLinuxFailure = warmup.phase == BackendWarmupPhase.FAILED &&
+            (isLinuxInstall || !st.linuxStatus.rootfsInstalled || warmup.backendId == OfficialBackendId.DRAWORK)
+        val step1Done = warmup.phase != BackendWarmupPhase.LINUX_INSTALLING && !isLinuxFailure
         val step1Active = warmup.phase == BackendWarmupPhase.LINUX_INSTALLING
         val step2Done = warmup.phase == BackendWarmupPhase.HANDSHAKING || warmup.phase == BackendWarmupPhase.READY
         val step2Active = warmup.phase == BackendWarmupPhase.BOOTING_RUNTIME
@@ -624,7 +640,12 @@ internal fun ThreadRuntimeWarmupCard(
                                     .border(1.5.dp, surfaceBg, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Lu.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(9.dp))
+                                Icon(
+                                    Lu.Check,
+                                    contentDescription = null,
+                                    tint = if (skin.dark) Color(0xFF062010) else Color.White,
+                                    modifier = Modifier.size(9.dp)
+                                )
                             }
                         }
                     }
@@ -727,7 +748,7 @@ internal fun ThreadRuntimeWarmupCard(
                         label = if (zh) "1. Linux 环境" else "1. Linux",
                         done = step1Done,
                         active = step1Active,
-                        failed = warmup.phase == BackendWarmupPhase.FAILED && isLinuxInstall
+                        failed = isLinuxFailure
                     )
                     Box(
                         modifier = Modifier
@@ -739,7 +760,7 @@ internal fun ThreadRuntimeWarmupCard(
                         label = if (zh) "2. 引擎进程" else "2. Engine",
                         done = step2Done,
                         active = step2Active,
-                        failed = warmup.phase == BackendWarmupPhase.FAILED && !isLinuxInstall && !step2Done
+                        failed = warmup.phase == BackendWarmupPhase.FAILED && !isLinuxFailure && !step2Done
                     )
                     Box(
                         modifier = Modifier

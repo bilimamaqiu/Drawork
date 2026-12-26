@@ -32,6 +32,7 @@ object VirtualScreenOverlay {
     private var titleView: TextView? = null
     private var pauseBtn: TextView? = null
     private var previewImage: ImageView? = null
+    private var currentPreviewBitmap: Bitmap? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
     val pausedFlag = AtomicBoolean(false)
@@ -58,13 +59,19 @@ object VirtualScreenOverlay {
     fun show(ctx: Context, title: String, initialFrame: Bitmap? = null) {
         val appCtx = ctx.applicationContext
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appCtx)) {
+            runCatching { if (initialFrame != null && !initialFrame.isRecycled) initialFrame.recycle() }
             return
         }
         mainHandler.post {
             runCatching {
                 if (rootView != null) {
                     titleView?.text = title
-                    initialFrame?.let { previewImage?.setImageBitmap(it) }
+                    if (initialFrame != null) {
+                        val prev = currentPreviewBitmap
+                        currentPreviewBitmap = initialFrame
+                        previewImage?.setImageBitmap(initialFrame)
+                        if (prev != null && prev !== initialFrame && !prev.isRecycled) runCatching { prev.recycle() }
+                    }
                     return@runCatching
                 }
                 val manager = appCtx.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return@runCatching
@@ -98,7 +105,12 @@ object VirtualScreenOverlay {
                     }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     setBackgroundColor(Color.parseColor("#FF27272A"))
-                    initialFrame?.let { setImageBitmap(it) }
+                    if (initialFrame != null) {
+                        val prev = currentPreviewBitmap
+                        currentPreviewBitmap = initialFrame
+                        setImageBitmap(initialFrame)
+                        if (prev != null && prev !== initialFrame && !prev.isRecycled) runCatching { prev.recycle() }
+                    }
                 }
                 previewImage = img
                 card.addView(img)
@@ -211,7 +223,15 @@ object VirtualScreenOverlay {
     fun updateFrame(frame: Bitmap, statusTitle: String? = null) {
         mainHandler.post {
             runCatching {
-                previewImage?.setImageBitmap(frame)
+                val img = previewImage
+                if (img == null) {
+                    if (!frame.isRecycled) runCatching { frame.recycle() }
+                    return@runCatching
+                }
+                val prev = currentPreviewBitmap
+                currentPreviewBitmap = frame
+                img.setImageBitmap(frame)
+                if (prev != null && prev !== frame && !prev.isRecycled) runCatching { prev.recycle() }
                 if (!statusTitle.isNullOrBlank()) titleView?.text = statusTitle
             }
         }
@@ -220,12 +240,15 @@ object VirtualScreenOverlay {
     fun hide() {
         mainHandler.post {
             runCatching {
-                val v = rootView ?: return@runCatching
-                wm?.removeViewImmediate(v)
+                val v = rootView
+                if (v != null) wm?.removeViewImmediate(v)
                 rootView = null
                 titleView = null
                 pauseBtn = null
+                previewImage?.setImageDrawable(null)
                 previewImage = null
+                currentPreviewBitmap?.let { bmp -> if (!bmp.isRecycled) runCatching { bmp.recycle() } }
+                currentPreviewBitmap = null
                 layoutParams = null
             }
         }

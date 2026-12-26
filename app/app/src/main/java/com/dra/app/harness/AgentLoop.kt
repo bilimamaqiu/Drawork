@@ -63,6 +63,14 @@ interface HarnessCallbacks {
     fun forwardDesktopTool(toolName: String, args: Map<String, Any?>): ToolOutput
     fun requestApproval(req: PendingApproval): ApprovalOutcome
     fun askUserQuestion(question: String): String
+    fun askUserQuestionRequest(req: UserQuestionRequest): UserQuestionResponse {
+        val ans = askUserQuestion(req.summaryText)
+        val cancelled = ans.equals("Cancelled", ignoreCase = true)
+        val answersById = if (!cancelled && req.questions.isNotEmpty()) {
+            mapOf(req.questions.first().id to listOf(ans))
+        } else emptyMap()
+        return UserQuestionResponse(cancelled = cancelled, answersById = answersById, plainSummary = ans)
+    }
     fun onTodosUpdated(todos: List<SessionTodo>)
     fun onSubagentUpdated(records: List<SubagentRecord>)
     fun onProcessStep(step: ProcessStep)
@@ -127,7 +135,22 @@ class AgentHarness(
     private val subSeq = AtomicInteger(1)
     private val sessionAllowedTools = ConcurrentHashMap<String, MutableSet<String>>()
     private val sessionUntrustedSources = ConcurrentHashMap<String, String>()
-    private val approvalLock = Any()
+    private val sessionApprovalLocks = ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+
+    private fun <T> withSessionApprovalLock(sessionId: String, onAborted: () -> T, block: () -> T): T {
+        val lock = sessionApprovalLocks.computeIfAbsent(sessionId) { java.util.concurrent.locks.ReentrantLock() }
+        return try {
+            lock.lockInterruptibly()
+            try {
+                if (isAborted(sessionId)) onAborted() else block()
+            } finally {
+                lock.unlock()
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            onAborted()
+        }
+    }
 
     fun requestPause(sessionId: String) {
         if (sessionId.isNotBlank()) pauseRequestedSessions[sessionId] = true
@@ -169,14 +192,14 @@ class AgentHarness(
         abortedSubagents[subId] = true
         gateway.cancelSession("sub::$subId")
         PhoneHttp.cancelTag("sub::$subId")
-        subagents[subId]?.let { cur ->
+        subagents.computeIfPresent(subId) { _, cur ->
             if (cur.status == "running") {
-                subagents[subId] = cur.copy(
+                cur.copy(
                     status = "error",
                     output = cur.output.ifBlank { if (com.dra.app.ui.S.isZh()) "已手动停止该子智能体" else "Subagent stopped by user" },
                     finishedAt = System.currentTimeMillis()
                 )
-            }
+            } else cur
         }
     }
 
@@ -1093,7 +1116,9 @@ class AgentHarness(
                     allowSessionBypass = !riskEval.forceHardConfirmInGuarded && !freeCountdownPrompt,
                     countdownAutoAllowSec = if (freeCountdownPrompt) 4 else 0
                 )
-                cb.requestApproval(req)
+                withSessionApprovalLock(sessionId, onAborted = { ApprovalOutcome.DENY }) {
+                    cb.requestApproval(req)
+                }
             } finally {
                 if (activeTid.isNotBlank()) tasks?.transition(activeTid, KernelTaskState.RUNNING)
             }
@@ -1118,15 +1143,20 @@ class AgentHarness(
                 cb.onProcessStep(ProcessStep(stepId, halted.step, halted.body, name, done = true, ok = false, turnId = turnId))
                 return halted
             }
-            val parts = name.removePrefix("mcp__").split("__", limit = 2)
+            val resolvedMcp = mcp.resolveDynamicToolName(name)
             val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
-                if (parts.size == 2) mcp.callTool(parts[0], parts[1], args)
-                else ToolOutput(false, "mcp invalid tool", "Invalid MCP tool format: $name")
+                if (resolvedMcp != null) {
+                    mcp.callTool(resolvedMcp.first, resolvedMcp.second, args)
+                } else {
+                    val parts = name.removePrefix("mcp__").split("__", limit = 2)
+                    if (parts.size == 2) mcp.callTool(parts[0], parts[1], args)
+                    else ToolOutput(false, "mcp invalid tool", "Invalid MCP tool format: $name")
+                }
             }
             if (res.ok) {
                 AccessTier.untrustedSourceTag(name, args)?.let { tag -> sessionUntrustedSources[sessionId] = tag }
             }
-            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
+            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb, scopedWsId, sandboxMode)
         }
 
         // Handle Skill SDK packaged custom tools (`skill__<skillId>__<toolName>`)
@@ -1134,13 +1164,13 @@ class AgentHarness(
             val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
                 skillSdk.executeSkillTool(name, args, runtimes, lang)
             }
-            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
+            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb, scopedWsId, sandboxMode)
         }
 
         if (name == "phone_use") {
             val engine = phoneUse ?: return ToolOutput(false, "phone_use unavailable", "PhoneUseEngine is not initialized.")
-            val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) { engine.executeToolCall(args) }
-            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb)
+            val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) { engine.executeToolCall(args, sessionId = sessionId) }
+            return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb, scopedWsId, sandboxMode)
         }
 
         if (name in setOf("computer_control", "browser_control", "desktop_ground", "desktop_recover", "quick_app_action")) {
@@ -1187,7 +1217,7 @@ class AgentHarness(
                     cb.onMissingPermission("accessibility")
                 }
             }
-            return finalizeAndVerifyToolOutput(stepId, name, args, out, sessionId, turnId, lang, cb)
+            return finalizeAndVerifyToolOutput(stepId, name, args, out, sessionId, turnId, lang, cb, scopedWsId, sandboxMode)
         }
 
         val out: ToolOutput = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
@@ -1278,18 +1308,26 @@ class AgentHarness(
             "read_table" -> fs.readTable(args)
             "export_file" -> fs.exportFile(args)
 
-            // Memory & Chat
+            // Memory & Chat (strictly scoped by workspaceId & sessionId)
             "memory_save" -> {
                 val title = HarnessCore.mapStr(args, "title")
                 val content = HarnessCore.mapStr(args, "content")
                 val pinned = HarnessCore.mapBool(args, "pinned", false)
-                val saved = memory.saveMemory(title, content, pinned = pinned)
+                val rawScope = HarnessCore.mapStr(args, "scope").ifBlank { MemoryItem.SCOPE_PROJECT }
+                val saved = memory.saveMemory(
+                    title = title,
+                    content = content,
+                    pinned = pinned,
+                    scope = rawScope,
+                    workspaceId = scopedWsId,
+                    sessionId = sessionId
+                )
                 ToolOutput(true, "saved memory: ${saved.title}", "Saved memory '${saved.title}' (${saved.id}).")
             }
             "memory_get" -> {
                 val q = HarnessCore.mapStr(args, "query")
                 val lim = HarnessCore.mapInt(args, "limit", 6)
-                val hits = memory.searchBm25(q, lim)
+                val hits = memory.searchBm25(q, lim, workspaceId = scopedWsId, sessionId = sessionId)
                 val txt = if (hits.isEmpty()) "No relevant memories found for '$q'."
                 else hits.joinToString("\n\n") { (m, sc) ->
                     "[${m.id} score=${"%.2f".format(java.util.Locale.US, sc)}] ${m.title}\n${m.content}"
@@ -1297,7 +1335,7 @@ class AgentHarness(
                 ToolOutput(true, "memory_get '${q}' (${hits.size} hits)", txt)
             }
             "memory_list" -> {
-                val all = memory.all()
+                val all = memory.visibleFor(scopedWsId, sessionId)
                 val edges = memory.graphEdges()
                 val txt = if (all.isEmpty()) "(no saved memories)"
                 else all.joinToString("\n") { "- [${it.id}] ${if (it.pinned) "[PIN] " else ""}${it.title}: ${it.content.take(90)}" } +
@@ -1310,9 +1348,19 @@ class AgentHarness(
                 ToolOutput(ok, if (ok) "deleted memory $id" else "memory not found", if (ok) "Deleted $id." else "Memory '$id' not found.")
             }
             "ask_user" -> {
-                val q = HarnessCore.mapStr(args, "question")
-                val ans = cb.askUserQuestion(q)
-                ToolOutput(true, "user replied", "User answer: $ans")
+                val qReq = UserQuestionCodec.fromToolArgs(args, sourceBackend = "drawork")
+                val resp = withSessionApprovalLock(
+                    sessionId,
+                    onAborted = { UserQuestionResponse(cancelled = true) }
+                ) {
+                    cb.askUserQuestionRequest(qReq)
+                }
+                if (resp.cancelled) {
+                    ToolOutput(false, "user dismissed question", "User cancelled/skipped the question.")
+                } else {
+                    val summary = resp.plainSummary.ifBlank { UserQuestionCodec.formatPlainSummary(qReq, resp.answersById) }
+                    ToolOutput(true, "user replied", "User answer:\n$summary")
+                }
             }
 
             // Planning & Decisions
@@ -1394,14 +1442,14 @@ class AgentHarness(
             }
         }
 
-        val selfHealed = if (!out.ok) trySelfHealToolError(name, args, out) else out
+        val selfHealed = if (!out.ok) trySelfHealToolError(name, args, out, scopedWsId, sessionId, sandboxMode) else out
 
         if (selfHealed.ok) {
             AccessTier.untrustedSourceTag(name, args)?.let { tag ->
                 sessionUntrustedSources[sessionId] = tag
             }
         }
-        return finalizeAndVerifyToolOutput(stepId, name, args, selfHealed, sessionId, turnId, lang, cb)
+        return finalizeAndVerifyToolOutput(stepId, name, args, selfHealed, sessionId, turnId, lang, cb, scopedWsId, sandboxMode)
     }
 
     private fun finalizeAndVerifyToolOutput(
@@ -1412,9 +1460,15 @@ class AgentHarness(
         sessionId: String,
         turnId: String,
         lang: String,
-        cb: HarnessCallbacks
+        cb: HarnessCallbacks,
+        scopedWsId: String = ws.activeWorkspaceId(),
+        sandboxMode: SandboxMode = SandboxMode.WORKSPACE_WRITE
     ): ToolOutput {
-        val ver = ResultVerifier.verifyToolExecution(name, args, rawOut, ws)
+        val ver = ws.withScope(scopedWsId, sessionId, fullAccess = (sandboxMode == SandboxMode.FULL_ACCESS)) {
+            SandboxPolicy.withSandboxMode(sandboxMode) {
+                ResultVerifier.verifyToolExecution(name, args, rawOut, ws)
+            }
+        }
         val vStatus = if (ver.passed) "verified" else "failed"
         val finalOut = if (!ver.passed && rawOut.ok) {
             val vMsg = ver.message(lang)
@@ -1431,17 +1485,19 @@ class AgentHarness(
             val relTarget = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "filename") }
             if (relTarget.isNotBlank()) {
                 val activeTid = activeSessionTaskIds[sessionId].orEmpty()
-                val node = ws.nodeFor(relTarget)
-                artifacts?.recordArtifactAndLinkKb(
-                    workspaceId = ws.activeWorkspaceId(),
-                    relPath = relTarget,
-                    node = node,
-                    taskId = activeTid,
-                    turnId = turnId,
-                    memory = memory
-                )
-                if (node != null && node.exists()) {
-                    artifacts?.upsertSafEntry(ws.activeWorkspaceId(), relTarget, node.size())
+                ws.withScope(scopedWsId, sessionId, fullAccess = (sandboxMode == SandboxMode.FULL_ACCESS)) {
+                    val node = ws.nodeFor(relTarget)
+                    artifacts?.recordArtifactAndLinkKb(
+                        workspaceId = scopedWsId,
+                        relPath = relTarget,
+                        node = node,
+                        taskId = activeTid,
+                        turnId = turnId,
+                        memory = memory
+                    )
+                    if (node != null && node.exists()) {
+                        artifacts?.upsertSafEntry(scopedWsId, relTarget, node.size())
+                    }
                 }
             }
         }
@@ -1461,44 +1517,61 @@ class AgentHarness(
         return finalOut
     }
 
+    private fun isSensitiveSelfHealCandidate(relPath: String): Boolean {
+        val bn = relPath.substringAfterLast('/').lowercase()
+        if (bn.startsWith(".")) return true
+        return bn.endsWith(".pem") || bn.endsWith(".key") || bn.endsWith(".jks") ||
+            bn.endsWith(".keystore") || bn.contains("credentials") || bn.contains("secret") ||
+            SandboxPolicy.isKeystoreTarget(relPath, ws.activeDir())
+    }
+
     /**
      * Structured deterministic self-heal on transient/recoverable tool errors:
-     * - Auto-resolves fuzzy workspace path typos for `read_file` / `edit_file`
-     * - Auto-retries simplified query on `web_search` miss
+     * - Auto-resolves fuzzy workspace path typos for `read_file` / `edit_file` (never leaks dotfiles/`.env`)
+     * - Auto-retries simplified query on `web_search` miss inside `executeBoundedTool`
      * - Attaches concrete recovery candidates so the LLM fixes issues in 1 step instead of guessing.
      */
-    private fun trySelfHealToolError(name: String, args: Map<String, Any?>, failed: ToolOutput): ToolOutput {
+    private fun trySelfHealToolError(
+        name: String,
+        args: Map<String, Any?>,
+        failed: ToolOutput,
+        scopedWsId: String,
+        sessionId: String,
+        sandboxMode: SandboxMode
+    ): ToolOutput = ws.withScope(scopedWsId, sessionId, fullAccess = (sandboxMode == SandboxMode.FULL_ACCESS)) {
         val lowBody = failed.body.lowercase()
         when (name) {
             "read_file", "edit_file" -> {
                 if (lowBody.contains("not found") || lowBody.contains("missing")) {
                     val reqPath = HarnessCore.mapStr(args, "path").trim()
                     val wantName = reqPath.substringAfterLast('/').lowercase()
-                    if (wantName.length >= 2) {
+                    if (wantName.length >= 2 && !wantName.startsWith(".")) {
                         val root = ws.activeDir()
                         val matches = runCatching {
                             root.walkTopDown()
                                 .maxDepth(4)
                                 .filter { it.isFile && !it.path.contains(".git") && !it.path.contains(".drawork") }
                                 .map { it.relativeTo(root).path.replace('\\', '/') }
+                                .filter { rel -> !isSensitiveSelfHealCandidate(rel) }
                                 .filter { rel ->
                                     val bn = rel.substringAfterLast('/').lowercase()
-                                    bn == wantName || bn.contains(wantName) || wantName.contains(bn.substringBeforeLast('.'))
+                                    val stem = bn.substringBeforeLast('.')
+                                    bn == wantName || bn.contains(wantName) || (stem.length >= 2 && wantName.contains(stem))
                                 }
                                 .take(5)
                                 .toList()
                         }.getOrDefault(emptyList())
                         if (matches.size == 1 && name == "read_file") {
                             val healedArgs = LinkedHashMap(args).apply { put("path", matches.first()) }
-                            val retry = fs.readFile(healedArgs)
+                            val retry = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) { fs.readFile(healedArgs) }
                             if (retry.ok) {
-                                return retry.copy(
+                                return@withScope retry.copy(
                                     step = "自愈读取 ${matches.first()}",
                                     body = "[Self-Healed Path: '$reqPath' -> '${matches.first()}']\n" + retry.body
                                 )
                             }
                         } else if (matches.isNotEmpty()) {
-                            return failed.copy(
+                            return@withScope failed.copy(
                                 body = failed.body + "\n[Self-Heal 候选文件]: " + matches.joinToString(", ")
                             )
                         }
@@ -1510,14 +1583,16 @@ class AgentHarness(
                 val simplified = q.replace(Regex("[\\p{Punct}，。？！、（）【】《》]"), " ")
                     .split(Regex("\\s+")).filter { it.isNotBlank() }.take(5).joinToString(" ")
                 if (simplified.isNotBlank() && simplified != q) {
-                    val retry = net.webSearch(LinkedHashMap(args).apply { put("query", simplified) })
+                    val retry = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) {
+                        net.webSearch(LinkedHashMap(args).apply { put("query", simplified) })
+                    }
                     if (retry.ok && retry.body.isNotBlank()) {
-                        return retry.copy(step = "自愈重搜: $simplified")
+                        return@withScope retry.copy(step = "自愈重搜: $simplified")
                     }
                 }
             }
         }
-        return failed
+        failed
     }
 
     private fun subagentToolSchemas(): List<Map<String, Any>> {
@@ -1546,7 +1621,7 @@ class AgentHarness(
             linkedMapOf(
                 "type" to "function",
                 "function" to linkedMapOf(
-                    "name" to "mcp__${mt.serverId}__${mt.name}".take(64),
+                    "name" to ToolsCatalog.mcpWireToolName(mt.serverId, mt.name),
                     "description" to "[MCP:${mt.serverName}] ${mt.description}",
                     "parameters" to mt.inputSchema
                 )
@@ -1575,13 +1650,13 @@ class AgentHarness(
             val now = System.currentTimeMillis()
             if (!force && now - lastEmitAt < 140L) return
             lastEmitAt = now
-            subagents[subId]?.let { cur ->
-                subagents[subId] = cur.copy(
+            val updated = subagents.computeIfPresent(subId) { _, cur ->
+                cur.copy(
                     output = finalText.toString().ifBlank { cur.output },
                     reasoning = reasonText.toString().ifBlank { cur.reasoning }
                 )
-                cb.onSubagentUpdated(allSubagents())
             }
+            if (updated != null) cb.onSubagentUpdated(allSubagents())
         }
 
         // Scoped callbacks so this subagent's own tool steps record into SubagentRecord.steps cleanly
@@ -1591,16 +1666,19 @@ class AgentHarness(
             override fun forwardDesktopTool(toolName: String, args: Map<String, Any?>) = cb.forwardDesktopTool(toolName, args)
             override fun requestApproval(req: PendingApproval) = cb.requestApproval(req)
             override fun askUserQuestion(question: String) = cb.askUserQuestion(question)
+            override fun askUserQuestionRequest(req: UserQuestionRequest) = cb.askUserQuestionRequest(req)
+            override fun ensurePreActionBackup(sessionId: String, reason: String) = cb.ensurePreActionBackup(sessionId, reason)
+            override fun isFreeRiskPromptEnabled() = cb.isFreeRiskPromptEnabled()
             override fun onTodosUpdated(todos: List<SessionTodo>) {}
             override fun onSubagentUpdated(records: List<SubagentRecord>) = cb.onSubagentUpdated(records)
             override fun onProcessStep(step: ProcessStep) {
-                subagents[subId]?.let { cur ->
+                val updated = subagents.computeIfPresent(subId) { _, cur ->
                     val next = cur.steps.toMutableList()
                     val i = next.indexOfFirst { it.id == step.id }
                     if (i >= 0) next[i] = step else next.add(step)
-                    subagents[subId] = cur.copy(steps = next)
-                    cb.onSubagentUpdated(allSubagents())
+                    cur.copy(steps = next)
                 }
+                if (updated != null) cb.onSubagentUpdated(allSubagents())
             }
             override fun onStreamDelta(textChunk: String) {}
             override fun onReasoningDelta(reasonChunk: String) {}
@@ -1608,68 +1686,88 @@ class AgentHarness(
         }
 
         val maxRounds = 8
-        for (round in 1..maxRounds) {
-            if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
-            if (round > 2) {
-                ContextCompactor.pruneStaleToolMessagesInPlace(convo, keepLastToolMessages = 3, staleMaxChars = 650)
-            }
-            val res = gateway.streamChat(
-                endpointUrl = endpoint.url,
-                fallbackUrl = endpoint.fallbackUrl,
-                bearerOrKey = endpoint.apiKeyOrBearer,
-                protocol = endpoint.protocol,
-                modelId = endpoint.modelId,
-                messages = convo,
-                tools = if (round < maxRounds) schemas else emptyList(),
-                effort = endpoint.effort,
-                maxTokens = endpoint.maxTokens,
-                deviceId = endpoint.deviceId,
-                onTextDelta = { chunk ->
-                    finalText.append(chunk)
-                    pushLive(false)
-                },
-                onReasoningDelta = { rc ->
-                    reasonText.append(rc)
-                    pushLive(false)
-                },
-                reasoningEffortMap = endpoint.reasoningEffortMap,
-                cancelKey = subCancelKey
-            )
-            val subTok = maxOf(res.usage.totalTokens, res.usage.promptTokens + res.usage.completionTokens)
-                .takeIf { it > 0 }
-                ?: (LlmGateway.estimateTokens(res.content) + LlmGateway.estimateTokens(res.reasoning))
-            if (subTok > 0) {
-                activeSessionSubagentTokens[sessionId]?.addAndGet(subTok)
-                budget?.recordRoundSpend(
-                    taskId = activeSessionTaskIds[sessionId].orEmpty(),
-                    workspaceId = ws.activeWorkspaceId(),
+        try {
+            for (round in 1..maxRounds) {
+                if (isSubagentAborted(subId) || Thread.currentThread().isInterrupted) {
+                    return false to finalText.toString().ifBlank { "已手动停止" }
+                }
+                if (round > 2) {
+                    ContextCompactor.pruneStaleToolMessagesInPlace(convo, keepLastToolMessages = 3, staleMaxChars = 650)
+                }
+                val res = gateway.streamChat(
+                    endpointUrl = endpoint.url,
+                    fallbackUrl = endpoint.fallbackUrl,
+                    bearerOrKey = endpoint.apiKeyOrBearer,
+                    protocol = endpoint.protocol,
                     modelId = endpoint.modelId,
-                    usage = res.usage.copy(
-                        totalTokens = maxOf(res.usage.totalTokens, subTok)
-                    )
+                    messages = convo,
+                    tools = if (round < maxRounds) schemas else emptyList(),
+                    effort = endpoint.effort,
+                    maxTokens = endpoint.maxTokens,
+                    deviceId = endpoint.deviceId,
+                    onTextDelta = { chunk ->
+                        finalText.append(chunk)
+                        pushLive(false)
+                    },
+                    onReasoningDelta = { rc ->
+                        reasonText.append(rc)
+                        pushLive(false)
+                    },
+                    reasoningEffortMap = endpoint.reasoningEffortMap,
+                    cancelKey = subCancelKey
                 )
+                val estPrompt = res.usage.promptTokens.takeIf { it > 0 }
+                    ?: LlmGateway.estimateTokens(convo.joinToString("\n") { it["content"]?.toString().orEmpty() })
+                val estComp = res.usage.completionTokens.takeIf { it > 0 }
+                    ?: (LlmGateway.estimateTokens(res.content) + LlmGateway.estimateTokens(res.reasoning)).coerceAtLeast(1)
+                val subTok = maxOf(res.usage.totalTokens, estPrompt + estComp)
+                if (subTok > 0) {
+                    activeSessionSubagentTokens[sessionId]?.addAndGet(subTok)
+                    budget?.recordRoundSpend(
+                        taskId = activeSessionTaskIds[sessionId].orEmpty(),
+                        workspaceId = ws.activeWorkspaceId(),
+                        modelId = endpoint.modelId,
+                        usage = res.usage.copy(
+                            promptTokens = estPrompt,
+                            completionTokens = estComp,
+                            totalTokens = subTok
+                        )
+                    )
+                }
+                pushLive(true)
+                if (isSubagentAborted(subId) || Thread.currentThread().isInterrupted) {
+                    return false to finalText.toString().ifBlank { "已手动停止" }
+                }
+                if (res.toolCalls.isEmpty()) {
+                    val out = finalText.toString().ifBlank { res.content }.ifBlank { res.error }
+                    return res.error.isBlank() to out
+                }
+                val assistantMsg = LinkedHashMap<String, Any?>()
+                assistantMsg["role"] = "assistant"
+                assistantMsg["content"] = res.content.ifEmpty { null }
+                assistantMsg["tool_calls"] = res.toolCalls.map { tc ->
+                    mapOf("id" to tc.id, "type" to "function", "function" to mapOf("name" to tc.name, "arguments" to tc.argumentsJson))
+                }
+                convo.add(assistantMsg)
+                for (tc in res.toolCalls) {
+                    if (isSubagentAborted(subId) || Thread.currentThread().isInterrupted) {
+                        return false to finalText.toString().ifBlank { "已手动停止" }
+                    }
+                    val argsMap = JsonCodec.parseMap(tc.argumentsJson)
+                    val toolOut = dispatchTool(tc.name, argsMap, endpoint, lang, subCb, sessionId, turnId = subId)
+                    convo.add(mapOf("role" to "tool", "tool_call_id" to tc.id, "content" to toolOut.body))
+                }
             }
-            pushLive(true)
-            if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
-            if (res.toolCalls.isEmpty()) {
-                val out = finalText.toString().ifBlank { res.content }.ifBlank { res.error }
-                return res.error.isBlank() to out
-            }
-            val assistantMsg = LinkedHashMap<String, Any?>()
-            assistantMsg["role"] = "assistant"
-            assistantMsg["content"] = res.content.ifEmpty { null }
-            assistantMsg["tool_calls"] = res.toolCalls.map { tc ->
-                mapOf("id" to tc.id, "type" to "function", "function" to mapOf("name" to tc.name, "arguments" to tc.argumentsJson))
-            }
-            convo.add(assistantMsg)
-            for (tc in res.toolCalls) {
-                if (isSubagentAborted(subId)) return false to finalText.toString().ifBlank { "已手动停止" }
-                val argsMap = JsonCodec.parseMap(tc.argumentsJson)
-                val toolOut = dispatchTool(tc.name, argsMap, endpoint, lang, subCb, sessionId, turnId = subId)
-                convo.add(mapOf("role" to "tool", "tool_call_id" to tc.id, "content" to toolOut.body))
+            return true to finalText.toString().ifBlank { "[$displayName] 已完成全部工具执行轮次。" }
+        } catch (t: Throwable) {
+            abortSubagent(subId)
+            return false to finalText.toString().ifBlank { t.message ?: "Subagent interrupted" }
+        } finally {
+            if (Thread.currentThread().isInterrupted || isSubagentAborted(subId)) {
+                gateway.cancelSession(subCancelKey)
+                PhoneHttp.cancelTag(subCancelKey)
             }
         }
-        return true to finalText.toString().ifBlank { "[$displayName] 已完成全部工具执行轮次。" }
     }
 
     private fun buildSubagentSystemPrompt(displayName: String, role: String, lang: String): String {

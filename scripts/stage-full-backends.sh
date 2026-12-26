@@ -91,6 +91,7 @@ test -n "$DEBIAN_VER"
 curl -fsSL -o "$TMP_DIR/debian.SHA256SUMS" "${DEBIAN_BASE}${DEBIAN_VER}/SHA256SUMS"
 EXPECTED_DEBIAN_SHA="$(awk '$2=="rootfs.tar.xz" || $2=="./rootfs.tar.xz" {print $1; exit}' "$TMP_DIR/debian.SHA256SUMS")"
 test -n "$EXPECTED_DEBIAN_SHA"
+echo "Resolved Debian 12 ARM64 snapshot: ${DEBIAN_VER} (sha256=${EXPECTED_DEBIAN_SHA})"
 curl -fsSL -o "$ASSET_DIR/debian-bookworm-arm64-rootfs.tar.xz" "${DEBIAN_BASE}${DEBIAN_VER}/rootfs.tar.xz"
 echo "${EXPECTED_DEBIAN_SHA}  $ASSET_DIR/debian-bookworm-arm64-rootfs.tar.xz" | sha256sum -c -
 
@@ -112,7 +113,9 @@ mkdir -p "$DSH_DIR"
 (
   cd "$DSH_DIR"
   npm init -y >/dev/null
-  npm install "$TMP_DIR/dsh-pkg.tgz" --os=linux --cpu=arm64 --libc=glibc --ignore-scripts --no-audit --no-fund
+  npm install "$TMP_DIR/dsh-pkg.tgz" --save-exact --os=linux --cpu=arm64 --libc=glibc --ignore-scripts --no-audit --no-fund
+  INSTALLED_DSH_VER="$(node -p "require('./node_modules/@deepseek-ai/dsh/package.json').version")"
+  test "$INSTALLED_DSH_VER" = "$DSH_VER" || { echo "ERROR: DSH version mismatch ($INSTALLED_DSH_VER != $DSH_VER)" >&2; exit 1; }
   find node_modules -type f \( -name '*.map' -o \( -name '*.ts' ! -name '*.d.ts' \) \) -delete || true
   find node_modules -type d \( -name 'darwin-*' -o -name 'win32-*' -o -name 'linux-x64*' \) -exec rm -rf {} + 2>/dev/null || true
   rm -rf node_modules/@deepseek-ai/libreoffice-kit-linux-arm64-glibc node_modules/sherpa-onnx-linux-arm64 || true

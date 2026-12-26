@@ -1,6 +1,26 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.2`、`v1.0.1`、`v1.0.0`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.3`、`v1.0.2`、`v1.0.1`）。
+
+## [1.0.3] - 2026-12-26
+
+### 新增功能
+- **新增「AI 对用户交互式提问」模块（`AskUserQuestionCard.kt`、`UserQuestionModels.kt`、`ToolsCatalog.kt`、`AgentLoop.kt`、`OfficialBackendWarmPool.kt`）**：
+  - 在聊天输入区上方与任务面板新增可折叠原生 Compose 交互提问卡片，完整支持**单选/多选卡片**、**选项说明**、**「推荐」徽标**、**自定义与私密掩码输入**以及**多题步骤导航**。
+  - 全链路打通 Drawork 原生 `ask_user` 工具及三家官方 CLI 后端（`codex app-server` `item/tool/requestUserInput`、DeepSeek DSH `question/request`、`agy` `ask_user_question`），等待用户选择期间自动暂停热池回合超时计时。
+
+### 核心修复（全量 115 项稳定性、安全与生命周期专项治理：28 项 P0 + 52 项 P1 + 35 项 P2）
+- **多后端与 Linux PRoot 容器**：
+  - 根治按一次「停止」永久废掉该会话官方后端（`clearExactAbort` 与热池取消键精确清理）、新增 `prootSetupLock` 与原子符号链接/脚本替换（`Os.rename`）、修复 DSH `session.status=idle` 提前空回复、热池改用阻塞入队 + 60 秒空闲回收、消除 >64KB stdin 双向管道死锁、修复 `agy` 错误事件干等及旧式 `is_error:true` 误判、加固 Tar PAX 字节偏移与提前 EOF 校验。
+- **Android 生命周期、前台服务与 Phone-use**：
+  - 移除 `DraAccessibilityService` 的 `directBootAware="true"` 根治开机锁屏崩溃、在 `AndroidManifest.xml` 补齐 `rikka.shizuku.ShizukuProvider`、修复 `LocalRunService` 前台启动失败自停/通知广播停止/WakeLock 与 WifiLock 同步锁、修复 `SessionStore.flushNow()` 并发旧快照覆盖、修复 Shizuku `ServiceConnection`/`TX_DESTROY` 及虚拟屏浮窗暂停/停止/高危确认、按会话隔离待发附件，并为全部 4 处 `WebView` 补齐 `onRenderProcessGone` 防整进程连带闪退。
+- **原生内核、工具链与安全**：
+  - CPython 单 GIL 超时防二次 `nativeInit` 段错误、彻底封堵 `trySelfHealToolError` 与 `walkFiles` 泄漏 `.env`、MCP `headers` 升级 KeyStore 加密、检查点回滚采用 Base64 无损保存二进制文件、修复 `FileNode.moveTo` 大小写改名误删源文件、收紧 `SandboxPolicy` 逐路径校验与 `git clone` SSRF 防护、为 `JsonCodec`/`evalCalc` 加递归深度上限并修复 `-2^2 == -4`，收敛 PDF/目录快照内存上限。
+- **Compose UI、打包瘦身与合规**：
+  - 修复 4 处 `LazyColumn` 重复 Key 闪退、导出长图改用 `RGB_565` 与高度上限防 OOM、重构 `BuiltinWavRecorder` 防主线程阻塞与双释放、封堵 UI 侧两道安全门禁绕过；升级 **CameraX `1.3.4 -> 1.4.1`**（修复 `libimage_processing_util_jni.so` 16KB 页对齐）、剔除泄漏的 32 位 `.so`（通用包直降 ~17.9 MB）、移除 3.42 MB 废弃 `dsh_minimal.zip`、补全 `THIRD_PARTY_NOTICES.md` 并修复更新器 `### Verification` 剥离与 SemVer 预发布比较。
+- **验证结论**：23 组套件共 **`180 / 180`** 项单测与回归套件全绿、`compileFullDebugKotlin` + `compileLiteDebugAndroidTestKotlin` + `jacocoVerifyThresholds`（`harness 61.21% >= 60%`、`data/local 71.21% >= 65%`）+ `0` 错误 `lintLiteDebug` + `140 / 140` 二进制精确审计 + `check-docs-consistency` 通过，完成 38 项独立二轮全量 Diff 回归治理与 `Xiaomi M2012K11AC` 真机冒烟实测。
+
+---
 
 ## [1.0.2] - 2026-12-24
 
@@ -32,20 +52,3 @@
   - **OpenAI Codex**：新增经 `codex app-server` 实时发起 **`model/list`** JSON-RPC 查询（兼容 `$CODEX_HOME/models_cache.json` 与 `/v1/models`），登录后即刻同步真实账号解锁模型。
   - **DeepSeek DSH 与选模弹窗体验**：三家后端全面移除写死假模型目录（`official_catalog`），断网拉取失败时保留上次真实同步列表；聊天选模弹窗新增一键「刷新模型」按钮，打开时检测到空列表或旧版写死目录自动向当前账号重新同步。
 - **验证结论**：熔断与热进程回归单测通过（**`159 / 159`**，22 组套件）、`140 / 140` 二进制精确审计与 `check-docs-consistency` 全绿，`Xiaomi M2012K11AC` 真机核心冒烟 `DraworkSmokeAndroidTest`（`3 / 3`）实测通过。
-
----
-
-## [1.0.0] - 2026-12-23
-
-### `1.0.0` 正式版里程碑发布
-- **首个生产级双核手机 AI 工作台正式版**：**Drawork `v1.0.0`** 正式迈入稳定主版本阶段，完整融合原生端侧执行内核（**CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX 离线语音 + 52 项本地工具 + 双擎 Phone-use + TurnCheckpointStore 一键回滚**）与 **3 路常驻热进程池官方 CLI 后端**（`OpenAI Codex`、`DeepSeek DSH`、`Google Antigravity agy`，热响应最高提速 **8.5 倍**），配备硬件级 `AndroidKeyStore (AES-256-GCM v1:)` 凭据库、零终端黑框原生 Compose 界面，并以 `Apache-2.0` + `LICENSE-NO-CLAUDE (Apache-2.0-NC-1.0)` 协议同步提供 **`Lite` 轻量版**与 **`Full` 全离线内置版**正式签名包。
-
-### 核心修复与提速优化
-- **智能轮次感知熔断器与自动无工具收尾总结（`AgentLoop.kt`、`AppState.kt`、`V034HarnessWave5Test.kt`）**：
-  - 根治旧版按单次工具调用累计 5 次即硬中断的问题（单轮并发探查 5 个工具失败会当场触发 `Circuit breaker triggered after 5 consecutive tool failures.` 误杀），重构为**连续 5 轮整轮工具全失败**或**连续 3 轮重复相同 `(工具, 错误)` 签名**才触发保护，任一工具成功即刻清零。
-  - 触发保护后自动注入收尾指令并执行一次**无工具收尾总结**，让模型直接清晰汇报已完成进展、具体失败工具与原因及建议下一步；仅在收尾本身失败时才返回带具体工具名的中文错误说明。
-  - 修正 `AppState.buildFinalReplyText`，非网络异常（如工具失败/熔断保护）不再误提示「因网络波动中断」。
-- **精简重复基准跑分、保留核心真机冒烟并加速 CI / 发版（`DraworkSmokeAndroidTest.kt`、`DraworkBenchmarkAndroidTest.kt`、`.github/workflows/ci.yml`、`.github/workflows/release-apk.yml`）**：
-  - 将 20/30 项基准跑分拆分为按需运行的 `DraworkBenchmarkAndroidTest`，日常 `DraworkSmokeAndroidTest` 专注高频必跑的 3 项核心真机冒烟（冷启 UI 与中英双语热切、硬件 KeyStore 往返、权限闸门），App 自检页手动基准入口完整保留。
-  - `Release APK` 新增 `run_tests` 开关（默认 `false`），跳过与 `Android CI` 重复的单测与 Lint 以显著加速签发；`Android CI` 将 JaCoCo 覆盖率门禁调整为 PR 与手动触发执行。
-- **验证结论**：熔断器与全量回归单测通过（**`159 / 159`**，22 组套件）、`140 / 140` 二进制精确审计与 `check-docs-consistency` 全绿，`Xiaomi M2012K11AC` 真机核心冒烟 `DraworkSmokeAndroidTest` 实测通过。

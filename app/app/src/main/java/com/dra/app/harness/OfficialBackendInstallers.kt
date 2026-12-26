@@ -33,9 +33,41 @@ internal object OfficialBackendInstallers {
                 val typeFlag = header[156].toInt().toChar()
 
                 if (typeFlag == 'L') {
-                    val nameBytes = ByteArray(size.toInt().coerceIn(0, 8192))
-                    readFullyCount(gz, nameBytes)
+                    val len = size.toInt().coerceIn(0, 8192)
+                    val nameBytes = ByteArray(len)
+                    if (readFullyCount(gz, nameBytes) < len) throw java.io.EOFException("Truncated tar GNU long name")
+                    val excess = size - len.toLong()
+                    if (excess > 0L) skipFullyCount(gz, excess, skipBuf)
                     longName = String(nameBytes, Charsets.UTF_8).trimEnd('\u0000', '\n', '\r')
+                    val pad = ((512 - (size % 512)) % 512).toInt()
+                    if (pad > 0) skipFullyCount(gz, pad.toLong(), skipBuf)
+                    continue
+                }
+                if (typeFlag == 'x') {
+                    val len = size.toInt().coerceIn(0, 32768)
+                    val paxBytes = ByteArray(len)
+                    if (readFullyCount(gz, paxBytes) < len) throw java.io.EOFException("Truncated tar PAX header")
+                    val excess = size - len.toLong()
+                    if (excess > 0L) skipFullyCount(gz, excess, skipBuf)
+                    var pos = 0
+                    while (pos < paxBytes.size) {
+                        var sp = pos
+                        while (sp < paxBytes.size && paxBytes[sp] != ' '.code.toByte()) sp++
+                        if (sp <= pos || sp >= paxBytes.size) break
+                        val recLen = String(paxBytes, pos, sp - pos, Charsets.US_ASCII).trim().toIntOrNull() ?: break
+                        if (recLen <= 0) break
+                        val nextPos = (pos + recLen).coerceAtMost(paxBytes.size)
+                        if (sp + 1 < nextPos) {
+                            val kv = String(paxBytes, sp + 1, nextPos - (sp + 1), Charsets.UTF_8).trimEnd('\n', '\r')
+                            val eq = kv.indexOf('=')
+                            if (eq > 0 && kv.substring(0, eq) == "path") {
+                                val v = kv.substring(eq + 1)
+                                if (v.isNotBlank()) longName = v
+                            }
+                        }
+                        if (nextPos <= pos) break
+                        pos = nextPos
+                    }
                     val pad = ((512 - (size % 512)) % 512).toInt()
                     if (pad > 0) skipFullyCount(gz, pad.toLong(), skipBuf)
                     continue
@@ -54,7 +86,7 @@ internal object OfficialBackendInstallers {
                         var rem = size
                         while (rem > 0L) {
                             val chunk = gz.read(skipBuf, 0, minOf(rem, skipBuf.size.toLong()).toInt())
-                            if (chunk <= 0) break
+                            if (chunk <= 0) throw java.io.EOFException("Truncated tar member: $fullName")
                             fos.write(skipBuf, 0, chunk)
                             rem -= chunk
                         }
@@ -109,6 +141,27 @@ internal object OfficialBackendInstallers {
         val existing = engine.detectCodexBinPath(true)
         if (existing.isNotBlank()) {
             return Result.success(engine.refreshCodexAccountAndModels())
+        }
+        val lx = engine.linuxRef
+        if (lx != null && lx.isArm64Device() && lx.quickStatus(includeDiskUsage = false).prootAvailable) {
+            val res = lx.installBackendInLinux(OfficialBackendId.CODEX) { f, m -> onProgress("linux_codex", f, m) }
+            if (res.isSuccess) {
+                engine.clearResolvedBinCache(OfficialBackendId.CODEX)
+                val verLabel = res.getOrNull().orEmpty()
+                engine.updateState(OfficialBackendId.CODEX) { cur ->
+                    cur.copy(
+                        installed = true,
+                        version = verLabel.ifBlank { "codex-cli ${PinnedBackendLock.CODEX_VERSION}" },
+                        binOrPkgPath = engine.detectLinuxGuestBin(OfficialBackendId.CODEX).ifBlank { "linux:/usr/local/bin/codex" },
+                        lastError = ""
+                    )
+                }
+                onProgress("done", 1.0f, "Official Codex ready ($verLabel)")
+                return Result.success(engine.refreshCodexAccountAndModels())
+            }
+            val errMsg = res.exceptionOrNull()?.message ?: "Codex Linux CLI install failed"
+            engine.updateState(OfficialBackendId.CODEX) { it.copy(lastError = errMsg) }
+            return Result.failure(IllegalStateException(errMsg))
         }
         if (!engine.isAnyShellRunnerReady()) {
             return Result.failure(IllegalStateException("Codex CLI needs Debian PRoot, Full Edition, Wireless ADB, or Shizuku active."))
@@ -194,6 +247,27 @@ internal object OfficialBackendInstallers {
         val existing = engine.detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, OfficialBackendEngine.AGY_BIN_REL, "libagy_cli.so", true)
         if (existing.isNotBlank()) {
             return Result.success(engine.refreshAntigravityAccountAndModels())
+        }
+        val lx = engine.linuxRef
+        if (lx != null && lx.isArm64Device() && lx.quickStatus(includeDiskUsage = false).prootAvailable) {
+            val res = lx.installBackendInLinux(OfficialBackendId.ANTIGRAVITY) { f, m -> onProgress("linux_agy", f, m) }
+            if (res.isSuccess) {
+                engine.clearResolvedBinCache(OfficialBackendId.ANTIGRAVITY)
+                val parsedVer = res.getOrNull().orEmpty().ifBlank { PinnedBackendLock.AGY_VERSION }
+                engine.updateState(OfficialBackendId.ANTIGRAVITY) { cur ->
+                    cur.copy(
+                        installed = true,
+                        version = parsedVer,
+                        binOrPkgPath = engine.detectLinuxGuestBin(OfficialBackendId.ANTIGRAVITY).ifBlank { "linux:/usr/local/bin/agy" },
+                        lastError = ""
+                    )
+                }
+                onProgress("done", 1.0f, "Antigravity $parsedVer ready")
+                return Result.success(engine.refreshAntigravityAccountAndModels())
+            }
+            val errMsg = res.exceptionOrNull()?.message ?: "Antigravity Linux CLI install failed"
+            engine.updateState(OfficialBackendId.ANTIGRAVITY) { it.copy(lastError = errMsg) }
+            return Result.failure(IllegalStateException(errMsg))
         }
         if (!engine.isAnyShellRunnerReady()) {
             return Result.failure(IllegalStateException("Antigravity CLI needs Debian PRoot, Full Edition, Wireless ADB, or Shizuku active."))

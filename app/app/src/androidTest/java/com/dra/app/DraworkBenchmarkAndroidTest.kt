@@ -45,16 +45,26 @@ class DraworkBenchmarkAndroidTest {
         // Verify public Downloads mirror & FULL_ACCESS sandbox behavior on real Android ART + Scoped Storage
         val ws = com.dra.app.harness.WorkspaceManager(ctx)
         val okMirror = ws.mirrorBytesToPublicDownloads("smoke_v030.txt", "Drawork Public Mirror OK".toByteArray())
-        assertNotNull("Expected MediaStore/Download mirror path", okMirror)
-        assertTrue(okMirror!!.contains("Download/Drawork/"))
-        assertTrue(
-            com.dra.app.harness.SandboxPolicy.evaluateToolCall(
-                com.dra.app.harness.SandboxMode.FULL_ACCESS,
-                "shell",
-                AccessTier.ACT_SHELL,
-                mapOf("command" to "ls /sdcard/Download"),
-                ws.activeDir()
-            ).allowed
-        )
+        try {
+            assertNotNull("Expected MediaStore/Download mirror path", okMirror)
+            assertTrue(okMirror!!.contains("Download/Drawork/"))
+            assertTrue(
+                com.dra.app.harness.SandboxPolicy.evaluateToolCall(
+                    com.dra.app.harness.SandboxMode.FULL_ACCESS,
+                    "shell",
+                    AccessTier.ACT_SHELL,
+                    mapOf("command" to "ls /sdcard/Download"),
+                    ws.activeDir()
+                ).allowed
+            )
+        } finally {
+            runCatching {
+                val pubFile = java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+                    "Drawork/${ws.activeInfo().name}/smoke_v030.txt"
+                )
+                if (pubFile.exists()) pubFile.delete()
+            }
+        }
     }
 }

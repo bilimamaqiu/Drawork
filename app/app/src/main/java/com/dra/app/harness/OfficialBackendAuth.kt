@@ -77,11 +77,12 @@ internal object OfficialBackendAuth {
         val alreadyBox = java.util.concurrent.atomic.AtomicBoolean(false)
 
         val extraEnv = when (id) {
-            OfficialBackendId.CODEX -> engine.codexEnv()
-            OfficialBackendId.ANTIGRAVITY -> engine.agyEnv()
+            OfficialBackendId.CODEX -> engine.codexEnv(includeApiKey = false)
+            OfficialBackendId.ANTIGRAVITY -> engine.agyEnv(includeApiKey = false)
             else -> emptyMap()
         }.filterKeys { it != "HOME" && it != "CODEX_HOME" && it != "TERM" && it != "PATH" }
 
+        val tokenLatch = java.util.concurrent.CountDownLatch(1)
         val started = lx.startIsolatedBackgroundProcess(
             id = id,
             kind = kind,
@@ -94,10 +95,17 @@ internal object OfficialBackendAuth {
                 if (clean.contains("Already logged in", true) || clean.contains("already signed in", true)) {
                     alreadyBox.set(true)
                     foundLatch.countDown()
+                    tokenLatch.countDown()
                 }
                 val pickedUrl = LinuxContainerEngine.pickBackendAuthUrl(id, clean)
-                if (pickedUrl.isNotBlank() && urlBox.value.isBlank()) {
-                    urlBox.value = pickedUrl
+                if (pickedUrl.isNotBlank()) {
+                    val cur = urlBox.value
+                    if (cur.isBlank() || (id == OfficialBackendId.DSH && pickedUrl.contains("token=", true) && !cur.contains("token=", true))) {
+                        urlBox.value = pickedUrl
+                    }
+                    if (id == OfficialBackendId.DSH && pickedUrl.contains("token=", true)) {
+                        tokenLatch.countDown()
+                    }
                 }
                 val devCode = LinuxContainerEngine.extractDeviceCode(clean)
                 if (devCode.isNotBlank() && codeBox.value.isBlank()) {
@@ -105,7 +113,10 @@ internal object OfficialBackendAuth {
                 }
                 if (urlBox.value.isNotBlank()) foundLatch.countDown()
             },
-            onExit = { _ -> foundLatch.countDown() }
+            onExit = { _ ->
+                foundLatch.countDown()
+                tokenLatch.countDown()
+            }
         )
         if (started.isFailure) return Result.failure(started.exceptionOrNull()!!)
 
@@ -114,6 +125,10 @@ internal object OfficialBackendAuth {
         while (System.currentTimeMillis() < deadline) {
             if (foundLatch.await(450, java.util.concurrent.TimeUnit.MILLISECONDS)) break
             if (lx.getBackgroundSlot(id) == null) break
+        }
+        // For DSH, if a bare loopback URL appeared before the `?token=` URL line, wait briefly for `?token=`.
+        if (id == OfficialBackendId.DSH && urlBox.value.isNotBlank() && !urlBox.value.contains("token=", true)) {
+            tokenLatch.await(2000, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
         if (id == OfficialBackendId.DSH && urlBox.value.isBlank()) {
             val probe = PhoneHttp.call(
@@ -129,7 +144,8 @@ internal object OfficialBackendAuth {
         }
 
         if (alreadyBox.get()) {
-            engine.refreshBackendById(id)
+            engine.shutdownWarmBackend(id)
+            engine.refreshBackendById(id, preferAccount = true)
             return Result.success(
                 HeadlessAuthSession(
                     backendId = id,
@@ -158,6 +174,7 @@ internal object OfficialBackendAuth {
             LinuxContainerEngine.extractOAuthUrls(rawAll).firstOrNull()?.let { urlBox.value = it }
         }
         if (urlBox.value.isBlank()) {
+            lx.stopBackgroundSlot(id)
             return Result.failure(
                 IllegalStateException("未能捕获 ${id.titleEn} 登录链接：${OfficialBackendModels.stripAnsi(rawAll).takeLast(240).ifBlank { "进程未输出登录地址" }}")
             )
@@ -238,6 +255,7 @@ internal object OfficialBackendAuth {
                 backendId = OfficialBackendId.CODEX
             )
         }
+        engine.shutdownWarmBackend(OfficialBackendId.CODEX)
         val st = engine.updateState(OfficialBackendId.CODEX) { cur ->
             cur.copy(
                 authMode = "api_key",
@@ -252,18 +270,22 @@ internal object OfficialBackendAuth {
         return Result.success(st)
     }
 
-    fun refreshCodexAccountAndModels(engine: OfficialBackendEngine): BackendClientState {
+    fun refreshCodexAccountAndModels(engine: OfficialBackendEngine, preferAccount: Boolean = false): BackendClientState {
+        val prevState = engine.stateOf(OfficialBackendId.CODEX)
         val bin = engine.detectCodexBinPath(true)
         var signedIn = false
-        var authMode = engine.stateOf(OfficialBackendId.CODEX).authMode
-        var acctLabel = engine.stateOf(OfficialBackendId.CODEX).accountLabel
+        var transientFailure = false
+        var authMode = prevState.authMode
+        var acctLabel = prevState.accountLabel
         val models = ArrayList<BackendModelInfo>()
 
         var modelSyncErr = ""
-        if (bin.isNotBlank()) {
+        val apiKey = engine.getSecret("openai_api_key")
+        val preferApiKey = !preferAccount && prevState.authMode == "api_key" && apiKey.isNotBlank()
+        if (bin.isNotBlank() && !preferApiKey) {
             val (rc, statusOut) = engine.runCommandAcrossRunners(
                 cmd = listOf(bin, "login", "status"),
-                env = engine.codexEnv(),
+                env = engine.codexEnv(includeApiKey = false),
                 timeoutSec = 15,
                 backendId = OfficialBackendId.CODEX
             )
@@ -272,6 +294,8 @@ internal object OfficialBackendAuth {
                 signedIn = true
                 authMode = if (clean.contains("ChatGPT", true)) "account" else if (authMode == "api_key") "api_key" else "account"
                 acctLabel = clean.lines().lastOrNull { !it.startsWith("WARNING:") && it.isNotBlank() }?.take(64) ?: "ChatGPT Account"
+            } else if (rc == -2 || rc == -3) {
+                transientFailure = true
             }
             if (signedIn) {
                 // 1. Live query via persistent `codex app-server` `model/list` (real account-unlocked models)
@@ -293,17 +317,30 @@ internal object OfficialBackendAuth {
             }
         }
 
-        val apiKey = engine.getSecret("openai_api_key")
-        if (apiKey.isNotBlank()) {
+        if (apiKey.isNotBlank() && (preferApiKey || !signedIn)) {
             val probe = probeOpenAiModelsLive(apiKey)
             if (probe.models.isNotEmpty()) {
                 signedIn = true
-                if (authMode == "none") authMode = "api_key"
-                if (acctLabel.isBlank()) acctLabel = "API Key (${engine.maskKey(apiKey)})"
+                authMode = "api_key"
+                if (acctLabel.isBlank() || preferApiKey) acctLabel = "API Key (${engine.maskKey(apiKey)})"
                 probe.models.forEach { lm -> if (models.none { it.id == lm.id }) models += lm }
-            } else if (signedIn && models.isEmpty() && probe.error.isNotBlank()) {
-                modelSyncErr = probe.error
+            } else {
+                val isTransient = probe.httpCode == 0 || probe.httpCode >= 500 || probe.httpCode == 429
+                if (isTransient) {
+                    transientFailure = true
+                    if (prevState.signedIn && prevState.authMode == "api_key") {
+                        signedIn = true
+                        authMode = "api_key"
+                    }
+                }
+                if (probe.error.isNotBlank()) modelSyncErr = probe.error
             }
+        }
+
+        if (!signedIn && transientFailure && prevState.signedIn) {
+            signedIn = true
+            authMode = prevState.authMode
+            acctLabel = prevState.accountLabel
         }
 
         return engine.updateState(OfficialBackendId.CODEX) { cur ->
@@ -317,7 +354,7 @@ internal object OfficialBackendAuth {
             } else ""
             cur.copy(
                 installed = bin.isNotBlank() || desktopOk,
-                binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
+                binOrPkgPath = bin.ifBlank { if (desktopOk) cur.binOrPkgPath else "" },
                 authMode = if (signedIn) authMode else if (desktopOk) "desktop_host" else "none",
                 signedIn = effectiveSignedIn,
                 accountLabel = if (signedIn) acctLabel else if (desktopOk) cur.accountLabel else "",
@@ -326,7 +363,7 @@ internal object OfficialBackendAuth {
                 selectedModelId = nextSel,
                 deviceAuthCode = if (effectiveSignedIn) "" else cur.deviceAuthCode,
                 lastSyncedAt = System.currentTimeMillis(),
-                lastError = if (mergedModels.isNotEmpty()) "" else modelSyncErr
+                lastError = if (mergedModels.isNotEmpty() && !transientFailure) "" else modelSyncErr
             )
         }
     }
@@ -382,6 +419,7 @@ internal object OfficialBackendAuth {
             return Result.failure(IllegalStateException("DeepSeek 鉴权校验失败: ${err.ifBlank { "未返回可用模型列表，请检查 Key 或网络" }}"))
         }
         engine.setSecret("deepseek_api_key", clean)
+        engine.shutdownWarmBackend(OfficialBackendId.DSH)
         val linuxDshBin = engine.detectLinuxGuestBin(OfficialBackendId.DSH)
         val st = engine.updateState(OfficialBackendId.DSH) { cur ->
             val nextSel = cur.selectedModelId.takeIf { id -> models.any { it.id == id } }
@@ -421,6 +459,7 @@ internal object OfficialBackendAuth {
             return Result.failure(IllegalStateException("Cannot reach Official DSH Host at $base: HTTP ${resp.code} ${resp.err}"))
         }
         if (token.isNotBlank()) engine.setSecret("dsh_desktop_token", token.trim())
+        engine.shutdownWarmBackend(OfficialBackendId.DSH)
         val models = listOf(
             BackendModelInfo("deepseek-chat", "DeepSeek V3 (DSH Host)", 128_000, false, "account_live"),
             BackendModelInfo("deepseek-reasoner", "DeepSeek R1 (DSH Host)", 128_000, true, "account_live")
@@ -467,13 +506,47 @@ internal object OfficialBackendAuth {
         return ""
     }
 
-    fun refreshDshAccountAndModels(engine: OfficialBackendEngine): BackendClientState {
+    fun refreshDshAccountAndModels(engine: OfficialBackendEngine, preferAccount: Boolean = false): BackendClientState {
         val cur = engine.stateOf(OfficialBackendId.DSH)
         val linuxDshBin = engine.detectLinuxGuestBin(OfficialBackendId.DSH)
         val dshAccountToken = extractDshAccountTokenFromIsolatedHome(engine)
         val linuxDshSignedIn = dshAccountToken.isNotBlank()
+        val key = engine.getSecret("deepseek_api_key")
+        val preferApiKey = !preferAccount && cur.authMode == "api_key" && key.isNotBlank()
         var lastFetchErr = ""
-        if (dshAccountToken.isNotBlank()) {
+        var transientFailure = false
+
+        fun isTransientErr(err: String): Boolean {
+            val e = err.lowercase()
+            return e.startsWith("http 0") || e.startsWith("http 5") || e.startsWith("http 429") ||
+                e.contains("timeout") || e.contains("unable to resolve") || e.contains("connect")
+        }
+
+        if (preferApiKey) {
+            val (models, quota, err) = fetchDeepSeekModelsAndBalance(key, useAccountHeader = false)
+            if (models.isNotEmpty()) {
+                return engine.updateState(OfficialBackendId.DSH) { st ->
+                    st.copy(
+                        installed = linuxDshBin.isNotBlank() || st.installed,
+                        version = PinnedBackendLock.DSH_VERSION,
+                        binOrPkgPath = linuxDshBin.ifBlank { st.binOrPkgPath },
+                        authMode = "api_key",
+                        signedIn = true,
+                        accountLabel = "DeepSeek API (${engine.maskKey(key)})",
+                        quotaSummary = quota,
+                        models = models,
+                        selectedModelId = st.selectedModelId.takeIf { id -> models.any { it.id == id } } ?: models.first().id,
+                        lastSyncedAt = System.currentTimeMillis(),
+                        lastError = err
+                    )
+                }
+            }
+            if (err.isNotBlank()) {
+                lastFetchErr = err
+                if (isTransientErr(err)) transientFailure = true
+            }
+        }
+        if (dshAccountToken.isNotBlank() && !preferApiKey) {
             engine.linuxRef?.ensureDshHeadlessAuthPatch()
             val (acctModels, acctQuota, acctErr) = fetchDeepSeekModelsAndBalance(dshAccountToken, useAccountHeader = true)
             if (acctModels.isNotEmpty()) {
@@ -493,10 +566,12 @@ internal object OfficialBackendAuth {
                     )
                 }
             }
-            if (acctErr.isNotBlank()) lastFetchErr = acctErr
+            if (acctErr.isNotBlank()) {
+                lastFetchErr = acctErr
+                if (isTransientErr(acctErr)) transientFailure = true
+            }
         }
-        val key = engine.getSecret("deepseek_api_key")
-        if (key.isNotBlank()) {
+        if (key.isNotBlank() && !preferApiKey) {
             val (models, quota, err) = fetchDeepSeekModelsAndBalance(key, useAccountHeader = false)
             if (models.isNotEmpty()) {
                 return engine.updateState(OfficialBackendId.DSH) { st ->
@@ -515,24 +590,30 @@ internal object OfficialBackendAuth {
                     )
                 }
             }
-            if (err.isNotBlank()) lastFetchErr = err
+            if (err.isNotBlank()) {
+                lastFetchErr = err
+                if (isTransientErr(err)) transientFailure = true
+            }
         }
         return engine.updateState(OfficialBackendId.DSH) { st ->
             val desktopOk = st.authMode == "desktop_host" && st.desktopHostUrl.isNotBlank()
-            val effectiveSignedIn = linuxDshSignedIn || desktopOk
+            val preserveApiKeyOnOffline = transientFailure && preferApiKey && st.signedIn
+            val effectiveSignedIn = preserveApiKeyOnOffline || linuxDshSignedIn || desktopOk
             val prevReal = st.models.filter { it.source != "official_catalog" }
             val mergedModels = if (effectiveSignedIn) prevReal else emptyList()
             st.copy(
                 installed = linuxDshBin.isNotBlank() || desktopOk,
                 version = if (linuxDshBin.isNotBlank()) PinnedBackendLock.DSH_VERSION else st.version,
-                binOrPkgPath = linuxDshBin.ifBlank { st.binOrPkgPath },
+                binOrPkgPath = linuxDshBin.ifBlank { if (desktopOk) st.binOrPkgPath else "" },
                 authMode = when {
+                    preserveApiKeyOnOffline -> "api_key"
                     linuxDshSignedIn -> "account"
                     desktopOk -> "desktop_host"
                     else -> "none"
                 },
                 signedIn = effectiveSignedIn,
                 accountLabel = when {
+                    preserveApiKeyOnOffline -> st.accountLabel.ifBlank { "DeepSeek API (${engine.maskKey(key)})" }
                     linuxDshSignedIn -> st.accountLabel.ifBlank { "DeepSeek Account (DSH CLI)" }
                     desktopOk -> st.accountLabel
                     else -> ""
@@ -543,7 +624,7 @@ internal object OfficialBackendAuth {
                     st.selectedModelId.takeIf { id -> mergedModels.any { it.id == id } } ?: mergedModels.firstOrNull()?.id.orEmpty()
                 } else "",
                 lastSyncedAt = System.currentTimeMillis(),
-                lastError = if (mergedModels.isNotEmpty()) "" else lastFetchErr
+                lastError = if (mergedModels.isNotEmpty() && !transientFailure) "" else lastFetchErr
             )
         }
     }
@@ -602,11 +683,18 @@ internal object OfficialBackendAuth {
     }
 
     fun startAntigravityWebLogin(engine: OfficialBackendEngine): Result<String> {
+        val lx = engine.linuxRef
+        if (lx != null && lx.isRootfsReady()) {
+            // Keep the `agy login --no-browser` process alive in the isolated background slot so PKCE `code_verifier`
+            // stays valid when the user pastes back the OAuth authorization code.
+            val res = startHeadlessAuth(engine, OfficialBackendId.ANTIGRAVITY)
+            return res.map { sess -> if (sess.alreadySignedIn) "ALREADY_SIGNED_IN" else sess.authUrl }
+        }
         val bin = engine.detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, OfficialBackendEngine.AGY_BIN_REL, "libagy_cli.so", true)
         if (bin.isBlank()) return Result.failure(IllegalStateException("Install Antigravity CLI or use Full Edition first."))
         val (rc, out) = engine.runCommandAcrossRunners(
             cmd = listOf(bin, "login", "--no-browser"),
-            env = engine.agyEnv(),
+            env = engine.agyEnv(includeApiKey = false),
             stdinText = "\n",
             timeoutSec = 20,
             backendId = OfficialBackendId.ANTIGRAVITY
@@ -620,7 +708,7 @@ internal object OfficialBackendAuth {
         }
         val (_, stOut) = engine.runCommandAcrossRunners(
             cmd = listOf(bin, "login", "--status"),
-            env = engine.agyEnv(),
+            env = engine.agyEnv(includeApiKey = false),
             timeoutSec = 10,
             backendId = OfficialBackendId.ANTIGRAVITY
         )
@@ -634,16 +722,33 @@ internal object OfficialBackendAuth {
     fun completeAntigravityWebCode(engine: OfficialBackendEngine, codeOrUrl: String): Result<BackendClientState> {
         val clean = codeOrUrl.trim()
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("Authorization code is required."))
+        val lx = engine.linuxRef
+        if (lx != null && lx.isRootfsReady()) {
+            val slot = lx.getBackgroundSlot(OfficialBackendId.ANTIGRAVITY)
+            if (slot != null && slot.sendLine(clean)) {
+                val waitUntil = System.currentTimeMillis() + 15_000L
+                while (System.currentTimeMillis() < waitUntil) {
+                    Thread.sleep(500L)
+                    if (!slot.isAlive) break
+                }
+                engine.shutdownWarmBackend(OfficialBackendId.ANTIGRAVITY)
+                val st = engine.refreshAntigravityAccountAndModels(preferAccount = true)
+                return if (st.signedIn) Result.success(st)
+                else Result.failure(IllegalStateException("Antigravity OAuth verification failed; please retry sign-in."))
+            }
+            return Result.failure(IllegalStateException("Antigravity 登录会话已过期（PKCE 状态失效），请重新点击登录获取新链接。"))
+        }
         val bin = engine.detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, OfficialBackendEngine.AGY_BIN_REL, "libagy_cli.so", true)
         if (bin.isBlank()) return Result.failure(IllegalStateException("Antigravity CLI not installed."))
         val (rc, out) = engine.runCommandAcrossRunners(
             cmd = listOf(bin, "login", "--no-browser"),
-            env = engine.agyEnv(),
+            env = engine.agyEnv(includeApiKey = false),
             stdinText = "$clean\n",
             timeoutSec = 25,
             backendId = OfficialBackendId.ANTIGRAVITY
         )
-        val st = engine.refreshAntigravityAccountAndModels()
+        engine.shutdownWarmBackend(OfficialBackendId.ANTIGRAVITY)
+        val st = engine.refreshAntigravityAccountAndModels(preferAccount = true)
         return if (st.signedIn) {
             Result.success(st)
         } else {
@@ -660,6 +765,7 @@ internal object OfficialBackendAuth {
         }
         val models = probe.models
         engine.setSecret("gemini_api_key", clean)
+        engine.shutdownWarmBackend(OfficialBackendId.ANTIGRAVITY)
         val bin = engine.detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, OfficialBackendEngine.AGY_BIN_REL, "libagy_cli.so")
         val st = engine.updateState(OfficialBackendId.ANTIGRAVITY) { cur ->
             cur.copy(
@@ -677,19 +783,23 @@ internal object OfficialBackendAuth {
         return Result.success(st)
     }
 
-    fun refreshAntigravityAccountAndModels(engine: OfficialBackendEngine): BackendClientState {
+    fun refreshAntigravityAccountAndModels(engine: OfficialBackendEngine, preferAccount: Boolean = false): BackendClientState {
+        val prevState = engine.stateOf(OfficialBackendId.ANTIGRAVITY)
         val bin = engine.detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, OfficialBackendEngine.AGY_BIN_REL, "libagy_cli.so", true)
         var signedIn = false
-        var authMode = engine.stateOf(OfficialBackendId.ANTIGRAVITY).authMode
-        var acct = engine.stateOf(OfficialBackendId.ANTIGRAVITY).accountLabel
-        var quota = engine.stateOf(OfficialBackendId.ANTIGRAVITY).quotaSummary
+        var transientFailure = false
+        var authMode = prevState.authMode
+        var acct = prevState.accountLabel
+        var quota = prevState.quotaSummary
         val models = ArrayList<BackendModelInfo>()
 
         var modelSyncErr = ""
-        if (bin.isNotBlank()) {
+        val key = engine.getSecret("gemini_api_key")
+        val preferApiKey = !preferAccount && prevState.authMode == "api_key" && key.isNotBlank()
+        if (bin.isNotBlank() && !preferApiKey) {
             val (rc, stOut) = engine.runCommandAcrossRunners(
                 cmd = listOf(bin, "login", "--status"),
-                env = engine.agyEnv(),
+                env = engine.agyEnv(includeApiKey = false),
                 timeoutSec = 15,
                 backendId = OfficialBackendId.ANTIGRAVITY
             )
@@ -699,7 +809,7 @@ internal object OfficialBackendAuth {
                 authMode = "account"
                 acct = cleanSt.lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") }?.take(64) ?: "Google Account"
                 // Give `agy models` up to 45s on Android PRoot so the 268 MB Go Language Server can boot & fetch real account models cleanly.
-                val (mrc, mOut) = engine.runCommandAcrossRunners(listOf(bin, "models"), env = engine.agyEnv(), timeoutSec = 45, backendId = OfficialBackendId.ANTIGRAVITY)
+                val (mrc, mOut) = engine.runCommandAcrossRunners(listOf(bin, "models"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 45, backendId = OfficialBackendId.ANTIGRAVITY)
                 if (mrc == 0) {
                     models += OfficialBackendModels.parseAntigravityModelsOutput(mOut)
                 } else {
@@ -708,22 +818,38 @@ internal object OfficialBackendAuth {
                         ?.take(120)
                         ?: "agy models exited with rc=$mrc"
                 }
-                val (urc, uOut) = engine.runCommandAcrossRunners(listOf(bin, "usage"), env = engine.agyEnv(), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
+                val (urc, uOut) = engine.runCommandAcrossRunners(listOf(bin, "usage"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
                 if (urc == 0) quota = OfficialBackendModels.stripAnsi(uOut).lines().filter { it.isNotBlank() && !it.startsWith("ERROR:") }.take(2).joinToString(" · ").take(64)
+            } else if (rc == -2 || rc == -3) {
+                transientFailure = true
             }
         }
-        val key = engine.getSecret("gemini_api_key")
-        if (key.isNotBlank()) {
+        if (key.isNotBlank() && (preferApiKey || !signedIn)) {
             val probe = probeGeminiModelsLive(key)
             if (probe.models.isNotEmpty()) {
                 signedIn = true
-                if (authMode == "none") authMode = "api_key"
-                if (acct.isBlank()) acct = "Gemini Key (${engine.maskKey(key)})"
+                authMode = "api_key"
+                if (acct.isBlank() || preferApiKey) acct = "Gemini Key (${engine.maskKey(key)})"
                 probe.models.forEach { lm -> if (models.none { it.id == lm.id }) models += lm }
-            } else if (signedIn && models.isEmpty() && probe.error.isNotBlank()) {
-                modelSyncErr = probe.error
+            } else {
+                val isTransient = probe.httpCode == 0 || probe.httpCode >= 500 || probe.httpCode == 429
+                if (isTransient) {
+                    transientFailure = true
+                    if (prevState.signedIn && prevState.authMode == "api_key") {
+                        signedIn = true
+                        authMode = "api_key"
+                    }
+                }
+                if (probe.error.isNotBlank()) modelSyncErr = probe.error
             }
         }
+        if (!signedIn && transientFailure && prevState.signedIn) {
+            signedIn = true
+            authMode = prevState.authMode
+            acct = prevState.accountLabel
+            quota = prevState.quotaSummary
+        }
+        val nativeDir = engine.nativeLibDirPath()
         return engine.updateState(OfficialBackendId.ANTIGRAVITY) { cur ->
             val desktopOk = cur.authMode == "desktop_host" && cur.desktopHostUrl.isNotBlank()
             val effectiveSignedIn = signedIn || desktopOk
@@ -731,8 +857,8 @@ internal object OfficialBackendAuth {
             val merged = if (effectiveSignedIn) models.ifEmpty { prevReal } else emptyList()
             cur.copy(
                 installed = bin.isNotBlank() || desktopOk,
-                binOrPkgPath = bin.ifBlank { cur.binOrPkgPath },
-                packagedBuiltin = bin.contains("/lib/") || bin.endsWith(".so"),
+                binOrPkgPath = bin.ifBlank { if (desktopOk) cur.binOrPkgPath else "" },
+                packagedBuiltin = (nativeDir.isNotBlank() && bin.startsWith(nativeDir)) || File(nativeDir, "libagy_cli.so").isFile,
                 authMode = if (signedIn) authMode else if (desktopOk) "desktop_host" else "none",
                 signedIn = effectiveSignedIn,
                 accountLabel = if (signedIn) acct else if (desktopOk) cur.accountLabel else "",
@@ -742,7 +868,7 @@ internal object OfficialBackendAuth {
                     cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty()
                 } else "",
                 lastSyncedAt = System.currentTimeMillis(),
-                lastError = if (merged.isNotEmpty()) "" else modelSyncErr
+                lastError = if (merged.isNotEmpty() && !transientFailure) "" else modelSyncErr
             )
         }
     }
@@ -812,6 +938,7 @@ internal object OfficialBackendAuth {
             return Result.failure(IllegalStateException("Cannot reach Desktop Bridge at $base: HTTP ${resp.code} ${resp.err}"))
         }
         if (token.isNotBlank()) engine.setSecret("bridge_token_${id.wireId}", token.trim())
+        engine.shutdownWarmBackend(id)
         val defaultModels = when (id) {
             OfficialBackendId.ANTIGRAVITY -> defaultAntigravityCatalog()
             OfficialBackendId.CODEX -> listOf(
@@ -840,16 +967,17 @@ internal object OfficialBackendAuth {
 
     fun signOut(engine: OfficialBackendEngine, id: OfficialBackendId) {
         engine.shutdownWarmBackend(id)
-        val binPath = engine.stateOf(id).binOrPkgPath
         engine.linuxRef?.stopBackgroundSlot(id)
         when (id) {
             OfficialBackendId.CODEX -> {
+                val binPath = engine.detectCodexBinPath(false).ifBlank { engine.stateOf(id).binOrPkgPath }
                 engine.setSecret("openai_api_key", "")
                 engine.setSecret("bridge_token_${id.wireId}", "")
                 if (binPath.isNotBlank() && engine.isAnyShellRunnerReady()) {
-                    runCatching { engine.runCommandAcrossRunners(listOf(binPath, "logout"), env = engine.codexEnv(), timeoutSec = 10, backendId = id) }
+                    runCatching { engine.runCommandAcrossRunners(listOf(binPath, "logout"), env = engine.codexEnv(includeApiKey = false), timeoutSec = 10, backendId = id) }
                 }
                 engine.linuxRef?.let { lx -> runCatching { File(lx.hostBackendHome(id), ".codex/auth.json").delete() } }
+                runCatching { File(engine.codexHomeDirPath(), "auth.json").delete() }
             }
             OfficialBackendId.DSH -> {
                 engine.setSecret("deepseek_api_key", "")
@@ -860,10 +988,18 @@ internal object OfficialBackendAuth {
                 }
             }
             OfficialBackendId.ANTIGRAVITY -> {
+                val binPath = engine.detectBackendBinPath(id, OfficialBackendEngine.AGY_BIN_REL, "libagy_cli.so", false)
+                    .ifBlank { engine.stateOf(id).binOrPkgPath }
                 engine.setSecret("gemini_api_key", "")
                 engine.setSecret("bridge_token_${id.wireId}", "")
                 if (binPath.isNotBlank()) {
-                    runCatching { engine.runCommandAcrossRunners(listOf(binPath, "logout"), env = engine.agyEnv(), timeoutSec = 10, backendId = id) }
+                    runCatching { engine.runCommandAcrossRunners(listOf(binPath, "logout"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 20, backendId = id) }
+                }
+                engine.linuxRef?.let { lx ->
+                    val agyHome = lx.hostBackendHome(id)
+                    runCatching { File(agyHome, ".agy").deleteRecursively() }
+                    runCatching { File(agyHome, ".config/antigravity").deleteRecursively() }
+                    runCatching { File(agyHome, ".local/share/antigravity").deleteRecursively() }
                 }
             }
             OfficialBackendId.DRAWORK -> Unit
@@ -882,5 +1018,6 @@ internal object OfficialBackendAuth {
                 lastError = ""
             )
         }
+        engine.shutdownWarmBackend(id)
     }
 }

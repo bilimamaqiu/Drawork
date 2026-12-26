@@ -46,6 +46,9 @@ grep -q "CODEX_VERSION = \"$LOCK_CODEX_VER\"" "$MODELS_KT" || fail "OfficialBack
 grep -q "DSH_VERSION = \"$LOCK_DSH_VER\"" "$MODELS_KT" || fail "OfficialBackendModels.kt DSH_VERSION does not match lockfile ($LOCK_DSH_VER)"
 grep -q "AGY_VERSION = \"$LOCK_AGY_VER\"" "$MODELS_KT" || fail "OfficialBackendModels.kt AGY_VERSION does not match lockfile ($LOCK_AGY_VER)"
 grep -q "NODE_VERSION = \"$LOCK_NODE_VER\"" "$MODELS_KT" || fail "OfficialBackendModels.kt NODE_VERSION does not match lockfile ($LOCK_NODE_VER)"
+grep -q '"integrity": "sha512-' "$LOCK_JSON" || fail "scripts/full-backends-lock.json missing sha512 integrity"
+grep -q '"sha512": "' "$LOCK_JSON" || fail "scripts/full-backends-lock.json missing sha512 digest"
+grep -q '"sha256": "' "$LOCK_JSON" || fail "scripts/full-backends-lock.json missing sha256 digest"
 
 # 4. Binary provenance exact count check (must match verify-binaries.sh manifest rows)
 PROV_COUNT=$(grep -Ec '^\| `[^`]+` \| .* \| `[0-9a-f]{64}` \|$' "$ROOT_DIR/BINARY_PROVENANCE.md" || true)
@@ -53,10 +56,21 @@ if [[ "$PROV_COUNT" -lt 140 ]]; then
   fail "BINARY_PROVENANCE.md lists $PROV_COUNT verified binary entries (expected >= 140)"
 fi
 
-# 5. Version name consistency
+# 5. Version name consistency across Gradle, READMEs & Changelogs + no stale "Section 10" license drift
 APP_VER=$(grep -E 'versionName\s*=' "$ROOT_DIR/app/app/build.gradle.kts" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
 if [[ -z "$APP_VER" ]]; then
   fail "Unable to parse versionName from app/app/build.gradle.kts"
+else
+  for doc in README.md README_ZH.md CHANGELOG.md CHANGELOG_ZH.md; do
+    if ! grep -Fq "$APP_VER" "$ROOT_DIR/$doc"; then
+      fail "$doc does not reference current versionName '$APP_VER'"
+    fi
+  done
+  for lic_doc in README.md README_ZH.md CONTRIBUTING.md SECURITY.md app/app/src/main/java/com/dra/app/ui/Strings.kt; do
+    if grep -qE "Section 10|第 10 条" "$ROOT_DIR/$lic_doc"; then
+      fail "$lic_doc still references nonexistent 'Section 10' instead of LICENSE-NO-CLAUDE / NOTICE"
+    fi
+  done
 fi
 
 # 6. Unit test count & androidTest count sanity

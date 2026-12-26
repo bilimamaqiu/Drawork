@@ -88,7 +88,9 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         S.init(this)
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
         setContent {
             DraRoot(
                 pendingTargetSession = pendingTargetSession,
@@ -159,9 +161,11 @@ class MainActivity : ComponentActivity() {
                     pendingShareText = combinedText
                     pendingShareUris = emptyList()
                     pendingShareNonce++
+                    setIntent(Intent(this, MainActivity::class.java))
                     return
                 }
             } else {
+                setIntent(Intent(this, MainActivity::class.java))
                 val preGranted = takePersistableShareGrantsSync(intentFlags, uriList)
                 lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     val stagedUris = stageIncomingShareUris(intentFlags, uriList, preGranted)
@@ -401,12 +405,8 @@ private fun DraRoot(
         st.promptNotificationsOnFirstLaunchIfNeeded()
     }
 
-    BackHandler(enabled = st.inspectingSubagentId != null || st.inspectingJobId != null || st.drawerOpen || st.backStack.size > 1) {
-        if (st.inspectingSubagentId != null || st.inspectingJobId != null) {
-            st.closeInspectorDrawers()
-        } else {
-            st.popBack()
-        }
+    BackHandler(enabled = st.backStack.size > 1) {
+        st.popBack()
     }
 
     LaunchedEffect(st.toastMessage) {
@@ -451,7 +451,12 @@ private fun DraRoot(
                     ) { r ->
                         when (r) {
                             is Route.Home -> when (r.tab) {
-                                0 -> ThreadScreen(st = st, sessionId = st.currentSession().id, isHomeTab = true) { st.showAttachmentSheet = true }
+                                0 -> {
+                                    val homeSessId = st.currentSession().id
+                                    key(homeSessId) {
+                                        ThreadScreen(st = st, sessionId = homeSessId, isHomeTab = true) { st.showAttachmentSheet = true }
+                                    }
+                                }
                                 1 -> TaskPanelScreen(st)
                                 2 -> CapsScreen(st)
                                 else -> ProfileScreen(
@@ -542,6 +547,14 @@ private fun DraRoot(
             // Right-side slide-over inspector drawers (isolated from left DrawerPanel & FloatingMiniBrowserOverlay)
             SubagentSideDrawer(st)
             BgJobSideDrawer(st)
+
+            BackHandler(enabled = st.inspectingSubagentId != null || st.inspectingJobId != null || st.drawerOpen) {
+                if (st.inspectingSubagentId != null || st.inspectingJobId != null) {
+                    st.closeInspectorDrawers()
+                } else if (st.drawerOpen) {
+                    st.drawerOpen = false
+                }
+            }
 
             FloatingMiniBrowserOverlay(st)
 

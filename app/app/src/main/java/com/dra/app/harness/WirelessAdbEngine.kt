@@ -90,42 +90,120 @@ class WirelessAdbEngine(private val ctx: Context?) {
     private val keyPairRef = AtomicReference<KeyPair?>(null)
     private val lastStatus = AtomicReference(WirelessAdbStatus())
     private val nextLocalId = AtomicInteger(10)
+    private val nsdLock = Any()
+    private val activeListeners = ArrayList<NsdManager.DiscoveryListener>()
+    private val pendingResolves = ArrayDeque<Pair<String, NsdServiceInfo>>()
+    private val resolveBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun ensureRsaKey(): KeyPair = keyPairRef.get() ?: synchronized(this) {
         keyPairRef.get()?.let { return it }
-        val kp = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val keyDir = ctx?.filesDir
+        val privFile = keyDir?.let { java.io.File(it, "dra_adb_rsa.pkcs8") }
+        val pubFile = keyDir?.let { java.io.File(it, "dra_adb_rsa.x509") }
+        val loaded = if (privFile != null && pubFile != null && privFile.isFile && pubFile.isFile) {
+            runCatching {
+                val kf = java.security.KeyFactory.getInstance("RSA")
+                val priv = kf.generatePrivate(java.security.spec.PKCS8EncodedKeySpec(privFile.readBytes()))
+                val pub = kf.generatePublic(java.security.spec.X509EncodedKeySpec(pubFile.readBytes()))
+                KeyPair(pub, priv)
+            }.getOrNull()
+        } else null
+        val kp = loaded ?: KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().also { created ->
+            if (privFile != null && pubFile != null) {
+                runCatching {
+                    privFile.writeBytes(created.private.encoded)
+                    pubFile.writeBytes(created.public.encoded)
+                    privFile.setReadable(false, false); privFile.setReadable(true, true)
+                    privFile.setWritable(false, false); privFile.setWritable(true, true)
+                }
+            }
+        }
         keyPairRef.set(kp)
         kp
     }
 
-    fun startDiscovery() {
+    fun startDiscovery(durationMs: Long = 12_000L) {
         val c = ctx ?: return
-        runCatching {
-            val nsd = c.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
-            for (svc in listOf("_adb-tls-connect._tcp.", "_adb-tls-pairing._tcp.")) {
-                nsd.discoverServices(svc, NsdManager.PROTOCOL_DNS_SD, object : NsdManager.DiscoveryListener {
-                    override fun onDiscoveryStarted(regType: String) {}
-                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                        @Suppress("DEPRECATION")
-                        nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(si: NsdServiceInfo, err: Int) {}
+        val nsd = c.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+        synchronized(nsdLock) {
+            if (activeListeners.isNotEmpty()) return
+            fun drainNextResolve() {
+                while (true) {
+                    if (!resolveBusy.compareAndSet(false, true)) return
+                    val next = synchronized(nsdLock) {
+                        if (pendingResolves.isEmpty()) null else pendingResolves.removeFirst()
+                    }
+                    if (next == null) {
+                        resolveBusy.set(false)
+                        return
+                    }
+                    val (nextSvc, nextInfo) = next
+                    @Suppress("DEPRECATION")
+                    val started = runCatching {
+                        nsd.resolveService(nextInfo, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(si: NsdServiceInfo, err: Int) {
+                                resolveBusy.set(false)
+                                drainNextResolve()
+                            }
                             override fun onServiceResolved(si: NsdServiceInfo) {
-                                if (si.port > 0) discoveredPorts[svc] = si.port
+                                if (si.port > 0) discoveredPorts[nextSvc] = si.port
+                                resolveBusy.set(false)
+                                drainNextResolve()
                             }
                         })
+                        true
+                    }.getOrDefault(false)
+                    if (started) return
+                    resolveBusy.set(false)
+                }
+            }
+            for (svc in listOf("_adb-tls-connect._tcp.", "_adb-tls-pairing._tcp.")) {
+                val listener = object : NsdManager.DiscoveryListener {
+                    override fun onDiscoveryStarted(regType: String) {}
+                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                        synchronized(nsdLock) {
+                            if (pendingResolves.size < 16) {
+                                pendingResolves.addLast(svc to serviceInfo)
+                            }
+                        }
+                        drainNextResolve()
                     }
                     override fun onServiceLost(si: NsdServiceInfo) {}
                     override fun onDiscoveryStopped(svcType: String) {}
-                    override fun onStartDiscoveryFailed(svcType: String, err: Int) {}
+                    override fun onStartDiscoveryFailed(svcType: String, err: Int) {
+                        runCatching { nsd.stopServiceDiscovery(this) }
+                    }
                     override fun onStopDiscoveryFailed(svcType: String, err: Int) {}
-                })
+                }
+                runCatching {
+                    nsd.discoverServices(svc, NsdManager.PROTOCOL_DNS_SD, listener)
+                    activeListeners += listener
+                }
             }
+        }
+        if (durationMs > 0L) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ stopDiscovery() }, durationMs)
+        }
+    }
+
+    fun stopDiscovery() {
+        val c = ctx ?: return
+        val nsd = c.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+        val toStop = synchronized(nsdLock) {
+            val copy = activeListeners.toList()
+            activeListeners.clear()
+            pendingResolves.clear()
+            copy
+        }
+        for (l in toStop) {
+            runCatching { nsd.stopServiceDiscovery(l) }
         }
     }
 
     fun discoveredConnectPort(): Int = discoveredPorts["_adb-tls-connect._tcp."] ?: 0
 
     fun probeLocalLoopback(customPort: Int = 0): WirelessAdbStatus {
+        startDiscovery(8_000L)
         val candidates = buildList {
             if (customPort > 0) add(customPort)
             val nsdPort = discoveredConnectPort()

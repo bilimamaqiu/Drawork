@@ -65,7 +65,7 @@ object JsonCodec {
         sb.append('"')
     }
 
-    fun parseOrNull(s: String?): Any? = if (s.isNullOrBlank()) null else try { parse(s) } catch (_: Exception) { null }
+    fun parseOrNull(s: String?): Any? = if (s.isNullOrBlank()) null else try { parse(s) } catch (_: Exception) { null } catch (_: StackOverflowError) { null }
 
     @Suppress("UNCHECKED_CAST")
     fun parseMap(s: String?): Map<String, Any?> = (parseOrNull(s) as? Map<String, Any?>) ?: emptyMap()
@@ -83,6 +83,8 @@ object JsonCodec {
 
     private class Parser(val s: String) {
         var i = 0
+        var depth = 0
+        private val maxDepth = 128
         fun ws() { while (i < s.length && s[i] in " \t\r\n") i++ }
         fun next(): Char = if (i < s.length) s[i++] else throw IllegalArgumentException("eof")
         fun valOf(): Any? {
@@ -105,38 +107,48 @@ object JsonCodec {
             return r
         }
         private fun obj(): Map<String, Any?> {
-            next()
-            val m = LinkedHashMap<String, Any?>()
-            ws()
-            if (i < s.length && s[i] == '}') { i++; return m }
-            while (true) {
+            if (++depth > maxDepth) throw IllegalArgumentException("json nesting exceeds $maxDepth")
+            try {
+                next()
+                val m = LinkedHashMap<String, Any?>()
                 ws()
-                if (i >= s.length || s[i] != '"') throw IllegalArgumentException("expect key")
-                val k = str()
-                ws()
-                if (next() != ':') throw IllegalArgumentException("expect ':'")
-                m[k] = valOf()
-                ws()
-                when (next()) {
-                    ',' -> continue
-                    '}' -> return m
-                    else -> throw IllegalArgumentException("expect ',' or '}'")
+                if (i < s.length && s[i] == '}') { i++; return m }
+                while (true) {
+                    ws()
+                    if (i >= s.length || s[i] != '"') throw IllegalArgumentException("expect key")
+                    val k = str()
+                    ws()
+                    if (next() != ':') throw IllegalArgumentException("expect ':'")
+                    m[k] = valOf()
+                    ws()
+                    when (next()) {
+                        ',' -> continue
+                        '}' -> return m
+                        else -> throw IllegalArgumentException("expect ',' or '}'")
+                    }
                 }
+            } finally {
+                depth--
             }
         }
         private fun arr(): List<Any?> {
-            next()
-            val a = ArrayList<Any?>()
-            ws()
-            if (i < s.length && s[i] == ']') { i++; return a }
-            while (true) {
-                a.add(valOf())
+            if (++depth > maxDepth) throw IllegalArgumentException("json nesting exceeds $maxDepth")
+            try {
+                next()
+                val a = ArrayList<Any?>()
                 ws()
-                when (next()) {
-                    ',' -> continue
-                    ']' -> return a
-                    else -> throw IllegalArgumentException("expect ',' or ']'")
+                if (i < s.length && s[i] == ']') { i++; return a }
+                while (true) {
+                    a.add(valOf())
+                    ws()
+                    when (next()) {
+                        ',' -> continue
+                        ']' -> return a
+                        else -> throw IllegalArgumentException("expect ',' or ']'")
+                    }
                 }
+            } finally {
+                depth--
             }
         }
         private fun str(): String {
@@ -230,7 +242,10 @@ object HarnessCore {
         return if (r.isEmpty()) p else "$p/$r"
     }
 
-    fun nameOf(rel: String): String = norm(rel).substringAfterLast('/', "")
+    fun nameOf(rel: String): String {
+        val n = norm(rel)
+        return if (n.isEmpty()) "" else n.substringAfterLast('/')
+    }
 
     fun badName(name: String): Boolean {
         val n = name.trim()
@@ -435,41 +450,49 @@ object HarnessCore {
             else -> def
         }
 
-    /** Recursive-descent arithmetic evaluator for the `calc` tool. */
+    /** Recursive-descent arithmetic evaluator for the `calc` tool (depth-bounded, standard unary `-2^2 = -4`). */
     fun evalCalc(expr: String): Result<Double> {
         val s = expr.replace(" ", "").replace(",", "")
         if (s.isBlank()) return Result.failure(IllegalArgumentException("empty expression"))
+        if (s.length > 2048) return Result.failure(IllegalArgumentException("expression too long"))
         var pos = 0
+        var depth = 0
+        val maxDepth = 64
         fun peek(): Char? = if (pos < s.length) s[pos] else null
 
         lateinit var parseExpr: () -> Double
         fun parseFactor(): Double {
-            var sign = 1.0
-            while (peek() == '+' || peek() == '-') {
-                if (peek() == '-') sign = -sign
-                pos++
+            if (++depth > maxDepth) throw IllegalArgumentException("expression nesting exceeds $maxDepth")
+            try {
+                var sign = 1.0
+                while (peek() == '+' || peek() == '-') {
+                    if (peek() == '-') sign = -sign
+                    pos++
+                }
+                val c = peek() ?: throw IllegalArgumentException("unexpected end")
+                val v = if (c == '(') {
+                    pos++
+                    val inner = parseExpr()
+                    if (peek() != ')') throw IllegalArgumentException("missing ')'")
+                    pos++
+                    inner
+                } else {
+                    val start = pos
+                    while (pos < s.length && (s[pos] in '0'..'9' || s[pos] == '.')) pos++
+                    if (pos == start) throw IllegalArgumentException("bad token '${s[pos]}'")
+                    var n = s.substring(start, pos).toDoubleOrNull()
+                        ?: throw IllegalArgumentException("bad number")
+                    if (peek() == '%') { pos++; n /= 100.0 }
+                    n
+                }
+                val powered = if (peek() == '^') {
+                    pos++
+                    v.pow(parseFactor())
+                } else v
+                return sign * powered
+            } finally {
+                depth--
             }
-            val c = peek() ?: throw IllegalArgumentException("unexpected end")
-            val v = if (c == '(') {
-                pos++
-                val inner = parseExpr()
-                if (peek() != ')') throw IllegalArgumentException("missing ')'")
-                pos++
-                inner
-            } else {
-                val start = pos
-                while (pos < s.length && (s[pos] in '0'..'9' || s[pos] == '.')) pos++
-                if (pos == start) throw IllegalArgumentException("bad token '${s[pos]}'")
-                var n = s.substring(start, pos).toDoubleOrNull()
-                    ?: throw IllegalArgumentException("bad number")
-                if (peek() == '%') { pos++; n /= 100.0 }
-                n
-            }
-            val r = sign * v
-            return if (peek() == '^') {
-                pos++
-                r.pow(parseFactor())
-            } else r
         }
 
         fun parseTerm(): Double {

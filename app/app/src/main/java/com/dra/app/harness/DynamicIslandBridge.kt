@@ -184,14 +184,15 @@ object DynamicIslandBridge {
     }
 
     private fun stopPendingIntent(ctx: Context): PendingIntent {
-        val intent = Intent(ctx, com.dra.app.data.local.LocalRunService::class.java).apply {
+        val intent = Intent(ctx, com.dra.app.data.local.LocalRunStopReceiver::class.java).apply {
             action = ACTION_STOP_FROM_ISLAND
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            PendingIntent.getForegroundService(ctx, 19, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        } else {
-            PendingIntent.getService(ctx, 19, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        }
+        return PendingIntent.getBroadcast(
+            ctx,
+            19,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun formatStepLines(

@@ -500,6 +500,11 @@ class V034HarnessDeepCoverageTest {
             File(ctx.filesDir, "linux_container/.debian_ready_v2").writeText("""{"schema":2}""")
 
             assertTrue(lx.isRootfsReady())
+            // Without codex-code-mode-host, codex must fail-closed as "missing" so GPT-6 self-heal triggers
+            assertEquals("missing", lx.quickStatus(includeDiskUsage = false).componentStatuses["codex"])
+            File(lx.rootfsDir, "usr/local/lib/codex/bin/codex-code-mode-host").apply {
+                parentFile?.mkdirs(); writeBytes(ByteArray(1_100_000))
+            }
             val stReady = lx.quickStatus()
             assertTrue(stReady.rootfsInstalled)
             assertTrue(stReady.nodeInstalled)

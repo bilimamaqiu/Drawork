@@ -133,7 +133,9 @@ class WorkspaceArtifactEngine internal constructor(private val dir: File) {
                 title = noteTitle,
                 content = content,
                 tags = listOf("artifact", kind, workspaceId),
-                source = "artifact"
+                source = "artifact",
+                scope = MemoryItem.SCOPE_PROJECT,
+                workspaceId = workspaceId
             )
         }
         entry
@@ -163,10 +165,17 @@ class WorkspaceArtifactEngine internal constructor(private val dir: File) {
 
     fun refreshSafIndexFromNode(workspaceId: String, rootNode: FsNode, maxEntries: Int = 250): List<SafFileIndexEntry> {
         val now = System.currentTimeMillis()
+        val rootPrefix = rootNode.label.trimEnd('/')
         val files = runCatching { rootNode.walkFiles() }.getOrDefault(emptyList())
             .take(maxEntries)
             .mapNotNull { n ->
-                val rel = n.label.substringAfter(":/", "").ifBlank { n.nameOf() }
+                val rawLbl = n.label.replace('\\', '/')
+                val rel = when {
+                    rawLbl.contains(":/") -> rawLbl.substringAfter(":/").trimStart('/')
+                    rootPrefix.isNotBlank() && rawLbl.startsWith("$rootPrefix/") -> rawLbl.removePrefix("$rootPrefix/")
+                    rawLbl.contains('/') -> rawLbl.substringAfter('/').trimStart('/')
+                    else -> n.nameOf()
+                }
                 if (rel.isBlank()) null else SafFileIndexEntry(rel, n.size(), now)
             }
         updateSafIndex(workspaceId, files)

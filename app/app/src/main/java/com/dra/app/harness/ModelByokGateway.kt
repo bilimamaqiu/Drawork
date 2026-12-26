@@ -360,6 +360,10 @@ class LlmGateway {
             conn = PhoneHttp.openConnection(safeEndpoint)
             val activeConn = conn
             activeConns[cKey] = activeConn
+            if (manuallyCancelledKeys.contains(cKey)) {
+                runCatching { activeConn.disconnect() }
+                return LlmTurnResponse("", "", emptyList(), "Cancelled")
+            }
             activeConn.requestMethod = "POST"
             activeConn.connectTimeout = 25_000
             activeConn.readTimeout = 95_000
@@ -412,7 +416,16 @@ class LlmGateway {
                 activeStreams[cKey] = stream
             }
             if (code !in 200..299) {
-                val errBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val errBody = stream?.bufferedReader(Charsets.UTF_8)?.use { br ->
+                    val buf = CharArray(8192)
+                    val sb = StringBuilder()
+                    while (sb.length < 65_536) {
+                        val n = br.read(buf)
+                        if (n <= 0) break
+                        sb.append(buf, 0, minOf(n, 65_536 - sb.length))
+                    }
+                    sb.toString()
+                }.orEmpty()
                 val msg = JsonCodec.parseMap(errBody).let { m ->
                     val nested = (m["detail"] as? Map<*, *>)?.let { d -> HarnessCore.mapStr(d, "message") }.orEmpty()
                     nested
@@ -421,6 +434,9 @@ class LlmGateway {
                         .ifBlank { errBody.take(300) }
                 }
                 return LlmTurnResponse("", "", emptyList(), "HTTP $code: $msg")
+            }
+            if (stream == null) {
+                return LlmTurnResponse("", "", emptyList(), "Empty HTTP response stream (HTTP $code)")
             }
 
             val rawNonSse = StringBuilder()
@@ -499,9 +515,9 @@ class LlmGateway {
                         streamChunkCount++
                         lastDataAt.set(nowTok)
                         sawAnyToken.set(true)
-                        for (rawTc in tcs) {
+                        for ((posIdx, rawTc) in tcs.withIndex()) {
                             val tm = rawTc as? Map<*, *> ?: continue
-                            val idx = HarnessCore.mapInt(tm, "index", 0)
+                            val idx = if (tm.containsKey("index")) HarnessCore.mapInt(tm, "index", posIdx) else posIdx
                             val entry = tcAccum.getOrPut(idx) { Triple(StringBuilder(), StringBuilder(), StringBuilder()) }
                             val id = HarnessCore.mapStr(tm, "id")
                             if (id.isNotEmpty() && entry.first.isEmpty()) entry.first.append(id)
@@ -688,7 +704,19 @@ class LlmGateway {
             val om = item as? Map<*, *> ?: continue
             when (HarnessCore.mapStr(om, "type")) {
                 "reasoning" -> {
-                    val s = HarnessCore.mapStr(om, "summary")
+                    val rawSum = om["summary"]
+                    val s = when (rawSum) {
+                        is String -> rawSum
+                        is List<*> -> rawSum.mapNotNull { part ->
+                            when (part) {
+                                is String -> part.takeIf { it.isNotBlank() }
+                                is Map<*, *> -> HarnessCore.mapStr(part, "text").ifBlank { HarnessCore.mapStr(part, "summary") }.takeIf { it.isNotBlank() }
+                                else -> null
+                            }
+                        }.joinToString("\n")
+                        is Map<*, *> -> HarnessCore.mapStr(rawSum, "text").ifBlank { HarnessCore.mapStr(rawSum, "summary") }
+                        else -> ""
+                    }
                     if (s.isNotBlank()) { reasonSb.append(s); onReasoningDelta(s) }
                 }
                 "message" -> {
@@ -794,7 +822,7 @@ class LlmGateway {
         payload["messages"] = nonSys
         if (anthTools.isNotEmpty()) payload["tools"] = anthTools
 
-        val hdrs = mapOf("x-api-key" to apiKey, "anthropic-version" to "2023-06-01")
+        val hdrs = mapOf("x-api-key" to apiKey.trim(), "anthropic-version" to "2023-06-01")
         val r = PhoneHttp.call(
             url,
             "POST",

@@ -2,8 +2,10 @@ package com.dra.app.ui.screens
 
 import android.annotation.SuppressLint
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.Keep
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -273,7 +275,7 @@ fun FilesScreen(st: AppState, onPickImport: () -> Unit) {
                         }
                     }
                 }
-                items(dirItems, key = { it.label }) { node ->
+                itemsIndexed(dirItems, key = { idx, node -> "${idx}_${node.label}" }) { _, node ->
                     val pathInWs = if (relPath.isBlank()) node.nameOf() else "$relPath/${node.nameOf()}"
                     WarmCard(onClick = {
                         if (node.isDir()) {
@@ -922,77 +924,94 @@ fun PreviewScreen(st: AppState) {
                     }
                 }
             } else {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowFileAccessFromFileURLs = false
-                            settings.allowUniversalAccessFromFileURLs = false
-                            addJavascriptInterface(object {
-                                @JavascriptInterface
-                                fun onElementPicked(info: String) {
-                                    mainHandler.post { st.previewPickedElement = info.take(240) }
-                                }
-                            }, "DraBridge")
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
-                                    val u = request?.url?.toString().orEmpty()
-                                    if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
-                                        view?.settings?.allowFileAccess = false
-                                        view?.settings?.allowFileAccessFromFileURLs = false
-                                        view?.settings?.allowUniversalAccessFromFileURLs = false
-                                        return false
-                                    }
-                                    return !u.startsWith("about:", true) && !u.startsWith("file://", true)
-                                }
-
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                                    if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
-                                        view?.settings?.allowFileAccess = false
-                                    }
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    view?.evaluateJavascript(
-                                        """
-                                        if (!window.__draPreviewClickInit) {
-                                          window.__draPreviewClickInit = true;
-                                          document.addEventListener('click', function(e) {
-                                            var el = e.target;
-                                            if (!el) return;
-                                            if (window.DraBridge && window.DraBridge.onElementPicked) {
-                                              window.DraBridge.onElementPicked((el.tagName||'') + (el.id?'#'+el.id:'') + ' -> ' + (el.innerText||'').slice(0,80));
-                                            }
-                                          }, false);
+                var webViewEpoch by remember { mutableIntStateOf(0) }
+                key(webViewEpoch) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowFileAccessFromFileURLs = false
+                                settings.allowUniversalAccessFromFileURLs = false
+                                addJavascriptInterface(
+                                    DraWebJsBridge(
+                                        onElementPickedCb = { info -> mainHandler.post { st.previewPickedElement = info.take(240) } }
+                                    ),
+                                    "DraBridge"
+                                )
+                                webViewClient = object : WebViewClient() {
+                                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                                        com.dra.app.harness.DraLog.w(
+                                            "PreviewWebView",
+                                            "WebView render process gone (didCrash=${detail?.didCrash()})"
+                                        )
+                                        if (view != null) {
+                                            runCatching { (view.parent as? android.view.ViewGroup)?.removeView(view) }
+                                            runCatching { view.removeJavascriptInterface("DraBridge") }
+                                            runCatching { view.destroy() }
                                         }
-                                        """.trimIndent(),
-                                        null
-                                    )
+                                        mainHandler.post { webViewEpoch++ }
+                                        return true
+                                    }
+
+                                    override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean {
+                                        val u = request?.url?.toString().orEmpty()
+                                        if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                                            view?.settings?.allowFileAccess = false
+                                            view?.settings?.allowFileAccessFromFileURLs = false
+                                            view?.settings?.allowUniversalAccessFromFileURLs = false
+                                            return false
+                                        }
+                                        return !u.startsWith("about:", true) && !u.startsWith("file://", true)
+                                    }
+
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                        if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
+                                            view?.settings?.allowFileAccess = false
+                                        }
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        view?.evaluateJavascript(
+                                            """
+                                            if (!window.__draPreviewClickInit) {
+                                              window.__draPreviewClickInit = true;
+                                              document.addEventListener('click', function(e) {
+                                                var el = e.target;
+                                                if (!el) return;
+                                                if (window.DraBridge && window.DraBridge.onElementPicked) {
+                                                  window.DraBridge.onElementPicked((el.tagName||'') + (el.id?'#'+el.id:'') + ' -> ' + (el.innerText||'').slice(0,80));
+                                                }
+                                              }, false);
+                                            }
+                                            """.trimIndent(),
+                                            null
+                                        )
+                                    }
                                 }
                             }
+                        },
+                        update = { wv ->
+                            val curTag = wv.tag as? String
+                            val key = "$activeUrl#$reloadNonce#$webViewEpoch"
+                            if (curTag != key) {
+                                wv.tag = key
+                                loadPreviewTargetIntoWebView(wv, activeUrl, st.app)
+                            }
+                        },
+                        onRelease = { wv ->
+                            runCatching {
+                                wv.stopLoading()
+                                wv.removeJavascriptInterface("DraBridge")
+                                wv.loadUrl("about:blank")
+                                wv.destroy()
+                            }
                         }
-                    },
-                    update = { wv ->
-                        val curTag = wv.tag as? String
-                        val key = "$activeUrl#$reloadNonce"
-                        if (curTag != key) {
-                            wv.tag = key
-                            loadPreviewTargetIntoWebView(wv, activeUrl, st.app)
-                        }
-                    },
-                    onRelease = { wv ->
-                        runCatching {
-                            wv.stopLoading()
-                            wv.removeJavascriptInterface("DraBridge")
-                            wv.loadUrl("about:blank")
-                            wv.destroy()
-                        }
-                    }
-                )
+                    )
+                }
             }
         }
     }

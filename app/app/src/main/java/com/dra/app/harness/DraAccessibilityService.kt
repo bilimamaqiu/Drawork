@@ -812,21 +812,21 @@ class DraAccessibilityService : AccessibilityService() {
 
     private fun dispatchSync(gesture: GestureDescription): Boolean {
         val latch = CountDownLatch(1)
-        var ok = false
+        val ok = java.util.concurrent.atomic.AtomicBoolean(false)
         val started = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
-                ok = true
+                ok.set(true)
                 latch.countDown()
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                ok = false
+                ok.set(false)
                 latch.countDown()
             }
         }, null)
         if (!started) return false
         runCatching { latch.await(3000L, TimeUnit.MILLISECONDS) }
-        return ok
+        return ok.get()
     }
 
     fun setText(text: String, matchLabel: String = "", preferPkg: String = pinnedTargetPkg): Boolean {
@@ -854,8 +854,13 @@ class DraAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun findEditableNode(node: AccessibilityNodeInfo?, matchLabel: String): AccessibilityNodeInfo? {
-        if (node == null) return null
+    private fun findEditableNode(
+        node: AccessibilityNodeInfo?,
+        matchLabel: String,
+        depth: Int = 0,
+        maxDepth: Int = 20
+    ): AccessibilityNodeInfo? {
+        if (node == null || depth > maxDepth) return null
         val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString().orEmpty() else ""
         if (node.isEditable && (matchLabel.isEmpty() ||
                 node.text?.toString()?.contains(matchLabel, true) == true ||
@@ -869,7 +874,7 @@ class DraAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             val ch = node.getChild(i) ?: continue
             val hit = try {
-                findEditableNode(ch, matchLabel)
+                findEditableNode(ch, matchLabel, depth + 1, maxDepth)
             } finally {
                 @Suppress("DEPRECATION")
                 runCatching { ch.recycle() }

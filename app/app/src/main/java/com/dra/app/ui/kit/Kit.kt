@@ -504,12 +504,14 @@ fun InputDock(
         val initSel = (selectionIndex ?: text.length).coerceIn(0, text.length)
         mutableStateOf(TextFieldValue(text = text, selection = TextRange(initSel)))
     }
-    // Only sync externally-driven text mutations (e.g. Send clear, slash/at insert, voice dictation).
-    // Never overwrite tfvState.selection during active user/IME typing, which would yank the cursor to 0 and reverse input!
-    if (text != lastEmittedText) {
-        lastEmittedText = text
-        val targetSel = (selectionIndex ?: text.length).coerceIn(0, text.length)
-        tfvState = TextFieldValue(text = text, selection = TextRange(targetSel))
+    // Only sync externally-driven text mutations (e.g. Send clear, slash/at insert, voice dictation)
+    // outside of composition to avoid snapshot mutations during composition.
+    LaunchedEffect(text, selectionIndex) {
+        if (text != lastEmittedText) {
+            lastEmittedText = text
+            val targetSel = (selectionIndex ?: text.length).coerceIn(0, text.length)
+            tfvState = TextFieldValue(text = text, selection = TextRange(targetSel))
+        }
     }
     val borderColor by animateColorAsState(
         targetValue = when {

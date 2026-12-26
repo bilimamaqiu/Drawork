@@ -42,7 +42,7 @@ See also [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SUPPORT.md](SUPPORT.md), and
 
 ## Code, License & Security Guidelines
 
-- **License Compliance (`Apache-2.0-NC-1.0`)**: Contributions are licensed under [LICENSE](LICENSE) (`Apache-2.0 + Section 10 NO CLAUDE Exclusion`). Do not add Anthropic/Claude presets, icons, backends, or branding.
+- **License Compliance (`Apache-2.0-NC-1.0`)**: Contributions are licensed under [LICENSE](LICENSE) (`Apache-2.0`) together with [LICENSE-NO-CLAUDE](LICENSE-NO-CLAUDE) and [NOTICE](NOTICE). Do not add Anthropic/Claude presets, icons, backends, or branding.
 - **Keep core files modular**: Aim for `<= 800` lines per core domain file (`vm/`, `harness/`, `ui/screens/`).
 - **Preserve fail-closed safety gates**: Irreversible UI actions, destructive shell/file calls, and untrusted external sources (`web_fetch`, `video_analyze`, external docs) must always stay protected by `AccessTier.evaluateRisk`.
 - **No `alpha`/`beta` production dependencies**: See [DEPENDENCIES.md](DEPENDENCIES.md) before adding or upgrading any Gradle library.

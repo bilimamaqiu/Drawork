@@ -6,7 +6,8 @@ import java.io.File
 data class CheckpointFileEntry(
     val path: String,
     val existedBefore: Boolean,
-    val beforeContent: String
+    val beforeContent: String,
+    val isBinaryBase64: Boolean = false
 )
 
 data class TurnCheckpoint(
@@ -116,8 +117,15 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
                     return@forEach
                 }
                 if (entries.size < 60) {
-                    val content = runCatching { f.readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
-                    entries.add(CheckpointFileEntry(path = rel, existedBefore = true, beforeContent = content))
+                    val rawBytes = runCatching { f.readBytes() }.getOrNull() ?: return@forEach
+                    val isBin = rawBytes.any { b -> b == 0.toByte() } ||
+                        f.extension.lowercase() in setOf("png", "jpg", "jpeg", "webp", "gif", "pdf", "xlsx", "docx", "pptx", "zip", "gz", "xz", "tgz", "mp3", "wav", "mp4", "so", "apk", "jar")
+                    if (isBin) {
+                        val b64 = java.util.Base64.getEncoder().encodeToString(rawBytes)
+                        entries.add(CheckpointFileEntry(path = rel, existedBefore = true, beforeContent = b64, isBinaryBase64 = true))
+                    } else {
+                        entries.add(CheckpointFileEntry(path = rel, existedBefore = true, beforeContent = String(rawBytes, Charsets.UTF_8), isBinaryBase64 = false))
+                    }
                 }
             }
         if (entries.isEmpty()) return null
@@ -151,7 +159,8 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
                 linkedMapOf(
                     "path" to f.path,
                     "existedBefore" to f.existedBefore,
-                    "beforeContent" to f.beforeContent
+                    "beforeContent" to f.beforeContent,
+                    "isBinaryBase64" to f.isBinaryBase64
                 )
             }
         )
@@ -164,7 +173,10 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
             ?.sortedByDescending { it.lastModified() }
             ?: return
         if (all.size > maxKeep) {
-            all.drop(maxKeep).forEach { runCatching { it.delete() } }
+            all.drop(maxKeep).forEach { f ->
+                runCatching { f.delete() }
+                runCatching { File(f.parentFile, "${f.name}.bak").delete() }
+            }
         }
     }
 
@@ -179,7 +191,8 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
             CheckpointFileEntry(
                 path = path,
                 existedBefore = HarnessCore.mapBool(fm, "existedBefore", false),
-                beforeContent = HarnessCore.mapStr(fm, "beforeContent")
+                beforeContent = HarnessCore.mapStr(fm, "beforeContent"),
+                isBinaryBase64 = HarnessCore.mapBool(fm, "isBinaryBase64", false)
             )
         } ?: emptyList()
         val skipped = (m["skippedLargeFiles"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf { s -> s.isNotBlank() } }.orEmpty()
@@ -220,6 +233,9 @@ class TurnCheckpointStore internal constructor(private val dir: File) {
                 }
                 val ok = if (!entry.existedBefore) {
                     if (!node.exists()) true else node.delete()
+                } else if (entry.isBinaryBase64) {
+                    val decoded = runCatching { java.util.Base64.getDecoder().decode(entry.beforeContent) }.getOrNull()
+                    if (decoded != null) node.putBytes(decoded, append = false) else false
                 } else {
                     node.put(entry.beforeContent, append = false)
                 }

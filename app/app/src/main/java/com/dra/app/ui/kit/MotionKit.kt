@@ -458,14 +458,14 @@ fun VideoFastLookCard(
                         Row(verticalAlignment = Alignment.Top) {
                             Txt(value = "＋", style = T.microBold, color = skin.ok)
                             Spacer(Modifier.width(5.dp))
-                            Txt(value = "$k：$why", style = T.micro, color = skin.ink2)
+                            Txt(value = if (zh) "$k：$why" else "$k: $why", style = T.micro, color = skin.ink2)
                         }
                     }
                     res.cons.forEach { (k, why) ->
                         Row(verticalAlignment = Alignment.Top) {
                             Txt(value = "－", style = T.microBold, color = skin.warn)
                             Spacer(Modifier.width(5.dp))
-                            Txt(value = "$k：$why", style = T.micro, color = skin.sub)
+                            Txt(value = if (zh) "$k：$why" else "$k: $why", style = T.micro, color = skin.sub)
                         }
                     }
                 }
@@ -526,10 +526,16 @@ fun VideoProgressCard(
         label = "check_pop"
     )
 
+    LaunchedEffect(error) {
+        if (error) expanded = true
+    }
+
+    val hasDetails = progress.stagesDone.isNotEmpty() || progress.detail.isNotBlank()
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .pressDetent(enabled = progress.stagesDone.isNotEmpty(), targetScale = 0.985f),
+            .pressDetent(enabled = hasDetails, targetScale = 0.985f),
         shape = RoundedCornerShape(14.dp),
         color = skin.card,
         shadowElevation = if (skin.dark) 0.dp else 2.dp,
@@ -539,7 +545,7 @@ fun VideoProgressCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = progress.stagesDone.isNotEmpty()) { expanded = !expanded }
+                    .clickable(enabled = hasDetails) { expanded = !expanded }
                     .padding(horizontal = 13.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -580,7 +586,7 @@ fun VideoProgressCard(
                     Spacer(Modifier.width(8.dp))
                     Pill(if (zh) "停止" else "Stop", skin.bad.copy(0.14f), skin.bad) { onStop() }
                 }
-                if (progress.stagesDone.isNotEmpty()) {
+                if (hasDetails) {
                     Spacer(Modifier.width(6.dp))
                     val chevDeg by animateFloatAsState(
                         targetValue = if (expanded) 180f else 0f,
@@ -604,7 +610,7 @@ fun VideoProgressCard(
             )
 
             AnimatedVisibility(
-                visible = expanded && (progress.stagesDone.isNotEmpty() || progress.detail.isNotBlank()),
+                visible = expanded && hasDetails,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {

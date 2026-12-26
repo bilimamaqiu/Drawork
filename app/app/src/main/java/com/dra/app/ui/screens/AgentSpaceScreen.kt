@@ -225,6 +225,15 @@ fun TaskPanelScreen(st: AppState) {
         )
         Spacer(Modifier.height(8.dp))
 
+        val activeSpaceQuestion = live.pendingQuestionRequest ?: live.pendingQuestion?.let { q ->
+            remember(q, sess.id, st.activeBackendForSession(sess.id)) {
+                com.dra.app.harness.UserQuestionCodec.fromLegacyString(
+                    q,
+                    sourceBackend = st.activeBackendForSession(sess.id).wireId
+                )
+            }
+        }
+
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -268,9 +277,28 @@ fun TaskPanelScreen(st: AppState) {
                     )
                     BoardMetricTile(
                         label = if (zh) "后台协同" else "Workers",
-                        value = if (summary.activeBgCount > 0) "${summary.activeBgCount} 运行" else "${summary.totalBgCount}",
+                        value = if (summary.activeBgCount > 0) {
+                            if (zh) "${summary.activeBgCount} 运行" else "${summary.activeBgCount} active"
+                        } else "${summary.totalBgCount}",
                         accent = summary.activeBgCount > 0,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Interactive AI Question Card if paused waiting on user answers
+            if (activeSpaceQuestion != null) {
+                item("ask_user_question_gate") {
+                    AskUserQuestionCard(
+                        request = activeSpaceQuestion,
+                        zh = zh,
+                        onSubmit = { resp -> st.resolveQuestionResponse(resp, sess.id) },
+                        onCancel = {
+                            st.resolveQuestionResponse(
+                                com.dra.app.harness.UserQuestionResponse(cancelled = true),
+                                sess.id
+                            )
+                        }
                     )
                 }
             }
@@ -300,13 +328,15 @@ fun TaskPanelScreen(st: AppState) {
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlineBtn(if (zh) "拒绝" else "Deny", Modifier.weight(0.8f), height = 34.dp, fg = skin.bad) {
-                                st.resolveApproval(ApprovalOutcome.DENY)
+                                st.resolveApproval(ApprovalOutcome.DENY, sess.id)
                             }
                             SolidBtn(if (zh) "允许本次" else "Allow Once", Modifier.weight(1f), height = 34.dp) {
-                                st.resolveApproval(ApprovalOutcome.ALLOW_ONCE)
+                                st.resolveApproval(ApprovalOutcome.ALLOW_ONCE, sess.id)
                             }
-                            OutlineBtn(if (zh) "本会话放行" else "Session", Modifier.weight(1f), height = 34.dp) {
-                                st.resolveApproval(ApprovalOutcome.ALLOW_TOOL_SESSION)
+                            if (req.allowSessionBypass) {
+                                OutlineBtn(if (zh) "本会话放行" else "Session", Modifier.weight(1f), height = 34.dp) {
+                                    st.resolveApproval(ApprovalOutcome.ALLOW_TOOL_SESSION, sess.id)
+                                }
                             }
                         }
                     }
@@ -871,7 +901,11 @@ fun TaskPanelScreen(st: AppState) {
                     WarmInput(
                         value = schedPrompt,
                         onValueChange = { schedPrompt = it },
-                        placeholder = if (schedKind == "web_watch") "https://...（监控目标网址）" else (if (zh) "抓取关键词或简报/AI执行要求" else "Search topic / AI prompt"),
+                        placeholder = if (schedKind == "web_watch") {
+                            if (zh) "https://...（监控目标网址）" else "https://... (target URL)"
+                        } else {
+                            if (zh) "抓取关键词或简报/AI执行要求" else "Search topic / AI prompt"
+                        },
                         singleLine = false
                     )
                     WarmInput(value = schedInterval, onValueChange = { schedInterval = it.filter { c -> c.isDigit() } }, placeholder = if (zh) "间隔分钟数（最短 15，默认 720=12小时）" else "Interval mins (min 15)")

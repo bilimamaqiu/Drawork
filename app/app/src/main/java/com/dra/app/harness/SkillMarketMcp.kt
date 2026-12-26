@@ -111,9 +111,14 @@ class SkillStore(private val ctx: Context) {
     }
 
     fun deleteSkill(id: String): Boolean {
-        val f = File(skillsDir, "$id.md")
+        val clean = id.trim()
+        if (clean.isBlank() || clean.contains('/') || clean.contains('\\') || clean.contains("..")) return false
+        val f = File(skillsDir, "$clean.md")
+        val rootCanon = runCatching { skillsDir.canonicalPath }.getOrNull() ?: return false
+        val fCanon = runCatching { f.canonicalPath }.getOrNull() ?: return false
+        if (!fCanon.startsWith(rootCanon + File.separator)) return false
         return if (f.isFile) {
-            prefs.edit().remove("en_$id").apply()
+            prefs.edit().remove("en_$clean").apply()
             f.delete()
         } else false
     }
@@ -998,6 +1003,10 @@ class McpManager(
         )
     }
 
+    private val mcpKeyLock = Any()
+    @Volatile private var mcpVaultKey: javax.crypto.SecretKey? = null
+    private val rawEncryptedHeaders = ConcurrentHashMap<String, Map<String, String>>()
+
     init {
         loadMemory()
         load()
@@ -1010,8 +1019,72 @@ class McpManager(
         map.forEach { (k, v) -> if (k.isNotBlank() && v != null) thinkNotes[k] = v.toString() }
     }
 
+    private fun getOrCreateMcpVaultKey(): javax.crypto.SecretKey? {
+        mcpVaultKey?.let { return it }
+        return synchronized(mcpKeyLock) {
+            mcpVaultKey?.let { return@synchronized it }
+            runCatching {
+                val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                val existing = ks.getKey("dra_mcp_hdr_key", null) as? javax.crypto.SecretKey
+                val resolved = existing ?: javax.crypto.KeyGenerator.getInstance(
+                    android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                    "AndroidKeyStore"
+                ).let { gen ->
+                    gen.init(
+                        android.security.keystore.KeyGenParameterSpec.Builder(
+                            "dra_mcp_hdr_key",
+                            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                        )
+                            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .build()
+                    )
+                    gen.generateKey()
+                }
+                mcpVaultKey = resolved
+                resolved
+            }.getOrNull()
+        }
+    }
+
+    private fun encryptHeadersForStorage(serverId: String, headers: Map<String, String>): Map<String, String> {
+        val sk = getOrCreateMcpVaultKey()
+        if (headers.isEmpty()) {
+            if (sk == null) {
+                val preserved = rawEncryptedHeaders[serverId]
+                if (!preserved.isNullOrEmpty()) return preserved
+            } else {
+                rawEncryptedHeaders.remove(serverId)
+            }
+            return emptyMap()
+        }
+        if (sk == null) return rawEncryptedHeaders[serverId].orEmpty()
+        val out = LinkedHashMap<String, String>()
+        headers.forEach { (k, v) ->
+            val enc = runCatching { ByokVaultCrypto.encrypt(sk, v) }.getOrNull()
+            if (enc != null) out[k] = enc
+        }
+        if (out.isNotEmpty()) rawEncryptedHeaders[serverId] = out
+        return out
+    }
+
+    private fun decryptHeadersFromStorage(raw: Map<String, String>): Map<String, String> {
+        if (raw.isEmpty()) return emptyMap()
+        val sk = getOrCreateMcpVaultKey()
+        val out = LinkedHashMap<String, String>()
+        raw.forEach { (k, v) ->
+            if (v.startsWith("v1:") && sk != null) {
+                runCatching { ByokVaultCrypto.decrypt(sk, v) }.getOrNull()?.let { out[k] = it }
+            } else if (!v.startsWith("v1:")) {
+                out[k] = v
+            }
+        }
+        return out
+    }
+
     private fun saveMemory() {
-        runCatching { memFile.writeText(JsonCodec.write(thinkNotes.toMap()), Charsets.UTF_8) }
+        runCatching { HarnessCore.writeTextAtomic(memFile, JsonCodec.write(thinkNotes.toMap())) }
     }
 
     private fun load() {
@@ -1019,11 +1092,12 @@ class McpManager(
             saveDefaults()
             return
         }
-        val list = JsonCodec.parseList(runCatching { file.readText() }.getOrDefault("[]"))
+        val list = JsonCodec.parseList(runCatching { HarnessCore.readTextWithBackup(file) }.getOrDefault("[]"))
         if (list.isEmpty()) {
             saveDefaults()
             return
         }
+        var hadPlaintextHeaders = false
         for (raw in list) {
             val m = raw as? Map<*, *> ?: continue
             val id = HarnessCore.mapStr(m, "id")
@@ -1031,12 +1105,17 @@ class McpManager(
             val url = HarnessCore.mapStr(m, "url")
             val transport = HarnessCore.mapStr(m, "transport", "http")
             val enabled = HarnessCore.mapBool(m, "enabled", true)
-            val hdrs = (m["headers"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
+            val rawHdrs = (m["headers"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
+            val encOnly = rawHdrs.filterValues { it.startsWith("v1:") }
+            if (id.isNotBlank() && encOnly.isNotEmpty()) rawEncryptedHeaders[id] = encOnly
+            if (rawHdrs.values.any { !it.startsWith("v1:") && it.isNotBlank() }) hadPlaintextHeaders = true
+            val hdrs = decryptHeadersFromStorage(rawHdrs)
             if (id.isNotBlank()) {
                 val cfg = McpServerConfig(id, name.ifBlank { id }, transport, url, hdrs, enabled)
                 states[id] = McpServerState(cfg)
             }
         }
+        if (hadPlaintextHeaders && getOrCreateMcpVaultKey() != null) save()
         val seededVer = metaSp.getInt("local_preset_ver", 0)
         if (seededVer < 3) {
             var added = false
@@ -1090,11 +1169,15 @@ class McpManager(
                 "name" to s.config.name,
                 "transport" to s.config.transport,
                 "url" to s.config.url,
-                "headers" to s.config.headers,
+                "headers" to encryptHeadersForStorage(s.config.id, s.config.headers),
                 "enabled" to s.config.enabled
             )
         }
-        file.writeText(JsonCodec.write(list))
+        HarnessCore.writeTextAtomic(file, JsonCodec.write(list))
+        runCatching {
+            file.setReadable(false, false); file.setReadable(true, true)
+            file.setWritable(false, false); file.setWritable(true, true)
+        }
     }
 
     fun list(): List<McpServerConfig> = states.values.map { it.config }.sortedBy { it.name.lowercase() }
@@ -1114,6 +1197,7 @@ class McpManager(
 
     fun removeServer(id: String) {
         states.remove(id)
+        rawEncryptedHeaders.remove(id)
         save()
     }
 
@@ -1170,7 +1254,7 @@ class McpManager(
                 if (tName.isBlank()) return@mapNotNull null
                 @Suppress("UNCHECKED_CAST")
                 val schema = (tm["inputSchema"] as? Map<String, Any?>) ?: mapOf("type" to "object", "properties" to emptyMap<String, Any>())
-                McpToolDef(id, cur.config.name, tName.take(64), HarnessCore.mapStr(tm, "description"), schema)
+                McpToolDef(id, cur.config.name, tName, HarnessCore.mapStr(tm, "description"), schema)
             }
             val ready = cur.copy(status = "ready", error = "", tools = parsedTools)
             states[id] = ready
@@ -1186,18 +1270,30 @@ class McpManager(
         .filter { it.config.enabled && it.status == "ready" }
         .flatMap { it.tools }
 
+    fun resolveDynamicToolName(wireName: String): Pair<String, String>? {
+        val hit = activeTools().firstOrNull { mt ->
+            ToolsCatalog.mcpWireToolName(mt.serverId, mt.name) == wireName ||
+                "mcp__${mt.serverId}__${mt.name}" == wireName
+        }
+        return hit?.let { it.serverId to it.name }
+    }
+
     fun callTool(serverId: String, toolName: String, args: Map<String, Any?>): ToolOutput {
         val st = states[serverId] ?: return ToolOutput(false, "mcp missing server", "MCP server not found: $serverId")
+        if (!st.config.enabled) {
+            return ToolOutput(false, "mcp server disabled", "MCP server '${st.config.name}' is disabled.")
+        }
         if (st.config.transport == "local") {
             return callLocalTool(st.config, toolName, args)
         }
+        val reqId = rpcId.getAndIncrement()
         val req = JsonCodec.write(mapOf(
             "jsonrpc" to "2.0",
-            "id" to rpcId.getAndIncrement(),
+            "id" to reqId,
             "method" to "tools/call",
             "params" to mapOf("name" to toolName, "arguments" to args)
         ))
-        val res = postRpc(st.config, req)
+        val res = postRpc(st.config, req, expectedReqId = reqId)
         if (res.err.isNotBlank()) return ToolOutput(false, "mcp $toolName error", res.err)
         val r = res.result as? Map<*, *> ?: return ToolOutput(true, "mcp $toolName", "(empty MCP response)")
         val isErr = HarnessCore.mapBool(r, "isError", false)
@@ -1522,7 +1618,7 @@ class McpManager(
 
     private data class RpcParsed(val result: Any? = null, val err: String = "")
 
-    private fun postRpc(cfg: McpServerConfig, jsonBody: String, expectBody: Boolean = true): RpcParsed {
+    private fun postRpc(cfg: McpServerConfig, jsonBody: String, expectBody: Boolean = true, expectedReqId: Int? = null): RpcParsed {
         val hdrs = LinkedHashMap<String, String>(cfg.headers)
         hdrs["Accept"] = "application/json, text/event-stream"
         sessionHeaders[cfg.id]?.takeIf { it.isNotBlank() }?.let { hdrs["Mcp-Session-Id"] = it }
@@ -1538,10 +1634,20 @@ class McpManager(
         val txt = r.text.trim()
         if (!expectBody && txt.isBlank()) return RpcParsed(result = emptyMap<String, Any>())
         val ct = r.header("content-type").lowercase()
-        val payload = if ("event-stream" in ct || txt.startsWith("event:") || txt.startsWith("data:")) {
-            txt.lines().filter { it.startsWith("data:") }.map { it.removePrefix("data:").trim() }.lastOrNull { it.startsWith("{") } ?: txt
-        } else txt
-        val doc = JsonCodec.parseOrNull(payload) as? Map<*, *> ?: return RpcParsed(err = "Invalid JSON-RPC response from ${cfg.url}")
+        val doc: Map<*, *>? = if ("event-stream" in ct || txt.startsWith("event:") || txt.startsWith("data:")) {
+            val frames = txt.lines()
+                .filter { it.startsWith("data:") }
+                .map { it.removePrefix("data:").trim() }
+                .filter { it.startsWith("{") }
+                .mapNotNull { JsonCodec.parseOrNull(it) as? Map<*, *> }
+            val matched = if (expectedReqId != null) {
+                frames.firstOrNull { (it["id"] as? Number)?.toInt() == expectedReqId }
+            } else null
+            matched ?: frames.lastOrNull { it.containsKey("result") || it.containsKey("error") } ?: frames.lastOrNull()
+        } else {
+            JsonCodec.parseOrNull(txt) as? Map<*, *>
+        }
+        if (doc == null) return RpcParsed(err = "Invalid JSON-RPC response from ${cfg.url}")
         val errObj = doc["error"] as? Map<*, *>
         if (errObj != null) return RpcParsed(err = HarnessCore.mapStr(errObj, "message", "MCP RPC Error"))
         return RpcParsed(result = doc["result"])

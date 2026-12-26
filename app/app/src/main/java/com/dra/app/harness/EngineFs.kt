@@ -49,6 +49,11 @@ class EngineFs(private val ws: WorkspaceManager) {
             val node = ws.nodeFor(path) ?: return ToolOutput(false, "read_file denied", "Error: access denied or invalid path '$path'.")
             if (!node.exists()) return ToolOutput(false, "read_file missing", "Error: file not found: ${node.label}")
             if (node.isDir()) return ToolOutput(false, "read_file is dir", "Error: '${node.label}' is a directory. Use list_dir instead.")
+            val fileSize = node.size()
+            val maxInlineBytes = 20L * 1024L * 1024L
+            if (fileSize > maxInlineBytes) {
+                return ToolOutput(false, "read_file too large", "Error: '${node.label}' is ${fileSize / (1024 * 1024)} MB (exceeds 20 MB inline read limit). Use `run_python` or `shell` to inspect slices.")
+            }
             val ext = node.nameOf().substringAfterLast('.', "").lowercase()
             if (ext in setOf("docx", "xlsx", "pptx")) {
                 val b = node.bytes() ?: return ToolOutput(false, "read_file failed", "Error: unable to read bytes of ${node.label}")
@@ -210,6 +215,10 @@ class EngineFs(private val ws: WorkspaceManager) {
         if (path.isBlank()) return ToolOutput(false, "read_table missing path", "Error: 'path' is required.")
         val node = ws.nodeFor(path) ?: return ToolOutput(false, "read_table denied", "Error: access denied '$path'.")
         if (!node.exists() || node.isDir()) return ToolOutput(false, "read_table missing", "Error: file not found: ${node.label}")
+        val tblSize = node.size()
+        if (tblSize > 20L * 1024L * 1024L) {
+            return ToolOutput(false, "read_table too large", "Error: table '${node.label}' (${tblSize / (1024 * 1024)} MB) exceeds 20 MB inline limit. Use `run_python` to stream rows.")
+        }
         val b = node.bytes() ?: return ToolOutput(false, "read_table unreadable", "Error: cannot read ${node.label}")
         val ext = node.nameOf().substringAfterLast('.', "").lowercase()
         val rows: List<List<String>> = when (ext) {
@@ -706,8 +715,8 @@ class EngineFs(private val ws: WorkspaceManager) {
                 return html.replaceRange(match.range, replacement)
             }
 
-            // Fallback when oldText inside tag had HTML whitespace collapsing
-            val flexOld = Regex.escape(trimmedOld).replace(Regex("""\\s+| +"""), """\\s+""")
+            // Fallback when oldText inside tag had HTML whitespace collapsing (escape each token separately, not around \Q..\E)
+            val flexOld = trimmedOld.split(Regex("""\s+""")).filter { it.isNotEmpty() }.joinToString("""\s+""") { Regex.escape(it) }
             val flexPattern = Regex(
                 """<($cleanTag)(\b[^>]*)>(\s*)$flexOld(\s*)</$cleanTag>""",
                 setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)

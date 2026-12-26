@@ -918,7 +918,8 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
     val auth = st.activeHeadlessAuth ?: return
     val inActiveChat = (st.currentRoute is Route.Home && (st.currentRoute as Route.Home).tab == 0) ||
         st.currentRoute is Route.Thread
-    if (inActiveChat && !st.miniBrowserOpen &&
+    val miniBrowserVisible = st.miniBrowserOpen && !st.miniBrowserMinimized
+    if (inActiveChat && !miniBrowserVisible &&
         (st.headlessAuthTargetSessionId.isBlank() || st.headlessAuthTargetSessionId == st.currentSessionId)
     ) {
         return
@@ -927,18 +928,49 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
     val zh = LocalLang.current != "en"
     val clipboard = LocalClipboardManager.current
     var pasteCode by remember(auth.backendId, auth.authUrl) { mutableStateOf("") }
+    var collapsedPill by remember(auth.backendId, auth.authUrl) { mutableStateOf(miniBrowserVisible) }
+    LaunchedEffect(miniBrowserVisible) {
+        if (miniBrowserVisible) collapsedPill = true
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
             .statusBarsPadding()
+            .imePadding()
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
+        if (collapsedPill) {
+            Surface(
+                onClick = { collapsedPill = false },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 42.dp),
+                shape = RoundedCornerShape(99.dp),
+                color = skin.card,
+                border = BorderStroke(1.dp, skin.accent.copy(alpha = 0.5f)),
+                shadowElevation = 8.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DraSpinRing(size = 12.dp, color = skin.accent, strokeWidth = 1.6.dp)
+                    Txt(
+                        value = if (zh) "${auth.backendId.titleZh} 登录中" else "${auth.backendId.titleEn} Login",
+                        style = T.microBold,
+                        color = skin.accent
+                    )
+                }
+            }
+            return
+        }
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (st.miniBrowserOpen) 6.dp else 72.dp)
+                .padding(bottom = if (miniBrowserVisible) 6.dp else 72.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
             color = skin.card,
@@ -963,6 +995,19 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    Pill(
+                        text = if (zh) "收起" else "Hide",
+                        bg = skin.card2,
+                        fg = skin.sub
+                    ) { collapsedPill = true }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Txt(
                             value = auth.statusText.ifBlank { if (zh) "完成网页授权后将自动同步账号模型" else "Models sync automatically after sign-in" },
                             style = T.micro,

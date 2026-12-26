@@ -191,6 +191,8 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
         )
         val buffer = ByteArray(8192)
 
+        val rawEntries = LinkedHashMap<String, ByteArray>()
+        var manifestEntryPath = ""
         try {
             ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
                 var entry = zis.nextEntry
@@ -226,16 +228,9 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
                                 return Result.failure(IllegalArgumentException("Skill ZIP contains multiple drawork-skill.json manifests."))
                             }
                             manifestJson = String(buf, Charsets.UTF_8)
+                            manifestEntryPath = norm
                         } else {
-                            // Flatten single top-level wrapper folder if present
-                            val stripped = if (norm.count { it == '/' } >= 1) norm.substringAfter('/') else norm
-                            val cleanStripped = normalizeZipEntryPath(stripped)
-                            if (cleanStripped != null) {
-                                if (entries.containsKey(cleanStripped)) {
-                                    return Result.failure(IllegalArgumentException("Duplicate flattened entry in Skill ZIP: $cleanStripped"))
-                                }
-                                entries[cleanStripped] = buf
-                            }
+                            rawEntries[norm] = buf
                         }
                     }
                     zis.closeEntry()
@@ -247,6 +242,22 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
         }
         if (manifestJson.isBlank()) {
             return Result.failure(IllegalArgumentException("ZIP package is missing drawork-skill.json at root or top folder."))
+        }
+        // Only strip a top-level wrapper directory when drawork-skill.json itself resides inside that wrapper directory
+        val wrapperPrefix = if (manifestEntryPath.contains('/')) manifestEntryPath.substringBeforeLast('/') + "/" else ""
+        for ((norm, buf) in rawEntries) {
+            val stripped = if (wrapperPrefix.isNotEmpty() && norm.startsWith(wrapperPrefix)) {
+                norm.removePrefix(wrapperPrefix)
+            } else {
+                norm
+            }
+            val cleanStripped = normalizeZipEntryPath(stripped)
+            if (cleanStripped != null) {
+                if (entries.containsKey(cleanStripped)) {
+                    return Result.failure(IllegalArgumentException("Duplicate flattened entry in Skill ZIP: $cleanStripped"))
+                }
+                entries[cleanStripped] = buf
+            }
         }
         return installFromManifestJson(manifestJson, entries, requireReviewPrompt = requireReviewPrompt)
     }
@@ -414,6 +425,10 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
                     val trimmed = out.body.trim()
                     (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))
                 }
+                "expect_file" -> {
+                    val fName = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "output") }
+                    fName.isBlank() || java.io.File(runtimes.ws.activeDir(), fName).isFile
+                }
                 else -> true
             }
             if (!okRule) {
@@ -430,7 +445,7 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
     private fun jsonLiteral(s: String): String = JsonCodec.write(s)
 
     private fun safeId(raw: String): String =
-        raw.trim().lowercase().replace(Regex("""[^a-z0-9_-]"""), "-").trim('-').ifBlank { "skill_${System.currentTimeMillis()}" }
+        raw.trim().lowercase().replace(Regex("""[^a-z0-9_-]"""), "-").trim('-')
 
     private fun isValidRelativeScriptPath(raw: String): Boolean {
         val trimmed = raw.trim()
@@ -472,15 +487,16 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
     }
 
     private fun saveStateLocked(map: Map<String, Any?>) {
-        runCatching { stateFile.writeText(JsonCodec.write(map), Charsets.UTF_8) }
+        runCatching { HarnessCore.writeTextAtomic(stateFile, JsonCodec.write(map)) }
     }
 
     private fun parseManifest(raw: String): SkillPackageManifest? {
         if (raw.isBlank()) return null
         val m = JsonCodec.parseMap(raw)
-        val id = safeId(HarnessCore.mapStr(m, "id"))
+        val rawId = HarnessCore.mapStr(m, "id")
+        val id = safeId(rawId)
         val name = HarnessCore.mapStr(m, "name").ifBlank { HarnessCore.mapStr(m, "nameEn") }
-        if (id.isBlank() || name.isBlank()) return null
+        if (rawId.isBlank() || id.isBlank() || name.isBlank()) return null
 
         val perms = (m["permissions"] as? List<*>)
             ?.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf { s -> s in AccessTier.ALL_ACTS } }

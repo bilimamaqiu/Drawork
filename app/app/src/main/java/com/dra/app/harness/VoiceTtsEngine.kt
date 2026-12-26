@@ -172,11 +172,25 @@ class VoiceTtsEngine(private val ctx: Context) {
             .sumOf { it.length() }
     }
 
+    private val downloadLock = Any()
+    @Volatile
+    private var activeDownloadConn: HttpURLConnection? = null
+
     fun cancelDownload() {
         downloadCancelled.set(true)
+        val c = activeDownloadConn
+        activeDownloadConn = null
+        if (c != null) {
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                Thread({ runCatching { c.disconnect() } }, "dra-tts-cancel").apply { isDaemon = true; start() }
+            } else {
+                runCatching { c.disconnect() }
+            }
+        }
     }
 
     fun clearOfflineModel() {
+        cancelDownload()
         stop()
         synchronized(offlineLock) {
             runCatching { offlineTts?.release() }
@@ -189,8 +203,8 @@ class VoiceTtsEngine(private val ctx: Context) {
      * Downloads compact quantized bilingual MeloTTS (`vits-melo-tts-zh_en` int8, ~71 MB total)
      * from Mainland China `hf-mirror.com` (fallback `huggingface.co`) with HTTP Range resume.
      */
-    fun downloadOfflineModel(onProgress: (AsrDownloadProgress) -> Unit): Result<Unit> {
-        if (isOfflineModelReady()) return Result.success(Unit)
+    fun downloadOfflineModel(onProgress: (AsrDownloadProgress) -> Unit): Result<Unit> = synchronized(downloadLock) {
+        if (isOfflineModelReady()) return@synchronized Result.success(Unit)
         downloadCancelled.set(false)
         ttsDir.mkdirs()
         File(dictDir, "pos_dict").mkdirs()
@@ -292,6 +306,7 @@ class VoiceTtsEngine(private val ctx: Context) {
                     if (resumeOffset > 0L) setRequestProperty("Range", "bytes=$resumeOffset-")
                 }
                 conn = c
+                activeDownloadConn = c
                 val code = c.responseCode
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location").orEmpty()
@@ -373,6 +388,7 @@ class VoiceTtsEngine(private val ctx: Context) {
         } catch (e: Exception) {
             Result.failure(IllegalStateException(e.message ?: "下载异常"))
         } finally {
+            if (activeDownloadConn === conn) activeDownloadConn = null
             runCatching { conn?.disconnect() }
         }
     }

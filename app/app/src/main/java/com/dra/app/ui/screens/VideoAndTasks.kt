@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,7 +114,7 @@ fun TasksScreen(st: AppState) {
                 }
             }
 
-            items(todos, key = { it.id }) { t ->
+            itemsIndexed(todos, key = { idx, t -> "${idx}_${t.id}" }) { _, t ->
                 val isDone = t.status == "done"
                 WarmCard(onClick = { st.cycleTodoStatus(t.id) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -189,7 +190,7 @@ fun JobsScreen(st: AppState) {
                 item { WarmCard { Txt(value = "No background jobs launched yet.", style = T.cap, color = skin.sub) } }
             }
 
-            items(st.jobs, key = { it.id }) { j ->
+            itemsIndexed(st.jobs, key = { idx, j -> "${idx}_${j.id}" }) { _, j ->
                 WarmCard(onClick = { st.openBgJobDrawer(j.id) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {

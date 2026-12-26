@@ -20,15 +20,18 @@ import kotlinx.coroutines.withContext
 
 fun AppState.refreshBackendsProbe(force: Boolean = false) {
     val now = System.currentTimeMillis()
-    if (!force && (backendsProbeInFlight || (now - lastBackendsProbeAtMs) < 8_000L)) {
-        linuxStatus = app.linux.quickStatus()
+    if (!force && (backendsProbeInFlight.get() || (now - lastBackendsProbeAtMs) < 8_000L)) {
+        linuxStatus = app.linux.quickStatus(includeDiskUsage = false)
         return
     }
-    backendsProbeInFlight = true
+    if (!backendsProbeInFlight.compareAndSet(false, true)) {
+        linuxStatus = app.linux.quickStatus(includeDiskUsage = false)
+        return
+    }
     lastBackendsProbeAtMs = now
     scope.launch(Dispatchers.IO) {
         try {
-            val lxStatus = app.linux.quickStatus()
+            val lxStatus = app.linux.quickStatus(includeDiskUsage = true)
             val probe = app.backends.probeEnvironment()
             val adbSt = app.wirelessAdb.status()
             coroutineScope {
@@ -46,7 +49,7 @@ fun AppState.refreshBackendsProbe(force: Boolean = false) {
                 backendStates = snap
             }
         } finally {
-            backendsProbeInFlight = false
+            backendsProbeInFlight.set(false)
         }
     }
 }
@@ -208,7 +211,10 @@ fun AppState.triggerBackendPrewarmForSession(sessionId: String?, force: Boolean 
     val wsId = sessions.firstOrNull { it.id == sid }?.workspaceId?.ifBlank { activeWorkspace.id }
         ?: app.sessions.get(sid)?.workspaceId?.ifBlank { activeWorkspace.id }
         ?: activeWorkspace.id
-    if (force) warmupDismissedStartMs = 0L
+    if (force) {
+        warmupDismissedStartMs = 0L
+        warmupAutoHiddenReadyAtMs = 0L
+    }
     scope.launch(Dispatchers.IO) {
         if (force) app.backends.shutdownWarmBackend(bid)
         app.backends.prewarmBackend(
@@ -222,7 +228,7 @@ fun AppState.triggerBackendPrewarmForSession(sessionId: String?, force: Boolean 
 }
 
 fun AppState.dismissWarmupCard() {
-    warmupDismissedStartMs = warmupState.startedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+    warmupDismissedStartMs = warmupState.startedAtMs.takeIf { it > 0L } ?: -1L
 }
 
 fun AppState.uninstallLinuxContainer() {
@@ -271,11 +277,15 @@ fun AppState.startHeadlessBackendLogin(
         if (miniBrowserOpen && miniBrowserTarget == prevAuth.authUrl) closeMiniBrowser()
     }
     if (backendBusyId != null && backendBusyId != id.wireId) {
+        val prevAuthSid = headlessAuthTargetSessionId
         headlessAuthLaunchJob?.cancel()
         headlessAuthLaunchJob = null
         backendBusyId = null
         backendProgressFraction = 0f
         backendProgressText = ""
+        if (prevAuthSid.isNotBlank()) {
+            updateLive(prevAuthSid) { if (it.running && it.currentTurnId.isBlank()) it.copy(running = false, streamingText = "") else it }
+        }
     }
     if (backendBusyId == id.wireId && headlessAuthLaunchJob?.isActive == true) {
         headlessAuthTargetSessionId = targetSid
@@ -310,8 +320,10 @@ fun AppState.startHeadlessBackendLogin(
     }
 
     headlessAuthLaunchJob = scope.launch(Dispatchers.IO) {
+        var authFinishedNormally = false
+        try {
         val lxReady = app.linux.isRootfsReady()
-        val toolReady = lxReady && (app.linux.quickStatus().installedTools[id.wireId] == true)
+        val toolReady = lxReady && (app.linux.quickStatus(includeDiskUsage = false).installedTools[id.wireId] == true)
         if (!toolReady) {
             val prepRes = app.linux.installBackendInLinux(id) { frac, msg ->
                 scope.launch(Dispatchers.Main) {
@@ -345,6 +357,7 @@ fun AppState.startHeadlessBackendLogin(
                     }
                     showToast(err)
                 }
+                authFinishedNormally = true
                 return@launch
             }
         }
@@ -360,6 +373,7 @@ fun AppState.startHeadlessBackendLogin(
 
         withContext(Dispatchers.Main) {
             if (backendBusyId != id.wireId) return@withContext
+            authFinishedNormally = true
             linuxStatus = lxSt
             backendStates = snap
             backendBusyId = null
@@ -473,6 +487,21 @@ fun AppState.startHeadlessBackendLogin(
                 }
             )
         }
+        } finally {
+            if (!authFinishedNormally) {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    val ownsAuth = backendBusyId == id.wireId || backendBusyId == null
+                    if (backendBusyId == id.wireId) {
+                        backendBusyId = null
+                        backendProgressFraction = 0f
+                        backendProgressText = ""
+                    }
+                    if (postAuthLinkInChat && ownsAuth) {
+                        updateLive(targetSid) { if (it.running && it.currentTurnId.isBlank()) it.copy(running = false, streamingText = "") else it }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -488,8 +517,9 @@ internal fun AppState.startHeadlessAuthPolling(id: OfficialBackendId, targetSid:
             delay(2_600L)
             val curAuth = activeHeadlessAuth
             if (curAuth == null || curAuth.backendId != id) break
-            val refreshed = runCatching { app.backends.refreshBackendById(id) }.getOrNull()
+            val refreshed = runCatching { app.backends.refreshBackendById(id, preferAccount = true) }.getOrNull()
             if (refreshed != null && refreshed.signedIn) {
+                app.backends.shutdownWarmBackend(id)
                 val snap = app.backends.snapshotAll()
                 withContext(Dispatchers.Main) {
                     backendStates = snap
@@ -548,7 +578,8 @@ fun AppState.recheckHeadlessAuthNow() {
     val auth = activeHeadlessAuth ?: return
     val targetSid = headlessAuthTargetSessionId.ifBlank { currentSessionId }
     scope.launch(Dispatchers.IO) {
-        val refreshed = runCatching { app.backends.refreshBackendById(auth.backendId) }.getOrNull()
+        val refreshed = runCatching { app.backends.refreshBackendById(auth.backendId, preferAccount = true) }.getOrNull()
+        if (refreshed?.signedIn == true) app.backends.shutdownWarmBackend(auth.backendId)
         val snap = app.backends.snapshotAll()
         withContext(Dispatchers.Main) {
             backendStates = snap
@@ -636,7 +667,7 @@ fun AppState.setSessionBackendAndModel(
     }
     val prevBackend = activeBackendForSession(sid)
     if (prevBackend != backendId && isSessionRunning(sid)) {
-        stopTurn(sid)
+        stopTurn(sid, drainSlot = false)
     }
     sessionBackendOverrides[sid] = backendId to chosenModel
     if (prevBackend != backendId) {
@@ -647,12 +678,16 @@ fun AppState.setSessionBackendAndModel(
             if (miniBrowserOpen && miniBrowserTarget == oldAuth.authUrl) closeMiniBrowser()
         }
         if (backendBusyId != null && backendBusyId != backendId.wireId) {
+            val prevAuthSid = headlessAuthTargetSessionId
             headlessAuthLaunchJob?.cancel()
             headlessAuthLaunchJob = null
             backendBusyId = null
             backendProgressFraction = 0f
             backendProgressText = ""
-            updateLive(sid) { if (it.running) it.copy(running = false, streamingText = "") else it }
+            if (prevAuthSid.isNotBlank()) {
+                updateLive(prevAuthSid) { if (it.running && it.currentTurnId.isBlank()) it.copy(running = false, streamingText = "") else it }
+            }
+            updateLive(sid) { if (it.running && it.currentTurnId.isBlank()) it.copy(running = false, streamingText = "") else it }
         }
     }
     if (backendId != OfficialBackendId.DRAWORK && chosenModel.isNotBlank()) {

@@ -297,15 +297,25 @@ class V034HarnessWave4Test {
             val updManifest = JsonCodec.write(
                 mapOf(
                     "version" to "0.3.5",
-                    "releaseUrl" to "https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.5",
+                    "tag" to "v0.3.5",
+                    "page" to "https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.5",
                     "notesZh" to "新特性",
                     "notesEn" to "New features",
-                    "apks" to mapOf("arm64-v8a" to mapOf("url" to "https://github.com/a/035.apk", "sha256" to "b".repeat(64), "size" to 52_000_000L))
+                    "assets" to mapOf(
+                        "arm64-v8a" to mapOf(
+                            "name" to "Drawork-0.3.5-lite-arm64-stable.apk",
+                            "sha256" to "b".repeat(64),
+                            "size" to 52_000_000L
+                        )
+                    )
                 )
             )
             val parsedUpd = AppUpdateEngine.parseUpdateJsonManifest(updManifest, currentVersion = "0.3.4", abi = "arm64-v8a")
             assertNotNull(parsedUpd)
-            assertTrue(parsedUpd!!.hasUpdate)
+            assertTrue(parsedUpd.hasUpdate)
+            assertEquals("https://github.com/bilimamaqiu/Drawork/releases/tag/v0.3.5", parsedUpd.latestRelease?.htmlUrl)
+            assertEquals("Drawork-0.3.5-lite-arm64-stable.apk", parsedUpd.preferredAsset?.name)
+            assertEquals("b".repeat(64), parsedUpd.preferredSha256)
         } finally {
             PhoneHttp.allowLanCleartextModels = false
             dir.deleteRecursively()

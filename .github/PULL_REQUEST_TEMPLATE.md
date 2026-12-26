@@ -2,7 +2,7 @@
 <!-- Describe what this PR changes and why -->
 
 ## Checklist
-- [ ] Ran `./gradlew :app:testDebugUnitTest :app:lintDebug` locally (all green)
+- [ ] Ran `./gradlew :app:testLiteDebugUnitTest :app:compileFullDebugKotlin :app:lintLiteDebug` locally (all green)
 - [ ] Core modified files remain modular (`<= 800` lines target)
 - [ ] Verified binary provenance (`bash scripts/verify-binaries.sh`) if native libs changed
 - [ ] Zero `alpha`/`beta` dependencies or hardcoded secrets added

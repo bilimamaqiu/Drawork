@@ -210,7 +210,7 @@ fun ProfileScreen(
                         val envTag = when {
                             isBusy -> "${(progFrac * 100).toInt()}%"
                             lx.rootfsInstalled -> if (zh) "已隔离就绪" else "Ready"
-                            lx.hasBundledRootfs -> if (zh) "初始化中…" else "Init…"
+                            lx.hasBundledRootfs -> if (zh) "待初始化" else "Setup"
                             else -> if (zh) "按需启用" else "Install"
                         }
                         Pill(
@@ -416,34 +416,49 @@ fun ProfileScreen(
             },
             confirmButton = {
                 SolidBtn(if (quickBusy) "..." else (if (zh) "拉取并启用" else "Save"), height = 36.dp, enabled = !quickBusy) {
+                    val key = quickKeyText.trim()
+                    val existing = st.byokProviders.firstOrNull { it.id == pid }
+                    if (pid != "ollama" && key.isBlank() && existing?.hasKey != true) {
+                        st.showToast(if (zh) "请先输入有效的 API Key" else "Please enter a valid API Key")
+                        return@SolidBtn
+                    }
                     quickBusy = true
                     scope.launch {
-                        val key = quickKeyText.trim()
-                        val probed = st.probeByokProviderModels(url, key, proto, pid).getOrNull().orEmpty()
-                        val modelIds = probed.map { it.id }.ifEmpty {
-                            when (pid) {
-                                "deepseek" -> listOf("deepseek-chat", "deepseek-reasoner")
-                                "openai" -> listOf("gpt-4.1", "gpt-5.4")
-                                "gemini" -> listOf("gemini-2.5-pro", "gemini-2.5-flash")
-                                else -> listOf("qwen2.5:7b")
+                        try {
+                            val probeKey = key.ifBlank { existing?.apiKey.orEmpty() }
+                            val targetUrl = existing?.baseUrl?.ifBlank { url } ?: url
+                            val targetProto = existing?.apiProtocol?.ifBlank { proto } ?: proto
+                            val probed = st.probeByokProviderModels(targetUrl, probeKey, targetProto, pid).getOrNull().orEmpty()
+                            val modelIds = probed.map { it.id }.ifEmpty {
+                                existing?.models?.takeIf { it.isNotEmpty() } ?: when (pid) {
+                                    "deepseek" -> listOf("deepseek-chat", "deepseek-reasoner")
+                                    "openai" -> listOf("gpt-4.1", "gpt-5.4")
+                                    "gemini" -> listOf("gemini-2.5-pro", "gemini-2.5-flash")
+                                    else -> listOf("qwen2.5:7b")
+                                }
                             }
+                            val prov = com.dra.app.harness.ByokProvider(
+                                id = pid,
+                                displayName = existing?.displayName?.ifBlank { title } ?: title,
+                                baseUrl = targetUrl,
+                                apiProtocol = targetProto,
+                                apiKey = key,
+                                models = modelIds,
+                                defaultContextWindow = existing?.defaultContextWindow ?: 128_000,
+                                modelConfigs = existing?.modelConfigs ?: emptyMap()
+                            )
+                            st.app.byok.upsertProvider(prov, keepExistingKeyIfBlank = true)
+                            st.byokProviders = st.app.byok.listProviders()
+                            st.selectByokModel(pid, modelIds.first())
+                            quickPresetId = null
+                            st.showToast(if (zh) "$title 已就绪 (${modelIds.size} 模型)" else "$title ready (${modelIds.size})")
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            st.showToast(if (zh) "保存失败：${t.message ?: t.javaClass.simpleName}" else "Save failed: ${t.message ?: t.javaClass.simpleName}")
+                        } finally {
+                            quickBusy = false
                         }
-                        val prov = com.dra.app.harness.ByokProvider(
-                            id = pid,
-                            displayName = title,
-                            baseUrl = url,
-                            apiProtocol = proto,
-                            apiKey = key,
-                            models = modelIds,
-                            defaultContextWindow = 128_000,
-                            modelConfigs = emptyMap()
-                        )
-                        st.app.byok.upsertProvider(prov, keepExistingKeyIfBlank = true)
-                        st.byokProviders = st.app.byok.listProviders()
-                        st.selectByokModel(pid, modelIds.first())
-                        quickBusy = false
-                        quickPresetId = null
-                        st.showToast(if (zh) "$title 已就绪 (${modelIds.size} 模型)" else "$title ready (${modelIds.size})")
                     }
                 }
             },

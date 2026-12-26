@@ -199,10 +199,11 @@ object PhoneUseProtocol {
     val SUPPORTED_ACTIONS = setOf(
         "open_app", "tap", "long_press", "swipe", "drag",
         "type", "paste", "back", "home", "wait",
-        "extract", "screenshot", "zoom", "handoff"
+        "extract", "screenshot", "zoom", "handoff",
+        "intent", "deeplink"
     )
 
-    val MUTATING_ACTIONS = setOf("tap", "long_press", "swipe", "drag", "type", "paste")
+    val MUTATING_ACTIONS = setOf("tap", "long_press", "swipe", "drag", "type", "paste", "intent", "deeplink")
     val READ_ONLY_ACTIONS = setOf("extract", "screenshot", "zoom", "wait", "back", "home", "open_app", "handoff")
 
     val PROTECTED_PACKAGES = setOf(

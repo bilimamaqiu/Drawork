@@ -169,26 +169,36 @@ function install(job) {
     if (!fs.existsSync(tb)) return bad('NO_TARBALL', '那一团 tarball 不在本机：' + path.basename(tb))
 
     const raw = fs.readFileSync(tb)
-    const integrity = String(job.integrity || '')
+    const integrity = String(job.integrity || '').trim()
+    const shasum = String(job.shasum || '').trim()
+    if (!integrity && !shasum) {
+      return bad('INTEGRITY', '缺少 integrity / shasum 校验值，拒绝安装未签名验证的压缩包')
+    }
     if (integrity) {
       const got = sha512Base64(raw)
       if (got !== integrity) return bad('INTEGRITY', '这团字节的 sha512 与那份清单对不上（拿到的 ' +
         got.slice(0, 20) + '… ≠ 清单上的 ' + integrity.slice(0, 20) + '…），这份不装')
     }
-    const shasum = String(job.shasum || '')
     if (shasum) {
       const got = sha1Hex(raw)
       if (got !== shasum) return bad('INTEGRITY', '这团字节的 sha1 与那份清单对不上（' + got + ' ≠ ' + shasum + '），这份不装')
     }
 
     let tar
-    try { tar = zlib.gunzipSync(raw) } catch (e) { return bad('UNTAR', '这团东西解不开 gzip：' + e.message) }
+    try { tar = zlib.gunzipSync(raw, { maxOutputLength: 64 * 1024 * 1024 }) } catch (e) { return bad('UNTAR', '这团东西解不开 gzip 或超出 64MB 安全上限：' + e.message) }
     let got
     try { got = untar(tar) } catch (e) { return bad('UNTAR', e.message) }
     if (!got.files.length) return bad('UNTAR', '这份 tarball 里一个文件都没有')
 
-    const pkgName = String(job.pkg || path.basename(tb).replace(/\.tgz$/, ''))
-    const dir = path.join(destRoot, pkgName)
+    const pkgName = String(job.pkg || path.basename(tb).replace(/\.tgz$/, '')).trim()
+    if (!/^@?[a-z0-9._-]+(?:\/[a-z0-9._-]+)?$/i.test(pkgName) || pkgName.includes('..')) {
+      return bad('BAD_JOB', '非法包名路径：' + pkgName)
+    }
+    const dir = path.resolve(destRoot, pkgName)
+    const rootResolved = path.resolve(destRoot)
+    if (dir !== rootResolved && !dir.startsWith(rootResolved + path.sep)) {
+      return bad('BAD_JOB', '目标安装路径越界：' + pkgName)
+    }
     fs.mkdirSync(dir, { recursive: true })
     let wrote = 0, bytes = 0, refused = 0
     for (const f of got.files) {

@@ -116,14 +116,17 @@ class EngineNet(
                     spec.parser(r.text, maxOf(4, limit))
                 }
             }
+            val overallDeadlineMs = System.currentTimeMillis() + 7_500L
             futures.map { (spec, fut) ->
                 try {
-                    val list = fut.get(6800, TimeUnit.MILLISECONDS)
+                    val remainingMs = (overallDeadlineMs - System.currentTimeMillis()).coerceAtLeast(80L)
+                    val list = fut.get(remainingMs, TimeUnit.MILLISECONDS)
                     if (list.isNotEmpty()) {
                         diagnostics.add("${spec.label}:${list.size}")
                     }
                     spec.label to list
                 } catch (e: Exception) {
+                    runCatching { fut.cancel(true) }
                     val msg = e.cause?.message ?: e.message ?: "timeout"
                     diagnostics.add("${spec.label}:err(${msg.take(24)})")
                     spec.label to emptyList<SearchHit>()
@@ -279,11 +282,18 @@ class EngineNet(
             .replace("&hellip;", "...")
             .replace(Regex("\\s+"), " ").trim()
 
-        fun stripHtml(html: String): String = cleanEntities(
-            html.replace(Regex("(?is)<(script|style|noscript|svg)[^>]*>.*?</\\1>"), " ")
+        fun stripHtml(html: String): String {
+            val withNewlines = html
+                .replace(Regex("(?is)<(script|style|noscript|svg)[^>]*>.*?</\\1>"), " ")
                 .replace(Regex("</?(p|div|li|br|h[1-6]|tr)[^>]*>", RegexOption.IGNORE_CASE), "\n")
                 .replace(Regex("<[^>]+>"), " ")
-        ).replace(Regex("\n{3,}"), "\n\n").trim()
+            return withNewlines
+                .lineSequence()
+                .map { cleanEntities(it) }
+                .joinToString("\n")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+        }
 
         fun decodeBingRedirect(rawHref: String): String {
             val cleaned = cleanEntities(rawHref).replace("&amp;", "&")

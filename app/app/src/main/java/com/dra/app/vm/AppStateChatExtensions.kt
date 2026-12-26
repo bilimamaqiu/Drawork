@@ -53,19 +53,29 @@ fun AppState.sendMessage(
     goalMode: Boolean = false,
     multiModels: List<Pair<String, String>> = emptyList(),
     existingUserMsgId: String? = null,
-    resumeTask: KernelTask? = null
+    resumeTask: KernelTask? = null,
+    explicitAttachments: List<String>? = null
 ) {
     val text = rawText.trim()
-    val attaches = if (existingUserMsgId == null) pendingAttachments.toList() else emptyList()
+    val attaches = when {
+        existingUserMsgId != null -> emptyList()
+        explicitAttachments != null -> explicitAttachments
+        else -> pendingAttachmentsFor(sessionId)
+    }
     if ((text.isBlank() && attaches.isEmpty()) || isSessionRunning(sessionId)) return
 
     val sid = sessionId
     EmergencyStopOverlay.resetFlag()
+    VirtualScreenOverlay.resetSessionFlags()
     rememberLastSession(sid)
     val sessCur = app.sessions.get(sid)
     val reservesList = sessCur?.reserves.orEmpty()
-    val targetWsId = sessCur?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
-    if (existingUserMsgId == null) pendingAttachments.clear()
+    val targetWsId = if (sessCur != null && sessCur.messages.isEmpty()) {
+        activeWorkspace.id
+    } else {
+        sessCur?.workspaceId?.ifBlank { activeWorkspace.id } ?: activeWorkspace.id
+    }
+    if (existingUserMsgId == null && explicitAttachments == null) takePendingAttachments(sid)
 
     val zh = isZh()
     val displayBody = text.ifBlank {
@@ -223,8 +233,9 @@ fun AppState.sendMessage(
         val vUrl = detectedVideos.first()
         scope.launch {
             val fl = withContext(Dispatchers.IO) { app.net.fastLookVideo(vUrl) }
-            if (fl.ok) {
+            if (fl.ok && currentTurnGeneration(sid) == turnGen) {
                 updateLive(sid) { cur ->
+                    if (cur.currentTurnId != turnId || currentTurnGeneration(sid) != turnGen) return@updateLive cur
                     val nextVp = if (cur.videoProgress?.state == "running" && cur.videoProgress.pct < 35) {
                         cur.videoProgress.copy(
                             stageLabel = if (zh) "已获得快速看，正在提取字幕并本地拆解…" else "Fast-look ready; extracting captions & local frames…",
@@ -287,7 +298,12 @@ fun AppState.sendMessage(
                         if (mEpRes.isFailure) {
                             val err = mEpRes.exceptionOrNull()?.message ?: "Configuration error"
                             synchronized(partialLock) { partials[label] = "Error: $err" }
-                            scope.launch { updateLive(sid) { it.copy(streamingText = formatMultiPreview()) } }
+                            scope.launch {
+                                updateLive(sid) { cur ->
+                                    if (cur.currentTurnId != turnId || currentTurnGeneration(sid) != turnGen) cur
+                                    else cur.copy(streamingText = formatMultiPreview())
+                                }
+                            }
                             return@async label to LlmTurnResponse(content = "", reasoning = "", toolCalls = emptyList(), error = err)
                         }
                         val mEp = mEpRes.getOrThrow()
@@ -310,7 +326,12 @@ fun AppState.sendMessage(
                                     lastPush = now
                                     synchronized(partialLock) { partials[label] = sb.toString() }
                                     val snap = formatMultiPreview()
-                                    scope.launch { updateLive(sid) { it.copy(streamingText = snap) } }
+                                    scope.launch {
+                                        updateLive(sid) { cur ->
+                                            if (cur.currentTurnId != turnId || currentTurnGeneration(sid) != turnGen) cur
+                                            else cur.copy(streamingText = snap)
+                                        }
+                                    }
                                 }
                             },
                             onReasoningDelta = {},
@@ -326,7 +347,12 @@ fun AppState.sendMessage(
                         }
                         synchronized(partialLock) { partials[label] = finalText }
                         val snap = formatMultiPreview()
-                        scope.launch { updateLive(sid) { it.copy(streamingText = snap) } }
+                        scope.launch {
+                            updateLive(sid) { cur ->
+                                if (cur.currentTurnId != turnId || currentTurnGeneration(sid) != turnGen) cur
+                                else cur.copy(streamingText = snap)
+                            }
+                        }
                         label to r.copy(content = finalText)
                     }
                 }
@@ -369,6 +395,9 @@ fun AppState.sendMessage(
 
                 override fun askUserQuestion(question: String): String =
                     askUserQuestionSync(sid, question)
+
+                override fun askUserQuestionRequest(req: com.dra.app.harness.UserQuestionRequest): com.dra.app.harness.UserQuestionResponse =
+                    askUserQuestionRequestSync(sid, req)
 
                 override fun isFreeRiskPromptEnabled(): Boolean = freeRiskPromptEnabled
 
@@ -585,6 +614,7 @@ fun AppState.sendMessage(
                 subagents = app.harness.allSubagents().filter { it.sessionId == sid }
             )
             if (useDirectExternalCli) {
+                app.harness.resetAbort(sid)
                 val bridge = buildBackendConversationBridge(sess?.messages.orEmpty())
                 val bRes = app.backends.runTurn(
                     backendId = effectiveBackend,
@@ -598,7 +628,8 @@ fun AppState.sendMessage(
                     effortLevel = effortLevel,
                     onTextDelta = { chunk -> turnCallbacks.onStreamDelta(chunk) },
                     onReasoningDelta = { rc -> turnCallbacks.onReasoningDelta(rc) },
-                    onStep = { step -> turnCallbacks.onProcessStep(step) }
+                    onStep = { step -> turnCallbacks.onProcessStep(step) },
+                    onAskUserQuestion = { req -> askUserQuestionRequestSync(sid, req) }
                 )
                 LlmTurnResponse(
                     content = bRes.content,
@@ -656,8 +687,11 @@ fun AppState.sendMessage(
             if (!anyRunning) {
                 LocalRunService.stop(ctx)
                 IslandOverlayService.hide(ctx)
+            } else {
+                LocalRunService.stopSession(ctx, sid)
             }
             refreshKernelTasks()
+            drainNextQueuedSlot(sid, drainSameSession = false, drainWaitQueue = true)
             return@launch
         }
 
@@ -816,8 +850,8 @@ fun AppState.sendMessage(
         if (!wasPaused) {
             if (inDifferentView) {
                 if (badgeEnabled && !appInForeground) {
-                    unreadBadgeCount += 1
-                    DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
+                    val b = incrementUnreadBadgeSafe()
+                    DynamicIslandBridge.updateLauncherBadge(ctx, b)
                 }
                 val isErr = res.error.isNotBlank() && res.content.isBlank()
                 val title = if (isErr) (if (zh) "Drawork 任务遇到问题" else "Drawork Task Error") else (if (zh) "Drawork 任务已完成" else "Drawork Task Done")
@@ -846,44 +880,7 @@ fun AppState.sendMessage(
         }
 
         if (!wasPaused) {
-            fun popQueuedTurn(targetSid: String): QueuedComposerTurn? {
-                val turns = sessionQueuedTurns[targetSid].orEmpty()
-                if (turns.isNotEmpty()) {
-                    val first = turns.first()
-                    val rest = turns.drop(1)
-                    if (rest.isEmpty()) {
-                        sessionQueuedTurns.remove(targetSid)
-                        sessionQueues.remove(targetSid)
-                    } else {
-                        sessionQueuedTurns[targetSid] = rest
-                        sessionQueues[targetSid] = rest.map { it.text }
-                    }
-                    return first
-                }
-                val curQueue = sessionQueues[targetSid].orEmpty()
-                if (curQueue.isNotEmpty()) {
-                    val first = curQueue.first()
-                    val rest = curQueue.drop(1)
-                    if (rest.isEmpty()) sessionQueues.remove(targetSid) else sessionQueues[targetSid] = rest
-                    return QueuedComposerTurn(first)
-                }
-                return null
-            }
-            if (runningSessionIds.size < maxConcurrentTurns) {
-                val nextTurn = popQueuedTurn(sid)
-                if (nextTurn != null) {
-                    sendMessage(sid, nextTurn.text, goalMode = nextTurn.goalMode, multiModels = nextTurn.multiModels)
-                } else {
-                    while (runningSessionIds.size < maxConcurrentTurns && slotWaitQueue.isNotEmpty()) {
-                        val nextSid = slotWaitQueue.removeFirst()
-                        if (isSessionRunning(nextSid)) continue
-                        val qTurn = popQueuedTurn(nextSid)
-                        if (qTurn != null) {
-                            sendMessage(nextSid, qTurn.text, goalMode = qTurn.goalMode, multiModels = qTurn.multiModels)
-                        }
-                    }
-                }
-            }
+            drainNextQueuedSlot(sid)
         }
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
@@ -909,8 +906,8 @@ fun AppState.sendMessage(
             refreshSessions()
             if (!appInForeground) {
                 if (badgeEnabled) {
-                    unreadBadgeCount += 1
-                    DynamicIslandBridge.updateLauncherBadge(ctx, unreadBadgeCount)
+                    val b = incrementUnreadBadgeSafe()
+                    DynamicIslandBridge.updateLauncherBadge(ctx, b)
                 }
                 DynamicIslandBridge.notifyEventWithSound(
                     ctx = ctx,
@@ -939,7 +936,69 @@ fun AppState.sendMessage(
                 if (!anyRunning) {
                     LocalRunService.stop(ctx)
                     IslandOverlayService.hide(ctx)
+                } else {
+                    LocalRunService.stopSession(ctx, sid)
                 }
+                drainNextQueuedSlot(sid)
+            }
+        }
+    }
+}
+
+internal fun AppState.drainNextQueuedSlot(
+    completedSid: String,
+    drainSameSession: Boolean = true,
+    drainWaitQueue: Boolean = true
+) {
+    fun popQueuedTurn(targetSid: String): QueuedComposerTurn? {
+        val turns = sessionQueuedTurns[targetSid].orEmpty()
+        if (turns.isNotEmpty()) {
+            val first = turns.first()
+            val rest = turns.drop(1)
+            if (rest.isEmpty()) {
+                sessionQueuedTurns.remove(targetSid)
+                sessionQueues.remove(targetSid)
+            } else {
+                sessionQueuedTurns[targetSid] = rest
+                sessionQueues[targetSid] = rest.map { it.text.ifBlank { "[${it.attachments.size} attachment(s)]" } }
+            }
+            return first
+        }
+        val curQueue = sessionQueues[targetSid].orEmpty()
+        if (curQueue.isNotEmpty()) {
+            val first = curQueue.first()
+            val rest = curQueue.drop(1)
+            if (rest.isEmpty()) sessionQueues.remove(targetSid) else sessionQueues[targetSid] = rest
+            return QueuedComposerTurn(first)
+        }
+        return null
+    }
+    if (drainSameSession && runningSessionIds.size < maxConcurrentTurns && !isSessionRunning(completedSid)) {
+        val nextTurn = popQueuedTurn(completedSid)
+        if (nextTurn != null) {
+            sendMessage(
+                completedSid,
+                nextTurn.text,
+                goalMode = nextTurn.goalMode,
+                multiModels = nextTurn.multiModels,
+                explicitAttachments = nextTurn.attachments
+            )
+            return
+        }
+    }
+    if (drainWaitQueue) {
+        while (runningSessionIds.size < maxConcurrentTurns && slotWaitQueue.isNotEmpty()) {
+            val nextSid = slotWaitQueue.removeFirst()
+            if (isSessionRunning(nextSid)) continue
+            val qTurn = popQueuedTurn(nextSid)
+            if (qTurn != null) {
+                sendMessage(
+                    nextSid,
+                    qTurn.text,
+                    goalMode = qTurn.goalMode,
+                    multiModels = qTurn.multiModels,
+                    explicitAttachments = qTurn.attachments
+                )
             }
         }
     }

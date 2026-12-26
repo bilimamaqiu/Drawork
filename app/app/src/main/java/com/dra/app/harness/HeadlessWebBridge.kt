@@ -132,6 +132,17 @@ object HeadlessWebBridge {
                             mainHandler.postDelayed({ latch.countDown() }, settleDelayMs)
                         }
                     }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: android.webkit.RenderProcessGoneDetail?
+                    ): Boolean {
+                        if (webView === view) webView = null
+                        runCatching { view?.destroy() }
+                        errRef.set("WebView renderer process terminated")
+                        if (finished.compareAndSet(false, true)) latch.countDown()
+                        return true
+                    }
                 }
                 currentUrl = target
                 runCatching { wv.loadUrl(target) }.onFailure { e ->

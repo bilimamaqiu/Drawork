@@ -1,6 +1,26 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.2`, `v1.0.1`, `v1.0.0`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.3`, `v1.0.2`, `v1.0.1`).
+
+## [1.0.3] - 2026-12-26
+
+### Added
+- **Interactive AI-to-User Question Module (`AskUserQuestionCard.kt`, `UserQuestionModels.kt`, `ToolsCatalog.kt`, `AgentLoop.kt`, `OfficialBackendWarmPool.kt`)**:
+  - Added a sleek, collapsible native Compose question card docked above the chat composer (and mirrored in the Task Panel) supporting **single-select**, **multi-select**, **option descriptions**, **Recommended badges**, **custom & secret (`PasswordVisualTransformation`) text replies**, and **multi-question wizard navigation**.
+  - Bridged end-to-end across Drawork's native `ask_user` tool and all 3 official CLI backends (`codex app-server` `item/tool/requestUserInput`, DeepSeek DSH `question/request`, and Antigravity `ask_user_question`) with warm-pool turn deadline pause while awaiting human input.
+
+### Fixed (Full 115-Item Stability, Security & Lifecycle Audit: 28 P0 + 52 P1 + 35 P2)
+- **Multi-Backend & PRoot Container**:
+  - Fixed Stop permanently cancelling future turns in the same session (`clearExactAbort` + active warm-pool cancel key tracking), added `prootSetupLock` + atomic symlink/wrapper writes (`Os.rename`), fixed DSH `session.status=idle` premature turn completion, replaced non-blocking warm-pool `offer()` with blocking `put()` + 60s idle reaper, eliminated >64 KB stdin pipe deadlocks, fixed `agy` `event:error` termination and legacy `is_error:true` handling, and hardened tar PAX byte-offset & premature-EOF checks.
+- **Android Services, Phone-use & Lifecycle**:
+  - Removed `android:directBootAware="true"` from `DraAccessibilityService` (fixes Direct-Boot crash after reboot), declared `rikka.shizuku.ShizukuProvider` in `AndroidManifest.xml`, fixed `LocalRunService` FGS failure `stopSelf` + broadcast-based notification Stop + synchronized WakeLock/WifiLock, fixed `SessionStore.flushNow()` concurrent stale-snapshot overwrite, fixed Shizuku `ServiceConnection`/`TX_DESTROY` & VirtualScreen overlay pause/stop/mutating-batch confirmation, isolated pending attachments per session, and implemented `onRenderProcessGone` across all 4 `WebView` instances.
+- **Native Kernel, Tools & Security**:
+  - Added single-GIL-safe CPython timeout protection (no concurrent `nativeInit`), blocked `.env` leakage in `trySelfHealToolError` and `walkFiles`, encrypted MCP `headers` via `ByokVaultCrypto`, preserved binary files (`<= 256 KB`) as Base64 in `TurnCheckpointStore`, fixed FUSE self-move & case-only rename in `FileNode.moveTo`, tightened `SandboxPolicy` token/path checks and `git clone` SSRF protection, added nesting depth caps to `JsonCodec`/`evalCalc` (and fixed `-2^2 == -4`), and bounded PDF/directory snapshot memory.
+- **Compose UI, Packaging & Compliance**:
+  - Fixed 4 duplicate `LazyColumn` key crashes, bounded `RGB_565` long-image/table share exports, fixed `BuiltinWavRecorder` thread-safety & cancel-zone auto-send, fixed UI safety gate bypasses (`allowSessionBypass` + `FullAccessRiskDialog`), upgraded **CameraX `1.3.4 -> 1.4.1`** (16KB page-aligned `libimage_processing_util_jni.so`), excluded unused 32-bit `.so` ABIs (`-17.9 MB` universal APK), removed unused `dsh_minimal.zip` (`-3.42 MB`), completed `THIRD_PARTY_NOTICES.md`, and fixed `AppUpdateEngine` `### Verification` stripping & SemVer prerelease comparison.
+- **Verification**: **`180 / 180`** unit & regression tests green across 23 suites (`V103StabilityAndQuestionTest` + 22 core suites), `compileFullDebugKotlin` + `compileLiteDebugAndroidTestKotlin` + `jacocoVerifyThresholds` (`harness 61.21% >= 60%`, `data/local 71.21% >= 65%`) + `0`-error `lintLiteDebug` + `140 / 140` `verify-binaries` + `check-docs-consistency` passing, 38-item independent second-pass full-diff regression audit completed, and physical `Xiaomi M2012K11AC` smoke verified.
+
+---
 
 ## [1.0.2] - 2026-12-24
 
@@ -32,20 +52,3 @@ All notable changes to Drawork are documented in this file. Keeping the latest *
   - **OpenAI Codex**: Added live `codex app-server` **`model/list`** JSON-RPC synchronization (falling back to `$CODEX_HOME/models_cache.json` and `/v1/models`) so accounts immediately receive their exact unlocked models.
   - **DeepSeek DSH & Model Picker UX**: Removed hardcoded `official_catalog` fake fallback catalogs across all 3 official backends (preserving previously synced real account models when offline), added a one-tap **Refresh** pill in the in-chat model picker, and auto-triggers a background account sync whenever the list is empty or still holds a legacy hardcoded catalog.
 - **Verification**: Targeted & warm-pool regression tests passing (**`159 / 159`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device core smoke `DraworkSmokeAndroidTest` (`3 / 3`) passing on `Xiaomi M2012K11AC`.
-
----
-
-## [1.0.0] - 2026-12-23
-
-### Official `1.0.0` Major Release Milestone
-- **Production-Ready Dual-Core Mobile AI Workspace**: Drawork **`v1.0.0`** graduates to its first official stable major release, uniting the native on-device execution kernel (**CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + 52 local tools + Dual Phone-use + TurnCheckpointStore rollback**) with **3 isolated persistent-warm official CLI backends** (`OpenAI Codex`, `DeepSeek DSH`, and `Google Antigravity agy`, up to **8.5x faster** warm responses), hardware `AndroidKeyStore (AES-256-GCM v1:)` vault, zero-terminal Compose UI, and **`Lite` / `Full All-in-One`** signed editions under `Apache-2.0` + `LICENSE-NO-CLAUDE (Apache-2.0-NC-1.0)`.
-
-### Fixed & Improved
-- **Smart Round-Aware Circuit Breaker & Graceful Tool-less Wrap-Up (`AgentLoop.kt`, `AppState.kt`, `V034HarnessWave5Test.kt`)**:
-  - Replaced the rigid per-tool-call `consecutiveErrors >= 5` hard abort (which prematurely killed turns whenever 5 parallel exploration probes failed in a single round) with round-aware stall detection: trips only on **5 consecutive all-failed rounds** or **3 consecutive rounds repeating the same normalized `(tool, error)` signature**, resetting immediately whenever any tool succeeds.
-  - When tripped, injects a localized summary prompt and executes one **tool-less wrap-up turn** so the assistant delivers a clear explanation of completed progress, the exact failing tool/reason, and actionable next steps instead of dumping a raw English `Circuit breaker triggered after 5 consecutive tool failures.` error; if wrap-up itself fails, returns a concrete localized failure summary naming the failing tool.
-  - Fixed `AppState.buildFinalReplyText` so non-network failures (such as tool/circuit-breaker errors) never misreport `"网络波动"`.
-- **Faster Verification & CI / Release Pipelines (`DraworkSmokeAndroidTest.kt`, `DraworkBenchmarkAndroidTest.kt`, `.github/workflows/ci.yml`, `.github/workflows/release-apk.yml`)**:
-  - Split opt-in `20 / 30` on-device benchmark suites into `DraworkBenchmarkAndroidTest` so routine `DraworkSmokeAndroidTest` focuses on fast core real-device smoke (Compose UI launch + bilingual switch, hardware `AndroidKeyStore`, and `AccessTier` gates) without re-running benchmarks on every iteration; in-app manual self-check benchmark buttons remain intact.
-  - Added `run_tests` input (default `false`) to `Release APK` to avoid repeating `testLiteDebugUnitTest` / `lintLiteDebug` already verified by `Android CI`, and scoped `Android CI`'s JaCoCo coverage gate to PRs and manual dispatches.
-- **Verification**: Targeted & full regression tests passing (**`159 / 159`** across 22 suites), **`140 / 140`** exact-set binary provenance & `check-docs-consistency` green, and real-device core smoke `DraworkSmokeAndroidTest` passing on `Xiaomi M2012K11AC`.

@@ -54,21 +54,25 @@ class ByokStore(ctx: Context) {
         val key = keystoreKey ?: return
         val hasNew = vaultPrefs.contains("providers_v1_enc")
         if (!hasNew && fallbackPrefs.contains("providers_v1")) {
-            val rawProv = fallbackPrefs.getString("providers_v1", "[]").orEmpty()
-            val ed = vaultPrefs.edit()
-                .putString("providers_v1_enc", ByokVaultCrypto.encrypt(key, rawProv))
-                .putString("active_provider", fallbackPrefs.getString("active_provider", "") ?: "")
-                .putString("active_model", fallbackPrefs.getString("active_model", "") ?: "")
-                .putString("effort", fallbackPrefs.getString("effort", "") ?: "")
-                .putInt("max_tokens", fallbackPrefs.getInt("max_tokens", 0))
-                .putInt("max_context", fallbackPrefs.getInt("max_context", 0))
-            fallbackPrefs.all.forEach { (k, v) ->
-                if (k.startsWith("key_") && v is String && v.isNotBlank()) {
-                    ed.putString("key_enc_${k.removePrefix("key_")}", ByokVaultCrypto.encrypt(key, v))
+            runCatching {
+                val rawProv = fallbackPrefs.getString("providers_v1", "[]").orEmpty()
+                val ed = vaultPrefs.edit()
+                    .putString("providers_v1_enc", ByokVaultCrypto.encrypt(key, rawProv))
+                    .putString("active_provider", fallbackPrefs.getString("active_provider", "") ?: "")
+                    .putString("active_model", fallbackPrefs.getString("active_model", "") ?: "")
+                    .putString("effort", fallbackPrefs.getString("effort", "") ?: "")
+                    .putInt("max_tokens", fallbackPrefs.getInt("max_tokens", 0))
+                    .putInt("max_context", fallbackPrefs.getInt("max_context", 0))
+                fallbackPrefs.all.forEach { (k, v) ->
+                    if (k.startsWith("key_") && v is String && v.isNotBlank()) {
+                        ed.putString("key_enc_${k.removePrefix("key_")}", ByokVaultCrypto.encrypt(key, v))
+                    }
                 }
+                ed.apply()
+                fallbackPrefs.edit().clear().apply()
+            }.onFailure { e ->
+                DraLog.w("ByokStore", "Legacy KeyStore migration failed; keeping fallback safely", e)
             }
-            ed.apply()
-            fallbackPrefs.edit().clear().apply()
         }
     }
 
@@ -79,17 +83,21 @@ class ByokStore(ctx: Context) {
         val key = keystoreKey
         if (key == null) return fallbackPrefs.getString("providers_v1", "[]") ?: "[]"
         val enc = vaultPrefs.getString("providers_v1_enc", "").orEmpty()
-        if (enc.isBlank()) return "[]"
-        return ByokVaultCrypto.decrypt(key, enc) ?: "[]"
+        if (enc.isBlank()) return fallbackPrefs.getString("providers_v1", "[]") ?: "[]"
+        return runCatching { ByokVaultCrypto.decrypt(key, enc) }.getOrNull() ?: "[]"
     }
 
     private fun writeProvidersJson(rawJson: String) {
         val key = keystoreKey
         if (key != null) {
-            vaultPrefs.edit().putString("providers_v1_enc", ByokVaultCrypto.encrypt(key, rawJson)).apply()
-        } else {
-            fallbackPrefs.edit().putString("providers_v1", rawJson).apply()
+            val enc = runCatching { ByokVaultCrypto.encrypt(key, rawJson) }.getOrNull()
+            if (enc != null) {
+                vaultPrefs.edit().putString("providers_v1_enc", enc).apply()
+                return
+            }
+            DraLog.w("ByokStore", "KeyStore encrypt failed for providers; falling back safely")
         }
+        fallbackPrefs.edit().putString("providers_v1", rawJson).apply()
     }
 
     val presetProviders = listOf(
@@ -311,21 +319,26 @@ class ByokStore(ctx: Context) {
     }
 
     private fun readProviderKey(id: String): String {
-        val key = keystoreKey
-        if (key == null) return ephemeralKeys[id].orEmpty()
+        ephemeralKeys[id]?.takeIf { it.isNotBlank() }?.let { return it }
+        val key = keystoreKey ?: return ""
         val enc = vaultPrefs.getString("key_enc_$id", "").orEmpty()
-        return if (enc.isNotBlank()) ByokVaultCrypto.decrypt(key, enc).orEmpty() else ""
+        return if (enc.isNotBlank()) runCatching { ByokVaultCrypto.decrypt(key, enc) }.getOrNull().orEmpty() else ""
     }
 
     private fun writeProviderKey(id: String, apiKey: String) {
         val key = keystoreKey
         if (key != null) {
-            vaultPrefs.edit().putString("key_enc_$id", ByokVaultCrypto.encrypt(key, apiKey)).apply()
-        } else {
-            // Hardware KeyStore unavailable -> keep API key in process memory only (never persist plaintext to SharedPreferences).
-            if (apiKey.isBlank()) ephemeralKeys.remove(id) else ephemeralKeys[id] = apiKey
-            fallbackPrefs.edit().remove("key_$id").apply()
+            val enc = runCatching { ByokVaultCrypto.encrypt(key, apiKey) }.getOrNull()
+            if (enc != null) {
+                if (apiKey.isBlank()) ephemeralKeys.remove(id) else ephemeralKeys[id] = apiKey
+                vaultPrefs.edit().putString("key_enc_$id", enc).apply()
+                return
+            }
+            DraLog.w("ByokStore", "KeyStore encrypt failed for provider '$id'; keeping API key in memory only")
         }
+        // Hardware KeyStore unavailable -> keep API key in process memory only (never persist plaintext to SharedPreferences).
+        if (apiKey.isBlank()) ephemeralKeys.remove(id) else ephemeralKeys[id] = apiKey
+        fallbackPrefs.edit().remove("key_$id").apply()
     }
 
     fun upsertProvider(p: ByokProvider, keepExistingKeyIfBlank: Boolean = true) {

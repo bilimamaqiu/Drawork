@@ -39,6 +39,7 @@ class PhoneUseUserService : Binder() {
         const val TX_PING = FIRST_CALL_TRANSACTION + 0
         const val TX_EXEC_SHELL = FIRST_CALL_TRANSACTION + 1
         const val TX_DESTROY = FIRST_CALL_TRANSACTION + 2
+        const val TX_SHIZUKU_DESTROY = 16777115 // Shizuku UserService standard destroy transaction (0x00fffffb)
         const val TX_CAPTURE_DISPLAY = FIRST_CALL_TRANSACTION + 3
         const val TX_DUMP_UI_XML = FIRST_CALL_TRANSACTION + 4
         const val TX_RUN_BACKEND = FIRST_CALL_TRANSACTION + 5
@@ -103,9 +104,13 @@ class PhoneUseUserService : Binder() {
                 reply?.writeString(res)
                 return true
             }
-            TX_DESTROY -> {
-                data.enforceInterface(DESCRIPTOR)
+            TX_DESTROY, TX_SHIZUKU_DESTROY -> {
+                if (code == TX_DESTROY) data.enforceInterface(DESCRIPTOR)
                 reply?.writeNoException()
+                kotlin.concurrent.thread(isDaemon = true) {
+                    runCatching { Thread.sleep(60L) }
+                    kotlin.system.exitProcess(0)
+                }
                 return true
             }
             TX_CAPTURE_DISPLAY -> {
@@ -396,13 +401,17 @@ class PhoneUseVirtualDisplayEngine(
             .version(2)
     }
 
+    private val bindLatchRef = AtomicReference<CountDownLatch?>(null)
+
     private val serviceConn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             serviceBinder = service
+            bindLatchRef.getAndSet(null)?.countDown()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             serviceBinder = null
+            bindLatchRef.getAndSet(null)?.countDown()
         }
     }
 
@@ -430,29 +439,38 @@ class PhoneUseVirtualDisplayEngine(
     fun ensureBound(timeoutMs: Long = 2_500L): Boolean {
         if (serviceBinder?.pingBinder() == true) return true
         if (!hasShizukuPermission()) return false
-        val latch = CountDownLatch(1)
-        val tmpConn = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                serviceBinder = service
-                latch.countDown()
-            }
-
-            override fun onServiceDisconnected(name: ComponentName?) {
-                serviceBinder = null
+        var latch = bindLatchRef.get()
+        var isInitiator = false
+        if (latch == null) {
+            val fresh = CountDownLatch(1)
+            if (bindLatchRef.compareAndSet(null, fresh)) {
+                latch = fresh
+                isInitiator = true
+            } else {
+                latch = bindLatchRef.get() ?: fresh
             }
         }
-        val dispatched = runCatching {
-            Shizuku.bindUserService(userServiceArgs, tmpConn)
-            true
-        }.getOrDefault(false)
-        if (!dispatched) return false
+        if (isInitiator) {
+            val dispatched = runCatching {
+                Shizuku.bindUserService(userServiceArgs, serviceConn)
+                true
+            }.getOrDefault(false)
+            if (!dispatched) {
+                if (bindLatchRef.compareAndSet(latch, null)) latch.countDown()
+                return false
+            }
+        }
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        if (isInitiator) {
+            bindLatchRef.compareAndSet(latch, null)
+        }
         return serviceBinder?.pingBinder() == true
     }
 
     fun unbindDaemon() {
         runCatching { Shizuku.unbindUserService(userServiceArgs, serviceConn, true) }
         serviceBinder = null
+        bindLatchRef.getAndSet(null)?.countDown()
     }
 
     fun pingDaemon(): String? {
@@ -506,9 +524,11 @@ class PhoneUseVirtualDisplayEngine(
     }
 
     fun ensureVirtualDisplay(width: Int = 720, height: Int = 1280, dpi: Int = 280): Int = synchronized(lock) {
-        virtualDisplay?.let { vd ->
-            if (activeDisplayId > 0) return@synchronized activeDisplayId
-            runCatching { vd.release() }
+        if (virtualDisplay != null && activeDisplayId > 0) {
+            return@synchronized activeDisplayId
+        }
+        if (virtualDisplay != null || imageReader != null || renderThread != null) {
+            releaseVirtualDisplay()
         }
         val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return@synchronized -1
         val thread = HandlerThread("DraVirtualScreen").apply { start() }

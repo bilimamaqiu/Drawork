@@ -155,9 +155,11 @@ internal fun EngineNet.resolveShortUrlIfNeeded(rawUrl: String): String {
                         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
                     )
                 }
-                val code = conn.responseCode
-                val loc = conn.getHeaderField("Location")?.trim().orEmpty()
-                conn.disconnect()
+                val (code, loc) = try {
+                    conn.responseCode to conn.getHeaderField("Location")?.trim().orEmpty()
+                } finally {
+                    runCatching { conn.disconnect() }
+                }
                 if (code in 300..399 && loc.isNotBlank()) {
                     val nextRaw = java.net.URL(u, loc).toString()
                     current = HarnessCore.safeUrl(nextRaw) ?: return@runCatching current
@@ -599,12 +601,30 @@ private fun EngineNet.fetchYoutubeWatchCaptions(vid: String, cancelTag: String):
         val sub = page.text.substring(idx + "\"captionTracks\":".length)
         var depth = 0
         var end = -1
+        var inString = false
+        var escaped = false
         for (i in sub.indices) {
             val ch = sub[i]
-            if (ch == '[') depth++
-            else if (ch == ']') {
-                depth--
-                if (depth == 0) { end = i + 1; break }
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) {
+                        end = i + 1
+                        break
+                    }
+                }
             }
         }
         if (end <= 1) return ""

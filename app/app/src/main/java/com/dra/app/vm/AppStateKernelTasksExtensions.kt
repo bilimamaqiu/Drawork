@@ -72,14 +72,18 @@ fun AppState.resumeKernelTask(taskId: String) {
 fun AppState.retryKernelTask(taskId: String) {
     val task = app.kernelTasks.get(taskId) ?: return
     if (isSessionRunning(task.sessionId)) return
-    val updated = app.kernelTasks.incrementRetry(task.id) ?: task
+    val canResumeCheckpoint = task.currentRound > 0 && task.convoSnapshotJson != "[]"
+    val updated = if (canResumeCheckpoint) {
+        app.kernelTasks.incrementRetry(task.id) ?: task
+    } else {
+        app.kernelTasks.transition(task.id, KernelTaskState.CANCELLED, error = "Superseded by fresh retry")
+        task
+    }
     refreshKernelTasks()
     val sess = app.sessions.get(updated.sessionId)
     val lastUserMsg = sess?.messages?.lastOrNull { it.role == "user" }
     val promptText = lastUserMsg?.content ?: updated.prompt
     if (promptText.isBlank()) return
-    // If failed before any tool checkpoint, do a clean fresh retry; otherwise resume from checkpoint
-    val canResumeCheckpoint = updated.currentRound > 0 && updated.convoSnapshotJson != "[]"
     sendMessage(
         sessionId = updated.sessionId,
         rawText = promptText,
