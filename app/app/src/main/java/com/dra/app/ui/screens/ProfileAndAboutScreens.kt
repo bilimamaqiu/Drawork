@@ -198,8 +198,8 @@ fun ProfileScreen(
                             modifier = Modifier.weight(1f)
                         )
                         val mirrorLbl = when (st.linuxMirrorMode) {
-                            com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (zh) "国内源" else "CN"
-                            com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (zh) "海外源" else "Global"
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (zh) "清华源" else "TUNA"
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (zh) "官方源" else "Official"
                             else -> if (zh) "自动源" else "Auto"
                         }
                         Pill(
@@ -398,7 +398,7 @@ fun ProfileScreen(
         }
         AlertDialog(
             onDismissRequest = { if (!quickBusy) quickPresetId = null },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "快速接入 $title" else "Quick Setup $title", style = T.h3, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -597,7 +597,7 @@ internal fun AppUpdateDialog(st: AppState) {
 
     AlertDialog(
         onDismissRequest = { st.showUpdateDialog = false },
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Lu.Download, contentDescription = null, tint = skin.accent, modifier = Modifier.size(18.dp))

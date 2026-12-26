@@ -511,6 +511,10 @@ fun AppState.sendMessage(
                 private val streamFlushLock = Any()
                 private val pendingTextBuf = StringBuilder()
                 private val pendingReasonBuf = StringBuilder()
+                private val accTextBuf = StringBuilder()
+                private val accReasonBuf = StringBuilder()
+                private var accEstTokens = 0
+                private var emittedFirstToken = false
                 @Volatile
                 private var flushScheduled = false
                 @Volatile
@@ -519,49 +523,63 @@ fun AppState.sendMessage(
                 private var activeStreamGenMs = 0L
 
                 private fun scheduleStreamFlush() {
+                    val immediate: Boolean
                     synchronized(streamFlushLock) {
                         if (flushScheduled) return
                         flushScheduled = true
+                        immediate = !emittedFirstToken
                     }
                     scope.launch {
-                        kotlinx.coroutines.delay(50)
-                        val txtDelta: String
-                        val rsnDelta: String
+                        if (!immediate) kotlinx.coroutines.delay(24)
+                        val nextTxt: String?
+                        val nextRsn: String?
+                        val estTokSnapshot: Int
+                        val genMsSnapshot: Long
                         val nowMs = System.currentTimeMillis()
                         synchronized(streamFlushLock) {
-                            txtDelta = pendingTextBuf.toString()
+                            val txtDelta = pendingTextBuf.toString()
                             pendingTextBuf.clear()
-                            rsnDelta = pendingReasonBuf.toString()
+                            val rsnDelta = pendingReasonBuf.toString()
                             pendingReasonBuf.clear()
                             flushScheduled = false
                             if (txtDelta.isNotEmpty() || rsnDelta.isNotEmpty()) {
+                                emittedFirstToken = true
                                 val added = if (lastChunkClockMs > 0L) (nowMs - lastChunkClockMs).coerceIn(1L, 2_500L) else 0L
                                 lastChunkClockMs = nowMs
                                 activeStreamGenMs += added
+                                if (txtDelta.isNotEmpty()) {
+                                    accTextBuf.append(txtDelta)
+                                    accEstTokens += LlmGateway.estimateTokens(txtDelta)
+                                }
+                                if (rsnDelta.isNotEmpty()) {
+                                    accReasonBuf.append(rsnDelta)
+                                    accEstTokens += LlmGateway.estimateTokens(rsnDelta)
+                                }
+                                nextTxt = if (txtDelta.isNotEmpty()) accTextBuf.toString() else null
+                                nextRsn = if (rsnDelta.isNotEmpty()) accReasonBuf.toString() else null
+                                estTokSnapshot = accEstTokens
+                                genMsSnapshot = activeStreamGenMs
+                            } else {
+                                nextTxt = null
+                                nextRsn = null
+                                estTokSnapshot = 0
+                                genMsSnapshot = 0L
                             }
                         }
-                        if (txtDelta.isNotEmpty() || rsnDelta.isNotEmpty()) {
-                            var applied = false
+                        if (nextTxt != null || nextRsn != null) {
                             updateLive(sid) {
                                 if (!it.running || it.currentTurnId != turnId || currentTurnGeneration(sid) != turnGen) {
                                     it
                                 } else {
-                                    applied = true
-                                    val nextTxt = if (txtDelta.isNotEmpty()) it.streamingText + txtDelta else it.streamingText
-                                    val nextRsn = if (rsnDelta.isNotEmpty()) it.streamingReasoning + rsnDelta else it.streamingReasoning
                                     val firstAt = if (it.streamFirstTokAt > 0L) it.streamFirstTokAt else nowMs
-                                    val estTok = LlmGateway.estimateTokens(nextTxt) + LlmGateway.estimateTokens(nextRsn)
                                     it.copy(
-                                        streamingText = nextTxt,
-                                        streamingReasoning = nextRsn,
+                                        streamingText = nextTxt ?: it.streamingText,
+                                        streamingReasoning = nextRsn ?: it.streamingReasoning,
                                         streamFirstTokAt = firstAt,
-                                        streamEstTokens = estTok,
-                                        streamGenMs = activeStreamGenMs
+                                        streamEstTokens = estTokSnapshot,
+                                        streamGenMs = genMsSnapshot
                                     )
                                 }
-                            }
-                            if (applied && txtDelta.isNotEmpty()) {
-                                // Local stream updated
                             }
                         }
                     }
@@ -639,7 +657,8 @@ fun AppState.sendMessage(
                     usage = if (bRes.usage.usageReported) bRes.usage.copy(elapsedMs = bRes.elapsedMs) else LlmUsage(elapsedMs = bRes.elapsedMs)
                 )
             } else {
-                val ctxCharBudget = (effectiveContextWindow().coerceIn(8_000, 200_000) * 2).coerceIn(24_000, 140_000)
+                val ctxCharBudget = (effectiveContextWindow().coerceIn(8_000, 1_000_000).toLong() * 3L)
+                    .coerceIn(24_000L, 1_500_000L).toInt()
                 val turnOut = app.harness.runTurn(
                     endpoint = effectiveEp,
                     history = history,
@@ -843,9 +862,8 @@ fun AppState.sendMessage(
         } else {
             LocalRunService.stopSession(ctx, sid)
         }
-        val inCurrentChat = (currentRoute is Route.Home && (currentRoute as Route.Home).tab == 0 && currentSessionId == sid) ||
-            (currentRoute as? Route.Thread)?.sessionId == sid ||
-            (currentRoute as? Route.Home)?.tab == 1
+        val inCurrentChat = (currentRoute is Route.Home && currentSessionId == sid) ||
+            (currentRoute as? Route.Thread)?.sessionId == sid
         val inDifferentView = !appInForeground || !inCurrentChat
         if (!wasPaused) {
             if (inDifferentView) {

@@ -726,7 +726,7 @@ fun GitManagerScreen(st: AppState, initialSessionId: String? = null) {
     if (showCommitDialog) {
         AlertDialog(
             onDismissRequest = { showCommitDialog = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "提交当前改动 (${selectedWs.name})" else "Commit Changes", style = T.h2, color = skin.ink) },
             text = {
                 WarmInput(
@@ -752,7 +752,7 @@ fun GitManagerScreen(st: AppState, initialSessionId: String? = null) {
     if (showBranchDialog) {
         AlertDialog(
             onDismissRequest = { showBranchDialog = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "新建并切换分支" else "Create & Switch Branch", style = T.h2, color = skin.ink) },
             text = {
                 WarmInput(

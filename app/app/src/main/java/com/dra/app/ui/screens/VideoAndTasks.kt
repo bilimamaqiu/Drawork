@@ -320,7 +320,7 @@ fun AgentsScreen(st: AppState) {
     if (showSpawn) {
         AlertDialog(
             onDismissRequest = { showSpawn = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("spawn_agent"), style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

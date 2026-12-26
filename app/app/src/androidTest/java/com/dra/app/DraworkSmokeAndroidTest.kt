@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -98,33 +99,48 @@ class DraworkSmokeAndroidTest {
         try {
             launchMainActivityForeground(ctx)
 
-            // Wait for splash overlay to dismiss cleanly and bottom navigation bar to render
-            val meTabLabel = waitForTextAny("个人", "Me", timeoutMs = 15_000L)
-            composeRule.onNodeWithText(meTabLabel).assertIsDisplayed()
+            // Instant cold start: dismiss the Connect AI wizard if shown on a fresh install.
+            val firstTarget = waitForTextAny(
+                "稍后再说", "Later",
+                "新会话", "New Session",
+                "工作区内可修改", "Workspace Edit",
+                "完全访问", "Full Access",
+                "只读", "Read-only",
+                timeoutMs = 15_000L
+            )
+            if (firstTarget == "稍后再说" || firstTarget == "Later") {
+                composeRule.onAllNodesWithText(firstTarget, substring = false).onFirst().performClick()
+                composeRule.waitForIdle()
+            }
 
-            // Navigate to Me / 个人 tab
-            composeRule.onNodeWithText(meTabLabel).performClick()
+            // Open Settings via the TopBar Settings icon (no bottom navigation bar).
+            composeRule.waitUntil(timeoutMillis = 10_000L) {
+                runCatching {
+                    composeRule.onAllNodesWithContentDescription("设置").fetchSemanticsNodes().isNotEmpty() ||
+                        composeRule.onAllNodesWithContentDescription("Settings").fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+            }
+            val descNode = if (runCatching { composeRule.onAllNodesWithContentDescription("设置").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)) {
+                composeRule.onAllNodesWithContentDescription("设置").onFirst()
+            } else {
+                composeRule.onAllNodesWithContentDescription("Settings").onFirst()
+            }
+            descNode.performClick()
             composeRule.waitForIdle()
+            waitForTextAny("AI 与模型", "AI & Models", timeoutMs = 8_000L)
 
-            // Navigate to Settings / 设置 screen (scroll if needed on smaller screens)
-            val settingsLabel = scrollAndWaitForText("设置", "Settings")
-            composeRule.onAllNodesWithText(settingsLabel).onLast().performClick()
-            composeRule.waitForIdle()
-
-            // Scroll down inside Settings LazyColumn to Appearance & Language section
-            val engPill = scrollAndWaitForText("English")
-            composeRule.onAllNodes(hasText(engPill) and hasClickAction()).onFirst()
+            // Switch live to English and verify immediately (verify visible section text after scroll)
+            val enBtn = scrollAndWaitForText("EN")
+            composeRule.onAllNodes(hasText(enBtn) and hasClickAction()).onFirst()
                 .performSemanticsAction(SemanticsActions.OnClick)
             composeRule.waitForIdle()
-            waitForTextAny("Settings", timeoutMs = 6_000L)
-            composeRule.onAllNodesWithText("Auto").onFirst().assertIsDisplayed()
+            waitForTextAny("Language", "Access & Appearance", "Theme", timeoutMs = 6_000L)
 
-            // Switch explicitly to Chinese mode and verify Chinese strings take effect live
+            // Switch live back to Chinese and verify
             composeRule.onAllNodes(hasText("中文") and hasClickAction()).onFirst()
                 .performSemanticsAction(SemanticsActions.OnClick)
             composeRule.waitForIdle()
-            waitForTextAny("跟随系统", timeoutMs = 6_000L)
-            composeRule.onAllNodesWithText("设置").onFirst().assertIsDisplayed()
+            waitForTextAny("语言", "权限与外观", "主题外观", timeoutMs = 6_000L)
         } finally {
             S.setLangMode(ctx, originalMode)
         }

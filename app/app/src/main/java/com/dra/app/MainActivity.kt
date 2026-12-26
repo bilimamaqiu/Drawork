@@ -29,9 +29,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -50,14 +50,14 @@ import com.dra.app.ui.T
 import com.dra.app.ui.kit.AttachmentPickerModal
 import com.dra.app.ui.kit.BgJobSideDrawer
 import com.dra.app.ui.kit.CrashRecoveryModal
+import com.dra.app.ui.kit.DraAtmosphericBackdrop
+import com.dra.app.ui.kit.DraMotion
 import com.dra.app.ui.kit.FloatingMiniBrowserOverlay
 import com.dra.app.ui.kit.ImageDoodleOverlay
 import com.dra.app.ui.kit.ImageLightboxOverlay
 import com.dra.app.ui.kit.OfflineAsrDownloadModal
 import com.dra.app.ui.kit.OfflineTtsDownloadModal
 import com.dra.app.ui.kit.SubagentSideDrawer
-import com.dra.app.ui.kit.TabBar
-import com.dra.app.ui.kit.TriNodeSplashOverlay
 import com.dra.app.ui.kit.Txt
 import com.dra.app.ui.screens.*
 import com.dra.app.ui.skinOf
@@ -289,7 +289,6 @@ private fun DraRoot(
     var scaleKey by remember { mutableStateOf(S.scaleKey(ctx)) }
     val skin = skinOf(appear)
     val st = remember { DraApp.instance.appState }
-    var showSplash by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(pendingTargetSession, pendingOpenPanel) {
         val target = pendingTargetSession?.trim().orEmpty()
@@ -417,11 +416,16 @@ private fun DraRoot(
     }
 
     DraTheme(skin = skin, lang = lang, textScale = S.scaleFactor(scaleKey)) {
-        Box(Modifier.fillMaxSize().background(skin.paper)) {
+        DraAtmosphericBackdrop {
             val route = st.currentRoute
             val isHome = route is Route.Home
+            val drawerBlur by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (st.drawerOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 14.dp else 0.dp,
+                animationSpec = tween(220),
+                label = "drawer_blur"
+            )
 
-            Column(Modifier.fillMaxSize().imePadding()) {
+            Column(Modifier.fillMaxSize().blur(drawerBlur).imePadding()) {
                 Box(
                     Modifier
                         .weight(1f)
@@ -436,34 +440,26 @@ private fun DraRoot(
                             val fromSub = initialState !is Route.Home
                             when {
                                 toSub && !fromSub ->
-                                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(200)))
-                                        .togetherWith(slideOutHorizontally(tween(220)) { -it / 6 } + fadeOut(tween(140)))
+                                    (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { it / 5 } + fadeIn(tween(200)))
+                                        .togetherWith(slideOutHorizontally(tween(DraMotion.ROUTE_MS)) { -it / 7 } + fadeOut(tween(150)))
                                 !toSub && fromSub ->
-                                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(200)))
-                                        .togetherWith(slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(150)))
+                                    (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { -it / 7 } + fadeIn(tween(200)))
+                                        .togetherWith(slideOutHorizontally(tween(DraMotion.ROUTE_MS)) { it / 5 } + fadeOut(tween(150)))
                                 toSub && fromSub ->
-                                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(180)))
+                                    (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { it / 6 } + fadeIn(tween(180)))
                                         .togetherWith(fadeOut(tween(130)))
-                                else -> fadeIn(tween(170)) togetherWith fadeOut(tween(120))
+                                else -> fadeIn(tween(DraMotion.COLD_START_MS)) togetherWith fadeOut(tween(120))
                             }
                         },
                         label = "route"
                     ) { r ->
                         when (r) {
-                            is Route.Home -> when (r.tab) {
-                                0 -> {
-                                    val homeSessId = st.currentSession().id
-                                    key(homeSessId) {
-                                        ThreadScreen(st = st, sessionId = homeSessId, isHomeTab = true) { st.showAttachmentSheet = true }
-                                    }
+                            is Route.Onboarding -> OnboardingWizardScreen(st)
+                            is Route.Home -> {
+                                val homeSessId = st.currentSession().id
+                                key(homeSessId) {
+                                    ThreadScreen(st = st, sessionId = homeSessId, isHomeTab = true) { st.showAttachmentSheet = true }
                                 }
-                                1 -> TaskPanelScreen(st)
-                                2 -> CapsScreen(st)
-                                else -> ProfileScreen(
-                                    st = st,
-                                    appear = appear,
-                                    onAppearChange = { appear = it; S.setAppear(ctx, it) }
-                                )
                             }
                             is Route.Settings -> SettingsScreen(
                                 st = st,
@@ -523,23 +519,12 @@ private fun DraRoot(
                 )
             }
 
-            // Floating Apple-style frosted-glass capsule bottom navigation bar (auto-hidden when keyboard opens)
-            val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            AnimatedVisibility(
-                visible = route is Route.Home && !imeOpen,
-                enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(200)),
-                exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)),
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                if (route is Route.Home) {
-                    TabBar(currentTab = route.tab, onSelect = { st.navigate(Route.Home(it)) })
-                }
-            }
+            // Bottom navigation bar removed: single clean chat home with Settings in TopBar & Drawer.
 
             AnimatedVisibility(
                 visible = st.drawerOpen,
-                enter = fadeIn(tween(180)) + slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 2 },
-                exit = fadeOut(tween(160)) + slideOutHorizontally(tween(200)) { -it / 2 }
+                enter = fadeIn(tween(200)) + slideInHorizontally(DraMotion.drawerSpring) { -it },
+                exit = fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -it }
             ) {
                 DrawerPanel(st)
             }
@@ -591,7 +576,7 @@ private fun DraRoot(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 78.dp, start = 24.dp, end = 24.dp),
+                    .padding(bottom = 24.dp, start = 24.dp, end = 24.dp),
                 enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(180)),
                 exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(150))
             ) {
@@ -609,13 +594,6 @@ private fun DraRoot(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
-            }
-
-            if (showSplash) {
-                TriNodeSplashOverlay(
-                    skin = skin,
-                    onFinished = { showSplash = false }
-                )
             }
         }
     }

@@ -74,7 +74,10 @@ fun AppState.refreshBackendAccountModels(id: OfficialBackendId, silent: Boolean 
                     val sid = currentSessionId
                     if (sid.isNotBlank() && activeBackendForSession(sid) == id) {
                         val curM = activeBackendModelForSession(sid)
-                        if (curM.isBlank() || st.models.none { it.id == curM }) {
+                        val foldedOwner = st.models.firstOrNull { curM in it.effortModelIds.values }
+                        if (foldedOwner != null) {
+                            setSessionBackendAndModel(sid, id, foldedOwner.id)
+                        } else if (curM.isBlank() || st.models.none { it.id == curM }) {
                             val nextM = st.selectedModelId.ifBlank { st.models.first().id }
                             setSessionBackendAndModel(sid, id, nextM)
                         }
@@ -112,8 +115,8 @@ fun AppState.cycleLinuxMirrorMode() {
     app.linux.mirrorMode = next
     scope.launch(Dispatchers.IO) { app.linux.applyMirrorsInsideRootfs() }
     val lbl = when (next) {
-        com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (isZh()) "已切换：国内镜像源（清华 TUNA + npmmirror）" else "Mirror: China (TUNA + npmmirror)"
-        com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (isZh()) "已切换：海外官方源（Debian + npmjs）" else "Mirror: Global Official"
+        com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (isZh()) "已切换：清华镜像源（TUNA + npmmirror）" else "Mirror: TUNA + npmmirror"
+        com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (isZh()) "已切换：官方默认源（Debian + npmjs）" else "Mirror: Official (Debian + npmjs)"
         else -> if (isZh()) "已切换：自动源（按代理智能优选）" else "Mirror: Auto"
     }
     showToast(lbl)
@@ -719,15 +722,71 @@ fun AppState.activeComposerBadgeLabel(sessionId: String?): String {
     val backend = activeBackendForSession(sessionId)
     if (backend == OfficialBackendId.DRAWORK) return activeModelDisplayLabel()
     val st = backendStates[backend] ?: app.backends.stateOf(backend)
-    val model = activeBackendModelForSession(sessionId).ifBlank { st.selectedModelId }
+    val modelId = activeBackendModelForSession(sessionId).ifBlank { st.selectedModelId }
+    val modelObj = st.models.firstOrNull { it.id == modelId }
+    val modelLabel = modelObj?.displayName?.ifBlank { modelId } ?: modelId
     val tag = when (backend) {
         OfficialBackendId.CODEX -> "Codex"
         OfficialBackendId.DSH -> "DSH"
-        OfficialBackendId.ANTIGRAVITY -> "agy"
+        OfficialBackendId.ANTIGRAVITY -> "Antigravity"
         else -> backend.wireId
     }
-    return if (model.isNotBlank()) "$tag · $model" else tag
+    return if (modelLabel.isNotBlank()) "$tag · $modelLabel" else tag
 }
+
+/**
+ * Advisory overseas network / proxy probe for Codex and agy.
+ * Checks local proxy / VPN state AND performs a quick HTTPS reachability ping so
+ * direct overseas networks pass cleanly without requiring a local proxy. Never locks login.
+ */
+fun AppState.runOverseasNetworkProbe(targetBackend: OfficialBackendId = OfficialBackendId.CODEX) {
+    if (overseasProbeBusy) return
+    overseasProbeBusy = true
+    val isAgy = targetBackend == OfficialBackendId.ANTIGRAVITY
+    val targetUrl = if (isAgy) "https://accounts.google.com/generate_204" else "https://api.openai.com/v1/models"
+    scope.launch(Dispatchers.IO) {
+        val proxyLabel = runCatching { com.dra.app.harness.PhoneHttp.detectedProxyLabel() }.getOrDefault("")
+        val vpnOn = runCatching { com.dra.app.harness.PhoneHttp.isVpnActive() }.getOrDefault(false)
+        val probeResp = runCatching {
+            com.dra.app.harness.PhoneHttp.call(
+                rawUrl = targetUrl,
+                method = "GET",
+                connectTimeoutMs = 3_200,
+                readTimeoutMs = 3_500,
+                maxBytes = 4_096L
+            )
+        }.getOrNull()
+        val reachable = probeResp != null && probeResp.code > 0
+        val ok = reachable || proxyLabel.isNotBlank() || vpnOn
+        val detailZh = when {
+            reachable && proxyLabel.isNotBlank() -> "已通过代理 ($proxyLabel) 连通服务"
+            reachable && vpnOn -> "已通过 VPN 连通服务"
+            reachable -> "当前网络可直接连通服务"
+            proxyLabel.isNotBlank() -> "检测到代理 $proxyLabel，但探测超时（仍可直接尝试登录）"
+            vpnOn -> "检测到 VPN，但探测超时（仍可直接尝试登录）"
+            else -> "暂未连通对应服务，如超时可检查网络或代理（仍可直接尝试）"
+        }
+        val detailEn = when {
+            reachable && proxyLabel.isNotBlank() -> "Service reachable via proxy ($proxyLabel)"
+            reachable && vpnOn -> "Service reachable via VPN"
+            reachable -> "Direct service connection ready"
+            proxyLabel.isNotBlank() -> "Proxy $proxyLabel detected, probe timed out (you can still sign in)"
+            vpnOn -> "VPN detected, probe timed out (you can still sign in)"
+            else -> "Service not reachable yet — check network or proxy if login times out"
+        }
+        withContext(Dispatchers.Main) {
+            overseasProbeOk = ok
+            overseasProbeDetailZh = detailZh
+            overseasProbeDetailEn = detailEn
+            overseasProbeCheckedAtMs = System.currentTimeMillis()
+            overseasProbeBusy = false
+            activeProxyLabel = proxyLabel
+        }
+    }
+}
+
+fun AppState.hasAnyReadyAi(): Boolean =
+    hasReadyByokProvider() || backendStates.values.any { it.signedIn }
 
 fun AppState.installCodexBackend() { startHeadlessBackendLogin(OfficialBackendId.CODEX) }
 fun AppState.installDshBackend() { startHeadlessBackendLogin(OfficialBackendId.DSH) }

@@ -341,76 +341,77 @@ internal fun ThreadStreamingTurnCard(
                                 val coldBootingNow = live.streamingText.isBlank() &&
                                     streamBackend != OfficialBackendId.DRAWORK &&
                                     (st.linuxInstalling || (st.warmupState.isActive && st.warmupState.backendId == streamBackend))
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(skin.card)
-                                        .border(0.75.dp, skin.accent.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            onToggleProcessExpanded()
-                                        }
-                                        .padding(horizontal = 11.dp, vertical = 9.dp)
+                                DraGlassCard(
+                                    radius = 15.dp,
+                                    onClick = { onToggleProcessExpanded() }
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        val backendTitle = if (streamBackend == OfficialBackendId.DRAWORK) "Drawork" else streamBackend.titleEn
-                                        DraSpinRing(size = 13.dp, color = skin.accent, strokeWidth = 1.8.dp)
-                                        Column(Modifier.weight(1f)) {
-                                            Txt(
-                                                value = when {
-                                                    coldBootingNow -> (if (zh) "正在启动 $backendTitle Linux 运行环境" else "Booting $backendTitle Linux runtime") + " · ${formatHms(liveElapsedSec, zh)}"
-                                                    turnSteps.isNotEmpty() -> (if (zh) "本轮执行中 · ${turnSteps.size} 步" else "Turn running · ${turnSteps.size} steps") + " · ${formatHms(liveElapsedSec, zh)}"
-                                                    live.streamingText.isBlank() -> (if (zh) "正在思考…" else "Thinking…") + " ${formatHms(liveElapsedSec, zh)}"
-                                                    else -> "${tr("working")} · ${formatHms(liveElapsedSec, zh)}"
-                                                },
-                                                style = T.microBold,
-                                                color = skin.accent
-                                            )
-                                            val subLine = when {
-                                                coldBootingNow -> if (zh) {
-                                                    st.warmupState.messageZh.ifBlank { "首次加载 Linux 隔离容器与常驻引擎，后续对话将秒级响应" }
-                                                } else {
-                                                    st.warmupState.messageEn.ifBlank { "Cold-starting Linux PRoot & warm engine; subsequent turns will be much faster" }
-                                                }
-                                                else -> activeStepLabel
-                                            }
-                                            if (subLine.isNotBlank()) {
+                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            val backendTitle = if (streamBackend == OfficialBackendId.DRAWORK) "Drawork" else streamBackend.titleEn
+                                            DraSpinRing(size = 13.dp, color = skin.fold, strokeWidth = 1.8.dp)
+                                            Column(Modifier.weight(1f)) {
                                                 Txt(
-                                                    value = subLine,
-                                                    style = T.micro,
-                                                    color = skin.sub,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    value = when {
+                                                        coldBootingNow -> (if (zh) "正在启动 $backendTitle 运行环境" else "Booting $backendTitle runtime") + " · ${formatHms(liveElapsedSec, zh)}"
+                                                        turnSteps.isNotEmpty() -> (if (zh) "本轮执行中 · ${turnSteps.size} 步" else "Turn running · ${turnSteps.size} steps") + " · ${formatHms(liveElapsedSec, zh)}"
+                                                        live.streamingText.isBlank() -> (if (zh) "正在思考…" else "Thinking…") + " ${formatHms(liveElapsedSec, zh)}"
+                                                        else -> "${tr("working")} · ${formatHms(liveElapsedSec, zh)}"
+                                                    },
+                                                    style = T.microBold,
+                                                    color = skin.ink
                                                 )
-                                            }
-                                        }
-                                        Pill(tr("stop"), skin.bad.copy(0.12f), skin.bad) { st.stopTurn(sess.id) }
-                                    }
-                                    if (turnSteps.isNotEmpty() && (processExpanded || st.showProcessInline)) {
-                                        Spacer(Modifier.height(7.dp))
-                                        val visibleTurnSteps = if (processExpanded) turnSteps else turnSteps.takeLast(3)
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            visibleTurnSteps.forEach { step ->
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    DraPulseDot(
-                                                        color = if (!step.done) skin.accent else if (step.ok) skin.ok else skin.bad,
-                                                        size = 5.5.dp,
-                                                        active = !step.done
-                                                    )
-                                                    Spacer(Modifier.width(7.dp))
+                                                val subLine = when {
+                                                    coldBootingNow -> if (zh) {
+                                                        st.warmupState.messageZh.ifBlank { "首次加载隔离环境与常驻引擎，后续对话将秒级响应" }
+                                                    } else {
+                                                        st.warmupState.messageEn.ifBlank { "Cold-starting isolated runtime & warm engine; subsequent turns will be faster" }
+                                                    }
+                                                    else -> activeStepLabel
+                                                }
+                                                if (subLine.isNotBlank()) {
                                                     Txt(
-                                                        value = step.title,
+                                                        value = subLine,
                                                         style = T.micro,
-                                                        color = skin.ink2,
+                                                        color = skin.sub,
                                                         maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f)
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
-                                                    VerificationBadge(step.verificationStatus, zh)
+                                                }
+                                            }
+                                            Pill(tr("stop"), skin.bad.copy(0.12f), skin.bad) { st.stopTurn(sess.id) }
+                                        }
+                                        AnimatedVisibility(
+                                            visible = turnSteps.isNotEmpty() && (processExpanded || st.showProcessInline),
+                                            enter = expandVertically() + fadeIn(),
+                                            exit = shrinkVertically() + fadeOut()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(top = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                val visibleTurnSteps = if (processExpanded) turnSteps else turnSteps.takeLast(3)
+                                                visibleTurnSteps.forEach { step ->
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        DraPulseDot(
+                                                            color = if (!step.done) skin.fold else if (step.ok) skin.ok else skin.bad,
+                                                            size = 5.5.dp,
+                                                            active = !step.done
+                                                        )
+                                                        Spacer(Modifier.width(7.dp))
+                                                        Txt(
+                                                            value = step.title,
+                                                            style = T.micro,
+                                                            color = skin.ink2,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        VerificationBadge(step.verificationStatus, zh)
+                                                    }
                                                 }
                                             }
                                         }
@@ -526,14 +527,10 @@ internal fun ThreadRuntimeWarmupCard(
             animationSpec = tween(320),
             label = "warmup_status_color"
         )
-        val borderBrush = Brush.linearGradient(
-            colors = when (warmup.phase) {
-                BackendWarmupPhase.READY -> listOf(skin.ok.copy(alpha = 0.72f), skin.ok.copy(alpha = 0.30f))
-                BackendWarmupPhase.FAILED -> listOf(skin.bad.copy(alpha = 0.65f), skin.bad.copy(alpha = 0.25f))
-                else -> listOf(skin.accent.copy(alpha = 0.72f), skin.ok.copy(alpha = 0.42f), skin.accent.copy(alpha = 0.30f))
-            }
+        val borderBrush = Brush.verticalGradient(
+            listOf(skin.glassRimTop, skin.glassRimBottom)
         )
-        val surfaceBg = lerp(skin.card, statusColor, if (skin.dark) 0.11f else 0.055f)
+        val surfaceBg = skin.surfaceSolid
         val brandName = when {
             isLinuxInstall -> "Debian Linux"
             warmup.backendId == OfficialBackendId.CODEX -> "Codex"
@@ -592,10 +589,10 @@ internal fun ThreadRuntimeWarmupCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 5.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(com.dra.app.ui.DraRadii.card),
             color = surfaceBg,
-            border = BorderStroke(1.1.dp, borderBrush),
-            shadowElevation = if (skin.dark) 0.dp else 2.dp
+            border = BorderStroke(0.9.dp, borderBrush),
+            shadowElevation = if (skin.dark) 8.dp else 6.dp
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),

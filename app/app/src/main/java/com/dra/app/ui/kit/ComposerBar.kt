@@ -131,14 +131,15 @@ fun ComposerControlBar(
     cursorIndex: Int = draftText.length,
     onUpdateDraft: ((newText: String, newCursor: Int) -> Unit)? = null,
     onOpenAttach: (() -> Unit)? = null,
+    onOpenUsage: (() -> Unit)? = null,
     onInsertSlash: (String) -> Unit
 ) {
     val skin = LocalSkin.current
     val lang = com.dra.app.ui.LocalLang.current
     val zh = lang != "en"
 
-    var showWsSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showAccessSheet by remember { mutableStateOf(false) }
     var showMultiPicker by remember { mutableStateOf(false) }
     var showAutoConfirm by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -518,144 +519,82 @@ fun ComposerControlBar(
             }
         }
 
-        // Primary composer capsule strip directly above InputDock
-        val hasByok = st.hasReadyByokProvider()
+        // Minimal 2-control bar: [Engine · Model] + [Unified 3-tier Permission Shield]
+        // Workspace & Show-Steps moved to `+` sheet; Thinking Effort & Usage moved to Model sheet;
+        // `/` and `@` open automatically while typing; `/multi` invokes multi-model mode.
         val curSessionBackend = st.activeBackendForSession(sessionId)
         val rawModelLabel = st.activeComposerBadgeLabel(sessionId)
-        val curModelName = rawModelLabel.let { if (it.length > 18) it.take(17) + "…" else it }
-        val hasAnyClientReady = hasByok || curSessionBackend != com.dra.app.harness.OfficialBackendId.DRAWORK ||
-            st.backendStates.values.any { it.signedIn }
-        val totalByokModels = remember(st.byokProviders) {
-            st.byokProviders.filter { it.hasKey || it.isLocalNoKey }.sumOf { it.models.size }
+        val curModelName = rawModelLabel.let { if (it.length > 22) it.take(21) + "…" else it }
+        val activeEffOpts = st.activeEffortOptionsFor(sessionId)
+        val activeEffKey = st.effectiveCloudEffortFor(sessionId)
+        val modelPillText = if (activeEffOpts.isNotEmpty() && activeEffKey.isNotBlank() && activeEffKey != "off") {
+            "$curModelName · ${effortDisplayLabel(activeEffKey, zh)}"
+        } else {
+            curModelName
         }
-        val activeEffortOpts = if (hasByok) st.activeEffortOptions() else emptyList()
-        val supportsEff = activeEffortOpts.isNotEmpty()
-        val effLevelNow = st.effectiveCloudEffort().ifBlank { "off" }
-        val effPillText = if (zh) "思考:${effortDisplayLabel(effLevelNow, true)}" else "Think:${effortDisplayLabel(effLevelNow, false)}"
+        val curSandbox = st.sandboxMode
+        val permLabel = when (curSandbox) {
+            com.dra.app.harness.SandboxMode.READ_ONLY -> tr("access_read_only_short")
+            com.dra.app.harness.SandboxMode.WORKSPACE_WRITE -> tr("access_workspace_short")
+            com.dra.app.harness.SandboxMode.FULL_ACCESS -> tr("access_full_short")
+        }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Backend / Model Picker pill with authentic active official brand logo (ALWAYS opens switcher for all 5 backends!)
             Surface(
                 onClick = { showModelSheet = true },
-                shape = RoundedCornerShape(99.dp),
-                color = skin.accentSoft,
-                border = BorderStroke(0.85.dp, skin.accent.copy(alpha = 0.35f))
+                shape = RoundedCornerShape(12.dp),
+                color = skin.surfaceSolid,
+                border = BorderStroke(0.85.dp, skin.hair),
+                shadowElevation = if (skin.dark) 2.dp else 2.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 7.dp, end = 11.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    BackendBrandLogo(id = curSessionBackend, size = 18.dp)
+                    BackendBrandLogo(id = curSessionBackend, size = 16.dp)
                     Txt(
-                        value = curModelName,
+                        value = modelPillText,
                         style = T.microBold,
-                        color = skin.accent,
+                        color = skin.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Multi-Model Concurrency pill
-            if (totalByokModels >= 2) {
-                val multiActive = st.hasComposerChip(sessionId, "models")
-                Pill(
-                    text = if (zh) "⚡多模型" else "⚡Multi",
-                    bg = if (multiActive) skin.accent else skin.card2,
-                    fg = if (multiActive) skin.on else skin.sub,
-                    border = if (multiActive) skin.accent else skin.hair
-                ) { showMultiPicker = true }
-            }
-
-            // Thinking Effort pill when active model supports effort
-            if (supportsEff) {
-                val effHigh = effLevelNow in setOf("high", "xhigh", "max")
-                val effLow = effLevelNow in setOf("low", "minimal")
-                Pill(
-                    text = effPillText,
-                    bg = when {
-                        effHigh -> skin.accentSoft
-                        effLow -> skin.ok.copy(alpha = 0.14f)
-                        else -> skin.card2
-                    },
-                    fg = when {
-                        effHigh -> skin.accent
-                        effLow -> skin.ok
-                        else -> skin.sub
-                    },
-                    border = when {
-                        effHigh -> skin.accent.copy(alpha = 0.38f)
-                        effLow -> skin.ok.copy(alpha = 0.32f)
-                        else -> skin.hair
-                    }
+            val isFullAccess = curSandbox == com.dra.app.harness.SandboxMode.FULL_ACCESS
+            val shieldTint = if (isFullAccess) skin.warn else skin.ink
+            Surface(
+                onClick = { showAccessSheet = true },
+                shape = RoundedCornerShape(12.dp),
+                color = skin.surfaceSolid,
+                border = BorderStroke(
+                    0.85.dp,
+                    if (isFullAccess) skin.warn.copy(alpha = 0.36f) else skin.hair
+                ),
+                shadowElevation = 2.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    val nextEff = st.cycleMobileEffort()
-                    st.showToast(
-                        if (zh) "思考强度已切换为：${effortDisplayLabel(nextEff, true)}"
-                        else "Thinking effort: ${effortDisplayLabel(nextEff, false)}"
+                    Icon(Lu.ShieldCheck, contentDescription = null, tint = shieldTint, modifier = Modifier.size(13.dp))
+                    Txt(
+                        value = permLabel,
+                        style = T.microBold,
+                        color = if (isFullAccess) skin.warn else skin.ink,
+                        maxLines = 1
                     )
                 }
-            }
-
-            // Tier selector pill
-            val isFree = st.tier == AccessTier.FREE
-            Pill(
-                text = if (isFree) (if (zh) "全权" else "Auto") else (if (zh) "守护" else "Guard"),
-                bg = if (isFree) skin.accentSoft else skin.card2,
-                fg = if (isFree) skin.accent else skin.sub,
-                border = if (isFree) skin.accent.copy(0.35f) else skin.hair
-            ) {
-                if (isFree) st.setAccessTier(AccessTier.GUARDED)
-                else showAutoConfirm = true
-            }
-
-            // Workspace quick pill
-            val wsRawName = st.activeWorkspace.name
-            val wsLabel = wsRawName.let { if (it.length > 9) it.take(8) + "…" else it }
-            Pill(
-                text = wsLabel,
-                bg = skin.card2,
-                fg = skin.sub,
-                border = skin.hair
-            ) { showWsSheet = true }
-
-            // Process inline toggle (in Thread)
-            if (showProcessToggle) {
-                Pill(
-                    text = if (st.showProcessInline) tr("process_show") else tr("process_hide"),
-                    bg = if (st.showProcessInline) skin.btn else skin.card2,
-                    fg = if (st.showProcessInline) skin.on else skin.sub
-                ) { st.toggleProcessInline() }
-            }
-
-            // Slash "/" & At "@" quick popup triggers
-            val slashActive = trigger.mode == "/"
-            val atActive = trigger.mode == "@"
-            Pill(
-                text = "/",
-                bg = if (slashActive) skin.accentSoft else skin.card2,
-                fg = if (slashActive) skin.accent else skin.sub,
-                border = if (slashActive) skin.accent.copy(alpha = 0.45f) else skin.hair
-            ) {
-                val (next, c) = toggleQuickTriggerSymbol(draftText, cursorIndex, "/")
-                updateDraft(next, c)
-            }
-            Pill(
-                text = "@",
-                bg = if (atActive) skin.accentSoft else skin.card2,
-                fg = if (atActive) skin.accent else skin.sub,
-                border = if (atActive) skin.accent.copy(alpha = 0.45f) else skin.hair
-            ) {
-                val (next, c) = toggleQuickTriggerSymbol(draftText, cursorIndex, "@")
-                updateDraft(next, c)
             }
         }
     }
@@ -665,11 +604,24 @@ fun ComposerControlBar(
             st = st,
             sessionId = sessionId,
             zh = zh,
+            onOpenUsage = onOpenUsage,
             onOpenMulti = {
                 showModelSheet = false
                 showMultiPicker = true
             },
             onDismiss = { showModelSheet = false }
+        )
+    }
+
+    if (showAccessSheet) {
+        UnifiedAccessSheet(
+            st = st,
+            zh = zh,
+            onRequestFullAccess = {
+                showAccessSheet = false
+                showAutoConfirm = true
+            },
+            onDismiss = { showAccessSheet = false }
         )
     }
 
@@ -686,40 +638,95 @@ fun ComposerControlBar(
         com.dra.app.ui.screens.FullAccessRiskDialog(
             onDismiss = { showAutoConfirm = false },
             onConfirm = {
-                st.setAccessTier(AccessTier.FREE)
+                st.setSandboxMode(com.dra.app.harness.SandboxMode.FULL_ACCESS)
                 showAutoConfirm = false
             }
         )
     }
+}
 
-    if (showWsSheet) {
-        AlertDialog(
-            onDismissRequest = { showWsSheet = false },
-            containerColor = skin.card,
-            title = { Txt(value = tr("workspaces"), style = T.h2, color = skin.ink) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    st.workspaces.forEach { ws ->
-                        val active = ws.id == st.activeWorkspace.id
-                        WarmCard(accentBorder = active, onClick = {
-                            st.selectWorkspace(ws.id)
-                            showWsSheet = false
-                        }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Txt(value = ws.name, style = T.bodyBold, color = skin.ink, modifier = Modifier.weight(1f))
-                                if (active) Pill(tr("active"), skin.accentSoft, skin.accent)
-                            }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnifiedAccessSheet(
+    st: AppState,
+    zh: Boolean,
+    onRequestFullAccess: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val skin = LocalSkin.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val cur = st.sandboxMode
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = skin.sheetBg,
+        shape = RoundedCornerShape(topStart = com.dra.app.ui.DraRadii.sheet, topEnd = com.dra.app.ui.DraRadii.sheet),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .width(34.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(skin.glassInset)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Txt(
+                    value = if (zh) "执行权限" else "Execution Access",
+                    style = T.h2,
+                    color = skin.ink,
+                    modifier = Modifier.weight(1f)
+                )
+                Pill(text = if (zh) "实时生效" else "Live", bg = skin.foldSoft, fg = skin.foldInk)
+            }
+            listOf(
+                Triple(com.dra.app.harness.SandboxMode.READ_ONLY, tr("access_read_only"), tr("access_read_only_desc")),
+                Triple(com.dra.app.harness.SandboxMode.WORKSPACE_WRITE, tr("access_workspace"), tr("access_workspace_desc")),
+                Triple(com.dra.app.harness.SandboxMode.FULL_ACCESS, tr("access_full"), tr("access_full_desc"))
+            ).forEach { (mode, title, desc) ->
+                val sel = cur == mode
+                Surface(
+                    onClick = {
+                        if (mode == com.dra.app.harness.SandboxMode.FULL_ACCESS && cur != mode) {
+                            onRequestFullAccess()
+                        } else {
+                            st.setSandboxMode(mode)
+                            onDismiss()
                         }
+                    },
+                    shape = RoundedCornerShape(15.dp),
+                    color = if (sel) skin.activeRow else skin.glassInset,
+                    shadowElevation = if (sel) (if (skin.dark) 6.dp else 5.dp) else 0.dp,
+                    modifier = Modifier.fillMaxWidth().pressDetent(targetScale = 0.98f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(value = title, style = T.bodyBold, color = skin.ink)
+                            Spacer(Modifier.height(2.dp))
+                            Txt(value = desc, style = T.micro, color = skin.sub)
+                        }
+                        DraCheckBadge(checked = sel, size = 20.dp)
                     }
                 }
-            },
-            confirmButton = {
-                OutlineBtn(tr("workspaces")) {
-                    showWsSheet = false
-                    st.navigate(Route.Workspaces)
-                }
             }
-        )
+        }
     }
 }
 
@@ -729,16 +736,16 @@ private fun MobileModelEffortSheet(
     st: AppState,
     sessionId: String?,
     zh: Boolean,
+    onOpenUsage: (() -> Unit)?,
     onOpenMulti: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val skin = LocalSkin.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val effortOpts = st.activeEffortOptions()
+    val effortOpts = st.activeEffortOptionsFor(sessionId)
     val supportsEff = effortOpts.isNotEmpty()
-    val curEff = st.effectiveCloudEffort().ifBlank { "off" }
+    val curEff = st.effectiveCloudEffortFor(sessionId)
     val readyByokProviders = st.byokProviders.filter { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
-    val totalModels = readyByokProviders.sumOf { it.models.size }
     val curSessionBackend = st.activeBackendForSession(sessionId)
     var activeTab by remember(sessionId) { mutableStateOf(curSessionBackend) }
     LaunchedEffect(curSessionBackend) { activeTab = curSessionBackend }
@@ -749,15 +756,16 @@ private fun MobileModelEffortSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
+        shape = RoundedCornerShape(topStart = com.dra.app.ui.DraRadii.sheet, topEnd = com.dra.app.ui.DraRadii.sheet),
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .width(36.dp)
+                    .padding(top = 10.dp, bottom = 8.dp)
+                    .width(34.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(skin.hair2)
+                    .background(skin.glassInset)
             )
         }
     ) {
@@ -765,48 +773,33 @@ private fun MobileModelEffortSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Txt(
-                        value = if (zh) "切换客户端引擎与模型" else "Backend Client & Model",
-                        style = T.h2,
-                        color = skin.ink
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Txt(
-                        value = if (zh) "可随时在本会话切换不同官方客户端，共用 Drawork 沙箱与工作区"
-                        else "Switch clients mid-session while keeping Drawork sandbox & workspace",
-                        style = T.micro,
-                        color = skin.sub
-                    )
-                }
-                if (totalModels >= 2) {
-                    Pill(
-                        text = if (zh) "⚡ 多模型" else "⚡ Multi",
-                        bg = skin.card2,
-                        fg = skin.ink,
-                        border = skin.hair
-                    ) { onOpenMulti() }
-                }
+                Txt(
+                    value = if (zh) "模型与思考强度" else "Model & Thinking",
+                    style = T.h2,
+                    color = skin.ink,
+                    modifier = Modifier.weight(1f)
+                )
                 Pill(
-                    text = if (zh) "个人 · 后端 →" else "Me · Backends →",
-                    bg = skin.accentSoft,
-                    fg = skin.accent
+                    text = if (zh) "管理模型" else "Manage",
+                    bg = skin.card2,
+                    fg = skin.ink,
+                    border = skin.hair
                 ) {
                     onDismiss()
-                    st.navigate(Route.Home(3))
+                    st.navigate(Route.Models)
                 }
             }
 
-            // Client switcher tabs: Drawork | Codex | DSH | agy
+            // Client switcher tabs: API Key | Codex | DSH | Antigravity
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -814,7 +807,7 @@ private fun MobileModelEffortSheet(
                 val tabs = listOf(
                     Triple(
                         com.dra.app.harness.OfficialBackendId.DRAWORK,
-                        if (zh) "Drawork 核" else "Drawork",
+                        "API Key",
                         true
                     ),
                     Triple(
@@ -829,14 +822,12 @@ private fun MobileModelEffortSheet(
                     ),
                     Triple(
                         com.dra.app.harness.OfficialBackendId.ANTIGRAVITY,
-                        "agy",
+                        "Antigravity",
                         agySt?.signedIn == true
                     )
                 )
                 tabs.forEach { (bid, label, ready) ->
                     val sel = activeTab == bid
-                    val statusTag = if (bid == com.dra.app.harness.OfficialBackendId.DRAWORK) ""
-                    else if (ready) " · ✓" else (if (zh) " · 未登" else " · Off")
                     Surface(
                         onClick = {
                             activeTab = bid
@@ -853,17 +844,32 @@ private fun MobileModelEffortSheet(
                         border = BorderStroke(0.85.dp, if (sel) skin.accent else skin.hair)
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                            modifier = Modifier.padding(start = 6.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            BackendBrandLogo(id = bid, size = 17.dp)
+                            BackendBrandLogo(id = bid, size = 16.dp)
                             Txt(
-                                value = "$label$statusTag",
+                                value = label,
                                 style = T.microBold,
-                                color = if (sel) skin.on else if (ready) skin.ink else skin.faint,
+                                color = if (sel) skin.on else if (ready) skin.ink else skin.sub,
                                 maxLines = 1
                             )
+                            if (bid != com.dra.app.harness.OfficialBackendId.DRAWORK) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.5.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                ready && sel -> skin.on
+                                                ready -> skin.ink
+                                                sel -> skin.on.copy(alpha = 0.45f)
+                                                else -> skin.faint.copy(alpha = 0.45f)
+                                            }
+                                        )
+                                )
+                            }
                         }
                     }
                 }
@@ -900,8 +906,11 @@ private fun MobileModelEffortSheet(
                         ) {
                             Txt(
                                 value = if (bState.signedIn) {
-                                    if (zh) "${activeTab.titleZh}（${bState.accountLabel}）账号可用模型："
-                                    else "${activeTab.titleEn} (${bState.accountLabel}) account models:"
+                                    val acctClean = bState.accountLabel
+                                        .replace(Regex("""\s*\([^)]*\)\s*$"""), "")
+                                        .trim()
+                                    if (zh) "${activeTab.titleZh}${if (acctClean.isNotBlank()) " · $acctClean" else ""}"
+                                    else "${activeTab.titleEn}${if (acctClean.isNotBlank()) " · $acctClean" else ""}"
                                 } else {
                                     if (zh) "尚未登录 ${activeTab.titleZh} 官方账号" else "${activeTab.titleEn} not signed in"
                                 },
@@ -1002,11 +1011,32 @@ private fun MobileModelEffortSheet(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(Modifier.weight(1f)) {
-                                        Txt(value = bm.displayName, style = T.bodyBold, color = if (selected) skin.ok else skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Txt(value = "${bm.id} · ${com.dra.app.harness.ModelCap.capPretty(bm.contextWindow)}", style = T.micro, color = skin.faint)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Txt(value = bm.displayName, style = T.bodyBold, color = if (selected) skin.ok else skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (bm.effortModelIds.isNotEmpty()) {
+                                                Pill(
+                                                    text = if (zh) "已折叠 ${bm.effortModelIds.size} 项" else "${bm.effortModelIds.size}→1",
+                                                    bg = skin.accentSoft,
+                                                    fg = skin.ink
+                                                )
+                                            }
+                                        }
+                                        val effSummary = if (bm.supportedEfforts.isNotEmpty()) {
+                                            bm.supportedEfforts.joinToString(" / ") { effortDisplayLabel(it, zh) }
+                                        } else if (bm.supportsReasoning) {
+                                            if (zh) "自动 / 低 / 中 / 高" else "Auto / Low / Med / High"
+                                        } else {
+                                            ""
+                                        }
+                                        val metaLine = listOfNotNull(
+                                            bm.id.takeIf { it != bm.displayName },
+                                            com.dra.app.harness.ModelCap.capPretty(bm.contextWindow),
+                                            effSummary.takeIf { it.isNotBlank() }
+                                        ).joinToString(" · ")
+                                        Txt(value = metaLine, style = T.micro, color = skin.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     if (selected) {
-                                        Icon(Lu.Check, contentDescription = "Selected", tint = skin.ok, modifier = Modifier.size(18.dp))
+                                        DraCheckBadge(checked = true, size = 20.dp)
                                     }
                                 }
                             }
@@ -1047,7 +1077,8 @@ private fun MobileModelEffortSheet(
                 } else {
                     readyByokProviders.forEach { prov ->
                         itemsIndexed(prov.models, key = { idx, mid -> "byok_${prov.id}_${idx}_$mid" }) { _, mid ->
-                            val selected = st.activeProviderId == prov.id && st.activeModelId == mid
+                            val selected = st.activeBackendForSession(sessionId) == com.dra.app.harness.OfficialBackendId.DRAWORK &&
+                                st.activeProviderId == prov.id && st.activeModelId == mid
                             val cfg = prov.configFor(mid)
                             val dispName = cfg.name.ifBlank { mid }
                             val (ctxCap, _) = prov.effectiveLimits(mid)
@@ -1123,7 +1154,6 @@ private fun MobileModelEffortSheet(
             }
 
             if (supportsEff) {
-                Box(Modifier.fillMaxWidth().height(0.7.dp).background(skin.hair))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1140,40 +1170,46 @@ private fun MobileModelEffortSheet(
                                 "off" -> if (zh) "关闭深度思考" else "Thinking off"
                                 "minimal", "low" -> if (zh) "轻快省额度" else "Fast & light"
                                 "high", "xhigh", "max" -> if (zh) "深度复杂推理" else "Deep reasoning"
-                else -> if (zh) "速度与深度均衡" else "Balanced"
-            },
-            style = T.micro,
-            color = skin.sub
-        )
-    }
+                                else -> if (zh) "速度与深度均衡" else "Balanced"
+                            },
+                            style = T.micro,
+                            color = skin.sub
+                        )
+                    }
+                    DraGlidingSegmentedBar(
+                        options = effortOpts.map { it to effortDisplayLabel(it, zh) },
+                        selectedKey = curEff,
+                        useObsidianActive = true,
+                        onSelect = { st.saveEffort(it) }
+                    )
+                }
+            }
+
+            if (onOpenUsage != null) {
+                Box(Modifier.fillMaxWidth().height(0.7.dp).background(skin.hair))
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        onOpenUsage()
+                    },
+                    shape = RoundedCornerShape(com.dra.app.ui.DraRadii.item),
+                    color = skin.card2,
+                    border = BorderStroke(0.75.dp, skin.hair),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        effortOpts.forEach { key ->
-                            val label = effortDisplayLabel(key, zh)
-                            val on = curEff == key
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(min = 68.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (on) skin.accent else skin.card2)
-                                    .border(
-                                        0.85.dp,
-                                        if (on) skin.accent else skin.hair,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { st.saveEffort(key) }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Txt(
-                                    value = label,
-                                    style = T.capBold,
-                                    color = if (on) skin.on else skin.ink
-                                )
-                            }
+                        Column(Modifier.weight(1f)) {
+                            Txt(value = tr("usage_detail"), style = T.capBold, color = skin.ink)
+                            Txt(
+                                value = if (zh) "查看本会话 Token 与耗时" else "View tokens & latency breakdown",
+                                style = T.micro,
+                                color = skin.sub
+                            )
                         }
+                        Txt(value = if (zh) "查看 ›" else "View ›", style = T.microBold, color = skin.ink)
                     }
                 }
             }
@@ -1213,7 +1249,7 @@ private fun MultiModelPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = skin.card
+        containerColor = skin.sheetBg
     ) {
         Column(
             modifier = Modifier
@@ -1573,8 +1609,8 @@ private fun ComposerMentionPanel(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
         shape = RoundedCornerShape(18.dp),
-        color = skin.card,
-        shadowElevation = if (skin.dark) 6.dp else 10.dp,
+        color = skin.sheetBg,
+        shadowElevation = if (skin.dark) 4.dp else 6.dp,
         border = BorderStroke(0.9.dp, skin.hair2)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

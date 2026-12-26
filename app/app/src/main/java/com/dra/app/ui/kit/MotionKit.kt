@@ -78,7 +78,7 @@ fun Modifier.pressDetent(enabled: Boolean = true, targetScale: Float = 0.968f, h
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) targetScale else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
+        animationSpec = DraMotion.pressSpring,
         label = "press_scale"
     )
     this
@@ -100,17 +100,17 @@ fun DraStreamingCursor(modifier: Modifier = Modifier) {
     val skin = LocalSkin.current
     val inf = rememberInfiniteTransition(label = "stream_cursor")
     val alpha by inf.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 0.22f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(680, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "cursor_a"
     )
     Box(
         modifier = modifier
             .width(2.5.dp)
-            .height(14.dp)
+            .height(13.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(skin.accent.copy(alpha = alpha))
+            .background(skin.fold.copy(alpha = alpha))
     )
 }
 

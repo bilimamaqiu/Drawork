@@ -399,7 +399,7 @@ internal object OfficialBackendAuth {
                     id = id,
                     displayName = id,
                     contextWindow = if (low.contains("codex") || low.contains("gpt-5") || low.contains("o3") || low.contains("o4")) 200_000 else 128_000,
-                    supportsReasoning = low.contains("o1") || low.contains("o3") || low.contains("o4") || low.contains("codex") || low.contains("gpt-5"),
+                    supportsReasoning = !low.endsWith("-none") && !low.endsWith("_none"),
                     source = "account_live"
                 )
             } else null
@@ -651,12 +651,14 @@ internal object OfficialBackendAuth {
             val m = raw as? Map<*, *> ?: return@mapNotNull null
             val id = HarnessCore.mapStr(m, "id")
             if (id.isBlank()) return@mapNotNull null
-            val reason = id.contains("reasoner", ignoreCase = true) || id.contains("r1", ignoreCase = true)
+            val lowId = id.lowercase()
+            val explicitOff = lowId.endsWith("-none") || lowId.endsWith("_none")
+            val supportsReason = !explicitOff
             BackendModelInfo(
                 id = id,
-                displayName = if (reason) "$id (Thinking)" else id,
+                displayName = id,
                 contextWindow = 128_000,
-                supportsReasoning = reason,
+                supportsReasoning = supportsReason,
                 source = "account_live"
             )
         }

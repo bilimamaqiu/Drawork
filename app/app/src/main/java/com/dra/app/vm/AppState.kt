@@ -52,7 +52,8 @@ import kotlinx.coroutines.withContext
  * Navigation routes for Drawork (pure on-device AI Agent + BYOK models).
  */
 sealed class Route {
-    data class Home(val tab: Int = 0) : Route() // 0=Sessions, 1=Panel(任务面板), 2=Caps, 3=Profile(个人)
+    data class Home(val tab: Int = 0) : Route() // 0=Main Chat (bottom nav removed; Panel/Caps/Profile merged into Settings)
+    object Onboarding : Route()
     object Tasks : Route()
     data class Thread(val sessionId: String) : Route()
     object Approval : Route()
@@ -549,11 +550,31 @@ class AppState(context: Context) {
     val marketInstalling = mutableStateMapOf<String, MarketInstallState>()
     var showAttachmentSheet by mutableStateOf(false)
     var imagePreviewPath by mutableStateOf<String?>(null)
+    var onboardingSkipped by mutableStateOf(uiPrefs.getBoolean("onboarding_skipped", false))
+    var developerDetailsEnabled by mutableStateOf(uiPrefs.getBoolean("developer_details_enabled", false))
+    var overseasProbeOk by mutableStateOf<Boolean?>(null)
+    var overseasProbeDetailZh by mutableStateOf("")
+    var overseasProbeDetailEn by mutableStateOf("")
+    var overseasProbeBusy by mutableStateOf(false)
+    var overseasProbeCheckedAtMs by mutableLongStateOf(0L)
+
+    fun setOnboardingSkippedFlag(skipped: Boolean) {
+        onboardingSkipped = skipped
+        uiPrefs.edit().putBoolean("onboarding_skipped", skipped).apply()
+    }
+
+    fun setDeveloperDetailsFlag(enabled: Boolean) {
+        developerDetailsEnabled = enabled
+        uiPrefs.edit().putBoolean("developer_details_enabled", enabled).apply()
+    }
+
+    internal fun initialRoute(): Route =
+        if (!hasAnyReadyAi() && !onboardingSkipped) Route.Onboarding else Route.Home(0)
 
     init {
         val landingId = resolveLandingSessionId()
         rememberLastSession(landingId, syncWorkspace = true)
-        backStack.add(Route.Home(0))
+        backStack.add(initialRoute())
         app.linux.mirrorMode = linuxMirrorMode
         app.backends.setWarmupStateListener { next ->
             scope.launch(Dispatchers.Main) {
@@ -620,6 +641,7 @@ class AppState(context: Context) {
             }
         }
         scope.launch {
+            delay(650L)
             val recOut = withContext(Dispatchers.IO) {
                 EngineRuntimes.activeShellTimeoutMs = adaptiveShellTimeoutSec * 1000L
                 EngineRuntimes.activeScriptTimeoutMs = adaptiveScriptTimeoutSec * 1000L

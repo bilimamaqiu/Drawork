@@ -166,7 +166,7 @@ object DynamicIslandBridge {
     private fun mainExpandPendingIntent(
         ctx: Context,
         sessionId: String? = null,
-        openTaskPanel: Boolean = true
+        openTaskPanel: Boolean = false
     ): PendingIntent {
         val intent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
@@ -229,8 +229,9 @@ object DynamicIslandBridge {
         steps: List<IslandStepSummary> = emptyList()
     ): Notification {
         ensureChannels(ctx)
-        val cleanTitle = title.ifBlank { "Drawork · 任务进行中" }
-        val cleanBody = body.ifBlank { "正在执行任务…" }
+        val zh = com.dra.app.ui.S.isZh(ctx)
+        val cleanTitle = title.ifBlank { if (zh) "Drawork · 任务进行中" else "Drawork · Task running" }
+        val cleanBody = body.ifBlank { if (zh) "正在执行任务…" else "Running task…" }
         val ctrlLabel = controllingApp?.takeIf { it.isNotBlank() }
 
         val effectiveDone = if (steps.isNotEmpty()) steps.count { it.done } else done
@@ -239,16 +240,16 @@ object DynamicIslandBridge {
         val stepLines = formatStepLines(steps, cleanBody)
 
         val badgeText = when {
-            ctrlLabel != null -> "小窗 · $ctrlLabel".take(14)
-            effectiveTotal > 0 -> "$effectiveDone/$effectiveTotal 步"
-            else -> "实时执行"
+            ctrlLabel != null -> (if (zh) "小窗 · $ctrlLabel" else "Float · $ctrlLabel").take(14)
+            effectiveTotal > 0 -> if (zh) "$effectiveDone/$effectiveTotal 步" else "Step $effectiveDone/$effectiveTotal"
+            else -> if (zh) "实时执行" else "Live"
         }
         val stepChainSummary = stepLines.joinToString("  ·  ")
         val pct = if (effectiveTotal > 0) {
             ((effectiveDone * 100) / effectiveTotal.coerceAtLeast(1)).coerceIn(10, 100)
         } else 36
         val brandMark = resolveBrandMark(ctx)
-        val expandPi = mainExpandPendingIntent(ctx, sessionId = sessionId, openTaskPanel = true)
+        val expandPi = mainExpandPendingIntent(ctx, sessionId = sessionId, openTaskPanel = false)
         val stopPi = stopPendingIntent(ctx)
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -264,7 +265,7 @@ object DynamicIslandBridge {
             .setSubText(ctrlLabel?.let { "小窗 · $it" } ?: "Drawork · $badgeText")
             .setSmallIcon(R.drawable.ic_stat_drawork)
             .setLargeIcon(brandMark)
-            .setColor(0xFF9A5D28.toInt())
+            .setColor(0xFF12161C.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
@@ -273,8 +274,8 @@ object DynamicIslandBridge {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setContentIntent(expandPi)
-            .addAction(Notification.Action.Builder(null, "展开面板", expandPi).build())
-            .addAction(Notification.Action.Builder(null, "停止", stopPi).build())
+            .addAction(Notification.Action.Builder(null, if (zh) "打开会话" else "Open chat", expandPi).build())
+            .addAction(Notification.Action.Builder(null, if (zh) "停止" else "Stop", stopPi).build())
 
         if (badgeCount > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setNumber(badgeCount)
@@ -300,7 +301,7 @@ object DynamicIslandBridge {
             }
             val expanded = RemoteViews(ctx.packageName, R.layout.notif_live_island_big).apply {
                 setImageViewBitmap(R.id.island_avatar, brandMark)
-                setTextViewText(R.id.island_eyebrow, if (ctrlLabel != null) "Drawork · 小窗操控 ($ctrlLabel)" else "Drawork · 实时步骤实况")
+                setTextViewText(R.id.island_eyebrow, if (ctrlLabel != null) (if (zh) "Drawork · 小窗操控 ($ctrlLabel)" else "Drawork · Control ($ctrlLabel)") else (if (zh) "Drawork · 实时步骤" else "Drawork · Live steps"))
                 setTextViewText(R.id.island_title, cleanTitle)
                 setTextViewText(R.id.island_badge, badgeText)
                 setTextViewText(R.id.island_step_1, stepLines.getOrElse(0) { "" })
@@ -310,6 +311,9 @@ object DynamicIslandBridge {
                 setTextViewText(R.id.island_step_3, stepLines.getOrElse(2) { "" })
                 setViewVisibility(R.id.island_step_3, if (stepLines.size > 2) View.VISIBLE else View.GONE)
                 setTextViewText(R.id.island_body, cleanBody)
+                setTextViewText(R.id.island_step_hint, if (zh) "点击打开对应会话" else "Tap to open chat")
+                setTextViewText(R.id.island_action_open, if (zh) "打开会话" else "Open")
+                setTextViewText(R.id.island_action_stop, if (zh) "停止" else "Stop")
                 setViewVisibility(R.id.island_progress, View.VISIBLE)
                 setProgressBar(R.id.island_progress, 100, pct, effectiveTotal <= 0 && steps.isEmpty())
                 setOnClickPendingIntent(R.id.island_root_big, expandPi)
@@ -376,7 +380,7 @@ object DynamicIslandBridge {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setSmallIcon(R.drawable.ic_stat_drawork)
             .setLargeIcon(brandMark)
-            .setColor(0xFF9A5D28.toInt())
+            .setColor(0xFF12161C.toInt())
             .setAutoCancel(true)
             .setOnlyAlertOnce(false)
             .setShowWhen(true)
@@ -435,18 +439,19 @@ object DynamicIslandBridge {
         putString("android.shortCriticalText", shortCapsule)
 
         // Xiaomi HyperOS 1/2/3 Focus Notification JSON v2 (`param_v2` + `param_island`)
+        val zh = com.dra.app.ui.S.isZh(ctx)
         val hyperJson = runCatching {
             val baseInfo = JSONObject()
                 .put("type", 1)
                 .put("title", title.take(36))
                 .put("content", body.take(88))
                 .put("subTitle", "Drawork")
-                .put("colorTitle", "#FF191815")
-                .put("colorTitleDark", "#FFF4F5F8")
+                .put("colorTitle", "#FF11151B")
+                .put("colorTitleDark", "#FFF3F5F8")
             val progressInfo = JSONObject()
                 .put("progress", pct.coerceIn(0, 100))
-                .put("colorProgress", "#FF9A5D28")
-                .put("colorProgressEnd", "#FFE39A54")
+                .put("colorProgress", "#FF12161C")
+                .put("colorProgressEnd", "#FF6B7280")
             val paramV2 = JSONObject()
                 .put("protocol", 1)
                 .put("business", "drawork_task")
@@ -468,7 +473,7 @@ object DynamicIslandBridge {
                 .put("title", shortCapsule)
             val islandSecond = JSONObject()
                 .put("type", 1)
-                .put("title", if (ongoing) "${pct}%" else "已完成")
+                .put("title", if (ongoing) "${pct}%" else (if (zh) "已完成" else "Done"))
             val paramIsland = JSONObject()
                 .put("islandProperty", 1)
                 .put("bigIslandArea", JSONObject()
@@ -561,9 +566,9 @@ object DynamicIslandBridge {
                         val len = if (i == count - 1) (totalWeight - segLen * (count - 1)).coerceAtLeast(1) else segLen
                         val seg = ctor.newInstance(len)
                         val segColor = when {
-                            s.done && s.ok -> 0xFF2FA866.toInt()
-                            s.done && !s.ok -> 0xFFD9383A.toInt()
-                            else -> 0xFFE39A54.toInt()
+                            s.done && s.ok -> 0xFF12161C.toInt()
+                            s.done && !s.ok -> 0xFFC43131.toInt()
+                            else -> 0xFF6B7280.toInt()
                         }
                         runCatching { segCls.getMethod("setColor", Int::class.javaPrimitiveType).invoke(seg, segColor) }
                         segList.add(seg)

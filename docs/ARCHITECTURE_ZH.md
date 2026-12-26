@@ -105,7 +105,7 @@ flowchart TB
 ### 2.5 免 Root Debian 12 ARM64 多后端枢纽（`LinuxContainerEngine.kt`、`LinuxContainerArchives.kt`、`OfficialBackend*.kt`）
 * **零终端黑框 · 三路用户态隔离**：在 `/var/drawork/backends/{codex,dsh,agy}/home` 独立运行原版 **Codex CLI（`0.178.0`）**、**DeepSeek DSH（`0.3.0-rc.4`，真实 `dsh --profile headless --json`）** 与 **Antigravity（`agy 1.6.0`）**，配套原子切换安装（`.debian_ready_v2` + 550 MB 空间预检）、不挂载宿主 `/Download`、`BackendPathMapper` `/workspace` 映射、`/proc` 进程树级联终止，以及严格 fail-closed 的 `--version`（`rc == 0`）与实时在线 `/models` API Key 验真。注：PRoot 属于应用 UID 内的用户态路径与 HOME 隔离，而非内核级虚拟机边界。
 * **零重复增量思考流、DSH 真实用量与诚实 CLI 报错**：通过 `emitReasoningIncrement()` 仅推送增量切片彻底根治 $O(N^2)$ 思考重复，解析 DSH `status.step_end.usage` 真实 Token 写入 `UsageFact`，解包嵌套 `reason.error.message` / `turn.failed` 诊断，并经 `finalizeCliTurnResult()` 防止非零退出码 `stderr` 冒充助手正文。
-* **`Lite` / `Full` 双版交付**：`Lite` 提供进度条与 `自动源 / 国内源 / 海外源` 按需安装；`Full`（`arm64-v8a`）按 `scripts/full-backends-lock.json` 锁定版本与校验摘要全离线打包（`Codex + DSH + agy + Node v26.15.0`），首次启动自动初始化。
+* **`Lite` / `Full` 双版交付**：`Lite` 提供进度条与 `自动 / 镜像 / 官方源` 按需安装；`Full`（`arm64-v8a`）按 `scripts/full-backends-lock.json` 锁定版本与校验摘要全离线打包（`Codex + DSH + agy + Node v26.15.0`），首次启动自动初始化。
 
 ---
 

@@ -880,7 +880,7 @@ fun TaskPanelScreen(st: AppState) {
     if (showAddSchedule) {
         AlertDialog(
             onDismissRequest = { showAddSchedule = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "新建定时自动化任务" else "New Scheduled Task", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -945,7 +945,7 @@ fun TaskPanelScreen(st: AppState) {
     if (showSpawnSub) {
         AlertDialog(
             onDismissRequest = { showSpawnSub = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "派发并行子代理" else "Spawn Subagent", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

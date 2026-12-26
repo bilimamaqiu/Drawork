@@ -1049,7 +1049,7 @@ class OfficialBackendEngine internal constructor(
         val t0 = System.currentTimeMillis()
         val st = stateOf(OfficialBackendId.DSH)
         if (!st.signedIn) {
-            return BackendTurnResult(false, "", error = "DeepSeek DSH 尚未登录，请点击「个人 → DSH」完成官方登录或填入 API Key。")
+            return BackendTurnResult(false, "", error = "DeepSeek DSH 尚未登录，请前往「设置 → 官方账号与本地运行环境」完成官方登录或填入 API Key。")
         }
         val lx = linux
         val dshBin = detectLinuxGuestBin(OfficialBackendId.DSH)
@@ -1057,7 +1057,7 @@ class OfficialBackendEngine internal constructor(
             return BackendTurnResult(
                 false,
                 "",
-                error = "官方 DeepSeek DSH CLI 未安装在 Debian PRoot 中。请前往「个人 → DSH」完成安装，或切换至 Drawork 原生核使用 BYOK。"
+                error = "官方 DeepSeek DSH CLI 未安装在 Debian PRoot 中。请前往「设置 → 官方账号与本地运行环境」完成安装，或切换至「API Key」使用自有密钥。"
             )
         }
         lx.ensureDshHeadlessAuthPatch()
@@ -1242,9 +1242,9 @@ class OfficialBackendEngine internal constructor(
     ): BackendTurnResult {
         val t0 = System.currentTimeMillis()
         val bin = detectBackendBinPath(OfficialBackendId.ANTIGRAVITY, AGY_BIN_REL, "libagy_cli.so", true)
-        if (bin.isBlank()) return BackendTurnResult(false, "", error = "Antigravity CLI (agy) is not installed.")
+        if (bin.isBlank()) return BackendTurnResult(false, "", error = "Antigravity CLI is not installed.")
         val st = stateOf(OfficialBackendId.ANTIGRAVITY)
-        if (!st.signedIn) return BackendTurnResult(false, "", error = "Sign in to Antigravity (agy) with Google or Gemini API Key first.")
+        if (!st.signedIn) return BackendTurnResult(false, "", error = "Sign in to Antigravity with Google or Gemini API Key first.")
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
@@ -1272,9 +1272,9 @@ class OfficialBackendEngine internal constructor(
         val runsInLinux = linux?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
 
-        val effectiveModel = modelId.ifBlank { st.selectedModelId }
-        val agyEffort = OfficialBackendWarmPool.normalizeEffortForAgy(effortLevel)
-        val cmd = ArrayList<String>().apply {
+        val (effectiveModel, resolvedEffort) = OfficialBackendModels.resolveEffectiveModelAndEffort(st, modelId, effortLevel)
+        val agyEffort = if (resolvedEffort.isNotBlank()) OfficialBackendWarmPool.normalizeEffortForAgy(resolvedEffort) else ""
+        fun buildAgyCmd(includeEffort: Boolean): List<String> = ArrayList<String>().apply {
             add(bin)
             add("-p")
             add("-")
@@ -1287,7 +1287,7 @@ class OfficialBackendEngine internal constructor(
                 add("--model")
                 add(effectiveModel)
             }
-            if (agyEffort.isNotBlank()) {
+            if (includeEffort && agyEffort.isNotBlank()) {
                 add("--effort")
                 add(agyEffort)
             }
@@ -1308,6 +1308,7 @@ class OfficialBackendEngine internal constructor(
                 }
             }
         }
+        val cmd = buildAgyCmd(includeEffort = true)
         val fullPrompt = buildString {
             if (bridge.isNotBlank()) append(bridge).append("\n\n")
             append("[Drawork Workspace: ").append(visibleWsPath).append("]\n").append(prompt)
@@ -1324,7 +1325,7 @@ class OfficialBackendEngine internal constructor(
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
         val parseLock = Any()
-        val (rc, rawOut) = runCommandAcrossRunners(
+        var (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
             cwd = wsDir.absolutePath,
             hostWorkspaceDir = wsDir,
@@ -1354,6 +1355,48 @@ class OfficialBackendEngine internal constructor(
                 if (reasonInc != null) onReasoningDelta(reasonInc)
             }
         )
+        if (
+            rc != 0 &&
+            rc != -3 &&
+            agyEffort.isNotBlank() &&
+            textSb.isEmpty() &&
+            (rawOut.contains("unknown flag", true) || rawOut.contains("invalid flag", true)) &&
+            rawOut.contains("effort", true)
+        ) {
+            errBox.value = ""
+            val retryPair = runCommandAcrossRunners(
+                cmd = buildAgyCmd(includeEffort = false),
+                cwd = wsDir.absolutePath,
+                hostWorkspaceDir = wsDir,
+                env = agyEnv(),
+                stdinText = fullPrompt,
+                timeoutSec = 240,
+                backendId = OfficialBackendId.ANTIGRAVITY,
+                cancelKey = cancelKey,
+                onLine = { ln ->
+                    val (chunk, pendingSteps, reasonInc) = synchronized(parseLock) {
+                        val c = parseUnifiedStreamJsonLine(
+                            ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
+                        )
+                        val changed = ArrayList<ProcessStep>()
+                        for (stItem in steps) {
+                            if (emittedSteps[stItem.id] != stItem) {
+                                emittedSteps[stItem.id] = stItem
+                                changed += stItem
+                            }
+                        }
+                        var rDelta: String? = null
+                        prevReasonLen = emitReasoningIncrement(reasonSb, prevReasonLen) { rDelta = it }
+                        Triple(c, changed, rDelta)
+                    }
+                    pendingSteps.forEach(onStep)
+                    if (chunk != null) onTextDelta(chunk)
+                    if (reasonInc != null) onReasoningDelta(reasonInc)
+                }
+            )
+            rc = retryPair.first
+            rawOut = retryPair.second
+        }
         val changedPublic = ArrayList<String>()
         if (rc != -3) recordWorkspaceDiffs(wsDir, beforeSnap, t0, changedPublic)
 
@@ -1397,7 +1440,7 @@ class OfficialBackendEngine internal constructor(
         val t0 = System.currentTimeMillis()
         val bin = detectCodexBinPath(true)
         if (bin.isBlank()) {
-            return BackendTurnResult(false, "", error = "Official Codex CLI not installed. Tap Codex in Profile tab to install.")
+            return BackendTurnResult(false, "", error = "Official Codex CLI not installed. Open Settings → Official Accounts & Runtime to install Codex.")
         }
         val st = stateOf(OfficialBackendId.CODEX)
         if (!st.signedIn) {
@@ -1456,7 +1499,7 @@ class OfficialBackendEngine internal constructor(
             }
             if (codexEffort.isNotBlank()) {
                 add("-c")
-                add("model_reasoning_effort=$codexEffort")
+                add("model_reasoning_effort=\"$codexEffort\"")
             }
             if (effectiveModel.isNotBlank()) {
                 add("-m")

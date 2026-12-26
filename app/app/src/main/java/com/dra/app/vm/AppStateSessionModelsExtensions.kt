@@ -111,28 +111,45 @@ fun AppState.popBack(): Boolean {
 }
 
 // ── Local Model Effort & Version Info ─────────────────────────────────────
-fun AppState.effectiveCloudEffort(): String {
-    val prov = activeByokProvider()
-    val cfg = prov?.configFor(activeModelId)
-    val cur = effortLevel.trim().lowercase()
-    if (cfg != null && cfg.reasoningOn && cfg.reasoningEfforts.isNotEmpty()) {
-        return if (cur in cfg.reasoningEfforts.keys) cur
-        else cfg.reasoningEfforts.keys.firstOrNull { it != "off" } ?: "off"
+fun AppState.activeEffortOptionsFor(sessionId: String? = currentSessionId): List<String> {
+    val bid = activeBackendForSession(sessionId)
+    if (bid != OfficialBackendId.DRAWORK) {
+        val st = backendStates[bid] ?: app.backends.stateOf(bid)
+        if (!st.signedIn) return emptyList()
+        val curM = activeBackendModelForSession(sessionId).ifBlank { st.selectedModelId }
+        val bm = st.models.firstOrNull { it.id == curM }
+        if (bm != null && !bm.supportsReasoning) return emptyList()
+        if (bm != null && bm.supportedEfforts.isNotEmpty()) return bm.supportedEfforts
+        return listOf("", "low", "medium", "high")
     }
-    return if (cur in setOf("off", "minimal", "low", "medium", "high", "xhigh", "max")) cur else "off"
-}
-
-fun AppState.activeEffortOptions(): List<String> {
-    val cfg = activeByokProvider()?.configFor(activeModelId)
-    if (cfg != null && cfg.reasoningOn && cfg.reasoningEfforts.isNotEmpty()) {
+    val prov = activeByokProvider() ?: return emptyList()
+    val mid = activeModelId.trim().lowercase()
+    val cfg = prov.configFor(activeModelId)
+    if (cfg.reasoningOn && cfg.reasoningEfforts.isNotEmpty()) {
         return ModelCap.BYOK_EFFORT_KEYS.filter { it in cfg.reasoningEfforts.keys }
     }
-    return listOf("off", "low", "medium", "high")
+    if (mid.endsWith("-none") || mid.endsWith("_none")) return emptyList()
+    return listOf("", "low", "medium", "high")
 }
 
+fun AppState.effectiveCloudEffortFor(sessionId: String? = currentSessionId): String {
+    val opts = activeEffortOptionsFor(sessionId)
+    val cur = effortLevel.trim().lowercase().let { if (it == "off") "" else it }
+    if (opts.isEmpty()) return ""
+    if (cur in opts) return cur
+    if (effortLevel.trim().lowercase() in opts) return effortLevel.trim().lowercase()
+    return opts.firstOrNull { it == "medium" }
+        ?: opts.firstOrNull { it == "high" }
+        ?: opts.first()
+}
+
+fun AppState.effectiveCloudEffort(): String = effectiveCloudEffortFor(currentSessionId)
+
+fun AppState.activeEffortOptions(): List<String> = activeEffortOptionsFor(currentSessionId)
+
 fun AppState.cycleMobileEffort(): String {
-    val opts = activeEffortOptions().ifEmpty { listOf("off", "low", "medium", "high") }
-    val cur = effectiveCloudEffort()
+    val opts = activeEffortOptionsFor(currentSessionId).ifEmpty { return "" }
+    val cur = effectiveCloudEffortFor(currentSessionId)
     val idx = opts.indexOf(cur)
     val next = opts[(idx + 1) % opts.size]
     saveEffort(next)
@@ -183,15 +200,46 @@ fun AppState.updateSessionSortMode(sortVal: String) {
 
 fun AppState.createNewSession(openThread: Boolean = true): SessionEntry {
     val defTitle = if (com.dra.app.ui.S.lang(ctx) == "en") "New Session" else "新会话"
+    val curSid = currentSessionId
+    val curBid = if (curSid.isNotBlank()) activeBackendForSession(curSid) else OfficialBackendId.DRAWORK
+    val curReady = when (curBid) {
+        OfficialBackendId.DRAWORK -> hasReadyByokProvider()
+        else -> (backendStates[curBid] ?: app.backends.stateOf(curBid)).signedIn
+    }
+    val (inheritBid, inheritModel) = when {
+        curReady && curBid != OfficialBackendId.DRAWORK ->
+            curBid to activeBackendModelForSession(curSid).ifBlank {
+                (backendStates[curBid] ?: app.backends.stateOf(curBid)).selectedModelId
+            }
+        curReady && curBid == OfficialBackendId.DRAWORK ->
+            OfficialBackendId.DRAWORK to ""
+        else -> {
+            val signedInAlt = listOf(
+                OfficialBackendId.DSH,
+                OfficialBackendId.CODEX,
+                OfficialBackendId.ANTIGRAVITY
+            ).firstOrNull { (backendStates[it] ?: app.backends.stateOf(it)).signedIn }
+            if (signedInAlt != null) {
+                signedInAlt to (backendStates[signedInAlt] ?: app.backends.stateOf(signedInAlt)).selectedModelId
+            } else {
+                OfficialBackendId.DRAWORK to ""
+            }
+        }
+    }
     val s = app.sessions.create(
         title = defTitle,
         mode = "local",
         workspaceId = activeWorkspace.id
     )
+    if (inheritBid != OfficialBackendId.DRAWORK || inheritModel.isNotBlank()) {
+        app.sessions.update(s.id) { it.copy(backendId = inheritBid.wireId, backendModelId = inheritModel) }
+        sessionBackendOverrides[s.id] = inheritBid to inheritModel
+    }
     refreshSessions()
-    rememberLastSession(s.id)
+    val hydrated = sessions.firstOrNull { it.id == s.id } ?: s.copy(backendId = inheritBid.wireId, backendModelId = inheritModel)
+    rememberLastSession(hydrated.id)
     if (openThread) navigate(Route.Home(0))
-    return s
+    return hydrated
 }
 
 fun AppState.togglePinSession(id: String) {
@@ -308,6 +356,13 @@ fun AppState.modelDisplayNameFor(providerId: String, modelId: String): String {
 
 fun AppState.effectiveContextWindow(): Int {
     if (maxContextOverride > 0) return maxContextOverride
+    val bid = activeBackendForSession(currentSessionId)
+    if (bid != OfficialBackendId.DRAWORK) {
+        val bSt = backendStates[bid] ?: app.backends.stateOf(bid)
+        val curM = activeBackendModelForSession(currentSessionId).ifBlank { bSt.selectedModelId }
+        val bm = bSt.models.firstOrNull { it.id == curM }
+        if (bm != null && bm.contextWindow > 0) return bm.contextWindow
+    }
     val p = activeByokProvider()
     if (p != null) {
         val m = activeModelId.ifBlank { p.models.firstOrNull().orEmpty() }

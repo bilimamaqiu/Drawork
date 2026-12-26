@@ -496,8 +496,8 @@ private fun EngineNet.extractRichVideoImpl(
         if (title.isBlank() && playUrl.isBlank()) {
             val proxyLabel = PhoneHttp.detectedProxyLabel()
             val errMsg = if (PhoneHttp.isOverseasUrl(u) && proxyLabel.isBlank()) {
-                if (zh) "海外平台 ($finalPlat) 当前手机直连不可达。请在【设置 → 网络与海外代理】开启手机/系统代理或填入代理地址。"
-                else "Overseas host ($finalPlat) unreachable directly. Enable a phone/VPN proxy or configure Settings -> Proxy."
+                if (zh) "外部平台 ($finalPlat) 当前手机直连不可达。请在【设置 → 网络与代理设置】开启手机/系统代理或填入代理地址。"
+                else "External host ($finalPlat) unreachable directly. Enable a phone/VPN proxy or configure Settings -> Network & Proxy."
             } else if (PhoneHttp.isOverseasUrl(u)) {
                 if (zh) "已走代理 ($proxyLabel) 仍未取到公开预览，可能该作品受风控/私密或需登录查看。"
                 else "Public preview unavailable via proxy ($proxyLabel); post may be private or gated."

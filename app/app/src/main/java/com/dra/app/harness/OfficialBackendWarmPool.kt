@@ -65,18 +65,49 @@ internal class OfficialBackendWarmPool(
             )
         )
 
+        internal fun isDshSessionConflictError(errMsg: String): Boolean {
+            if (errMsg.isBlank()) return false
+            val low = errMsg.lowercase()
+            return low.contains("already exists") ||
+                low.contains("already open") ||
+                low.contains("already opening") ||
+                low.contains("session.lock") ||
+                low.contains("locked") ||
+                low.contains("corrupt") ||
+                low.contains("unknown sdk session")
+        }
+
         internal fun isAgyStreamInputProtocolError(errMsg: String): Boolean {
             if (errMsg.isBlank()) return false
             val low = errMsg.lowercase()
             return low.contains("stream input") ||
                 low.contains("input-format") ||
+                low.contains("stream-json") ||
                 low.contains("missing the \"event\" field") ||
-                low.contains("unsupported stream input")
+                low.contains("unsupported stream input") ||
+                low.contains("unknown flag") ||
+                low.contains("invalid flag") ||
+                low.contains("unsupported flag") ||
+                low.contains("unmarshal") ||
+                low.contains("already exists") ||
+                low.contains("conversation")
+        }
+
+        /**
+         * Tracks whether live `session.stream` chunks have already been emitted for the current
+         * assistant step so the subsequent settled `assistant/message` event never duplicates text.
+         */
+        class DshStreamState {
+            var currentStepTextStreamed: Boolean = false
+            var currentStepReasonStreamed: Boolean = false
+            var needsTextStepBreak: Boolean = false
+            var needsReasonStepBreak: Boolean = false
         }
 
         /**
          * Parses a single JSON-RPC 2.0 notification line from `dsh --profile sdk`.
-         * Returns `TurnNotificationResult` indicating emitted text delta and whether the turn terminated.
+         * Handles live `session.stream` token deltas (patched `agent/assistant-stream` forwarder)
+         * as well as durable `session.event` commits without duplicating already-streamed text.
          */
         fun parseDshSdkNotification(
             doc: Map<*, *>,
@@ -86,7 +117,8 @@ internal class OfficialBackendWarmPool(
             steps: MutableList<ProcessStep>,
             turnId: String,
             errorOut: OfficialBackendEngine.AtomicStringBox,
-            usageOut: OfficialBackendModels.UsageAccumulator
+            usageOut: OfficialBackendModels.UsageAccumulator,
+            streamState: DshStreamState? = null
         ): Pair<String?, Boolean> {
             val method = HarnessCore.mapStr(doc, "method")
             val params = doc["params"] as? Map<*, *> ?: return null to false
@@ -97,6 +129,35 @@ internal class OfficialBackendWarmPool(
                 val st = HarnessCore.mapStr(params, "status").lowercase()
                 return null to (st == "idle")
             }
+            if (method == "session.stream") {
+                val chunkType = HarnessCore.mapStr(params, "chunkType").lowercase()
+                val text = HarnessCore.mapStr(params, "text")
+                if (text.isEmpty()) return null to false
+                return when (chunkType) {
+                    "text-delta" -> {
+                        val deltaSb = StringBuilder()
+                        if (streamState != null && streamState.needsTextStepBreak && textOut.isNotEmpty() && !textOut.endsWith("\n")) {
+                            textOut.append("\n\n")
+                            deltaSb.append("\n\n")
+                        }
+                        streamState?.needsTextStepBreak = false
+                        streamState?.currentStepTextStreamed = true
+                        textOut.append(text)
+                        deltaSb.append(text)
+                        deltaSb.toString() to false
+                    }
+                    "reasoning-delta" -> {
+                        if (streamState != null && streamState.needsReasonStepBreak && reasoningOut.isNotEmpty() && !reasoningOut.endsWith("\n")) {
+                            reasoningOut.append("\n")
+                        }
+                        streamState?.needsReasonStepBreak = false
+                        streamState?.currentStepReasonStreamed = true
+                        reasoningOut.append(text)
+                        null to false
+                    }
+                    else -> null to false
+                }
+            }
             if (method != "session.event") return null to false
             val ev = params["event"] as? Map<*, *> ?: return null to false
             val evType = HarnessCore.mapStr(ev, "type").lowercase()
@@ -106,36 +167,50 @@ internal class OfficialBackendWarmPool(
                 "assistant/attempt" -> {
                     val stream = data["stream"] as? Map<*, *>
                     (stream?.get("usage") as? Map<*, *>)?.let { usageOut.addFromMap(it) }
+                    streamState?.currentStepTextStreamed = false
+                    streamState?.currentStepReasonStreamed = false
                     null to false
                 }
                 "assistant/message" -> {
                     (data["usage"] as? Map<*, *>)?.let { usageOut.addFromMap(it) }
                     val msg = data["message"] as? Map<*, *>
                     val blocks = msg?.get("content") as? List<*> ?: emptyList<Any?>()
+                    val skipReason = streamState?.currentStepReasonStreamed == true
+                    val skipText = streamState?.currentStepTextStreamed == true
                     val deltaSb = StringBuilder()
                     for (blk in blocks) {
                         val bm = blk as? Map<*, *> ?: continue
                         val bt = HarnessCore.mapStr(bm, "type").lowercase()
                         when (bt) {
                             "reasoning", "thinking" -> {
-                                val r = HarnessCore.mapStr(bm, "text").ifBlank { HarnessCore.mapStr(bm, "thinking") }
-                                if (r.isNotBlank()) {
-                                    if (reasoningOut.isNotEmpty()) reasoningOut.append("\n")
-                                    reasoningOut.append(r)
+                                if (!skipReason) {
+                                    val r = HarnessCore.mapStr(bm, "text").ifBlank { HarnessCore.mapStr(bm, "thinking") }
+                                    if (r.isNotBlank()) {
+                                        if (reasoningOut.isNotEmpty()) reasoningOut.append("\n")
+                                        reasoningOut.append(r)
+                                    }
                                 }
                             }
                             "text" -> {
-                                val t = HarnessCore.mapStr(bm, "text")
-                                if (t.isNotBlank()) {
-                                    if (textOut.isNotEmpty() && !textOut.endsWith("\n")) {
-                                        textOut.append("\n")
-                                        deltaSb.append("\n")
+                                if (!skipText) {
+                                    val t = HarnessCore.mapStr(bm, "text")
+                                    if (t.isNotBlank()) {
+                                        if (textOut.isNotEmpty() && !textOut.endsWith("\n")) {
+                                            textOut.append("\n")
+                                            deltaSb.append("\n")
+                                        }
+                                        textOut.append(t)
+                                        deltaSb.append(t)
                                     }
-                                    textOut.append(t)
-                                    deltaSb.append(t)
                                 }
                             }
                         }
+                    }
+                    if (streamState != null) {
+                        streamState.currentStepTextStreamed = false
+                        streamState.currentStepReasonStreamed = false
+                        streamState.needsTextStepBreak = textOut.isNotEmpty()
+                        streamState.needsReasonStepBreak = reasoningOut.isNotEmpty()
                     }
                     (if (deltaSb.isNotEmpty()) deltaSb.toString() else null) to false
                 }
@@ -444,6 +519,7 @@ internal class OfficialBackendWarmPool(
         @Volatile var lastUsedAt: Long = System.currentTimeMillis(),
         val rpcSeq: AtomicInteger = AtomicInteger(1),
         val codexThreads: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
+        val dshSessionAliases: ConcurrentHashMap<String, String> = ConcurrentHashMap(),
         val warmedSessions: MutableSet<String> = ConcurrentHashMap.newKeySet(),
         @Volatile var stdoutClosed: Boolean = false,
         @Volatile var readerThread: Thread? = null,
@@ -900,30 +976,82 @@ internal class OfficialBackendWarmPool(
             }
             val st = engine.stateOf(OfficialBackendId.DSH)
             val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
-            val sdkSid = "dra_${sessionId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(48).ifBlank { "default" }}"
-            val isFirstTurnInWarmSession = worker.warmedSessions.add(sdkSid)
+            val baseSdkSid = "dra_${sessionId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(42).ifBlank { "default" }}"
+            var activeSdkSid = worker.dshSessionAliases[baseSdkSid] ?: baseSdkSid
+            val isFirstTurnInWarmSession = worker.warmedSessions.add(activeSdkSid)
             // Drain any trailing post-turn notifications from a previous turn before dispatching.
             worker.lines.clear()
+
+            var resumedExisting = false
+            if (isFirstTurnInWarmSession) {
+                val resumeReqId = worker.rpcSeq.getAndIncrement()
+                val resumeReq = JsonCodec.write(
+                    linkedMapOf(
+                        "jsonrpc" to "2.0",
+                        "id" to resumeReqId,
+                        "method" to "session/resume",
+                        "params" to linkedMapOf("sessionId" to activeSdkSid)
+                    )
+                )
+                if (!worker.sendLine(resumeReq)) {
+                    worker.warmedSessions.remove(activeSdkSid)
+                    shutdown(OfficialBackendId.DSH)
+                    return null
+                }
+                val rDeadline = System.currentTimeMillis() + 18_000L
+                while (System.currentTimeMillis() < rDeadline) {
+                    if (engine.isCancelKeyActive(cancelKey)) {
+                        worker.warmedSessions.remove(activeSdkSid)
+                        shutdown(OfficialBackendId.DSH)
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        return BackendTurnResult(false, "", error = "Cancelled", elapsedMs = elapsed, cancelled = true)
+                    }
+                    val ln = worker.pollLine(120) ?: continue
+                    if (ln == EOF_SENTINEL) {
+                        worker.warmedSessions.remove(activeSdkSid)
+                        shutdown(OfficialBackendId.DSH)
+                        return null
+                    }
+                    val t = ln.trim()
+                    if (!t.startsWith("{")) continue
+                    val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+                    if ((doc["id"] as? Number)?.toInt() == resumeReqId) {
+                        if (doc["error"] == null) {
+                            resumedExisting = true
+                        }
+                        break
+                    }
+                }
+            }
+
             val promptBody = buildString {
-                if (isFirstTurnInWarmSession && bridge.isNotBlank()) append(bridge).append("\n\n")
+                if (isFirstTurnInWarmSession && !resumedExisting && bridge.isNotBlank()) append(bridge).append("\n\n")
+                append(prompt)
+            }
+            val freshPromptBody = buildString {
+                if (bridge.isNotBlank()) append(bridge).append("\n\n")
                 append(prompt)
             }
             onStep(ProcessStep("dsh_cli_$turnId", "DeepSeek DSH CLI ($effectiveModel)", "dsh sdk warm ($effectiveModel)", "backend:dsh", false, true, turnId = turnId))
 
-            val promptReqId = worker.rpcSeq.getAndIncrement()
-            val promptReq = JsonCodec.write(
-                linkedMapOf(
-                    "jsonrpc" to "2.0",
-                    "id" to promptReqId,
-                    "method" to "session/prompt",
-                    "params" to linkedMapOf(
-                        "sessionId" to sdkSid,
-                        "contentBlocks" to listOf(linkedMapOf("type" to "text", "text" to promptBody))
+            var promptReqId = worker.rpcSeq.getAndIncrement()
+            fun sendPromptReq(targetSid: String, textToSend: String): Boolean {
+                return worker.sendLine(
+                    JsonCodec.write(
+                        linkedMapOf(
+                            "jsonrpc" to "2.0",
+                            "id" to promptReqId,
+                            "method" to "session/prompt",
+                            "params" to linkedMapOf(
+                                "sessionId" to targetSid,
+                                "contentBlocks" to listOf(linkedMapOf("type" to "text", "text" to textToSend))
+                            )
+                        )
                     )
                 )
-            )
-            if (!worker.sendLine(promptReq)) {
-                if (isFirstTurnInWarmSession) worker.warmedSessions.remove(sdkSid)
+            }
+            if (!sendPromptReq(activeSdkSid, promptBody)) {
+                if (isFirstTurnInWarmSession) worker.warmedSessions.remove(activeSdkSid)
                 shutdown(OfficialBackendId.DSH)
                 return null
             }
@@ -933,9 +1061,11 @@ internal class OfficialBackendWarmPool(
             val steps = ArrayList<ProcessStep>()
             val errBox = OfficialBackendEngine.AtomicStringBox()
             val usageAcc = OfficialBackendModels.UsageAccumulator()
+            val dshStreamState = DshStreamState()
             var prevReasonLen = 0
             val emittedSteps = HashMap<String, ProcessStep>()
             var promptAccepted = false
+            var retriedWithFreshSid = false
             var sawRunning = false
             var turnDone = false
 
@@ -1001,8 +1131,31 @@ internal class OfficialBackendWarmPool(
                     val numId = (msgId as? Number)?.toInt()
                     if (numId == promptReqId) {
                         if (doc["error"] != null) {
-                            errBox.value = OfficialBackendModels.extractNestedErrorMessage(doc["error"])
+                            val rpcErr = OfficialBackendModels.extractNestedErrorMessage(doc["error"])
                                 .ifBlank { "DSH session/prompt failed" }
+                            if (!retriedWithFreshSid && isDshSessionConflictError(rpcErr)) {
+                                retriedWithFreshSid = true
+                                worker.warmedSessions.remove(activeSdkSid)
+                                activeSdkSid = "${baseSdkSid}_${System.currentTimeMillis().toString(36)}"
+                                worker.dshSessionAliases[baseSdkSid] = activeSdkSid
+                                worker.warmedSessions.add(activeSdkSid)
+                                promptReqId = worker.rpcSeq.getAndIncrement()
+                                if (!sendPromptReq(activeSdkSid, freshPromptBody)) {
+                                    worker.warmedSessions.remove(activeSdkSid)
+                                    worker.dshSessionAliases.remove(baseSdkSid, activeSdkSid)
+                                    shutdown(OfficialBackendId.DSH)
+                                    return null
+                                }
+                                continue
+                            }
+                            if (textSb.isEmpty()) {
+                                // Any pre-output warm SDK RPC error -> transparently fall back to one-shot `dsh --profile headless`
+                                worker.warmedSessions.remove(activeSdkSid)
+                                worker.dshSessionAliases.remove(baseSdkSid, activeSdkSid)
+                                shutdown(OfficialBackendId.DSH)
+                                return null
+                            }
+                            errBox.value = rpcErr
                             turnDone = true
                         } else {
                             promptAccepted = true
@@ -1012,7 +1165,7 @@ internal class OfficialBackendWarmPool(
                 }
                 if (method == "session.status") {
                     val p = doc["params"] as? Map<*, *>
-                    if (HarnessCore.mapStr(p, "sessionId") == sdkSid) {
+                    if (HarnessCore.mapStr(p, "sessionId") == activeSdkSid) {
                         val stVal = HarnessCore.mapStr(p, "status").lowercase()
                         if (stVal == "running") sawRunning = true
                         if (stVal == "idle" && sawRunning) {
@@ -1021,7 +1174,7 @@ internal class OfficialBackendWarmPool(
                     }
                     continue
                 }
-                val (chunk, ended) = parseDshSdkNotification(doc, sdkSid, textSb, reasonSb, steps, turnId, errBox, usageAcc)
+                val (chunk, ended) = parseDshSdkNotification(doc, activeSdkSid, textSb, reasonSb, steps, turnId, errBox, usageAcc, dshStreamState)
                 for (stItem in steps) {
                     if (emittedSteps[stItem.id] != stItem) {
                         emittedSteps[stItem.id] = stItem
@@ -1041,7 +1194,14 @@ internal class OfficialBackendWarmPool(
             worker.lastUsedAt = System.currentTimeMillis()
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             val ok = errBox.value.isBlank() && turnDone
-            if (!ok && isFirstTurnInWarmSession) worker.warmedSessions.remove(sdkSid)
+            if (!ok && isFirstTurnInWarmSession) {
+                worker.warmedSessions.remove(activeSdkSid)
+                worker.dshSessionAliases.remove(baseSdkSid, activeSdkSid)
+            }
+            if (!ok && textSb.isEmpty() && (!turnDone || isDshSessionConflictError(errBox.value))) {
+                shutdown(OfficialBackendId.DSH)
+                return null
+            }
             if (!turnDone) shutdown(OfficialBackendId.DSH)
             onStep(
                 ProcessStep(
@@ -1066,7 +1226,7 @@ internal class OfficialBackendWarmPool(
                 steps = steps,
                 changedPublic = emptyList(),
                 elapsedMs = elapsed,
-                sessionIdHint = sdkSid,
+                sessionIdHint = activeSdkSid,
                 explicitError = errBox.value,
                 usage = usageAcc.toLlmUsage(elapsed),
                 protocolCompletedCleanly = ok
@@ -1537,7 +1697,8 @@ internal class OfficialBackendWarmPool(
                     if ((msgId as? Number)?.toInt() == turnReqId && doc["error"] != null) {
                         val rpcErr = OfficialBackendModels.extractNestedErrorMessage(doc["error"])
                         if (textSb.isEmpty()) {
-                            // Schema/config mismatch on warm server -> fall back cleanly to one-shot `codex exec`
+                            // Clear stale thread binding & fall back cleanly to one-shot `codex exec`
+                            worker.codexThreads.remove(threadKey)
                             shutdown(OfficialBackendId.CODEX)
                             return null
                         }
@@ -1620,8 +1781,8 @@ internal class OfficialBackendWarmPool(
         }
         if (bin.isBlank()) return null
         val st = engine.stateOf(OfficialBackendId.ANTIGRAVITY)
-        val effectiveModel = modelId.ifBlank { st.selectedModelId }
-        val effort = normalizeEffortForAgy(effortLevel)
+        val (effectiveModel, resolvedEffort) = OfficialBackendModels.resolveEffectiveModelAndEffort(st, modelId, effortLevel)
+        val effort = if (resolvedEffort.isNotBlank()) normalizeEffortForAgy(resolvedEffort) else ""
         val runsInLinux = engine.linuxRef?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
         val credFp = engine.credentialFingerprint(OfficialBackendId.ANTIGRAVITY)
@@ -1645,8 +1806,8 @@ internal class OfficialBackendWarmPool(
                 backendId = OfficialBackendId.ANTIGRAVITY,
                 phase = BackendWarmupPhase.BOOTING_RUNTIME,
                 progress = 0.40f,
-                messageZh = "正在启动 Linux 环境与 Antigravity (agy) 语言服务…",
-                messageEn = "Starting Linux PRoot & Antigravity (agy) runtime…",
+                messageZh = "正在启动 Linux 环境与 Antigravity 语言服务…",
+                messageEn = "Starting Linux PRoot & Antigravity runtime…",
                 startedAtMs = bootStart
             )
         )
@@ -1684,7 +1845,7 @@ internal class OfficialBackendWarmPool(
                     phase = BackendWarmupPhase.FAILED,
                     startedAtMs = bootStart,
                     elapsedMs = System.currentTimeMillis() - bootStart,
-                    error = "Failed to spawn Antigravity (agy) process"
+                    error = "Failed to spawn Antigravity process"
                 )
             )
             return null
@@ -1703,8 +1864,8 @@ internal class OfficialBackendWarmPool(
                 backendId = OfficialBackendId.ANTIGRAVITY,
                 phase = BackendWarmupPhase.READY,
                 progress = 1f,
-                messageZh = "Antigravity (agy) 常驻运行环境已就绪",
-                messageEn = "Antigravity (agy) warm runtime ready",
+                messageZh = "Antigravity 常驻运行环境已就绪",
+                messageEn = "Antigravity warm runtime ready",
                 startedAtMs = bootStart,
                 readyAtMs = now,
                 elapsedMs = (now - bootStart).coerceAtLeast(1L)
@@ -1746,8 +1907,8 @@ internal class OfficialBackendWarmPool(
                 return null
             }
             val st = engine.stateOf(OfficialBackendId.ANTIGRAVITY)
-            val effectiveModel = modelId.ifBlank { st.selectedModelId }
-            val effort = normalizeEffortForAgy(effortLevel)
+            val (effectiveModel, resolvedEffort) = OfficialBackendModels.resolveEffectiveModelAndEffort(st, modelId, effortLevel)
+            val effort = if (resolvedEffort.isNotBlank()) normalizeEffortForAgy(resolvedEffort) else ""
             val runsInLinux = engine.linuxRef?.isRootfsReady() == true
             val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
             val isFirstTurnInWarmSession = worker.warmedSessions.add(sessionId)

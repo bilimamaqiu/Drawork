@@ -11,10 +11,10 @@ enum class OfficialBackendId(
     val titleEn: String,
     val implemented: Boolean
 ) {
-    DRAWORK("drawork", "Drawork 原生核", "Drawork", true),
-    CODEX("codex", "Codex CLI", "Codex", true),
+    DRAWORK("drawork", "API Key", "API Key", true),
+    CODEX("codex", "OpenAI Codex", "OpenAI Codex", true),
     DSH("dsh", "DeepSeek DSH", "DeepSeek DSH", true),
-    ANTIGRAVITY("agy", "Antigravity (agy)", "Antigravity", true);
+    ANTIGRAVITY("agy", "Antigravity", "Antigravity", true);
 
     companion object {
         fun fromWireId(raw: String?): OfficialBackendId {
@@ -80,7 +80,9 @@ data class BackendModelInfo(
     val displayName: String,
     val contextWindow: Int = 128_000,
     val supportsReasoning: Boolean = true,
-    val source: String = "account_live" // "account_live" | "cli_cache" | "official_catalog"
+    val source: String = "account_live", // "account_live" | "cli_cache" | "official_catalog"
+    val supportedEfforts: List<String> = emptyList(),
+    val effortModelIds: Map<String, String> = emptyMap()
 )
 
 data class BackendClientState(
@@ -214,15 +216,19 @@ object OfficialBackendModels {
             val ctxWin = HarnessCore.mapInt(m, "contextWindow", 0)
                 .takeIf { it > 0 }
                 ?: HarnessCore.mapInt(m, "context_window", 200_000)
-            val efforts = (m["supportedReasoningEfforts"] as? List<*>)
+            val rawEfforts = (m["supportedReasoningEfforts"] as? List<*>)
                 ?: (m["supported_reasoning_levels"] as? List<*>)
+                ?: (m["supported_efforts"] as? List<*>)
+            val parsedEfforts = extractCanonicalEfforts(rawEfforts)
+            val explicitlyNoReasoning = m.containsKey("supports_reasoning") && !HarnessCore.mapBool(m, "supports_reasoning", true) && parsedEfforts.isEmpty()
             val isDefault = HarnessCore.mapBool(m, "isDefault", false) || HarnessCore.mapBool(m, "is_default", false)
             out += isDefault to BackendModelInfo(
                 id = id,
                 displayName = name,
                 contextWindow = ctxWin,
-                supportsReasoning = !efforts.isNullOrEmpty() || HarnessCore.mapBool(m, "supports_reasoning", true),
-                source = defaultSource
+                supportsReasoning = !explicitlyNoReasoning,
+                source = defaultSource,
+                supportedEfforts = parsedEfforts
             )
         }
         return out
@@ -617,7 +623,155 @@ object OfficialBackendModels {
                 source = "account_live"
             )
         }
-        return found.distinctBy { it.id }
+        return foldEffortModelVariants(found.distinctBy { it.id })
+    }
+
+    private val EFFORT_ORDER = listOf("off", "none", "minimal", "low", "medium", "high", "xhigh", "max")
+    private val ID_EFFORT_SUFFIX_RX = Regex("""^(.+?)[-_](none|off|minimal|low|medium|med|high|xhigh|max)$""", RegexOption.IGNORE_CASE)
+    private val NAME_EFFORT_PAREN_RX = Regex("""^(.+?)\s*[\(\[（]\s*(none|off|minimal|low|medium|med|high|xhigh|max|无|关闭|极低|低|中|高|很高|极高)\s*[\)\]）]\s*$""", RegexOption.IGNORE_CASE)
+
+    internal fun normalizeEffortKey(raw: String): String = when (raw.trim().lowercase()) {
+        "none", "off", "无", "关闭" -> "off"
+        "minimal", "极低" -> "minimal"
+        "low", "低" -> "low"
+        "medium", "med", "中" -> "medium"
+        "high", "高" -> "high"
+        "xhigh", "x-high", "very_high", "very-high", "很高" -> "xhigh"
+        "max", "极高" -> "max"
+        else -> ""
+    }
+
+    internal fun sortCanonicalEfforts(keys: Collection<String>): List<String> =
+        keys.map { normalizeEffortKey(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sortedBy { EFFORT_ORDER.indexOf(it).let { idx -> if (idx >= 0) idx else 999 } }
+
+    internal fun extractCanonicalEfforts(rawList: List<*>?): List<String> {
+        if (rawList.isNullOrEmpty()) return emptyList()
+        val found = ArrayList<String>()
+        for (item in rawList) {
+            val s = when (item) {
+                is String -> item
+                is Map<*, *> -> HarnessCore.mapStr(item, "effort")
+                    .ifBlank { HarnessCore.mapStr(item, "level") }
+                    .ifBlank { HarnessCore.mapStr(item, "value") }
+                    .ifBlank { HarnessCore.mapStr(item, "id") }
+                else -> ""
+            }
+            val norm = normalizeEffortKey(s)
+            if (norm.isNotEmpty()) found += norm
+        }
+        return sortCanonicalEfforts(found)
+    }
+
+    /**
+     * Groups CLI model variants that differ only by trailing reasoning effort
+     * (e.g. `gemini-2.5-pro-low` / `Gemini 2.5 Pro (Low)` + `gemini-2.5-pro-high` / `Gemini 2.5 Pro (High)`)
+     * into a single clean model entry with `supportedEfforts` and `effortModelIds`.
+     * Single standalone models ending in `-max` (e.g. `qwen-max`) are left untouched unless
+     * they carry an explicit parenthetical effort label or share a base with siblings.
+     */
+    fun foldEffortModelVariants(models: List<BackendModelInfo>): List<BackendModelInfo> {
+        if (models.size < 2 && models.none { NAME_EFFORT_PAREN_RX.containsMatchIn(it.displayName.trim()) }) {
+            return models
+        }
+        data class ParsedVariant(
+            val model: BackendModelInfo,
+            val baseId: String,
+            val baseName: String,
+            val effort: String,
+            val fromParen: Boolean
+        )
+        val parsed = models.map { m ->
+            if (m.effortModelIds.isNotEmpty()) {
+                ParsedVariant(m, m.id, m.displayName, "", false)
+            } else {
+                val nmMatch = NAME_EFFORT_PAREN_RX.find(m.displayName.trim())
+                val idMatch = ID_EFFORT_SUFFIX_RX.find(m.id.trim())
+                val idEff = idMatch?.groupValues?.getOrNull(2)?.let(::normalizeEffortKey).orEmpty()
+                val nmEff = nmMatch?.groupValues?.getOrNull(2)?.let(::normalizeEffortKey).orEmpty()
+                val eff = nmEff.ifBlank { idEff }
+                if (eff.isNotEmpty()) {
+                    val bId = if (idMatch != null && idEff == eff) idMatch.groupValues[1].trimEnd('-', '_') else m.id
+                    val bName = if (nmMatch != null && nmEff == eff) nmMatch.groupValues[1].trim() else m.displayName
+                    ParsedVariant(m, bId, bName, eff, nmMatch != null)
+                } else {
+                    ParsedVariant(m, m.id, m.displayName, "", false)
+                }
+            }
+        }
+        val groupCounts = parsed.groupingBy { it.baseId.lowercase() }.eachCount()
+        val orderedKeys = LinkedHashSet<String>()
+        val buckets = LinkedHashMap<String, MutableList<ParsedVariant>>()
+        for (pv in parsed) {
+            val gKey = pv.baseId.lowercase()
+            val shouldGroup = pv.effort.isNotEmpty() && ((groupCounts[gKey] ?: 0) >= 2 || pv.fromParen)
+            val finalKey = if (shouldGroup) gKey else "__solo__${pv.model.id}"
+            orderedKeys.add(finalKey)
+            buckets.getOrPut(finalKey) { ArrayList() }.add(pv)
+        }
+        val out = ArrayList<BackendModelInfo>(orderedKeys.size)
+        for (k in orderedKeys) {
+            val bucket = buckets[k] ?: continue
+            if (k.startsWith("__solo__") || bucket.all { it.effort.isEmpty() }) {
+                bucket.forEach { out += it.model }
+                continue
+            }
+            val effMap = LinkedHashMap<String, String>()
+            var baseModel: BackendModelInfo? = null
+            var cleanName = ""
+            var maxCtx = 0
+            var src = bucket.first().model.source
+            for (pv in bucket) {
+                if (pv.model.contextWindow > maxCtx) maxCtx = pv.model.contextWindow
+                if (pv.effort.isEmpty()) {
+                    baseModel = pv.model
+                    if (cleanName.isBlank()) cleanName = pv.model.displayName
+                } else {
+                    effMap[pv.effort] = pv.model.id
+                    if (cleanName.isBlank()) cleanName = pv.baseName
+                }
+                if (pv.model.source == "account_live") src = "account_live"
+            }
+            val sortedEffs = sortCanonicalEfforts(effMap.keys)
+            val canonicalId = baseModel?.id ?: bucket.first().baseId.ifBlank { bucket.first().model.id }
+            out += BackendModelInfo(
+                id = canonicalId,
+                displayName = cleanName.ifBlank { canonicalId },
+                contextWindow = maxCtx.coerceAtLeast(128_000),
+                supportsReasoning = sortedEffs.any { it != "off" } || sortedEffs.isEmpty(),
+                source = src,
+                supportedEfforts = sortedEffs,
+                effortModelIds = sortedEffs.mapNotNull { e -> effMap[e]?.let { e to it } }.toMap()
+            )
+        }
+        return out.distinctBy { it.id }
+    }
+
+    /**
+     * Resolves the concrete CLI model ID and `--effort` flag for a logical model + requested effort.
+     * When the logical model folds `agy` variants (`effortModelIds`), returns the exact variant ID
+     * and clears `--effort` so CLI flags never conflict with the variant slug.
+     */
+    fun resolveEffectiveModelAndEffort(
+        state: BackendClientState,
+        modelId: String,
+        requestedEffort: String
+    ): Pair<String, String> {
+        val logicalId = modelId.ifBlank { state.selectedModelId }
+        val bm = state.models.firstOrNull { it.id == logicalId }
+            ?: state.models.firstOrNull { it.effortModelIds.values.contains(logicalId) }
+        val normReq = normalizeEffortKey(requestedEffort)
+        if (bm != null && bm.effortModelIds.isNotEmpty()) {
+            val exact = if (normReq.isNotEmpty()) bm.effortModelIds[normReq] else null
+            if (!exact.isNullOrBlank()) return exact to ""
+            val fallbackOrder = listOf("medium", "high", "low", "xhigh", "minimal", "max", "off")
+            val picked = fallbackOrder.firstNotNullOfOrNull { bm.effortModelIds[it] }
+                ?: bm.effortModelIds.values.first()
+            return picked to ""
+        }
+        return logicalId to if (requestedEffort.trim().isEmpty()) "" else normReq
     }
 
     /**
@@ -1124,18 +1278,35 @@ object OfficialBackendModels {
             OfficialBackendId.ANTIGRAVITY
         )) {
             val bm = m[id.wireId] as? Map<*, *> ?: continue
-            val models = (bm["models"] as? List<*>)?.mapNotNull { rm ->
+            val rawModels = (bm["models"] as? List<*>)?.mapNotNull { rm ->
                 val mm = rm as? Map<*, *> ?: return@mapNotNull null
                 val mid = HarnessCore.mapStr(mm, "id")
                 if (mid.isBlank()) return@mapNotNull null
+                val effList = extractCanonicalEfforts(mm["supportedEfforts"] as? List<*>)
+                val effMapRaw = mm["effortModelIds"] as? Map<*, *>
+                val effMap = LinkedHashMap<String, String>()
+                effMapRaw?.forEach { (k, v) ->
+                    val ek = normalizeEffortKey(k?.toString().orEmpty())
+                    val ev = v?.toString()?.trim().orEmpty()
+                    if (ek.isNotEmpty() && ev.isNotEmpty()) effMap[ek] = ev
+                }
+                val rawSupports = HarnessCore.mapBool(mm, "supportsReasoning", true)
+                val normLow = mid.lowercase()
+                val explicitOff = normLow.endsWith("-none") || normLow.endsWith("_none")
+                val effectiveSupports = if (effList.isNotEmpty() || effMap.isNotEmpty()) true
+                else if (id == OfficialBackendId.DSH && !explicitOff) true
+                else rawSupports
                 BackendModelInfo(
                     id = mid,
                     displayName = HarnessCore.mapStr(mm, "displayName", mid),
                     contextWindow = HarnessCore.mapInt(mm, "contextWindow", 128_000),
-                    supportsReasoning = HarnessCore.mapBool(mm, "supportsReasoning", true),
-                    source = HarnessCore.mapStr(mm, "source", "account")
+                    supportsReasoning = effectiveSupports,
+                    source = HarnessCore.mapStr(mm, "source", "account"),
+                    supportedEfforts = effList,
+                    effortModelIds = effMap
                 )
             }.orEmpty()
+            val models = if (id == OfficialBackendId.ANTIGRAVITY) foldEffortModelVariants(rawModels) else rawModels
             out[id] = BackendClientState(
                 id = id,
                 installed = HarnessCore.mapBool(bm, "installed", false),
@@ -1182,7 +1353,9 @@ object OfficialBackendModels {
                         "displayName" to mm.displayName,
                         "contextWindow" to mm.contextWindow,
                         "supportsReasoning" to mm.supportsReasoning,
-                        "source" to mm.source
+                        "source" to mm.source,
+                        "supportedEfforts" to mm.supportedEfforts,
+                        "effortModelIds" to mm.effortModelIds
                     )
                 }
             )

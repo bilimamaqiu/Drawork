@@ -2,6 +2,20 @@
 
 本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.3`、`v1.0.2`、`v1.0.1`）。
 
+## [未发布 / main] - Liquid Glass v3、全后端真流式与思考强度/上下文设置
+
+### 新增与重构
+- **霜白墨玉 / 黑曜霜玉 Liquid Glass v3 全面焕新（`Theme.kt`、`DraLiquidGlass.kt`、`OnboardingWizard.kt`、`ComposerBar.kt`、`Sessions.kt`、`ModelsScreen.kt`、`SettingsScreen.kt`、`Thread*.kt`）**：
+  - 去掉开屏动画与底部导航栏，合并「面板 / 能力」进四分组「设置」并默认关闭 `开发者详情`；悬浮圆角玻璃抽屉、顶部精简为 `☰ | 标题 | ⚙`（去掉右上 `+` 与重复模型胶囊）、首页移植桌面端 4 款手绘表情欢迎语、首次向导改为诚实的「配置自己的 API Key」并更新新版 Codex 图标与 `Antigravity` 全名；全部弹窗改用不透明 `sheetBg`，卡片/胶囊改用不透明 `surfaceSolid` 彻底消除阴影穿透重影。
+- **新增「默认思考强度」与「上下文窗口大小」设置（`SettingsScreen.kt`、`AppStateChatExtensions.kt`、`AppStateSessionModelsExtensions.kt`、`ModelsScreen.kt`）**：
+  - 在 **设置 → AI 与模型** 新增默认思考强度与上下文窗口大小（`自动 / 32K / 64K / 128K / 256K / 512K / 1M` 及自定义上限 + 可选最大输出 Token）设置项，与底部模型弹窗实时联动，模型管理页档位芯片升级为可直接点击切换；`ContextCompactor` 压缩预算上限放宽至 `1.5M` 字符。
+- **全后端真流式逐字输出（`LinuxContainerEngine.kt`、`OfficialBackendWarmPool.kt`、`ModelByokGateway.kt`、`AppStateChatExtensions.kt`）**：
+  - 新增幂等 `ensureDshSdkLiveStreamPatch()` 补丁，订阅 `agent/assistant-stream` 并经 `session.stream` 实时转发 DSH 的 `text-delta` / `reasoning-delta`，搭配 `DshStreamState` 在 `assistant/message` 结算时自动去重防重吐。
+  - 将 `ModelByokGateway` 的 OpenAI Responses（`/responses`）与 Anthropic Messages（`/messages`）升级为真 SSE 流式输出（带看门狗与非 SSE JSON 回退）；实时流 UI 刷新间隔由 `64ms` 收紧至 `24ms`。
+- **多后端稳定性与细节修复（`OfficialBackendWarmPool.kt`、`OfficialBackendEngine.kt`、`ModelCapabilities.kt`、`ComposerBar.kt`、`DraworkSmokeAndroidTest.kt`）**：
+  - DSH 主动 `session/resume` + `dshSessionAliases` 冲突别名重试与 headless 兜底；Codex 清理失效 `codexThreads` 并修复 TOML 思考强度引号；Antigravity 放宽协议错误识别并增加 `--effort` 回退；修复 `128_000` 显示为 `125K`、模型弹窗标签截断与双括号账户名、设置页重复项及上下文预设裁切；同步替换全部 `docs/media/` 下中英文新图（裁去手机顶部状态栏）与双语 Hero 横幅。
+- **验证结论**：24 组套件 **`188 / 188`** 单测全绿、`lintLiteDebug` **0 错误**、`DraworkSmokeAndroidTest` **`3 / 3` 通过**（`2.206s`），已在 `Xiaomi M2012K11AC` 真机逐帧验证 DSH 流式回复。
+
 ## [1.0.3] - 2026-12-26
 
 ### 新增功能

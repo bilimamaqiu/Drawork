@@ -474,7 +474,7 @@ internal fun AppState.requestApprovalSync(sid: String, req: PendingApproval): Ap
     scope.launch {
         if (app.harness.isAborted(sid) || approvalDeferreds[sid] !== def) return@launch
         updateLive(sid) { it.copy(pendingApproval = req) }
-        val notHere = !appInForeground || (currentRoute !is Route.Approval && !(currentRoute is Route.Home && (currentRoute as Route.Home).tab == 1))
+        val notHere = !appInForeground || currentRoute !is Route.Approval
         if (!appInForeground && badgeEnabled) {
             val b = incrementUnreadBadgeSafe()
             DynamicIslandBridge.updateLauncherBadge(ctx, b)
@@ -495,7 +495,7 @@ internal fun AppState.requestApprovalSync(sid: String, req: PendingApproval): Ap
         } else if (notifSoundEnabled) {
             MessageSoundEngine.playChime(ctx, notifSoundStyle)
         }
-        if (currentRoute !is Route.Approval && !(currentRoute is Route.Home && (currentRoute as Route.Home).tab == 1)) {
+        if (currentRoute !is Route.Approval) {
             navigate(Route.Approval)
         }
     }

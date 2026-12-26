@@ -105,6 +105,11 @@ object Lu {
         s("M20.5 3.5L14 20.5L10.3 13.7L3.5 10L20.5 3.5Z")
     } }
 
+    val ArrowUp: ImageVector by lazy { icon("svg-arrow-up") {
+        s("M12 19V5")
+        s("M6 11L12 5L18 11")
+    } }
+
     val Square: ImageVector by lazy { icon("svg-stop-square") {
         fill("M6 6H18V18H6Z", 0.25f)
         s("M6 7.5A1.5 1.5 0 0 1 7.5 6H16.5A1.5 1.5 0 0 1 18 7.5V16.5A1.5 1.5 0 0 1 16.5 18H7.5A1.5 1.5 0 0 1 6 16.5V7.5Z")

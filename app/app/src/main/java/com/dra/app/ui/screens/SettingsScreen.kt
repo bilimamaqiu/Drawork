@@ -30,6 +30,7 @@ import com.dra.app.ui.tr
 import com.dra.app.vm.*
 import com.dra.app.vm.Route
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     st: AppState,
@@ -62,199 +63,177 @@ fun SettingsScreen(
     LaunchedEffect(Unit) { st.refreshProxyStatus() }
 
     val localVer = remember { st.localVersionName() }
+    val ctx = LocalContext.current
+    val lang = LocalLang.current
+    var langMode by remember(lang) { mutableStateOf(S.langMode(ctx)) }
+    var showAccessDialog by remember { mutableStateOf(false) }
+    var showFullRiskConfirm by remember { mutableStateOf(false) }
+    var showExtensionsDialog by remember { mutableStateOf(false) }
+    var showTasksHubDialog by remember { mutableStateOf(false) }
+    var showStyleDialog by remember { mutableStateOf(false) }
+    var showVoiceAndNotifDialog by remember { mutableStateOf(false) }
+    var showEffortDialog by remember { mutableStateOf(false) }
+    var showContextDialog by remember { mutableStateOf(false) }
+    var ctxInputText by remember { mutableStateOf("") }
+    var maxTokInputText by remember { mutableStateOf("") }
+
+    val curSandbox = st.sandboxMode
+    val accessShort = when (curSandbox) {
+        com.dra.app.harness.SandboxMode.READ_ONLY -> tr("access_read_only_short")
+        com.dra.app.harness.SandboxMode.WORKSPACE_WRITE -> tr("access_workspace_short")
+        com.dra.app.harness.SandboxMode.FULL_ACCESS -> tr("access_full_short")
+    }
+    val curModelLabel = st.activeComposerBadgeLabel(st.currentSessionId)
+
     Column(
         Modifier
             .fillMaxSize()
-            .background(skin.paper)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         TopBar(
             title = tr("settings"),
             leftIcon = Lu.ArrowLeft,
-            onLeft = { st.popBack() },
-            rightBadge = "v$localVer"
+            onLeft = { st.popBack() }
         )
 
         LazyColumn(
-            modifier = Modifier.weight(1f).padding(horizontal = 20.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item { SectionHeader(if (zh) "全局内核与回复样式（切换模型不失效）" else "Global Kernel & Reply Style") }
-            item {
-                WarmCard {
-                    Txt(
-                        value = if (zh) "回复排版样式预设" else "Reply Layout Style",
-                        style = T.capBold,
-                        color = skin.ink
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Txt(
-                        value = if (zh) "同时作用于系统提示词与端侧排版渲染，自动对齐表格并防止长文挤成一坨。" else "Controls both prompt structure and on-device Markdown layout.",
-                        style = T.micro,
-                        color = skin.sub
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    val presets = listOf(
-                        GlobalKernelSettings.STYLE_MAGAZINE to (if (zh) "极简杂志风" else "Magazine"),
-                        GlobalKernelSettings.STYLE_ENGINEERING to (if (zh) "紧凑工程风" else "Engineering"),
-                        GlobalKernelSettings.STYLE_REPORT to (if (zh) "清晰报告风" else "Report")
-                    )
+            // Hero active AI summary card (v3 Porcelain Glass with fold-teal corner glint)
+            item("hero_ai") {
+                DraGlassCard(
+                    radius = com.dra.app.ui.DraRadii.hero,
+                    strong = true,
+                    heroGlint = true,
+                    onClick = { st.navigate(Route.Models) }
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        presets.forEach { (key, label) ->
-                            val selected = st.replyStylePreset == key
-                            Surface(
-                                onClick = {
-                                    st.updateReplyStylePreset(key)
-                                    st.showToast(if (zh) "已切换回复样式：$label" else "Style set: $label")
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) skin.accentSoft else skin.card2,
-                                border = BorderStroke(if (selected) 1.dp else 0.6.dp, if (selected) skin.accent else skin.hair)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Txt(
-                                        value = label,
-                                        style = T.microBold,
-                                        color = if (selected) skin.accent else skin.ink,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Box(Modifier.fillMaxWidth().height(0.7.dp).background(skin.hair))
-                    Spacer(Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { st.updateConciseActionFirst(!st.conciseActionFirst) },
+                        modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(11.dp)
                     ) {
+                        BackendBrandLogo(
+                            id = st.activeBackendForSession(st.currentSessionId),
+                            size = 38.dp
+                        )
                         Column(Modifier.weight(1f)) {
                             Txt(
-                                value = if (zh) "干实事少说废话（行动优先内核）" else "Action-First Concise Mode",
-                                style = T.capBold,
-                                color = skin.ink
+                                value = curModelLabel.ifBlank { if (zh) "尚未连接 AI" else "No AI connected" },
+                                style = T.bodyBold,
+                                color = skin.ink,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
+                            Spacer(Modifier.height(2.dp))
                             Txt(
-                                value = if (zh) "禁寒暄废话、直接调工具拿结果，对全部自备模型与子智能体生效。" else "No fluff; act directly across all BYOK models & Subagents.",
+                                value = if (zh) "管理模型、API Key 与账号" else "Manage models, API Keys & accounts",
                                 style = T.micro,
                                 color = skin.sub
                             )
                         }
-                        Pill(
-                            text = if (st.conciseActionFirst) (if (zh) "已开启" else "ON") else (if (zh) "已关闭" else "OFF"),
-                            bg = if (st.conciseActionFirst) skin.ok.copy(0.15f) else skin.card2,
-                            fg = if (st.conciseActionFirst) skin.ok else skin.faint
-                        ) { st.updateConciseActionFirst(!st.conciseActionFirst) }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Box(Modifier.fillMaxWidth().height(0.7.dp).background(skin.hair))
-                    Spacer(Modifier.height(10.dp))
-
-                    Txt(
-                        value = if (zh) "全局附加指令（跨模型持久化注入）" else "Custom Global Directive",
-                        style = T.capBold,
-                        color = skin.ink
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Txt(
-                        value = if (zh) "填写你希望模型与子智能体长期遵守的风格或输出约定。" else "Injected into every turn across BYOK models and Subagents.",
-                        style = T.micro,
-                        color = skin.sub
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    WarmInput(
-                        value = customDirDraft,
-                        onValueChange = { customDirDraft = it },
-                        placeholder = if (zh) "例如：所有方案优先给表格对比；代码改动必须附带验证命令…" else "e.g. Prefer comparison tables and exact verification commands…",
-                        singleLine = false
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SolidBtn(
-                            text = if (zh) "保存全局指令" else "Save Directive",
-                            modifier = Modifier.weight(1f),
-                            height = 36.dp
-                        ) {
-                            st.updateCustomGlobalDirective(customDirDraft)
-                            st.showToast(if (zh) "已保存全局内核指令，切换模型也会持续生效" else "Global directive saved")
-                        }
-                        if (customDirDraft.isNotBlank() || st.customGlobalDirective.isNotBlank()) {
-                            OutlineBtn(if (zh) "清空" else "Clear", height = 36.dp) {
-                                customDirDraft = ""
-                                st.updateCustomGlobalDirective("")
-                                st.showToast(if (zh) "已清空自定义指令" else "Cleared")
-                            }
-                        }
+                        OutlineBtn(
+                            text = if (zh) "管理" else "Manage",
+                            height = 31.dp
+                        ) { st.navigate(Route.Models) }
                     }
                 }
             }
 
-            item { SectionHeader(if (zh) "模型服务与个人 API（BYOK）" else "Model Providers (BYOK)") }
-            item {
-                val hasByok = st.hasReadyByokProvider()
-                val provCount = st.byokProviders.size
-                val modelCount = st.byokProviders.sumOf { it.models.size }
+            // Group 1: AI & Models
+            item("hdr_ai") { SectionHeader(if (zh) "AI 与模型" else "AI & Models") }
+            item("grp_ai") {
+                val bTick = st.budgetRevision
+                val tCap = remember(bTick) { st.app.budget.perTaskLimitUsd() }
+                val mCap = remember(bTick) { st.app.budget.monthlyLimitUsd() }
+                val proxySubtitle = when {
+                    st.proxyMode == "direct" -> if (zh) "当前直连" else "Direct mode"
+                    st.activeProxyLabel.isNotBlank() -> if (zh) "已检测代理：${st.activeProxyLabel}" else "Proxy: ${st.activeProxyLabel}"
+                    st.proxyMode == "manual" && st.proxyHost.isNotBlank() -> "${st.proxyHost}:${st.proxyPort}"
+                    else -> if (zh) "自动探测 · 检测仅作提醒，不锁死登录" else "Auto detect · Advisory only"
+                }
                 GroupedCard {
                     GroupedRow(
                         icon = Lu.Brain,
-                        title = if (zh) "个人模型列表与 API 导入" else "Personal Model Providers & API Import",
-                        subtitle = if (provCount > 0) {
-                            if (zh) "已导入 $provCount 家提供商（$modelCount 个模型） · 当前：${st.activeModelDisplayLabel()}"
-                            else "$provCount provider(s) ($modelCount models) · Active: ${st.activeModelDisplayLabel()}"
-                        } else {
-                            if (zh) "接入 DeepSeek / OpenAI / Gemini / Ollama 或 JSON 导入"
-                            else "Add DeepSeek, OpenAI, Gemini, Ollama, or import JSON"
-                        },
-                        iconTint = if (hasByok) skin.ok else skin.accent,
-                        iconBg = if (hasByok) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
+                        title = if (zh) "重新运行连接向导" else "Run setup wizard again",
+                        subtitle = if (zh) "API Key · DSH · Codex · Antigravity · 本地模型" else "API Key · DSH · Codex · Antigravity · Local"
+                    ) { st.navigate(Route.Onboarding) }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Globe,
+                        title = if (zh) "网络与代理设置" else "Network & Proxy",
+                        subtitle = proxySubtitle
+                    ) {
+                        proxyInputMode = st.proxyMode
+                        proxyInputHost = st.proxyHost
+                        proxyInputPort = st.proxyPort.toString()
+                        proxyTestResult = ""
+                        showProxyDialog = true
+                    }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Brain,
+                        title = if (zh) "默认思考强度" else "Default thinking effort",
+                        subtitle = if (zh) "跨模型与对话默认生效，与底部模型菜单实时同步" else "Applies by default and stays synced with composer menu",
                         trailing = {
+                            val curEffKey = st.effortLevel.trim().lowercase().let { if (it == "off") "" else it }
+                            val effLabel = when (curEffKey) {
+                                "minimal" -> if (zh) "极低" else "Minimal"
+                                "low" -> if (zh) "低" else "Low"
+                                "medium", "med" -> if (zh) "中" else "Medium"
+                                "high" -> if (zh) "高" else "High"
+                                "xhigh" -> if (zh) "很高" else "XHigh"
+                                "max" -> if (zh) "极高" else "Max"
+                                else -> if (zh) "自动" else "Auto"
+                            }
+                            Pill(text = effLabel, bg = skin.accentSoft, fg = skin.ink)
+                        }
+                    ) { showEffortDialog = true }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Gauge,
+                        title = if (zh) "上下文窗口大小" else "Context window size",
+                        subtitle = if (zh) {
+                            val eff = st.effectiveContextWindow()
+                            val fmt = if (eff >= 1_000_000) "1M" else "${eff / 1000}K"
+                            if (st.maxContextOverride > 0) "手动指定：$fmt（控制自动压缩预算与用量估算）"
+                            else "自动：$fmt（随当前模型动态匹配）"
+                        } else {
+                            val eff = st.effectiveContextWindow()
+                            val fmt = if (eff >= 1_000_000) "1M" else "${eff / 1000}K"
+                            if (st.maxContextOverride > 0) "Custom: $fmt (compaction budget & usage meter)"
+                            else "Auto: $fmt (follows active model)"
+                        },
+                        trailing = {
+                            val eff = st.effectiveContextWindow()
+                            val fmt = if (eff >= 1_000_000) "1M" else "${eff / 1000}K"
                             Pill(
-                                text = if (hasByok) (if (zh) "已配置" else "Ready") else if (provCount > 0) (if (zh) "$provCount 家" else "$provCount prov") else (if (zh) "去配置" else "Setup"),
-                                bg = if (hasByok) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                                fg = if (hasByok) skin.ok else skin.accent
+                                text = if (st.maxContextOverride > 0) fmt else (if (zh) "自动·$fmt" else "Auto·$fmt"),
+                                bg = skin.accentSoft,
+                                fg = skin.ink
                             )
                         }
-                    ) { st.navigate(Route.Models) }
-                    GroupDivider()
-                    val bTick = st.budgetRevision
-                    val tCap = remember(bTick) { st.app.budget.perTaskLimitUsd() }
-                    val mCap = remember(bTick) { st.app.budget.monthlyLimitUsd() }
-                    val mSpent = remember(bTick) { st.app.budget.monthlySpentUsd() }
-                    val capSummary = if (tCap <= 0.0 && mCap <= 0.0) {
-                        if (zh) "未设上限 · 本月估算 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
-                        else "Uncapped · Month est. ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
-                    } else {
-                        if (zh) "单任务 ${if (tCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(tCap) else "不限"} · 月限 ${if (mCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(mCap) else "不限"} · 已用 ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
-                        else "Task ${if (tCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(tCap) else "Off"} · Month ${if (mCap > 0) com.dra.app.harness.ModelPricingCatalog.formatUsd(mCap) else "Off"} · Used ${com.dra.app.harness.ModelPricingCatalog.formatUsd(mSpent)}"
+                    ) {
+                        ctxInputText = if (st.maxContextOverride > 0) st.maxContextOverride.toString() else ""
+                        maxTokInputText = if (st.maxTokensOverride > 0) st.maxTokensOverride.toString() else ""
+                        showContextDialog = true
                     }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Blocks,
+                        title = if (zh) "官方账号与本地运行环境" else "Official Accounts & Runtime",
+                        subtitle = if (zh) "管理 Codex / DSH / Antigravity 登录与下载线路" else "Manage Codex / DSH / Antigravity & download line"
+                    ) { st.navigate(Route.Backends) }
+                    GroupDivider()
                     GroupedRow(
                         icon = Lu.ShieldCheck,
-                        title = if (zh) "成本预算与模型参考单价" else "Cost Budget & Model Pricing",
-                        subtitle = capSummary,
-                        iconTint = if (tCap > 0.0 || mCap > 0.0) skin.ok else skin.sub,
-                        iconBg = if (tCap > 0.0 || mCap > 0.0) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                        trailing = {
-                            Pill(
-                                text = if (tCap > 0.0 || mCap > 0.0) (if (zh) "已启用" else "Guarded") else (if (zh) "设置" else "Set"),
-                                bg = if (tCap > 0.0 || mCap > 0.0) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                                fg = if (tCap > 0.0 || mCap > 0.0) skin.ok else skin.sub
-                            )
+                        title = if (zh) "费用预算与参考单价" else "Budget & Pricing Caps",
+                        subtitle = if (tCap <= 0.0 && mCap <= 0.0) {
+                            if (zh) "当前不设上限" else "Uncapped"
+                        } else {
+                            if (zh) "单任务 / 月度上限已启用" else "Caps enabled"
                         }
                     ) {
                         budgetTaskInput = if (tCap > 0.0) String.format(java.util.Locale.US, "%.2f", tCap) else "0"
@@ -271,510 +250,535 @@ fun SettingsScreen(
                 }
             }
 
-            item { SectionHeader(if (zh) "离线语音与网络代理" else "Offline Voice & Network Proxy") }
-            item {
-                val proxySubtitle = when {
-                    st.proxyMode == "direct" -> if (zh) "已设为直连模式" else "Direct mode (proxy disabled)"
-                    st.activeProxyLabel.isNotBlank() -> if (zh) "已连代理 ${st.activeProxyLabel}" else "Proxy active ${st.activeProxyLabel}"
-                    st.proxyMode == "manual" && st.proxyHost.isNotBlank() -> "${st.proxyHost}:${st.proxyPort}"
-                    else -> if (zh) "自动探测本地代理 / 点击设置 IP 与端口" else "Auto local tunnel / Tap to set IP & port"
-                }
-                val proxyConnected = st.activeProxyLabel.isNotBlank()
+            // Group 2: Access & Appearance
+            item("hdr_access") { SectionHeader(if (zh) "权限与外观" else "Access & Appearance") }
+            item("grp_access") {
                 GroupedCard {
-                    val vs = st.voiceState
+                    GroupedRow(
+                        icon = Lu.ShieldCheck,
+                        title = if (zh) "默认执行权限" else "Default execution access",
+                        subtitle = if (zh) "只读 / 工作区 / 完全" else "Read / Workspace / Full",
+                        trailing = { Pill(text = accessShort, bg = skin.accentSoft, fg = skin.ink) }
+                    ) { showAccessDialog = true }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = if (skin.dark) Lu.Moon else Lu.Sun,
+                        title = if (zh) "主题外观" else "Theme",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("day" to tr("day"), "night" to tr("night"), "auto" to tr("auto")).forEach { (m, label) ->
+                                    Pill(label, if (appear == m) skin.btn else skin.card2, if (appear == m) skin.on else skin.sub) {
+                                        onAppearChange(m)
+                                    }
+                                }
+                            }
+                        }
+                    )
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Globe,
+                        title = if (zh) "语言" else "Language",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(
+                                    "auto" to (if (zh) "系统" else "Auto"),
+                                    "zh" to "中文",
+                                    "en" to "EN"
+                                ).forEach { (m, label) ->
+                                    Pill(label, if (langMode == m) skin.btn else skin.card2, if (langMode == m) skin.on else skin.sub) {
+                                        langMode = m
+                                        onLangChange(m)
+                                    }
+                                }
+                            }
+                        }
+                    )
+                    GroupDivider()
                     GroupedRow(
                         icon = Lu.AudioLines,
-                        title = if (zh) "离线语音识别引擎（SenseVoice）" else "Offline Voice ASR (SenseVoice)",
-                        subtitle = when {
-                            st.asrDownloading -> if (zh) {
-                                "正在下载 ${(st.asrDownloadFraction * 100f).toInt()}%（${String.format("%.1f", st.asrDownloadDoneMb)} / ${String.format("%.1f", st.asrDownloadTotalMb)} MB）"
-                            } else {
-                                "Downloading ${(st.asrDownloadFraction * 100f).toInt()}%"
-                            }
-                            st.asrModelReady -> if (zh) {
-                                "已就绪 · 占用 ${String.format("%.1f", vs.asrInstalledMb.coerceAtLeast(1.0))} MB · 本地离线转文字"
-                            } else {
-                                "Ready · ${String.format("%.1f", vs.asrInstalledMb.coerceAtLeast(1.0))} MB on disk · 100% offline ASR"
-                            }
-                            else -> if (zh) "按需下载 ~226 MB 离线模型，支持按住发语音自动转文字" else "Optional ~226 MB download for offline voice messages"
-                        },
-                        iconTint = if (st.asrModelReady) skin.ok else skin.accent,
-                        iconBg = if (st.asrModelReady) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                        trailing = {
-                            if (st.asrModelReady && !st.asrDownloading) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Pill(text = "${String.format("%.0f", vs.asrInstalledMb)}MB", bg = skin.ok.copy(alpha = 0.14f), fg = skin.ok)
-                                    Pill(text = if (zh) "删除" else "Del", bg = skin.bad.copy(alpha = 0.12f), fg = skin.bad) {
-                                        st.clearOfflineAsrModel()
-                                    }
-                                }
-                            } else {
-                                Pill(
-                                    text = when {
-                                        st.asrDownloading -> "${(st.asrDownloadFraction * 100f).toInt()}%"
-                                        else -> if (zh) "下载" else "Get"
-                                    },
-                                    bg = skin.accentSoft,
-                                    fg = skin.accent
-                                )
-                            }
-                        }
-                    ) {
-                        st.refreshOfflineAsrState()
-                        st.showAsrDownloadDialog = true
-                    }
+                        title = if (zh) "字号、语音与通知" else "Text size, Voice & Alerts",
+                        subtitle = if (zh) "字号 $scaleKey · 离线语音、提示音与桌面角标" else "Scale $scaleKey · Voice, chime, badge & island"
+                    ) { showVoiceAndNotifDialog = true }
+                }
+            }
+
+            // Group 3: Capabilities & Workspace (merged Caps + Panel secondary features, MCP deduplicated!)
+            item("hdr_caps") { SectionHeader(if (zh) "能力与工作区" else "Capabilities & Workspace") }
+            item("grp_caps") {
+                val readyMcpCount = st.mcpServers.count { it.status == "ready" && it.config.enabled }
+                val sess = st.currentSession()
+                GroupedCard {
+                    GroupedRow(
+                        icon = Lu.FolderOpen,
+                        title = if (zh) "工作区管理" else "Workspaces",
+                        subtitle = st.activeWorkspace.name
+                    ) { st.navigate(Route.Workspaces) }
                     GroupDivider()
                     GroupedRow(
-                        icon = Lu.Volume2,
-                        title = if (zh) "离线语音朗读引擎（MeloTTS）" else "Offline Reply Speech (MeloTTS)",
-                        subtitle = when {
-                            vs.ttsDownloading -> if (zh) {
-                                "正在下载 ${(vs.ttsDownloadFraction * 100f).toInt()}%（${String.format("%.1f", vs.ttsDownloadDoneMb)} / ${String.format("%.1f", vs.ttsDownloadTotalMb)} MB）"
-                            } else {
-                                "Downloading ${(vs.ttsDownloadFraction * 100f).toInt()}%"
-                            }
-                            vs.ttsModelReady -> if (zh) {
-                                "已就绪 · 占用 ${String.format("%.1f", vs.ttsInstalledMb.coerceAtLeast(1.0))} MB · 本地自然朗读回复"
-                            } else {
-                                "Ready · ${String.format("%.1f", vs.ttsInstalledMb.coerceAtLeast(1.0))} MB on disk · 100% offline TTS"
-                            }
-                            else -> if (zh) "按需下载 ~71 MB 离线模型，支持任意机型一键朗读回复" else "Optional ~71 MB download to read replies aloud"
-                        },
-                        iconTint = if (vs.ttsModelReady) skin.ok else skin.accent,
-                        iconBg = if (vs.ttsModelReady) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                        trailing = {
-                            if (vs.ttsModelReady && !vs.ttsDownloading) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Pill(text = "${String.format("%.0f", vs.ttsInstalledMb)}MB", bg = skin.ok.copy(alpha = 0.14f), fg = skin.ok)
-                                    Pill(text = if (zh) "删除" else "Del", bg = skin.bad.copy(alpha = 0.12f), fg = skin.bad) {
-                                        vs.clearTtsModel()
-                                    }
-                                }
-                            } else {
-                                Pill(
-                                    text = when {
-                                        vs.ttsDownloading -> "${(vs.ttsDownloadFraction * 100f).toInt()}%"
-                                        else -> if (zh) "下载" else "Get"
-                                    },
-                                    bg = skin.accentSoft,
-                                    fg = skin.accent
-                                )
-                            }
-                        }
-                    ) {
-                        st.refreshOfflineAsrState()
-                        vs.showTtsDownloadDialog = true
-                    }
+                        icon = Lu.Blocks,
+                        title = if (zh) "工具、技能与扩展" else "Tools, Skills & Extensions",
+                        subtitle = if (zh) "${com.dra.app.harness.ToolsCatalog.ALL.size} 项工具 · ${st.skills.count { it.enabled }} 技能 · $readyMcpCount 个 MCP"
+                        else "${com.dra.app.harness.ToolsCatalog.ALL.size} tools · ${st.skills.count { it.enabled }} skills · $readyMcpCount MCP"
+                    ) { showExtensionsDialog = true }
                     GroupDivider()
                     GroupedRow(
-                        icon = Lu.ShieldAlert,
-                        title = if (zh) "崩溃日志与脱敏诊断包" else "Crash Logs & Diagnostics",
-                        subtitle = if (zh) "默认不上传任何数据；仅保留本地记录，一键复制或分享已自动脱敏的诊断包" else "Zero telemetry; local crash logs with auto key redaction for copy/share",
-                        iconTint = skin.sub,
-                        iconBg = skin.card2,
+                        icon = Lu.SquareCheck,
+                        title = if (zh) "任务、后台与文件" else "Tasks, Jobs & Files",
+                        subtitle = if (zh) "${sess.todos.size} 待办 · ${st.jobs.size} 后台 · ${st.subagents.size} 协作代理"
+                        else "${sess.todos.size} todos · ${st.jobs.size} jobs · ${st.subagents.size} agents"
+                    ) { showTasksHubDialog = true }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Brain,
+                        title = tr("memory_kb"),
+                        subtitle = "${st.memories.size} ${tr("mem_unit")} · ${st.kbDocs.size} ${tr("kb_unit")}"
+                    ) { st.navigate(Route.Memory) }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.MousePointerClick,
+                        title = if (zh) "手机操控与系统权限" else "Phone control & permissions",
+                        subtitle = "${st.devicePerms.grantedCount}/${st.devicePerms.totalCount} " +
+                            (if (zh) "项权限已就绪" else "permissions ready")
+                    ) { st.navigate(Route.Tier) }
+                    GroupDivider()
+                    GroupedRow(
+                        icon = Lu.Lightbulb,
+                        title = if (zh) "回复风格与全局指令" else "Reply Style & Directives",
+                        subtitle = if (zh) "排版预设、简洁模式与思考过程默认展开" else "Layout preset, concise mode & defaults"
+                    ) { showStyleDialog = true }
+                }
+            }
+
+            // Group 4: System & About (+ default-OFF Developer details toggle!)
+            item("hdr_sys") { SectionHeader(if (zh) "系统与关于" else "System & About") }
+            item("grp_sys") {
+                val upd = st.updateResult
+                GroupedCard {
+                    GroupedRow(
+                        icon = Lu.Activity,
+                        title = tr("dev_details"),
+                        subtitle = tr("dev_details_desc"),
                         trailing = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Pill(text = if (zh) "复制" else "Copy", bg = skin.card2, fg = skin.ink) { st.copyCrashDiagnostics() }
-                                Pill(text = if (zh) "分享" else "Share", bg = skin.accentSoft, fg = skin.accent) { st.shareCrashDiagnostics() }
-                            }
+                            Switch(
+                                checked = st.developerDetailsEnabled,
+                                onCheckedChange = { st.setDeveloperDetailsFlag(it) }
+                            )
                         }
-                    ) { st.copyCrashDiagnostics() }
+                    )
+                    if (st.developerDetailsEnabled) {
+                        GroupDivider()
+                        GroupedRow(
+                            icon = Lu.Activity,
+                            title = if (zh) "连接体检（网络 / 代理 / GitHub / API）" else "Connection Health Checkup",
+                            subtitle = st.connHealthReport?.let {
+                                if (zh) "上次体检：${it.okCount}/${it.items.size} 通过" else "Last: ${it.okCount}/${it.items.size} passed"
+                            } ?: (if (zh) "探测 4 项链路（消耗 0 Token）" else "Probe 4 links (0 tokens)")
+                        ) {
+                            showConnDialog = true
+                            st.runConnectionHealthCheck()
+                        }
+                        GroupDivider()
+                        GroupedRow(
+                            icon = Lu.Gauge,
+                            title = tr("diagnostics"),
+                            subtitle = if (zh) "Python / Node / Git / 硬件与沙箱自检" else "Python / Node / Git / hardware self-check"
+                        ) { st.navigate(Route.Diag) }
+                        GroupDivider()
+                        GroupedRow(
+                            icon = Lu.ShieldAlert,
+                            title = if (zh) "崩溃日志与脱敏诊断包" else "Crash Logs & Diagnostics",
+                            subtitle = if (zh) "默认不上传数据，点击复制脱敏诊断" else "Zero telemetry; tap to copy redacted logs"
+                        ) { st.copyCrashDiagnostics() }
+                    }
                     GroupDivider()
                     GroupedRow(
                         icon = Lu.Download,
                         title = tr("check_update"),
-                        subtitle = st.updateResult?.let { u ->
-                            if (u.hasUpdate) {
-                                if (zh) "发现新版 ${u.latestRelease?.tagName.orEmpty()} · 点击下载或看更新日志" else "New ${u.latestRelease?.tagName.orEmpty()} available · View changelog"
-                            } else if (u.error.isBlank()) {
-                                if (zh) "当前已最新 v${st.localVersionName()} · 点击查看更新日志" else "Up to date (v${st.localVersionName()}) · Changelog"
-                            } else tr("check_update_desc")
-                        } ?: tr("check_update_desc"),
-                        iconTint = if (st.updateResult?.hasUpdate == true) skin.ok else skin.accent,
-                        iconBg = if (st.updateResult?.hasUpdate == true) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                        trailing = {
-                            Pill(
-                                text = if (st.updateChecking) (if (zh) "检测中" else "Checking")
-                                else if (st.updateResult?.hasUpdate == true) (st.updateResult?.latestRelease?.tagName ?: "New")
-                                else (if (zh) "检测" else "Check"),
-                                bg = if (st.updateResult?.hasUpdate == true) skin.ok.copy(alpha = 0.16f) else skin.accentSoft,
-                                fg = if (st.updateResult?.hasUpdate == true) skin.ok else skin.accent
-                            )
+                        subtitle = when {
+                            st.updateChecking -> if (zh) "正在检查更新…" else "Checking…"
+                            upd?.hasUpdate == true -> if (zh) "发现新版 ${upd.latestRelease?.tagName.orEmpty()}" else "Update ${upd.latestRelease?.tagName.orEmpty()}"
+                            else -> "v$localVer · ${st.localEditionLabel()}"
                         }
                     ) { st.checkForAppUpdates(openDialog = true, manual = true) }
                     GroupDivider()
                     GroupedRow(
                         icon = Lu.ExternalLink,
-                        title = if (zh) "问题反馈 (GitHub Issues)" else "Report Bug / Feedback (GitHub)",
-                        subtitle = if (zh) "自动预填版本号、机型与脱敏信息直达 GitHub Issues（绝不含 API Key 或聊天）" else "Opens GitHub Issues pre-filled with version, ABI & device (no keys/chats)",
-                        iconTint = skin.accent,
-                        iconBg = skin.accentSoft,
-                        trailing = {
-                            Pill(text = if (zh) "反馈 →" else "Open →", bg = skin.accentSoft, fg = skin.accent)
-                        }
+                        title = if (zh) "问题反馈 (GitHub Issues)" else "Report Bug / Feedback",
+                        subtitle = if (zh) "预填机型与版本，不含密钥或聊天" else "Pre-fills device info; never includes keys/chats"
                     ) { st.openGitHubFeedbackIssue() }
                     GroupDivider()
                     GroupedRow(
-                        icon = Lu.Globe,
-                        title = if (zh) "海外社媒代理 (TikTok / YouTube / IG)" else "Overseas Proxy (TikTok / YT / IG)",
-                        subtitle = proxySubtitle,
-                        iconTint = if (proxyConnected) skin.ok else skin.accent,
-                        iconBg = if (proxyConnected) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                        trailing = {
-                            Pill(
-                                text = if (proxyConnected) (if (zh) "在线" else "Active") else (if (zh) "配置" else "Setup"),
-                                bg = if (proxyConnected) skin.ok.copy(0.14f) else skin.accentSoft,
-                                fg = if (proxyConnected) skin.ok else skin.accent
-                            )
-                        }
-                    ) {
-                        proxyInputMode = st.proxyMode
-                        proxyInputHost = st.proxyHost
-                        proxyInputPort = st.proxyPort.toString()
-                        proxyTestResult = ""
-                        showProxyDialog = true
-                    }
-                    GroupDivider()
-                    val connRep = st.connHealthReport
-                    GroupedRow(
-                        icon = Lu.Activity,
-                        title = if (zh) "连接体检（网络 / 代理 / GitHub / BYOK）" else "Connection Health Checkup",
-                        subtitle = when {
-                            st.connHealthBusy -> if (zh) "正在探测 4 项链路（0 Token）…" else "Probing 4 endpoints (0 tokens)…"
-                            connRep != null -> if (zh) "上次体检：${connRep.okCount}/${connRep.items.size} 项通过" else "Last check: ${connRep.okCount}/${connRep.items.size} passed"
-                            else -> if (zh) "一键排查联网、代理端口、GitHub 与个人 API 端点" else "Test phone network, proxy tunnel, GitHub & BYOK /models"
-                        },
-                        iconTint = when {
-                            connRep == null -> skin.accent
-                            connRep.allPassed -> skin.ok
-                            else -> skin.warn
-                        },
-                        iconBg = when {
-                            connRep == null -> skin.accentSoft
-                            connRep.allPassed -> skin.ok.copy(alpha = 0.14f)
-                            else -> skin.warn.copy(alpha = 0.14f)
-                        },
-                        trailing = {
-                            Pill(
-                                text = if (st.connHealthBusy) (if (zh) "体检中" else "Running") else (if (zh) "体检" else "Check"),
-                                bg = skin.accentSoft,
-                                fg = skin.accent
-                            )
-                        }
-                    ) {
-                        showConnDialog = true
-                        st.runConnectionHealthCheck()
-                    }
+                        icon = Lu.Scale,
+                        title = if (zh) "关于与许可协议" else "About & License",
+                        subtitle = "Apache-2.0-NC-1.0"
+                    ) { showTermsDialog = true }
                 }
             }
 
-            item { SectionHeader(tr("ws_perm_section")) }
-            item {
-                GroupedCard {
-                    GroupedRow(
-                        icon = Lu.ShieldCheck,
-                        title = tr("perm_tier"),
-                        subtitle = "${st.devicePerms.grantedCount}/${st.devicePerms.totalCount} " +
-                            (if (zh) "项手机权限已就绪" else "phone perms ready") +
-                            " · " + (if (st.devicePerms.accessibilityReady) tr("acc_enabled") else tr("acc_disabled")),
-                        iconTint = if (st.devicePerms.grantedCount == st.devicePerms.totalCount) skin.ok else skin.accent,
-                        iconBg = if (st.devicePerms.grantedCount == st.devicePerms.totalCount) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                        trailing = {
-                            Txt(
-                                value = if (st.tier == AccessTier.FREE) tr("tier_free") else tr("tier_guarded"),
-                                style = T.capBold,
-                                color = skin.accent
-                            )
-                        }
-                    ) { st.navigate(Route.Tier) }
-                    GroupDivider()
-                    val puRev = st.phoneUseRevision
-                    val puOn = remember(puRev) { st.app.phoneUseConfig.isEnabled() }
-                    val puTier = remember(puRev) { st.app.phoneUse.effectiveRuntimeTier() }
-                    GroupedRow(
-                        icon = Lu.ShieldCheck,
-                        title = if (zh) "手机操作（虚拟屏 v2 · 默认关闭）" else "Phone-use (Virtual Screen v2)",
-                        subtitle = if (puOn) (if (zh) puTier.labelZh else puTier.labelEn)
-                        else (if (zh) "未启用 · 含 Shizuku 后台虚拟屏与五步开通向导" else "Off · Shizuku VirtualDisplay & 5-step safety onboarding"),
-                        iconTint = if (puOn) skin.ok else skin.sub,
-                        iconBg = if (puOn) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                        trailing = {
-                            Pill(
-                                text = if (puOn) "T${puTier.level}" else (if (zh) "去开通" else "Setup"),
-                                bg = if (puOn) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                                fg = if (puOn) skin.ok else skin.sub
-                            )
-                        }
-                    ) { st.navigate(Route.PhoneUse) }
-                    GroupDivider()
-                    val codexOn = (st.backendStates[com.dra.app.harness.OfficialBackendId.CODEX]?.signedIn == true)
-                    val dshOn = (st.backendStates[com.dra.app.harness.OfficialBackendId.DSH]?.signedIn == true)
-                    val readyBackends = listOfNotNull(
-                        if (codexOn) "Codex" else null,
-                        if (dshOn) "DSH" else null
-                    )
-                    GroupedRow(
-                        icon = Lu.Blocks,
-                        title = if (zh) "多后端官方客户端（Codex · DSH）" else "Official Agent Backends (Codex · DSH)",
-                        subtitle = if (readyBackends.isNotEmpty()) {
-                            (if (zh) "已连接：${readyBackends.joinToString(" + ")} · 会话可随时切换" else "Connected: ${readyBackends.joinToString(" + ")}")
-                        } else {
-                            if (zh) "用真实官方 Codex CLI / DeepSeek Harness 账号登录并自动获取模型" else "Sign in with official Codex / DSH accounts & auto-fetch models"
-                        },
-                        iconTint = if (readyBackends.isNotEmpty()) skin.ok else skin.accent,
-                        iconBg = if (readyBackends.isNotEmpty()) skin.ok.copy(alpha = 0.14f) else skin.accentSoft,
-                        trailing = {
-                            Pill(
-                                text = if (readyBackends.isNotEmpty()) "${readyBackends.size} On" else (if (zh) "去登录" else "Setup"),
-                                bg = if (readyBackends.isNotEmpty()) skin.ok.copy(alpha = 0.14f) else skin.card2,
-                                fg = if (readyBackends.isNotEmpty()) skin.ok else skin.sub
-                            )
-                        }
-                    ) { st.navigate(Route.Backends) }
-                    GroupDivider()
-                    GroupedRow(
-                        icon = Lu.FolderOpen,
-                        title = tr("workspaces"),
-                        subtitle = st.activeWorkspace.name
-                    ) { st.navigate(Route.Workspaces) }
-                    GroupDivider()
-                    GroupedRow(
-                        icon = Lu.Workflow,
-                        title = if (zh) "Git 管理器（分会话）" else "Git Manager (Per Session)",
-                        subtitle = if (zh) "查看各会话所属工作区的分支、改动 Diff 与提交历史" else "Inspect branch, diffs & commits per session workspace",
-                        iconTint = skin.accent,
-                        iconBg = skin.accentSoft
-                    ) { st.navigate(Route.GitManager(st.currentSessionId)) }
-                }
-            }
-
-            item { SectionHeader(tr("appear_section")) }
-            item {
-                val ctx = LocalContext.current
-                val lang = LocalLang.current
-                var langMode by remember(lang) { mutableStateOf(S.langMode(ctx)) }
-                WarmCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("day" to tr("day"), "night" to tr("night"), "auto" to tr("auto")).forEach { (m, label) ->
-                            Pill(label, if (appear == m) skin.btn else skin.card2, if (appear == m) skin.on else skin.sub) { onAppearChange(m) }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            "auto" to (if (zh) "跟随系统" else "Auto"),
-                            "zh" to "中文",
-                            "en" to "English"
-                        ).forEach { (m, label) ->
-                            Pill(label, if (langMode == m) skin.btn else skin.card2, if (langMode == m) skin.on else skin.sub) {
-                                langMode = m
-                                onLangChange(m)
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        listOf("S", "M", "L").forEach { k ->
-                            Pill(k, if (scaleKey == k) skin.accentSoft else skin.card2, if (scaleKey == k) skin.accent else skin.sub) { onScaleChange(k) }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Txt(
-                            value = if (zh) "最大并发会话" else "Max concurrent turns",
-                            style = T.cap,
-                            color = skin.sub,
-                            modifier = Modifier.weight(1f)
-                        )
-                        listOf(1, 2, 4, 6).forEach { cap ->
-                            Pill(
-                                text = "$cap",
-                                bg = if (st.maxConcurrentTurns == cap) skin.btn else skin.card2,
-                                fg = if (st.maxConcurrentTurns == cap) skin.on else skin.sub
-                            ) { st.setMaxConcurrentTurnsLimit(cap) }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Txt(
-                            value = if (zh) "回复思考过程" else "Thinking process",
-                            style = T.capBold,
-                            color = skin.sub,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Pill(
-                            text = if (st.showThinkingInline) (if (zh) "默认展开" else "Expanded") else (if (zh) "默认隐藏" else "Hidden"),
-                            bg = if (st.showThinkingInline) skin.btn else skin.card2,
-                            fg = if (st.showThinkingInline) skin.on else skin.sub
-                        ) { st.toggleThinkingInline() }
-                    }
-                }
-            }
-
-            item { SectionHeader(if (zh) "灵动岛、通知音与桌面角标" else "Dynamic Island, Sound & Badges") }
-            item {
-                WarmCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Txt(value = if (zh) "消息通知提示音" else "Message Notification Sound", style = T.bodyBold, color = skin.ink)
-                            Txt(
-                                value = if (zh) "收到新消息、任务完成、定时提醒或需确认时发出提示音（前台与后台均生效）" else "Play chime when new replies, scheduled alerts, or approvals arrive",
-                                style = T.micro,
-                                color = skin.sub
-                            )
-                        }
-                        Switch(checked = st.notifSoundEnabled, onCheckedChange = { st.toggleNotifSound() })
-                    }
-                    if (st.notifSoundEnabled) {
-                        Spacer(Modifier.height(8.dp))
-                        val styleOptions = listOf(
-                            com.dra.app.harness.MessageSoundEngine.STYLE_CHIME to (if (zh) "清脆双音" else "Crisp Chime"),
-                            com.dra.app.harness.MessageSoundEngine.STYLE_SOFT to (if (zh) "柔和叮咚" else "Soft Bell"),
-                            com.dra.app.harness.MessageSoundEngine.STYLE_SYSTEM to (if (zh) "系统默认" else "System Default")
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            styleOptions.forEach { (id, label) ->
-                                val sel = st.notifSoundStyle == id
-                                Pill(
-                                    text = label,
-                                    bg = if (sel) skin.btn else skin.card2,
-                                    fg = if (sel) skin.on else skin.sub
-                                ) { st.updateNotifSoundStyle(id) }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill(
-                                text = if (zh) "试听提示音" else "Test Sound",
-                                bg = skin.accentSoft,
-                                fg = skin.accent
-                            ) { st.previewNotifSound() }
-                            Pill(
-                                text = if (zh) "系统通道铃声设置 →" else "Channel Sound →",
-                                bg = skin.card2,
-                                fg = skin.ink
-                            ) { st.openNotifChannelSettings() }
-                        }
-                        val notifVol = st.notifStreamVolume()
-                        val chReady = st.isNotifChannelSoundReady()
-                        if (notifVol <= 0) {
-                            Spacer(Modifier.height(6.dp))
-                            Txt(
-                                value = if (zh) "⚠ 当前手机「通知音量」为 0，请按音量键调大通知音量以免静音。" else "⚠ System notification volume is 0.",
-                                style = T.micro,
-                                color = skin.warn
-                            )
-                        } else if (st.devicePerms.notificationsReady && !chReady) {
-                            Spacer(Modifier.height(6.dp))
-                            Txt(
-                                value = if (zh) "⚠ 系统通知通道当前未开启响铃，点击上方「系统通道铃声设置」开启即可。" else "⚠ OS notification channel sound is muted; tap Channel Sound to enable.",
-                                style = T.micro,
-                                color = skin.warn
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Txt(value = if (zh) "桌面图标未读角标" else "Launcher Icon Badge", style = T.bodyBold, color = skin.ink)
-                            Txt(value = if (zh) "适配小米/华为/荣耀/OPPO/vivo/三星桌面未读数字" else "Sync unread count badge across Android OEM launchers", style = T.micro, color = skin.sub)
-                        }
-                        Switch(checked = st.badgeEnabled, onCheckedChange = { st.toggleBadgeCount() })
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Txt(value = if (zh) "系统实况灵动岛与步骤进度" else "System Live Island & Steps", style = T.bodyBold, color = skin.ink)
-                            Txt(
-                                value = if (st.devicePerms.notificationsReady) (if (zh) "调用系统灵动岛/流体云/原子岛展示实时步骤，点击即可展开任务面板" else "Uses OS native Live Updates to show live steps")
-                                else (if (zh) "需先允许通知权限才能展示系统灵动岛进度" else "Allow notification permission for Live Island"),
-                                style = T.micro,
-                                color = if (st.devicePerms.notificationsReady) skin.sub else skin.warn
-                            )
-                        }
-                        Switch(checked = st.floatingIslandEnabled, onCheckedChange = { st.toggleFloatingIsland() })
-                    }
-                    if (!st.devicePerms.notificationsReady) {
-                        Spacer(Modifier.height(8.dp))
-                        Pill(
-                            text = if (zh) "开启系统通知权限 →" else "Grant Notifications →",
-                            bg = skin.accentSoft,
-                            fg = skin.accent
-                        ) { st.requestBasicPhonePermissions() }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Txt(
-                                value = if (zh) "局域网明文 HTTP 模型" else "LAN Cleartext HTTP Models",
-                                style = T.bodyBold,
-                                color = skin.ink
-                            )
-                            Txt(
-                                value = if (zh) "仅放行私网 IP（192.168.x / 10.x / localhost）连接本地 Ollama/LM Studio，公网始终强制 HTTPS"
-                                else "Allows HTTP only for private LAN/localhost (Ollama/LM Studio); public hosts always enforce HTTPS",
-                                style = T.micro,
-                                color = skin.sub
-                            )
-                        }
-                        Switch(
-                            checked = st.allowLanCleartextModels,
-                            onCheckedChange = { st.setAllowLanCleartextModelsEnabled(it) }
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Txt(
-                                value = if (zh) "同步导出产物到公开下载目录" else "Mirror Deliverables to Downloads",
-                                style = T.bodyBold,
-                                color = skin.ink
-                            )
-                            Txt(
-                                value = if (zh) "将生成物镜像到 Download/Drawork/（自动拦截含 API Key/私钥的敏感文件）"
-                                else "Mirrors deliverables to Download/Drawork/ (auto-blocks files containing API keys or private keys)",
-                                style = T.micro,
-                                color = skin.sub
-                            )
-                        }
-                        Switch(
-                            checked = st.publicMirrorEnabled,
-                            onCheckedChange = { st.updatePublicMirrorEnabled(it) }
-                        )
-                    }
-                }
-            }
-
-            item { SectionHeader(tr("diag_section")) }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GroupedCard {
-                        GroupedRow(
-                            icon = Lu.Scale,
-                            title = tr("terms_privacy"),
-                            subtitle = tr("terms_privacy_desc"),
-                            iconTint = skin.accent,
-                            iconBg = skin.accentSoft
-                        ) { showTermsDialog = true }
-                        GroupDivider()
-                        GroupedRow(
-                            icon = Lu.Activity,
-                            title = tr("diagnostics"),
-                            subtitle = if (zh) "完整工具环境 (arm64 + x86_64) 与硬件自检" else "Full tool runtime & hardware self-check"
-                        ) { st.navigate(Route.Diag) }
-                    }
-                    OutlineBtn(tr("clear_data"), Modifier.fillMaxWidth(), fg = skin.bad) { showConfirmClear = true }
-                }
+            item("clear_btn") {
+                Spacer(Modifier.height(4.dp))
+                OutlineBtn(tr("clear_data"), Modifier.fillMaxWidth(), fg = skin.bad) { showConfirmClear = true }
             }
         }
+    }
+
+    if (showEffortDialog) {
+        val rawOpts = st.activeEffortOptionsFor(st.currentSessionId)
+        val effortOpts = if (rawOpts.size >= 2) rawOpts else listOf("", "low", "medium", "high")
+        val curEffKey = st.effortLevel.trim().lowercase().let { if (it == "off") "" else it }
+        AlertDialog(
+            onDismissRequest = { showEffortDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "默认思考强度" else "Default thinking effort", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Txt(
+                        value = if (zh) "选择默认推理强度。支持调节的模型（Codex、DeepSeek DSH、Antigravity 与兼容 API Key）会立即生效。"
+                        else "Select the default reasoning effort. Applies immediately to supported backends (Codex, DeepSeek DSH, Antigravity & API Key models).",
+                        style = T.cap,
+                        color = skin.sub
+                    )
+                    DraGlidingSegmentedBar(
+                        options = effortOpts.map { key ->
+                            key to when (key) {
+                                "off" -> if (zh) "关闭" else "Off"
+                                "minimal" -> if (zh) "极低" else "Min"
+                                "low" -> if (zh) "低" else "Low"
+                                "medium", "med" -> if (zh) "中" else "Med"
+                                "high" -> if (zh) "高" else "High"
+                                "xhigh" -> if (zh) "很高" else "XHigh"
+                                "max" -> if (zh) "极高" else "Max"
+                                else -> if (zh) "自动" else "Auto"
+                            }
+                        },
+                        selectedKey = if (curEffKey in effortOpts) curEffKey else effortOpts.first(),
+                        useObsidianActive = true,
+                        onSelect = { chosen ->
+                            st.saveEffort(chosen)
+                            st.showToast(if (zh) "已更新默认思考强度" else "Default effort updated")
+                        }
+                    )
+                }
+            },
+            confirmButton = { SolidBtn(tr("confirm")) { showEffortDialog = false } }
+        )
+    }
+
+    if (showContextDialog) {
+        val presets = listOf(
+            0 to (if (zh) "自动" else "Auto"),
+            32_000 to "32K",
+            64_000 to "64K",
+            128_000 to "128K",
+            256_000 to "256K",
+            512_000 to "512K",
+            1_000_000 to "1M"
+        )
+        fun parseCtxTokens(raw: String): Int? {
+            val clean = raw.trim().uppercase()
+            if (clean.isEmpty()) return 0
+            return when {
+                clean.endsWith("M") -> clean.removeSuffix("M").toDoubleOrNull()?.let { (it * 1_000_000).toInt() }
+                clean.endsWith("K") -> clean.removeSuffix("K").toDoubleOrNull()?.let { (it * 1_000).toInt() }
+                else -> clean.toIntOrNull()
+            }?.coerceIn(0, 2_000_000)
+        }
+        AlertDialog(
+            onDismissRequest = { showContextDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "上下文窗口大小" else "Context window size", style = T.h2, color = skin.ink) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Txt(
+                        value = if (zh) "设置本地对话压缩预算与用量进度条上限（设为「自动」则随当前模型自动匹配）。"
+                        else "Sets the history compaction budget and usage gauge ceiling (Auto follows the active model).",
+                        style = T.cap,
+                        color = skin.sub
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presets.forEach { (tokens, label) ->
+                            val curParsed = parseCtxTokens(ctxInputText) ?: -1
+                            val sel = curParsed == tokens
+                            Pill(
+                                text = label,
+                                bg = if (sel) skin.btn else skin.card2,
+                                fg = if (sel) skin.on else skin.sub
+                            ) {
+                                ctxInputText = if (tokens == 0) "" else tokens.toString()
+                            }
+                        }
+                    }
+                    Txt(
+                        value = if (zh) "自定义上下文（如 128K / 1M，留空=自动）"
+                        else "Custom context (e.g. 128K / 1M, blank = Auto)",
+                        style = T.microBold,
+                        color = skin.sub
+                    )
+                    WarmInput(
+                        value = ctxInputText,
+                        onValueChange = { ctxInputText = it },
+                        placeholder = if (zh) "留空自动匹配模型" else "Blank = Auto"
+                    )
+                    Txt(
+                        value = if (zh) "最大输出 Token 上限（可选，留空=模型默认）"
+                        else "Max output tokens (optional, blank = default)",
+                        style = T.microBold,
+                        color = skin.sub
+                    )
+                    WarmInput(
+                        value = maxTokInputText,
+                        onValueChange = { maxTokInputText = it },
+                        placeholder = if (zh) "例如 8192 或 16384" else "e.g. 8192 or 16384"
+                    )
+                }
+            },
+            confirmButton = {
+                SolidBtn(tr("save")) {
+                    val nextCtx = parseCtxTokens(ctxInputText) ?: 0
+                    val nextMaxTok = parseCtxTokens(maxTokInputText) ?: 0
+                    st.saveTokenLimits(nextMaxTok, nextCtx)
+                    showContextDialog = false
+                    st.showToast(
+                        if (zh) {
+                            if (nextCtx == 0) "上下文窗口已设为自动" else "上下文窗口已设为 ${if (nextCtx >= 1_000_000) "1M" else "${nextCtx / 1000}K"}"
+                        } else {
+                            if (nextCtx == 0) "Context window set to Auto" else "Context window set to ${if (nextCtx >= 1_000_000) "1M" else "${nextCtx / 1000}K"}"
+                        }
+                    )
+                }
+            },
+            dismissButton = { OutlineBtn(tr("cancel")) { showContextDialog = false } }
+        )
+    }
+
+    if (showAccessDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccessDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "默认执行权限" else "Default execution access", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple(com.dra.app.harness.SandboxMode.READ_ONLY, tr("access_read_only"), tr("access_read_only_desc")),
+                        Triple(com.dra.app.harness.SandboxMode.WORKSPACE_WRITE, tr("access_workspace"), tr("access_workspace_desc")),
+                        Triple(com.dra.app.harness.SandboxMode.FULL_ACCESS, tr("access_full"), tr("access_full_desc"))
+                    ).forEach { (mode, title, desc) ->
+                        val sel = curSandbox == mode
+                        WarmCard(accentBorder = sel, onClick = {
+                            if (mode == com.dra.app.harness.SandboxMode.FULL_ACCESS && curSandbox != mode) {
+                                showAccessDialog = false
+                                showFullRiskConfirm = true
+                            } else {
+                                st.setSandboxMode(mode)
+                                showAccessDialog = false
+                            }
+                        }) {
+                            Txt(value = title, style = T.bodyBold, color = skin.ink)
+                            Spacer(Modifier.height(2.dp))
+                            Txt(value = desc, style = T.micro, color = skin.sub)
+                        }
+                    }
+                }
+            },
+            confirmButton = { OutlineBtn(tr("close")) { showAccessDialog = false } }
+        )
+    }
+
+    if (showFullRiskConfirm) {
+        FullAccessRiskDialog(
+            onDismiss = { showFullRiskConfirm = false },
+            onConfirm = {
+                st.setSandboxMode(com.dra.app.harness.SandboxMode.FULL_ACCESS)
+                showFullRiskConfirm = false
+            }
+        )
+    }
+
+    if (showExtensionsDialog) {
+        AlertDialog(
+            onDismissRequest = { showExtensionsDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "工具、技能与扩展" else "Tools, Skills & Extensions", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlineBtn("${tr("all_tools")} (${com.dra.app.harness.ToolsCatalog.ALL.size})", Modifier.fillMaxWidth()) {
+                        showExtensionsDialog = false; st.navigate(Route.ToolList)
+                    }
+                    OutlineBtn("${tr("skills")} (${st.skills.count { it.enabled }}/${st.skills.size})", Modifier.fillMaxWidth()) {
+                        showExtensionsDialog = false; st.navigate(Route.Skills)
+                    }
+                    OutlineBtn("${tr("mcp_servers")} (${st.mcpServers.count { it.status == "ready" }}/${st.mcpServers.size})", Modifier.fillMaxWidth()) {
+                        showExtensionsDialog = false; st.navigate(Route.Mcp)
+                    }
+                    OutlineBtn(tr("market"), Modifier.fillMaxWidth()) {
+                        showExtensionsDialog = false; st.navigate(Route.Market)
+                    }
+                }
+            },
+            confirmButton = { OutlineBtn(tr("close")) { showExtensionsDialog = false } }
+        )
+    }
+
+    if (showTasksHubDialog) {
+        AlertDialog(
+            onDismissRequest = { showTasksHubDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "任务、后台与文件" else "Tasks, Jobs & Files", style = T.h2, color = skin.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlineBtn(tr("todos"), Modifier.fillMaxWidth()) {
+                        showTasksHubDialog = false; st.navigate(Route.Tasks)
+                    }
+                    OutlineBtn(tr("bg_jobs"), Modifier.fillMaxWidth()) {
+                        showTasksHubDialog = false; st.navigate(Route.Jobs)
+                    }
+                    OutlineBtn(tr("agents_wf"), Modifier.fillMaxWidth()) {
+                        showTasksHubDialog = false; st.navigate(Route.Agents)
+                    }
+                    OutlineBtn(tr("changes"), Modifier.fillMaxWidth()) {
+                        showTasksHubDialog = false; st.navigate(Route.Files)
+                    }
+                    OutlineBtn(if (zh) "Git 管理" else "Git Manager", Modifier.fillMaxWidth()) {
+                        showTasksHubDialog = false; st.navigate(Route.GitManager(st.currentSessionId))
+                    }
+                    OutlineBtn(if (zh) "手机操作（虚拟屏）" else "Virtual Screen Control", Modifier.fillMaxWidth()) {
+                        showTasksHubDialog = false; st.navigate(Route.PhoneUse)
+                    }
+                }
+            },
+            confirmButton = { OutlineBtn(tr("close")) { showTasksHubDialog = false } }
+        )
+    }
+
+    if (showStyleDialog) {
+        AlertDialog(
+            onDismissRequest = { showStyleDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "回复风格与全局指令" else "Reply Style & Directives", style = T.h2, color = skin.ink) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val presets = listOf(
+                        GlobalKernelSettings.STYLE_MAGAZINE to (if (zh) "极简杂志风" else "Magazine"),
+                        GlobalKernelSettings.STYLE_ENGINEERING to (if (zh) "紧凑工程风" else "Engineering"),
+                        GlobalKernelSettings.STYLE_REPORT to (if (zh) "清晰报告风" else "Report")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        presets.forEach { (key, label) ->
+                            val sel = st.replyStylePreset == key
+                            Pill(label, if (sel) skin.btn else skin.card2, if (sel) skin.on else skin.sub) {
+                                st.updateReplyStylePreset(key)
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(value = if (zh) "行动优先（少废话）" else "Action-first concise", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = st.conciseActionFirst, onCheckedChange = { st.updateConciseActionFirst(it) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(value = if (zh) "默认展开思考过程" else "Expand thinking", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = st.showThinkingInline, onCheckedChange = { st.toggleThinkingInline() })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Txt(value = if (zh) "并发上限" else "Concurrency", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        listOf(1, 2, 4, 6).forEach { cap ->
+                            Pill("$cap", if (st.maxConcurrentTurns == cap) skin.btn else skin.card2, if (st.maxConcurrentTurns == cap) skin.on else skin.sub) {
+                                st.setMaxConcurrentTurnsLimit(cap)
+                            }
+                        }
+                    }
+                    WarmInput(
+                        value = customDirDraft,
+                        onValueChange = { customDirDraft = it },
+                        placeholder = if (zh) "全局附加指令（跨模型生效）…" else "Global directive across models…",
+                        singleLine = false
+                    )
+                }
+            },
+            confirmButton = {
+                SolidBtn(tr("save")) {
+                    st.updateCustomGlobalDirective(customDirDraft)
+                    showStyleDialog = false
+                    st.showToast(if (zh) "已保存" else "Saved")
+                }
+            },
+            dismissButton = { OutlineBtn(tr("cancel")) { showStyleDialog = false } }
+        )
+    }
+
+    if (showVoiceAndNotifDialog) {
+        val vs = st.voiceState
+        AlertDialog(
+            onDismissRequest = { showVoiceAndNotifDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "字号、语音与通知" else "Text size, Voice & Alerts", style = T.h2, color = skin.ink) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Txt(value = if (zh) "字号" else "Text size", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        listOf("S", "M", "L").forEach { k ->
+                            Pill(k, if (scaleKey == k) skin.btn else skin.card2, if (scaleKey == k) skin.on else skin.sub) { onScaleChange(k) }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(value = if (zh) "消息提示音" else "Notification sound", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = st.notifSoundEnabled, onCheckedChange = { st.toggleNotifSound() })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(value = if (zh) "桌面未读角标" else "Launcher badge", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = st.badgeEnabled, onCheckedChange = { st.toggleBadgeCount() })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(value = if (zh) "系统实况进度条" else "Live island updates", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = st.floatingIslandEnabled, onCheckedChange = { st.toggleFloatingIsland() })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(value = if (zh) "允许局域网 HTTP 模型" else "Allow LAN HTTP models", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = st.allowLanCleartextModels, onCheckedChange = { st.setAllowLanCleartextModelsEnabled(it) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(value = if (zh) "同步导出到下载目录" else "Mirror to Downloads", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
+                        Switch(checked = st.publicMirrorEnabled, onCheckedChange = { st.updatePublicMirrorEnabled(it) })
+                    }
+                    OutlineBtn(
+                        text = if (st.asrModelReady) (if (zh) "离线语音识别已就绪（点此管理）" else "Offline ASR Ready (Manage)")
+                        else (if (zh) "离线语音识别 (SenseVoice ~226MB)" else "Offline ASR (SenseVoice ~226MB)"),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        st.refreshOfflineAsrState()
+                        st.showAsrDownloadDialog = true
+                    }
+                    OutlineBtn(
+                        text = if (vs.ttsModelReady) (if (zh) "离线朗读已就绪（点此管理）" else "Offline TTS Ready (Manage)")
+                        else (if (zh) "离线自然朗读 (MeloTTS ~71MB)" else "Offline TTS (MeloTTS ~71MB)"),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        st.refreshOfflineAsrState()
+                        vs.showTtsDownloadDialog = true
+                    }
+                }
+            },
+            confirmButton = { OutlineBtn(tr("close")) { showVoiceAndNotifDialog = false } }
+        )
     }
 
     if (showProxyDialog) {
         AlertDialog(
             onDismissRequest = { showProxyDialog = false },
-            containerColor = skin.card,
-            title = { Txt(value = if (zh) "海外社媒网络代理" else "Overseas Proxy Bridge", style = T.h2, color = skin.ink) },
+            containerColor = skin.sheetBg,
+            title = { Txt(value = if (zh) "网络与代理设置" else "Network & Proxy", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Txt(
@@ -841,7 +845,7 @@ fun SettingsScreen(
         val activeMId = st.activeModelId.ifBlank { "default" }
         AlertDialog(
             onDismissRequest = { showBudgetDialog = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "任务成本预算与参考单价" else "Cost Budget & Pricing Guard", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -922,7 +926,7 @@ fun SettingsScreen(
         val rep = st.connHealthReport
         AlertDialog(
             onDismissRequest = { showConnDialog = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "4 项无状态连接体检" else "Connection Health Checkup", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -967,7 +971,7 @@ fun SettingsScreen(
     if (showConfirmClear) {
         AlertDialog(
             onDismissRequest = { showConfirmClear = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("clear_data"), style = T.h2, color = skin.ink) },
             text = { Txt(value = tr("clear_confirm_msg"), style = T.body, color = skin.sub) },
             confirmButton = {
@@ -988,7 +992,7 @@ internal fun TermsAndPrivacyDialog(zh: Boolean, onDismiss: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = { Txt(value = tr("terms_privacy"), style = T.h2, color = skin.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

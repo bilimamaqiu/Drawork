@@ -204,18 +204,13 @@ fun AppState.onAppForegroundChanged(foreground: Boolean) {
 }
 
 fun AppState.openSessionFromIsland(sessionId: String = "", openPanel: Boolean = true) {
-    if (openPanel) {
-        if (sessionId.isNotBlank() && sessions.any { it.id == sessionId && it.mode != "muse" }) {
-            currentSessionId = sessionId
-        }
-        navigate(Route.Home(1))
+    val target = sessions.firstOrNull { it.id == sessionId && it.mode != "muse" }
+    if (target != null) {
+        openSession(target.id)
+    } else if (openPanel && currentSessionId.isNotBlank()) {
+        navigate(Route.Home(0))
     } else {
-        val target = sessions.firstOrNull { it.id == sessionId }
-        if (target != null) {
-            openSession(target.id)
-        } else {
-            navigate(Route.Home(0))
-        }
+        navigate(Route.Home(0))
     }
     onAppForegroundChanged(true)
 }

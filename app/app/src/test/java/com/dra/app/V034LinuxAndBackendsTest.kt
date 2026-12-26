@@ -523,9 +523,13 @@ class V034LinuxAndBackendsTest {
             custom-account-model-v2	Custom Account Model v2
             """.trimIndent()
         )
-        assertEquals(listOf("gemini-4-neon-high", "gemini-helium-low", "custom-account-model-v2"), agyModelsParsed.map { it.id })
-        assertEquals("Gemini Neon (High)", agyModelsParsed[0].displayName)
-        assertEquals("Gemini Helium (Low)", agyModelsParsed[1].displayName)
+        assertEquals(listOf("gemini-4-neon", "gemini-helium", "custom-account-model-v2"), agyModelsParsed.map { it.id })
+        assertEquals("Gemini Neon", agyModelsParsed[0].displayName)
+        assertEquals("gemini-4-neon-high", agyModelsParsed[0].effortModelIds["high"])
+        assertEquals(listOf("high"), agyModelsParsed[0].supportedEfforts)
+        assertEquals("Gemini Helium", agyModelsParsed[1].displayName)
+        assertEquals("gemini-helium-low", agyModelsParsed[1].effortModelIds["low"])
+        assertEquals(listOf("low"), agyModelsParsed[1].supportedEfforts)
         assertEquals("account_live", agyModelsParsed[0].source)
 
         // Verify agy `step_update` with `state=DONE`, `text_delta`, `thinking_delta`, and `usage`

@@ -140,6 +140,8 @@ fun ModelsScreen(st: AppState) {
     var expandedModelIdx by remember { mutableStateOf<Int?>(null) }
     var manualModelId by remember { mutableStateOf("") }
     var confirmDeleteId by remember { mutableStateOf("") }
+    var listQuery by remember { mutableStateOf("") }
+    var listFilterTab by remember { mutableStateOf("all") } // "all" | "agy" | "codex" | "dsh" | "byok"
 
     fun resetEditorTransient() {
         showKeyPlain = false
@@ -325,7 +327,6 @@ fun ModelsScreen(st: AppState) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(skin.paper)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -334,7 +335,7 @@ fun ModelsScreen(st: AppState) {
             title = when {
                 editing != null && editing.isNew -> if (zh) "添加模型提供商" else "Add Model Provider"
                 editing != null -> if (zh) "编辑 ${editing.displayName.ifBlank { editing.id }}" else "Edit ${editing.displayName.ifBlank { editing.id }}"
-                else -> if (zh) "模型服务与自备模型" else "Personal Model Providers"
+                else -> if (zh) "模型与引擎" else "Models & Engines"
             },
             leftIcon = Lu.ArrowLeft,
             onLeft = {
@@ -345,210 +346,379 @@ fun ModelsScreen(st: AppState) {
                     st.popBack()
                 }
             },
-            rightIcon = if (draft == null) Lu.Plus else null,
-            rightSolid = draft == null,
-            onRight = if (draft == null) ({ showAddModeChooser = true }) else null
+            rightIcon = if (draft == null) Lu.RefreshCw else null,
+            rightSolid = false,
+            onRight = if (draft == null) ({
+                st.refreshBackendsProbe(force = true)
+                st.showToast(if (zh) "正在同步已连接账号的模型…" else "Syncing connected accounts…")
+            }) else null
         )
 
         if (editing == null) {
-            // ── List View (mirrors Desktop ModelProviders.jsx) ─────────────────
-            LazyColumn(
-                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item("intro_card") {
-                    WarmCard {
-                        Txt(
-                            value = if (zh) "个人自备模型与 API 配置 (BYOK)" else "Personal BYOK Model Providers",
-                            style = T.bodyBold,
-                            color = skin.ink
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Txt(
-                            value = if (zh) "添加 OpenAI、DeepSeek、Gemini、Ollama 或任意兼容中转站并拉取模型，使用硬件级 AndroidKeyStore (AES-256-GCM) 加密保存。"
-                            else "Add OpenAI, DeepSeek, Gemini, Ollama, or custom gateways to connect directly with encrypted local API keys.",
-                            style = T.micro,
-                            color = skin.sub
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SolidBtn(if (zh) "+ 添加提供商" else "+ Add Provider", Modifier.weight(1f), height = 36.dp) {
-                                showAddModeChooser = true
-                            }
-                            OutlineBtn(if (zh) "JSON 导入/导出" else "JSON I/O", height = 36.dp) {
-                                showJsonDialog = true
-                            }
-                        }
-                    }
-                }
+            // ── Unified Scheme B Model & Engine List ──────────────────────────
+            val q = listQuery.trim().lowercase()
+            val activeBackendNow = st.activeBackendForSession(st.currentSessionId)
+            val activeExtModelNow = st.activeBackendModelForSession(st.currentSessionId)
 
-                if (statusOk.isNotBlank()) {
-                    item("ok_banner") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(skin.ok.copy(alpha = 0.12f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Txt(value = statusOk, style = T.microBold, color = skin.ok)
-                        }
-                    }
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    WarmInput(
+                        value = listQuery,
+                        onValueChange = { listQuery = it },
+                        placeholder = if (zh) "搜索模型名称或厂商…" else "Search models or providers…"
+                    )
                 }
-                if (statusErr.isNotBlank()) {
-                    item("err_banner") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(skin.bad.copy(alpha = 0.10f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Txt(value = statusErr, style = T.microBold, color = skin.bad)
-                        }
-                    }
-                }
-
-                // Current active model banner
-                item("active_banner") {
-                    val hasByok = st.hasReadyByokProvider()
-                    WarmCard(accentBorder = hasByok) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(Modifier.weight(1f)) {
-                                Txt(
-                                    value = if (zh) "当前生效模型" else "Active Model",
-                                    style = T.micro,
-                                    color = skin.sub
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Txt(
-                                    value = st.activeModelDisplayLabel(),
-                                    style = T.bodyBold,
-                                    color = skin.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Pill(
-                                text = if (hasByok) (if (zh) "个人 API" else "BYOK") else (if (zh) "未配置" else "Unset"),
-                                bg = if (hasByok) skin.ok.copy(alpha = 0.15f) else skin.accentSoft,
-                                fg = if (hasByok) skin.ok else skin.accent
-                            )
-                        }
-                    }
-                }
-
-                item("providers_header") {
-                    SectionHeader(
-                        title = if (zh) "已导入的个人模型提供商 (${st.byokProviders.size})" else "Personal Providers (${st.byokProviders.size})"
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    DraGlidingSegmentedBar(
+                        options = listOf(
+                            "all" to (if (zh) "全部" else "All"),
+                            "agy" to "Antigravity",
+                            "codex" to "Codex",
+                            "dsh" to "DSH",
+                            "byok" to "API"
+                        ),
+                        selectedKey = listFilterTab,
+                        onSelect = { listFilterTab = it }
                     )
                 }
 
-                if (st.byokProviders.isEmpty()) {
-                    item("empty_providers") {
-                        WarmCard {
-                            Txt(
-                                value = if (zh) "还没有配置任何个人模型提供商。点击上方「+ 添加提供商」从内置目录选择或接入中转站，也可以通过「JSON 导入/导出」直接批量导入。"
-                                else "No personal model providers yet. Tap '+ Add Provider' or import JSON.",
-                                style = T.cap,
-                                color = skin.sub
-                            )
+                LazyColumn(
+                    modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (statusOk.isNotBlank()) {
+                        item("ok_banner") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(com.dra.app.ui.DraRadii.item))
+                                    .background(skin.ok.copy(alpha = 0.12f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Txt(value = statusOk, style = T.microBold, color = skin.ok)
+                            }
                         }
                     }
-                } else {
-                    items(st.byokProviders, key = { it.id }) { p ->
-                        val isActiveProv = st.activeProviderId == p.id
-                        val ready = p.hasKey || p.isLocalNoKey
-                        WarmCard(accentBorder = isActiveProv) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(if (ready) skin.ok else skin.faint)
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Txt(
-                                            value = p.displayName,
-                                            style = T.bodyBold,
-                                            color = skin.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (isActiveProv) {
-                                            Pill(if (zh) "当前生效" else "Active", skin.ok.copy(alpha = 0.15f), skin.ok)
+                    if (statusErr.isNotBlank()) {
+                        item("err_banner") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(com.dra.app.ui.DraRadii.item))
+                                    .background(skin.bad.copy(alpha = 0.10f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Txt(value = statusErr, style = T.microBold, color = skin.bad)
+                            }
+                        }
+                    }
+
+                    // Official CLI backends: agy / Codex / DSH (merged variants + dynamic efforts!)
+                    val officialOrder = listOf(
+                        com.dra.app.harness.OfficialBackendId.ANTIGRAVITY to "agy",
+                        com.dra.app.harness.OfficialBackendId.CODEX to "codex",
+                        com.dra.app.harness.OfficialBackendId.DSH to "dsh"
+                    )
+                    officialOrder.forEach { (bid, tabKey) ->
+                        if (listFilterTab != "all" && listFilterTab != tabKey) return@forEach
+                        val bState = st.backendStates[bid] ?: st.app.backends.stateOf(bid)
+                        val matchingModels = bState.models.filter { m ->
+                            q.isBlank() || m.displayName.lowercase().contains(q) || m.id.lowercase().contains(q) ||
+                                bid.titleZh.lowercase().contains(q) || bid.titleEn.lowercase().contains(q)
+                        }
+                        if (q.isNotBlank() && matchingModels.isEmpty()) return@forEach
+                        item("official_${bid.wireId}") {
+                            DraGlassCard(radius = com.dra.app.ui.DraRadii.card) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        BackendBrandLogo(id = bid, size = 32.dp)
+                                        Column(Modifier.weight(1f)) {
+                                            Txt(value = if (zh) bid.titleZh else bid.titleEn, style = T.capBold, color = skin.ink)
+                                            val subLine = when {
+                                                bState.signedIn && bid == com.dra.app.harness.OfficialBackendId.ANTIGRAVITY &&
+                                                    bState.models.any { it.effortModelIds.isNotEmpty() } ->
+                                                    if (zh) "已登录 · 同模型变体已自动归并" else "Signed in · Variants merged"
+                                                bState.signedIn ->
+                                                    bState.accountLabel.ifBlank { if (zh) "已登录 · ${bState.models.size} 个模型" else "Signed in · ${bState.models.size} models" }
+                                                else ->
+                                                    if (zh) "官方账号 · 未登录" else "Official account · Not signed in"
+                                            }
+                                            Txt(value = subLine, style = T.micro, color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        if (bState.signedIn) {
+                                            DraPulseDot(color = skin.ok, size = 7.dp, active = false)
+                                        } else {
+                                            Pill(
+                                                text = if (zh) "登录" else "Sign in",
+                                                bg = skin.glassInset,
+                                                fg = skin.ink2
+                                            ) {
+                                                st.startHeadlessBackendLogin(bid, st.currentSessionId, postAuthLinkInChat = true)
+                                                st.navigate(Route.Home(0))
+                                            }
                                         }
                                     }
-                                    Spacer(Modifier.height(2.dp))
-                                    Txt(
-                                        value = p.baseUrl,
-                                        style = T.mono,
-                                        color = skin.sub,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val keyTag = when {
-                                    p.hasKey -> if (zh) "密钥 ${p.maskedKey}" else "Key ${p.maskedKey}"
-                                    p.isLocalNoKey -> if (zh) "本地免密钥" else "Local"
-                                    else -> if (zh) "未填密钥" else "No Key"
-                                }
-                                Txt(
-                                    value = "${if (zh) "模型" else "Models"} ${p.models.size} · $keyTag · ${ModelCap.capPretty(p.defaultContextWindow).ifBlank { "128K" }}",
-                                    style = T.micro,
-                                    color = skin.faint,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (p.models.isNotEmpty() && ready) {
-                                    SolidBtn(if (zh) "用它" else "Use", height = 30.dp) {
-                                        val firstMid = p.models.first()
-                                        st.selectByokModel(p.id, firstMid)
-                                        st.showToast(if (zh) "已切换至 ${p.displayName} · $firstMid" else "Active: $firstMid")
-                                    }
-                                }
-                                OutlineBtn(if (zh) "编辑" else "Edit", height = 30.dp) {
-                                    startEdit(p)
-                                }
-                            }
-                            if (p.models.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    p.models.forEach { mid ->
-                                        val selected = isActiveProv && st.activeModelId == mid
-                                        val cfg = p.configFor(mid)
-                                        val label = cfg.name.ifBlank { mid }
-                                        Pill(
-                                            text = if (selected) "✓ $label" else label,
-                                            bg = if (selected) skin.accent else skin.card2,
-                                            fg = if (selected) skin.on else skin.ink2
-                                        ) {
-                                            if (ready) {
-                                                st.selectByokModel(p.id, mid)
-                                                st.showToast(if (zh) "已切换模型：$label" else "Selected $label")
-                                            } else {
-                                                st.showToast(if (zh) "请先编辑填入 API 密钥" else "Add API key first")
+
+                                    if (bState.signedIn && matchingModels.isNotEmpty()) {
+                                        matchingModels.forEach { bm ->
+                                            val selected = activeBackendNow == bid &&
+                                                activeExtModelNow.ifBlank { bState.selectedModelId } == bm.id
+                                            val rowShape = RoundedCornerShape(com.dra.app.ui.DraRadii.item)
+                                            Surface(
+                                                onClick = {
+                                                    st.setSessionBackendAndModel(st.currentSessionId, bid, bm.id)
+                                                    st.showToast(if (zh) "已切换：${bm.displayName}" else "Active: ${bm.displayName}")
+                                                },
+                                                shape = rowShape,
+                                                color = if (selected) skin.activeRow else Color.Transparent,
+                                                shadowElevation = if (selected) (if (skin.dark) 6.dp else 5.dp) else 0.dp,
+                                                modifier = Modifier.fillMaxWidth().pressDetent(targetScale = 0.985f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            Txt(
+                                                                value = bm.displayName,
+                                                                style = T.capBold,
+                                                                color = skin.ink,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            if (bm.effortModelIds.isNotEmpty()) {
+                                                                Pill(
+                                                                    text = if (zh) "已折叠 ${bm.effortModelIds.size} 项" else "${bm.effortModelIds.size}→1",
+                                                                    bg = skin.foldSoft,
+                                                                    fg = skin.foldInk
+                                                                )
+                                                            }
+                                                        }
+                                                        val effTags = when {
+                                                            bm.supportedEfforts.isNotEmpty() -> bm.supportedEfforts
+                                                            bm.supportsReasoning -> listOf("", "low", "medium", "high")
+                                                            else -> emptyList()
+                                                        }
+                                                        if (effTags.isNotEmpty()) {
+                                                            val curEffKey = st.effortLevel.trim().lowercase().let { if (it == "off") "" else it }
+                                                            val activeEff = if (curEffKey in effTags) curEffKey else effTags.first()
+                                                            Spacer(Modifier.height(5.dp))
+                                                            Row(
+                                                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                effTags.forEach { ef ->
+                                                                    val efSel = selected && ef == activeEff
+                                                                    Box(
+                                                                        modifier = Modifier
+                                                                            .clip(RoundedCornerShape(com.dra.app.ui.DraRadii.tag))
+                                                                            .background(if (efSel) skin.btn else skin.glassInset)
+                                                                            .clickable {
+                                                                                st.setSessionBackendAndModel(st.currentSessionId, bid, bm.id)
+                                                                                st.saveEffort(ef)
+                                                                                st.showToast(
+                                                                                    if (zh) "${bm.displayName} · 思考强度：${com.dra.app.ui.kit.effortDisplayLabel(ef, zh)}"
+                                                                                    else "${bm.displayName} · Effort: ${com.dra.app.ui.kit.effortDisplayLabel(ef, zh)}"
+                                                                                )
+                                                                            }
+                                                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                                    ) {
+                                                                        Txt(
+                                                                            value = com.dra.app.ui.kit.effortDisplayLabel(ef, zh),
+                                                                            style = if (efSel) T.nano.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else T.nano,
+                                                                            color = if (efSel) skin.on else skin.ink2
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        if (st.developerDetailsEnabled) {
+                                                            Spacer(Modifier.height(3.dp))
+                                                            val devLine = buildString {
+                                                                append("id: ").append(bm.id)
+                                                                append(" · ctx: ").append(ModelCap.capPretty(bm.contextWindow))
+                                                                if (bm.effortModelIds.isNotEmpty()) {
+                                                                    append(" · ").append(bm.effortModelIds.entries.joinToString(", ") { "${it.key}→${it.value}" })
+                                                                }
+                                                            }
+                                                            Txt(value = devLine, style = T.nano, color = skin.faint)
+                                                        }
+                                                    }
+                                                    if (selected) {
+                                                        DraCheckBadge(checked = true, size = 22.dp)
+                                                    } else {
+                                                        Txt(value = if (zh) "切换" else "Use", style = T.microBold, color = skin.sub)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+
+                    // BYOK / Local Providers
+                    if (listFilterTab == "all" || listFilterTab == "byok") {
+                        if (st.byokProviders.isEmpty() && listFilterTab == "byok") {
+                            item("empty_byok") {
+                                WarmCard {
+                                    Txt(
+                                        value = if (zh) "还没添加 API 或本地模型，点下方按钮快速接入。"
+                                        else "No API or local providers yet. Tap below to add one.",
+                                        style = T.cap,
+                                        color = skin.sub
+                                    )
+                                }
+                            }
+                        }
+                        items(st.byokProviders, key = { "byok_${it.id}" }) { p ->
+                            val ready = p.hasKey || p.isLocalNoKey
+                            val matchingIds = p.models.filter { mid ->
+                                val cfg = p.configFor(mid)
+                                q.isBlank() || mid.lowercase().contains(q) || cfg.name.lowercase().contains(q) ||
+                                    p.displayName.lowercase().contains(q)
+                            }
+                            if (q.isNotBlank() && matchingIds.isEmpty()) return@items
+                            DraGlassCard(radius = com.dra.app.ui.DraRadii.card) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        BackendBrandLogo(id = com.dra.app.harness.OfficialBackendId.DRAWORK, size = 32.dp)
+                                        Column(Modifier.weight(1f)) {
+                                            Txt(value = p.displayName, style = T.capBold, color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            val pSub = when {
+                                                p.isLocalNoKey -> if (zh) "本地免密钥 · ${p.models.size} 个模型" else "Local · ${p.models.size} models"
+                                                p.hasKey -> if (zh) "自有密钥 · ${p.models.size} 个模型" else "Own key · ${p.models.size} models"
+                                                else -> if (zh) "未填密钥" else "No API key"
+                                            }
+                                            Txt(value = pSub, style = T.micro, color = skin.sub)
+                                        }
+                                        Txt(
+                                            value = if (zh) "编辑" else "Edit",
+                                            style = T.microBold,
+                                            color = skin.ink,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { startEdit(p) }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    matchingIds.forEach { mid ->
+                                        val cfg = p.configFor(mid)
+                                        val dispName = cfg.name.ifBlank { mid }
+                                        val selected = activeBackendNow == com.dra.app.harness.OfficialBackendId.DRAWORK &&
+                                            st.activeProviderId == p.id && st.activeModelId == mid
+                                        val effTags = if (cfg.reasoningOn && cfg.reasoningEfforts.isNotEmpty()) {
+                                            ModelCap.BYOK_EFFORT_KEYS.filter { it in cfg.reasoningEfforts.keys }
+                                        } else {
+                                            listOf("", "low", "medium", "high")
+                                        }
+                                        val rowShape = RoundedCornerShape(com.dra.app.ui.DraRadii.item)
+                                        Surface(
+                                            onClick = {
+                                                if (ready) {
+                                                    st.setSessionBackendAndModel(st.currentSessionId, com.dra.app.harness.OfficialBackendId.DRAWORK, "")
+                                                    st.selectByokModel(p.id, mid)
+                                                    st.showToast(if (zh) "已切换模型：$dispName" else "Active: $dispName")
+                                                } else {
+                                                    st.showToast(if (zh) "请先点右上「编辑」填入 API 密钥" else "Tap Edit to add API key first")
+                                                }
+                                            },
+                                            shape = rowShape,
+                                            color = if (selected) skin.activeRow else Color.Transparent,
+                                            shadowElevation = if (selected) (if (skin.dark) 6.dp else 5.dp) else 0.dp,
+                                            modifier = Modifier.fillMaxWidth().pressDetent(targetScale = 0.985f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Txt(value = dispName, style = T.capBold, color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    val curEffKey = st.effortLevel.trim().lowercase().let { if (it == "off") "" else it }
+                                                    val activeEff = if (curEffKey in effTags) curEffKey else effTags.firstOrNull().orEmpty()
+                                                    Spacer(Modifier.height(5.dp))
+                                                    Row(
+                                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        effTags.forEach { ef ->
+                                                            val efSel = selected && ef == activeEff
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(com.dra.app.ui.DraRadii.tag))
+                                                                    .background(if (efSel) skin.btn else skin.glassInset)
+                                                                    .clickable(enabled = ready) {
+                                                                        st.setSessionBackendAndModel(st.currentSessionId, com.dra.app.harness.OfficialBackendId.DRAWORK, "")
+                                                                        st.selectByokModel(p.id, mid)
+                                                                        st.saveEffort(ef)
+                                                                        st.showToast(
+                                                                            if (zh) "$dispName · 思考强度：${com.dra.app.ui.kit.effortDisplayLabel(ef, zh)}"
+                                                                            else "$dispName · Effort: ${com.dra.app.ui.kit.effortDisplayLabel(ef, zh)}"
+                                                                        )
+                                                                    }
+                                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                            ) {
+                                                                Txt(
+                                                                    value = com.dra.app.ui.kit.effortDisplayLabel(ef, zh),
+                                                                    style = if (efSel) T.nano.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else T.nano,
+                                                                    color = if (efSel) skin.on else skin.ink2
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    if (st.developerDetailsEnabled) {
+                                                        Spacer(Modifier.height(3.dp))
+                                                        Txt(
+                                                            value = "protocol: ${p.apiProtocol} · ctx: ${ModelCap.capPretty(p.defaultContextWindow)} · ${p.maskedKey.ifBlank { p.baseUrl }}",
+                                                            style = T.nano,
+                                                            color = skin.faint
+                                                        )
+                                                    }
+                                                }
+                                                if (selected) {
+                                                    DraCheckBadge(checked = true, size = 22.dp)
+                                                } else {
+                                                    Txt(value = if (zh) "切换" else "Use", style = T.microBold, color = skin.sub)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SolidBtn(
+                        text = if (zh) "+ 添加 API Key 或本地模型" else "+ Add API Key or Local Model",
+                        modifier = Modifier.weight(1f),
+                        height = 45.dp
+                    ) { showAddModeChooser = true }
+                    if (st.developerDetailsEnabled) {
+                        OutlineBtn(
+                            text = "JSON",
+                            height = 45.dp
+                        ) { showJsonDialog = true }
                     }
                 }
             }
@@ -1092,7 +1262,7 @@ fun ModelsScreen(st: AppState) {
     if (showAddModeChooser) {
         AlertDialog(
             onDismissRequest = { showAddModeChooser = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "添加模型提供商" else "Add Model Provider", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1119,18 +1289,20 @@ fun ModelsScreen(st: AppState) {
                             color = skin.sub
                         )
                     }
-                    WarmCard(onClick = {
-                        showAddModeChooser = false
-                        showJsonDialog = true
-                    }) {
-                        Txt(value = if (zh) "从 JSON 批量导入（标准格式）" else "Import from JSON", style = T.bodyBold, color = skin.ink)
-                        Spacer(Modifier.height(3.dp))
-                        Txt(
-                            value = if (zh) "直接粘贴或导入模型提供商 JSON 配置，一次导入多家提供商与完整模型清单。"
-                            else "Paste exported provider JSON to bulk-import providers and model lists.",
-                            style = T.micro,
-                            color = skin.sub
-                        )
+                    if (st.developerDetailsEnabled) {
+                        WarmCard(onClick = {
+                            showAddModeChooser = false
+                            showJsonDialog = true
+                        }) {
+                            Txt(value = if (zh) "从 JSON 批量导入（标准格式）" else "Import from JSON", style = T.bodyBold, color = skin.ink)
+                            Spacer(Modifier.height(3.dp))
+                            Txt(
+                                value = if (zh) "直接粘贴或导入模型提供商 JSON 配置，一次导入多家提供商与完整模型清单。"
+                                else "Paste exported provider JSON to bulk-import providers and model lists.",
+                                style = T.micro,
+                                color = skin.sub
+                            )
+                        }
                     }
                 }
             },
@@ -1143,7 +1315,7 @@ fun ModelsScreen(st: AppState) {
         val existingIds = remember(st.byokProviders) { st.byokProviders.map { it.id }.toSet() }
         AlertDialog(
             onDismissRequest = { showPresetPicker = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "选择内置模型提供商" else "Choose Preset Provider", style = T.h2, color = skin.ink) },
             text = {
                 Column(
@@ -1187,7 +1359,7 @@ fun ModelsScreen(st: AppState) {
         }
         AlertDialog(
             onDismissRequest = { showJsonDialog = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "模型配置 JSON 导入 / 导出" else "JSON Import / Export", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

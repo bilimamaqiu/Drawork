@@ -175,12 +175,6 @@ fun CapsScreen(st: AppState) {
                     ) { st.navigate(Route.Tasks) }
                     GroupDivider()
                     GroupedRow(
-                        icon = Lu.Blocks,
-                        title = tr("mcp_servers"),
-                        subtitle = "$readyMcp / ${st.mcpServers.size} ${tr("mcp_ready")} · $mcpToolsCount ${tr("mcp_tools_unit")}"
-                    ) { st.navigate(Route.Mcp) }
-                    GroupDivider()
-                    GroupedRow(
                         icon = Lu.Brain,
                         title = tr("memory_kb"),
                         subtitle = "${st.memories.size} ${tr("mem_unit")} · ${st.kbDocs.size} ${tr("kb_unit")}"
@@ -697,7 +691,7 @@ fun MarketScreen(st: AppState) {
         val isWorking = itemProg != null && itemProg.phase != "done" && itemProg.phase != "error"
         AlertDialog(
             onDismissRequest = { inspecting = null },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = {
                 Column {
                     Txt(value = e.displayTitle(zh), style = T.h2, color = skin.ink)
@@ -794,7 +788,7 @@ fun MarketScreen(st: AppState) {
     if (showImport) {
         AlertDialog(
             onDismissRequest = { if (!importBusy) showImport = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "导入 GitHub / URL / MCP 插件" else "Import Plugin from GitHub / URL", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -963,7 +957,7 @@ fun SkillsScreen(st: AppState) {
     if (showCreate) {
         AlertDialog(
             onDismissRequest = { showCreate = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("add_skill"), style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -988,7 +982,7 @@ fun SkillsScreen(st: AppState) {
     if (showSdkImport) {
         AlertDialog(
             onDismissRequest = { showSdkImport = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "导入 Skill SDK 扩展包" else "Import Skill SDK Package", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1019,7 +1013,7 @@ fun SkillsScreen(st: AppState) {
     reviewingSdk?.let { pkg ->
         AlertDialog(
             onDismissRequest = { reviewingSdk = null },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "审核 Skill SDK 权限声明" else "Review Skill SDK Permissions", style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1190,7 +1184,7 @@ fun McpScreen(st: AppState) {
     if (showAdd) {
         AlertDialog(
             onDismissRequest = { showAdd = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("add_mcp"), style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1317,7 +1311,7 @@ fun MemoryScreen(st: AppState, onImportDoc: () -> Unit) {
     if (showAdd) {
         AlertDialog(
             onDismissRequest = { showAdd = false },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("add_memory"), style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

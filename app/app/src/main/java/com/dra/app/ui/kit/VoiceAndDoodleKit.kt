@@ -874,7 +874,7 @@ fun OfflineAsrDownloadModal(st: AppState) {
 
     AlertDialog(
         onDismissRequest = { st.showAsrDownloadDialog = false },
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Lu.AudioLines, contentDescription = null, tint = skin.accent, modifier = Modifier.size(20.dp))
@@ -994,7 +994,7 @@ fun OfflineTtsDownloadModal(st: AppState) {
 
     AlertDialog(
         onDismissRequest = { vs.showTtsDownloadDialog = false },
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Lu.Volume2, contentDescription = null, tint = skin.accent, modifier = Modifier.size(20.dp))
@@ -1412,7 +1412,7 @@ fun CrashRecoveryModal(st: AppState) {
 
     AlertDialog(
         onDismissRequest = { st.dismissPendingCrash() },
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = {
             Txt(
                 value = if (zh) "检测到上次意外闪退" else "Previous Crash Captured",

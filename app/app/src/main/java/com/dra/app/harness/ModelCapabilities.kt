@@ -71,9 +71,10 @@ object ModelCap {
     fun capPretty(n: Int): String {
         if (n < 0) return "∞"
         if (n == 0) return ""
-        if (n % 1048576 == 0) return "${n / 1048576}M"
+        if (n % 1_000_000 == 0) return "${n / 1_000_000}M"
+        if (n % 1_048_576 == 0) return "${n / 1_048_576}M"
+        if (n >= 1_000 && n % 1_000 == 0) return "${n / 1_000}K"
         if (n % 1024 == 0) return "${n / 1024}K"
-        if (n >= 100_000 && n % 1000 == 0) return "${n / 1000}K"
         return n.toString()
     }
 

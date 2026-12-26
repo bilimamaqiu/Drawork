@@ -1,21 +1,21 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 夜间模式冷启动底色，避免深色主题冷启动白闪 -->
-    <color name="win_bg">#FF0E0E10</color>
+    <!-- Cold-start backdrop matching Obsidian Glass v3 ground (zero green) -->
+    <color name="win_bg">#FF0C0E12</color>
 
-    <!-- 通知栏实时灵动岛卡片（深色主题：高对比暗墨底 + 琥珀铜强调） -->
-    <color name="island_surface">#FF18191C</color>
-    <color name="island_surface_stroke">#FF2F323A</color>
-    <color name="island_surface_elevated">#FF222429</color>
-    <color name="island_ink">#FFF9FAFB</color>
-    <color name="island_sub">#FFA6AEBA</color>
-    <color name="island_accent">#FFF59E0B</color>
-    <color name="island_accent_soft">#29F59E0B</color>
-    <color name="island_accent_border">#52F59E0B</color>
-    <color name="island_track">#FF2D3038</color>
-    <color name="island_btn_primary_bg">#FFF9FAFB</color>
-    <color name="island_btn_primary_fg">#FF111111</color>
-    <color name="island_btn_stop_bg">#26F87171</color>
-    <color name="island_btn_stop_border">#59F87171</color>
-    <color name="island_btn_stop_fg">#FFFCA5A5</color>
+    <!-- Monochrome Smoked Obsidian & Frost White Live Island & Notification palette (Night) -->
+    <color name="island_surface">#EA181B21</color>
+    <color name="island_surface_stroke">#20FFFFFF</color>
+    <color name="island_surface_elevated">#FF1F232B</color>
+    <color name="island_ink">#FFF3F5F8</color>
+    <color name="island_sub">#FF8E97A6</color>
+    <color name="island_accent">#FFF3F5F8</color>
+    <color name="island_accent_soft">#22FFFFFF</color>
+    <color name="island_accent_border">#40FFFFFF</color>
+    <color name="island_track">#29FFFFFF</color>
+    <color name="island_btn_primary_bg">#FFF3F5F8</color>
+    <color name="island_btn_primary_fg">#FF0D1015</color>
+    <color name="island_btn_stop_bg">#28F27878</color>
+    <color name="island_btn_stop_border">#52F27878</color>
+    <color name="island_btn_stop_fg">#FFF27878</color>
 </resources>

@@ -22,6 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -205,8 +206,8 @@ fun AttachmentPickerModal(
     ModalBottomSheet(
         onDismissRequest = { st.showAttachmentSheet = false },
         sheetState = sheetState,
-        containerColor = skin.card,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = skin.sheetBg,
+        shape = RoundedCornerShape(topStart = com.dra.app.ui.DraRadii.sheet, topEnd = com.dra.app.ui.DraRadii.sheet)
     ) {
         Column(
             modifier = Modifier
@@ -225,7 +226,7 @@ fun AttachmentPickerModal(
                     icon = Lu.Image,
                     label = if (zh) "相册图片" else "Photos",
                     sub = if (zh) "多图" else "Gallery",
-                    tint = Color(0xFF0A84FF),
+                    tint = skin.ink,
                     modifier = Modifier.weight(1f)
                 ) {
                     st.showAttachmentSheet = false
@@ -235,7 +236,7 @@ fun AttachmentPickerModal(
                     icon = Lu.Film,
                     label = if (zh) "本地视频" else "Video",
                     sub = if (zh) "≤500MB" else "≤500MB",
-                    tint = Color(0xFF8B5CF6),
+                    tint = skin.ink,
                     modifier = Modifier.weight(1f)
                 ) {
                     st.showAttachmentSheet = false
@@ -245,7 +246,7 @@ fun AttachmentPickerModal(
                     icon = Lu.Camera,
                     label = if (zh) "拍照直传" else "Camera",
                     sub = if (zh) "拍照" else "Shoot",
-                    tint = Color(0xFF34C759),
+                    tint = skin.ink,
                     modifier = Modifier.weight(1f)
                 ) {
                     st.showAttachmentSheet = false
@@ -255,7 +256,7 @@ fun AttachmentPickerModal(
                     icon = Lu.FileText,
                     label = if (zh) "本地文件" else "Files",
                     sub = if (zh) "文档" else "Docs",
-                    tint = Color(0xFFFF9F0A),
+                    tint = skin.ink,
                     modifier = Modifier.weight(1f)
                 ) {
                     st.showAttachmentSheet = false
@@ -278,9 +279,9 @@ fun AttachmentPickerModal(
                             Row(
                                 modifier = Modifier
                                     .pressDetent()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(com.dra.app.ui.DraRadii.item))
                                     .background(if (already) skin.accentSoft else skin.card2)
-                                    .border(0.75.dp, if (already) skin.accent.copy(alpha = 0.35f) else skin.hair, RoundedCornerShape(12.dp))
+                                    .border(0.75.dp, if (already) skin.accent.copy(alpha = 0.35f) else skin.hair, RoundedCornerShape(com.dra.app.ui.DraRadii.item))
                                     .clickable {
                                         if (already) st.removePendingAttachment(rel)
                                         else st.attachWorkspaceFile(rel)
@@ -307,6 +308,95 @@ fun AttachmentPickerModal(
                     }
                 }
             }
+
+            // Quick controls relocated from the composer bar: Workspace switcher + Inline Process toggle
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    onClick = {
+                        st.showAttachmentSheet = false
+                        st.navigate(Route.Workspaces)
+                    },
+                    shape = RoundedCornerShape(com.dra.app.ui.DraRadii.item),
+                    color = skin.card2,
+                    border = BorderStroke(0.75.dp, skin.hair),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Lu.FolderOpen, contentDescription = null, tint = skin.ink, modifier = Modifier.size(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Txt(
+                                value = if (zh) "当前工作区" else "Workspace",
+                                style = T.capBold,
+                                color = skin.ink
+                            )
+                            Txt(
+                                value = st.activeWorkspace.name,
+                                style = T.micro,
+                                color = skin.sub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Txt(
+                            value = if (zh) "切换 ›" else "Change ›",
+                            style = T.microBold,
+                            color = skin.ink
+                        )
+                    }
+                }
+                if (st.workspaces.size > 1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        st.workspaces.forEach { ws ->
+                            val active = ws.id == st.activeWorkspace.id
+                            Pill(
+                                text = ws.name,
+                                bg = if (active) skin.btn else skin.card2,
+                                fg = if (active) skin.on else skin.sub
+                            ) {
+                                st.selectWorkspace(ws.id)
+                                st.showToast(if (zh) "已切换工作区：${ws.name}" else "Workspace: ${ws.name}")
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(com.dra.app.ui.DraRadii.item),
+                    color = skin.card2,
+                    border = BorderStroke(0.75.dp, skin.hair),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Lu.Gauge, contentDescription = null, tint = skin.ink, modifier = Modifier.size(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Txt(
+                                value = if (zh) "显示执行过程" else "Show tool steps",
+                                style = T.capBold,
+                                color = skin.ink
+                            )
+                            Txt(
+                                value = if (zh) "在回复中展开实时工具步骤" else "Expand live tool steps inline",
+                                style = T.micro,
+                                color = skin.sub
+                            )
+                        }
+                        Switch(
+                            checked = st.showProcessInline,
+                            onCheckedChange = { st.toggleProcessInline() }
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
         }
     }
@@ -323,10 +413,10 @@ private fun AttachTile(
 ) {
     val skin = LocalSkin.current
     Surface(
-        modifier = modifier.pressDetent(targetScale = 0.95f),
+        modifier = modifier.pressDetent(targetScale = 0.94f),
         shape = RoundedCornerShape(18.dp),
-        color = skin.card2,
-        border = BorderStroke(0.75.dp, skin.hair),
+        color = skin.activeRow,
+        shadowElevation = if (skin.dark) 6.dp else 4.dp,
         onClick = onClick
     ) {
         Column(

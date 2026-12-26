@@ -207,21 +207,20 @@ internal fun ThreadUserMessageBubble(
                                 )
                             } else if (parsedUser.body.isNotBlank() || docAttaches.isNotEmpty() || parsedUser.reserves.isNotEmpty()) {
                                 Surface(
-                                    modifier = Modifier.widthIn(max = 316.dp),
-                                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
-                                    color = skin.quote,
-                                    border = BorderStroke(0.75.dp, skin.hair),
-                                    shadowElevation = if (skin.dark) 0.dp else 1.5.dp
+                                    modifier = Modifier.widthIn(max = 310.dp),
+                                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
+                                    color = skin.userBubble,
+                                    shadowElevation = if (skin.dark) 8.dp else 6.dp
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         if (parsedUser.body.isNotBlank()) {
                                             Txt(
                                                 value = parsedUser.body,
-                                                style = T.body.copy(lineHeight = 22.sp),
-                                                color = skin.ink
+                                                style = T.body.copy(lineHeight = 20.5.sp),
+                                                color = skin.userInk
                                             )
                                         }
                                         if (docAttaches.isNotEmpty()) {
@@ -296,9 +295,9 @@ internal fun ThreadUserMessageBubble(
                                                     .padding(horizontal = 5.dp, vertical = 2.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Lu.Pencil, contentDescription = "Edit", tint = skin.faint, modifier = Modifier.size(11.dp))
+                                                Icon(Lu.Pencil, contentDescription = "Edit", tint = skin.userInk.copy(alpha = 0.65f), modifier = Modifier.size(11.dp))
                                                 Spacer(Modifier.width(3.dp))
-                                                Txt(value = if (zh) "撤回重编" else "Edit", style = T.micro.copy(fontSize = 10.sp), color = skin.faint)
+                                                Txt(value = if (zh) "撤回重编" else "Edit", style = T.micro.copy(fontSize = 10.sp), color = skin.userInk.copy(alpha = 0.65f))
                                             }
                                             Row(
                                                 modifier = Modifier
@@ -310,9 +309,9 @@ internal fun ThreadUserMessageBubble(
                                                     .padding(horizontal = 5.dp, vertical = 2.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Lu.Copy, contentDescription = "Copy", tint = skin.faint, modifier = Modifier.size(11.dp))
+                                                Icon(Lu.Copy, contentDescription = "Copy", tint = skin.userInk.copy(alpha = 0.65f), modifier = Modifier.size(11.dp))
                                                 Spacer(Modifier.width(3.dp))
-                                                Txt(value = if (zh) "复制" else "Copy", style = T.micro.copy(fontSize = 10.sp), color = skin.faint)
+                                                Txt(value = if (zh) "复制" else "Copy", style = T.micro.copy(fontSize = 10.sp), color = skin.userInk.copy(alpha = 0.65f))
                                             }
                                         }
                                     }

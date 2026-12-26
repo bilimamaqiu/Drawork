@@ -673,6 +673,7 @@ class LlmGateway {
         val payload = LinkedHashMap<String, Any?>()
         payload["model"] = modelId
         payload["input"] = inputMsgs
+        payload["stream"] = true
         if (sys.isNotBlank()) payload["instructions"] = sys
         if (maxTokens > 0) payload["max_output_tokens"] = maxTokens
         if (effort.isNotBlank() && effort != "off") payload["reasoning"] = mapOf("effort" to effort)
@@ -682,68 +683,246 @@ class LlmGateway {
         }
         if (respTools.isNotEmpty()) payload["tools"] = respTools
         val t0 = System.currentTimeMillis()
-        val hdrs = if (apiKey.isNotBlank()) mapOf("Authorization" to "Bearer ${apiKey.trim()}") else emptyMap()
-        val r = PhoneHttp.call(
-            url,
-            "POST",
-            JsonCodec.write(payload).toByteArray(Charsets.UTF_8),
-            "application/json",
-            hdrs,
-            connectTimeoutMs = 25_000,
-            readTimeoutMs = 120_000,
-            cancelTag = cancelKey,
-            allowPrivateLan = true
-        )
-        if (!r.ok) return LlmTurnResponse("", "", emptyList(), "HTTP ${r.code}: ${r.err.ifBlank { r.text.take(250) }}")
-        val doc = JsonCodec.parseMap(r.text)
+        var firstTokAt = 0L
+        var conn: HttpURLConnection? = null
+        val activeStreamRef = AtomicReference<java.io.Closeable?>(null)
         val outSb = StringBuilder()
         val reasonSb = StringBuilder()
         val tcs = ArrayList<ToolCallPart>()
-        val outputs = doc["output"] as? List<*> ?: emptyList<Any>()
-        for (item in outputs) {
-            val om = item as? Map<*, *> ?: continue
-            when (HarnessCore.mapStr(om, "type")) {
-                "reasoning" -> {
-                    val rawSum = om["summary"]
-                    val s = when (rawSum) {
-                        is String -> rawSum
-                        is List<*> -> rawSum.mapNotNull { part ->
-                            when (part) {
-                                is String -> part.takeIf { it.isNotBlank() }
-                                is Map<*, *> -> HarnessCore.mapStr(part, "text").ifBlank { HarnessCore.mapStr(part, "summary") }.takeIf { it.isNotBlank() }
-                                else -> null
+        val callIdByItemId = LinkedHashMap<String, Triple<String, String, StringBuilder>>()
+        val lastDataAt = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val sawAnyToken = java.util.concurrent.atomic.AtomicBoolean(false)
+        val streamFinished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val stalledByWatchdog = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cKey = cancelKey.ifBlank { "default" }
+        return try {
+            val safeUrl = HarnessCore.safeUrlWithPolicy(
+                raw = url,
+                allowLoopbackPort = -1,
+                allowPrivateLan = PhoneHttp.allowLanCleartextModels,
+                requireHttpsForPublic = true
+            ) ?: return LlmTurnResponse("", "", emptyList(), "Blocked insecure or invalid Responses endpoint URL.")
+            conn = PhoneHttp.openConnection(safeUrl)
+            val activeConn = conn
+            activeConns[cKey] = activeConn
+            if (manuallyCancelledKeys.contains(cKey)) {
+                runCatching { activeConn.disconnect() }
+                return LlmTurnResponse("", "", emptyList(), "Cancelled")
+            }
+            activeConn.requestMethod = "POST"
+            activeConn.connectTimeout = 25_000
+            activeConn.readTimeout = 95_000
+            activeConn.doOutput = true
+            activeConn.setRequestProperty("Content-Type", "application/json")
+            activeConn.setRequestProperty("Accept", "text/event-stream, application/json")
+            if (apiKey.isNotBlank()) activeConn.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+            lastDataAt.set(System.currentTimeMillis())
+            Thread {
+                while (!streamFinished.get()) {
+                    try { Thread.sleep(2_000L) } catch (_: InterruptedException) { break }
+                    if (streamFinished.get()) break
+                    val idleMs = System.currentTimeMillis() - lastDataAt.get()
+                    val limitMs = if (sawAnyToken.get()) 45_000L else 90_000L
+                    if (idleMs >= limitMs) {
+                        stalledByWatchdog.set(true)
+                        runCatching { activeStreamRef.get()?.close() }
+                        runCatching { activeConn.disconnect() }
+                        break
+                    }
+                }
+            }.apply { name = "dra-responses-watchdog"; isDaemon = true; start() }
+            activeConn.outputStream.use { it.write(JsonCodec.write(payload).toByteArray(Charsets.UTF_8)) }
+            val code = activeConn.responseCode
+            val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
+            if (stream != null) {
+                activeStreamRef.set(stream)
+                activeStreams[cKey] = stream
+            }
+            if (code !in 200..299) {
+                val errBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(400) }.orEmpty()
+                return LlmTurnResponse("", "", emptyList(), "HTTP $code: $errBody")
+            }
+            if (stream == null) return LlmTurnResponse("", "", emptyList(), "Empty HTTP response stream (HTTP $code)")
+            var sawSse = false
+            var streamErr = ""
+            var pt = 0
+            var ct = 0
+            var cached = 0
+            var streamChunkCount = 0
+            val rawNonSse = StringBuilder()
+
+            fun parseFinalResponseDoc(doc: Map<*, *>) {
+                val outputs = doc["output"] as? List<*> ?: emptyList<Any>()
+                for (item in outputs) {
+                    val om = item as? Map<*, *> ?: continue
+                    when (HarnessCore.mapStr(om, "type")) {
+                        "reasoning" -> if (reasonSb.isEmpty()) {
+                            val rawSum = om["summary"]
+                            val s = when (rawSum) {
+                                is String -> rawSum
+                                is List<*> -> rawSum.mapNotNull { part ->
+                                    when (part) {
+                                        is String -> part.takeIf { it.isNotBlank() }
+                                        is Map<*, *> -> HarnessCore.mapStr(part, "text").ifBlank { HarnessCore.mapStr(part, "summary") }.takeIf { it.isNotBlank() }
+                                        else -> null
+                                    }
+                                }.joinToString("\n")
+                                is Map<*, *> -> HarnessCore.mapStr(rawSum, "text").ifBlank { HarnessCore.mapStr(rawSum, "summary") }
+                                else -> ""
                             }
-                        }.joinToString("\n")
-                        is Map<*, *> -> HarnessCore.mapStr(rawSum, "text").ifBlank { HarnessCore.mapStr(rawSum, "summary") }
-                        else -> ""
+                            if (s.isNotBlank()) { reasonSb.append(s); onReasoningDelta(s) }
+                        }
+                        "message" -> if (outSb.isEmpty()) {
+                            val parts = om["content"] as? List<*> ?: emptyList<Any>()
+                            for (p in parts) {
+                                val pm = p as? Map<*, *> ?: continue
+                                val txt = HarnessCore.mapStr(pm, "text")
+                                if (txt.isNotEmpty()) { outSb.append(txt); onTextDelta(txt) }
+                            }
+                        }
+                        "function_call" -> if (tcs.isEmpty() && callIdByItemId.isEmpty()) {
+                            tcs.add(ToolCallPart(
+                                id = HarnessCore.mapStr(om, "call_id", HarnessCore.mapStr(om, "id", "call_${tcs.size}")),
+                                name = HarnessCore.mapStr(om, "name"),
+                                argumentsJson = HarnessCore.mapStr(om, "arguments", "{}")
+                            ))
+                        }
                     }
-                    if (s.isNotBlank()) { reasonSb.append(s); onReasoningDelta(s) }
                 }
-                "message" -> {
-                    val parts = om["content"] as? List<*> ?: emptyList<Any>()
-                    for (p in parts) {
-                        val pm = p as? Map<*, *> ?: continue
-                        val txt = HarnessCore.mapStr(pm, "text")
-                        if (txt.isNotEmpty()) { outSb.append(txt); onTextDelta(txt) }
-                    }
-                }
-                "function_call" -> {
-                    tcs.add(ToolCallPart(
-                        id = HarnessCore.mapStr(om, "call_id", HarnessCore.mapStr(om, "id", "call_${tcs.size}")),
-                        name = HarnessCore.mapStr(om, "name"),
-                        argumentsJson = HarnessCore.mapStr(om, "arguments", "{}")
-                    ))
+                val u = doc["usage"] as? Map<*, *>
+                if (u != null) {
+                    pt = HarnessCore.mapInt(u, "input_tokens", pt)
+                    ct = HarnessCore.mapInt(u, "output_tokens", ct)
+                    val pd = u["input_tokens_details"] as? Map<*, *>
+                    cached = HarnessCore.mapInt(pd, "cached_tokens", cached)
                 }
             }
+
+            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { br ->
+                var line: String?
+                while (br.readLine().also { line = it } != null) {
+                    val l = line!!.trim()
+                    if (!l.startsWith("data:")) {
+                        if (!sawSse && !l.startsWith("event:") && l.isNotEmpty() && rawNonSse.length < 262_144) rawNonSse.append(l).append('\n')
+                        continue
+                    }
+                    sawSse = true
+                    val data = l.removePrefix("data:").trim()
+                    if (data == "[DONE]") {
+                        lastDataAt.set(System.currentTimeMillis())
+                        break
+                    }
+                    val doc = JsonCodec.parseOrNull(data) as? Map<*, *> ?: continue
+                    lastDataAt.set(System.currentTimeMillis())
+                    val evType = HarnessCore.mapStr(doc, "type").lowercase()
+                    when (evType) {
+                        "response.output_text.delta" -> {
+                            val d = HarnessCore.mapStr(doc, "delta")
+                            if (d.isNotEmpty()) {
+                                val nowTok = System.currentTimeMillis()
+                                if (firstTokAt == 0L) firstTokAt = nowTok
+                                streamChunkCount++
+                                sawAnyToken.set(true)
+                                outSb.append(d)
+                                onTextDelta(d)
+                            }
+                        }
+                        "response.reasoning_summary_text.delta", "response.reasoning_text.delta" -> {
+                            val d = HarnessCore.mapStr(doc, "delta")
+                            if (d.isNotEmpty()) {
+                                val nowTok = System.currentTimeMillis()
+                                if (firstTokAt == 0L) firstTokAt = nowTok
+                                streamChunkCount++
+                                sawAnyToken.set(true)
+                                reasonSb.append(d)
+                                onReasoningDelta(d)
+                            }
+                        }
+                        "response.output_item.added" -> {
+                            val item = doc["item"] as? Map<*, *> ?: continue
+                            if (HarnessCore.mapStr(item, "type") == "function_call") {
+                                val itemId = HarnessCore.mapStr(item, "id").ifBlank { "fc_${callIdByItemId.size}" }
+                                val cid = HarnessCore.mapStr(item, "call_id", itemId)
+                                val name = HarnessCore.mapStr(item, "name")
+                                val argsBuf = StringBuilder(HarnessCore.mapStr(item, "arguments"))
+                                callIdByItemId[itemId] = Triple(cid, name, argsBuf)
+                            }
+                        }
+                        "response.function_call_arguments.delta" -> {
+                            val itemId = HarnessCore.mapStr(doc, "item_id")
+                            val d = HarnessCore.mapStr(doc, "delta")
+                            if (d.isNotEmpty()) {
+                                sawAnyToken.set(true)
+                                callIdByItemId[itemId]?.third?.append(d)
+                            }
+                        }
+                        "response.output_item.done" -> {
+                            val item = doc["item"] as? Map<*, *> ?: continue
+                            if (HarnessCore.mapStr(item, "type") == "function_call") {
+                                val itemId = HarnessCore.mapStr(item, "id")
+                                val cid = HarnessCore.mapStr(item, "call_id", itemId.ifBlank { "call_${callIdByItemId.size}" })
+                                val name = HarnessCore.mapStr(item, "name")
+                                val args = HarnessCore.mapStr(item, "arguments")
+                                val prev = callIdByItemId[itemId]
+                                if (prev == null) {
+                                    callIdByItemId[itemId.ifBlank { cid }] = Triple(cid, name, StringBuilder(args))
+                                } else if (args.isNotBlank() && prev.third.isEmpty()) {
+                                    prev.third.append(args)
+                                }
+                            }
+                        }
+                        "response.completed" -> {
+                            val respObj = doc["response"] as? Map<*, *> ?: continue
+                            parseFinalResponseDoc(respObj)
+                        }
+                        "response.failed", "error" -> {
+                            val errObj = (doc["response"] as? Map<*, *>)?.get("error") ?: doc["error"]
+                            streamErr = (errObj as? Map<*, *>)?.let { HarnessCore.mapStr(it, "message") }
+                                .orEmpty()
+                                .ifBlank { HarnessCore.mapStr(doc, "message") }
+                                .ifBlank { "Responses stream error" }
+                        }
+                    }
+                }
+            }
+            if (!sawSse && rawNonSse.isNotEmpty()) {
+                val doc = JsonCodec.parseOrNull(rawNonSse.toString().trim()) as? Map<*, *>
+                if (doc != null) parseFinalResponseDoc(doc)
+            }
+            if (callIdByItemId.isNotEmpty() && tcs.isEmpty()) {
+                for ((cid, name, argsSb) in callIdByItemId.values) {
+                    val rawArgs = argsSb.toString().ifBlank { "{}" }
+                    if (name.isNotBlank()) tcs.add(ToolCallPart(cid, name, rawArgs))
+                }
+            }
+            if (stalledByWatchdog.get() && streamErr.isBlank()) {
+                streamErr = if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
+            }
+            val now = System.currentTimeMillis()
+            val ttft = if (firstTokAt > 0L) (firstTokAt - t0).coerceAtLeast(1L) else (now - t0).coerceAtLeast(1L)
+            val elapsed = (now - t0).coerceAtLeast(1L)
+            val genMs = if (sawSse && streamChunkCount > 1 && firstTokAt > 0L) (now - firstTokAt).coerceAtLeast(1L) else elapsed
+            LlmTurnResponse(
+                outSb.toString(),
+                reasonSb.toString(),
+                tcs,
+                error = if (outSb.isEmpty() && tcs.isEmpty()) streamErr else "",
+                usage = LlmUsage(pt, ct, cached, pt + ct, ttft, elapsed, genMs, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
+            )
+        } catch (e: Exception) {
+            val errMsg = if (stalledByWatchdog.get()) {
+                if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
+            } else e.message ?: e.javaClass.simpleName
+            LlmTurnResponse(outSb.toString(), reasonSb.toString(), emptyList(), errMsg)
+        } finally {
+            streamFinished.set(true)
+            activeStreamRef.getAndSet(null)?.let { st ->
+                activeStreams.remove(cKey, st)
+                runCatching { st.close() }
+            }
+            if (conn != null) activeConns.remove(cKey, conn)
+            runCatching { conn?.disconnect() }
         }
-        val u = doc["usage"] as? Map<*, *>
-        val pt = HarnessCore.mapInt(u, "input_tokens", 0)
-        val ct = HarnessCore.mapInt(u, "output_tokens", 0)
-        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-        return LlmTurnResponse(
-            outSb.toString(), reasonSb.toString(), tcs,
-            usage = LlmUsage(pt, ct, 0, pt + ct, elapsed, elapsed, elapsed, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
-        )
     }
 
     private fun toAnthropicBlocks(content: Any?): List<Map<String, Any?>> = when (content) {
@@ -764,6 +943,7 @@ class LlmGateway {
         cancelKey: String = "default"
     ): LlmTurnResponse {
         val t0 = System.currentTimeMillis()
+        var firstTokAt = 0L
         val url = ByokStore.normBase(baseUrl) + "/messages"
         val sysMsgs = messages.filter { it["role"] == "system" }.joinToString("\n\n") { ModelCap.extractPlainTextContent(it["content"]) }
         val nonSys = ArrayList<Map<String, Any?>>()
@@ -818,58 +998,232 @@ class LlmGateway {
         val payload = LinkedHashMap<String, Any?>()
         payload["model"] = modelId
         payload["max_tokens"] = if (maxTokens > 0) maxTokens else 4096
+        payload["stream"] = true
         if (sysMsgs.isNotBlank()) payload["system"] = sysMsgs
         payload["messages"] = nonSys
         if (anthTools.isNotEmpty()) payload["tools"] = anthTools
 
-        val hdrs = mapOf("x-api-key" to apiKey.trim(), "anthropic-version" to "2023-06-01")
-        val r = PhoneHttp.call(
-            url,
-            "POST",
-            JsonCodec.write(payload).toByteArray(Charsets.UTF_8),
-            "application/json",
-            hdrs,
-            connectTimeoutMs = 25_000,
-            readTimeoutMs = 120_000,
-            cancelTag = cancelKey,
-            allowPrivateLan = true
-        )
-        if (!r.ok) return LlmTurnResponse("", "", emptyList(), "HTTP ${r.code}: ${r.err.ifBlank { r.text.take(250) }}")
-        val doc = JsonCodec.parseMap(r.text)
-        val blocks = doc["content"] as? List<*> ?: emptyList<Any>()
+        var conn: HttpURLConnection? = null
+        val activeStreamRef = AtomicReference<java.io.Closeable?>(null)
         val contentSb = StringBuilder()
         val reasonSb = StringBuilder()
         val tcs = ArrayList<ToolCallPart>()
-        for (b in blocks) {
-            val bm = b as? Map<*, *> ?: continue
-            when (HarnessCore.mapStr(bm, "type")) {
-                "thinking" -> {
-                    val t = HarnessCore.mapStr(bm, "thinking")
-                    reasonSb.append(t)
-                    onReasoningDelta(t)
+        val toolBlocks = LinkedHashMap<Int, Triple<String, String, StringBuilder>>()
+        val lastDataAt = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val sawAnyToken = java.util.concurrent.atomic.AtomicBoolean(false)
+        val streamFinished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val stalledByWatchdog = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cKey = cancelKey.ifBlank { "default" }
+        return try {
+            val safeUrl = HarnessCore.safeUrlWithPolicy(
+                raw = url,
+                allowLoopbackPort = -1,
+                allowPrivateLan = PhoneHttp.allowLanCleartextModels,
+                requireHttpsForPublic = true
+            ) ?: return LlmTurnResponse("", "", emptyList(), "Blocked insecure or invalid Messages endpoint URL.")
+            conn = PhoneHttp.openConnection(safeUrl)
+            val activeConn = conn
+            activeConns[cKey] = activeConn
+            if (manuallyCancelledKeys.contains(cKey)) {
+                runCatching { activeConn.disconnect() }
+                return LlmTurnResponse("", "", emptyList(), "Cancelled")
+            }
+            activeConn.requestMethod = "POST"
+            activeConn.connectTimeout = 25_000
+            activeConn.readTimeout = 95_000
+            activeConn.doOutput = true
+            activeConn.setRequestProperty("Content-Type", "application/json")
+            activeConn.setRequestProperty("Accept", "text/event-stream, application/json")
+            activeConn.setRequestProperty("x-api-key", apiKey.trim())
+            activeConn.setRequestProperty("anthropic-version", "2023-06-01")
+            lastDataAt.set(System.currentTimeMillis())
+            Thread {
+                while (!streamFinished.get()) {
+                    try { Thread.sleep(2_000L) } catch (_: InterruptedException) { break }
+                    if (streamFinished.get()) break
+                    val idleMs = System.currentTimeMillis() - lastDataAt.get()
+                    val limitMs = if (sawAnyToken.get()) 45_000L else 90_000L
+                    if (idleMs >= limitMs) {
+                        stalledByWatchdog.set(true)
+                        runCatching { activeStreamRef.get()?.close() }
+                        runCatching { activeConn.disconnect() }
+                        break
+                    }
                 }
-                "text" -> {
-                    val t = HarnessCore.mapStr(bm, "text")
-                    contentSb.append(t)
-                    onTextDelta(t)
-                }
-                "tool_use" -> {
-                    tcs.add(ToolCallPart(
-                        id = HarnessCore.mapStr(bm, "id", "call_${tcs.size}"),
-                        name = HarnessCore.mapStr(bm, "name"),
-                        argumentsJson = JsonCodec.write(bm["input"] ?: emptyMap<String, Any>())
-                    ))
+            }.apply { name = "dra-messages-watchdog"; isDaemon = true; start() }
+            activeConn.outputStream.use { it.write(JsonCodec.write(payload).toByteArray(Charsets.UTF_8)) }
+            val code = activeConn.responseCode
+            val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
+            if (stream != null) {
+                activeStreamRef.set(stream)
+                activeStreams[cKey] = stream
+            }
+            if (code !in 200..299) {
+                val errBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(400) }.orEmpty()
+                return LlmTurnResponse("", "", emptyList(), "HTTP $code: $errBody")
+            }
+            if (stream == null) return LlmTurnResponse("", "", emptyList(), "Empty HTTP response stream (HTTP $code)")
+            var sawSse = false
+            var streamErr = ""
+            var pt = 0
+            var ct = 0
+            var cached = 0
+            var streamChunkCount = 0
+            val rawNonSse = StringBuilder()
+            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { br ->
+                var line: String?
+                while (br.readLine().also { line = it } != null) {
+                    val l = line!!.trim()
+                    if (!l.startsWith("data:")) {
+                        if (!sawSse && !l.startsWith("event:") && l.isNotEmpty() && rawNonSse.length < 262_144) rawNonSse.append(l).append('\n')
+                        continue
+                    }
+                    sawSse = true
+                    val data = l.removePrefix("data:").trim()
+                    if (data.isEmpty() || data == "[DONE]") continue
+                    val doc = JsonCodec.parseOrNull(data) as? Map<*, *> ?: continue
+                    lastDataAt.set(System.currentTimeMillis())
+                    when (HarnessCore.mapStr(doc, "type").lowercase()) {
+                        "message_start" -> {
+                            val u = (doc["message"] as? Map<*, *>)?.get("usage") as? Map<*, *>
+                            if (u != null) {
+                                pt = HarnessCore.mapInt(u, "input_tokens", pt)
+                                cached = HarnessCore.mapInt(u, "cache_read_input_tokens", cached)
+                            }
+                        }
+                        "content_block_start" -> {
+                            val idx = HarnessCore.mapInt(doc, "index", toolBlocks.size)
+                            val blk = doc["content_block"] as? Map<*, *> ?: continue
+                            when (HarnessCore.mapStr(blk, "type").lowercase()) {
+                                "tool_use" -> {
+                                    val id = HarnessCore.mapStr(blk, "id", "call_$idx")
+                                    val name = HarnessCore.mapStr(blk, "name")
+                                    toolBlocks[idx] = Triple(id, name, StringBuilder())
+                                }
+                                "text" -> {
+                                    val t = HarnessCore.mapStr(blk, "text")
+                                    if (t.isNotEmpty()) {
+                                        if (firstTokAt == 0L) firstTokAt = System.currentTimeMillis()
+                                        sawAnyToken.set(true)
+                                        contentSb.append(t)
+                                        onTextDelta(t)
+                                    }
+                                }
+                                "thinking" -> {
+                                    val t = HarnessCore.mapStr(blk, "thinking")
+                                    if (t.isNotEmpty()) {
+                                        if (firstTokAt == 0L) firstTokAt = System.currentTimeMillis()
+                                        sawAnyToken.set(true)
+                                        reasonSb.append(t)
+                                        onReasoningDelta(t)
+                                    }
+                                }
+                            }
+                        }
+                        "content_block_delta" -> {
+                            val idx = HarnessCore.mapInt(doc, "index", 0)
+                            val delta = doc["delta"] as? Map<*, *> ?: continue
+                            when (HarnessCore.mapStr(delta, "type").lowercase()) {
+                                "text_delta" -> {
+                                    val t = HarnessCore.mapStr(delta, "text")
+                                    if (t.isNotEmpty()) {
+                                        val nowTok = System.currentTimeMillis()
+                                        if (firstTokAt == 0L) firstTokAt = nowTok
+                                        streamChunkCount++
+                                        sawAnyToken.set(true)
+                                        contentSb.append(t)
+                                        onTextDelta(t)
+                                    }
+                                }
+                                "thinking_delta" -> {
+                                    val t = HarnessCore.mapStr(delta, "thinking")
+                                    if (t.isNotEmpty()) {
+                                        val nowTok = System.currentTimeMillis()
+                                        if (firstTokAt == 0L) firstTokAt = nowTok
+                                        streamChunkCount++
+                                        sawAnyToken.set(true)
+                                        reasonSb.append(t)
+                                        onReasoningDelta(t)
+                                    }
+                                }
+                                "input_json_delta" -> {
+                                    val part = HarnessCore.mapStr(delta, "partial_json")
+                                    if (part.isNotEmpty()) {
+                                        sawAnyToken.set(true)
+                                        toolBlocks[idx]?.third?.append(part)
+                                    }
+                                }
+                            }
+                        }
+                        "message_delta" -> {
+                            val u = doc["usage"] as? Map<*, *>
+                            if (u != null) ct = HarnessCore.mapInt(u, "output_tokens", ct)
+                        }
+                        "error" -> {
+                            val errObj = doc["error"] as? Map<*, *>
+                            streamErr = HarnessCore.mapStr(errObj, "message", "Messages stream error")
+                        }
+                    }
                 }
             }
+            if (!sawSse && rawNonSse.isNotEmpty()) {
+                val doc = JsonCodec.parseMap(rawNonSse.toString().trim())
+                val blocks = doc["content"] as? List<*> ?: emptyList<Any>()
+                for (b in blocks) {
+                    val bm = b as? Map<*, *> ?: continue
+                    when (HarnessCore.mapStr(bm, "type")) {
+                        "thinking" -> {
+                            val t = HarnessCore.mapStr(bm, "thinking")
+                            reasonSb.append(t); onReasoningDelta(t)
+                        }
+                        "text" -> {
+                            val t = HarnessCore.mapStr(bm, "text")
+                            contentSb.append(t); onTextDelta(t)
+                        }
+                        "tool_use" -> tcs.add(ToolCallPart(
+                            id = HarnessCore.mapStr(bm, "id", "call_${tcs.size}"),
+                            name = HarnessCore.mapStr(bm, "name"),
+                            argumentsJson = JsonCodec.write(bm["input"] ?: emptyMap<String, Any>())
+                        ))
+                    }
+                }
+                val u = doc["usage"] as? Map<*, *>
+                pt = HarnessCore.mapInt(u, "input_tokens", pt)
+                ct = HarnessCore.mapInt(u, "output_tokens", ct)
+                cached = HarnessCore.mapInt(u, "cache_read_input_tokens", cached)
+            }
+            if (toolBlocks.isNotEmpty() && tcs.isEmpty()) {
+                for ((id, name, argsSb) in toolBlocks.values) {
+                    if (name.isNotBlank()) tcs.add(ToolCallPart(id, name, argsSb.toString().ifBlank { "{}" }))
+                }
+            }
+            if (stalledByWatchdog.get() && streamErr.isBlank()) {
+                streamErr = if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
+            }
+            val now = System.currentTimeMillis()
+            val ttft = if (firstTokAt > 0L) (firstTokAt - t0).coerceAtLeast(1L) else (now - t0).coerceAtLeast(1L)
+            val elapsed = (now - t0).coerceAtLeast(1L)
+            val genMs = if (sawSse && streamChunkCount > 1 && firstTokAt > 0L) (now - firstTokAt).coerceAtLeast(1L) else elapsed
+            LlmTurnResponse(
+                contentSb.toString(),
+                reasonSb.toString(),
+                tcs,
+                error = if (contentSb.isEmpty() && tcs.isEmpty()) streamErr else "",
+                usage = LlmUsage(pt, ct, cached, pt + ct, ttft, elapsed, genMs, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
+            )
+        } catch (e: Exception) {
+            val errMsg = if (stalledByWatchdog.get()) {
+                if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
+            } else e.message ?: e.javaClass.simpleName
+            LlmTurnResponse(contentSb.toString(), reasonSb.toString(), emptyList(), errMsg)
+        } finally {
+            streamFinished.set(true)
+            activeStreamRef.getAndSet(null)?.let { st ->
+                activeStreams.remove(cKey, st)
+                runCatching { st.close() }
+            }
+            if (conn != null) activeConns.remove(cKey, conn)
+            runCatching { conn?.disconnect() }
         }
-        val u = doc["usage"] as? Map<*, *>
-        val pt = HarnessCore.mapInt(u, "input_tokens", 0)
-        val ct = HarnessCore.mapInt(u, "output_tokens", 0)
-        val cached = HarnessCore.mapInt(u, "cache_read_input_tokens", 0)
-        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-        return LlmTurnResponse(
-            contentSb.toString(), reasonSb.toString(), tcs,
-            usage = LlmUsage(pt, ct, cached, pt + ct, elapsed, elapsed, elapsed, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
-        )
     }
 }

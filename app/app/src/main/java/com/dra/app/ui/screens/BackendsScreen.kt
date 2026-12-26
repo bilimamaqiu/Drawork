@@ -67,10 +67,10 @@ fun BackendBrandStrip(
                 else -> skin.faint.copy(alpha = 0.45f)
             }
             val shortName = when (bid) {
-                OfficialBackendId.DRAWORK -> "Drawork"
+                OfficialBackendId.DRAWORK -> "API Key"
                 OfficialBackendId.CODEX -> "Codex"
                 OfficialBackendId.DSH -> "DSH"
-                OfficialBackendId.ANTIGRAVITY -> "agy"
+                OfficialBackendId.ANTIGRAVITY -> "Antigravity"
             }
 
             val statusA11y = when {
@@ -174,7 +174,7 @@ fun BackendActionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -264,7 +264,7 @@ fun BackendActionSheet(
                     else -> when (backendId) {
                         OfficialBackendId.DSH -> if (zh) "小窗登录官方 DeepSeek 账号 (DSH)" else "Sign in DeepSeek Account (DSH)"
                         OfficialBackendId.CODEX -> if (zh) "浏览器登录官方 OpenAI 账号 (Codex)" else "Sign in OpenAI Account (Codex)"
-                        OfficialBackendId.ANTIGRAVITY -> if (zh) "浏览器登录官方 Google 账号 (agy)" else "Sign in Google Account (agy)"
+                        OfficialBackendId.ANTIGRAVITY -> if (zh) "浏览器登录官方 Google 账号" else "Sign in Google Account"
                         else -> "Sign in"
                     }
                 }
@@ -498,8 +498,8 @@ fun BackendsScreen(st: AppState) {
                             Txt(value = stLine, style = T.micro, color = if (lx.rootfsInstalled) skin.ok else if (!lx.abiSupported) skin.warn else skin.sub)
                         }
                         val mirrorLbl = when (st.linuxMirrorMode) {
-                            com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (zh) "国内源" else "CN"
-                            com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (zh) "海外源" else "Global"
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_CN -> if (zh) "清华源" else "TUNA"
+                            com.dra.app.harness.LinuxContainerEngine.MIRROR_GLOBAL -> if (zh) "官方源" else "Official"
                             else -> if (zh) "自动源" else "Auto"
                         }
                         Pill(mirrorLbl, skin.card2, skin.sub) { st.cycleLinuxMirrorMode() }
@@ -916,8 +916,7 @@ private fun AuthStepRow(
 @Composable
 fun HeadlessBackendAuthOverlay(st: AppState) {
     val auth = st.activeHeadlessAuth ?: return
-    val inActiveChat = (st.currentRoute is Route.Home && (st.currentRoute as Route.Home).tab == 0) ||
-        st.currentRoute is Route.Thread
+    val inActiveChat = st.currentRoute is Route.Home || st.currentRoute is Route.Thread
     val miniBrowserVisible = st.miniBrowserOpen && !st.miniBrowserMinimized
     if (inActiveChat && !miniBrowserVisible &&
         (st.headlessAuthTargetSessionId.isBlank() || st.headlessAuthTargetSessionId == st.currentSessionId)

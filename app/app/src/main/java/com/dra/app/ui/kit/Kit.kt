@@ -84,6 +84,8 @@ fun TopBar(
     }
     val rightDesc = when (rightIcon) {
         Lu.Ellipsis -> if (zh) "更多选项" else "More options"
+        Lu.Settings -> if (zh) "设置" else "Settings"
+        Lu.RefreshCw -> if (zh) "刷新" else "Refresh"
         Lu.Plus -> if (zh) "新建" else "Add"
         Lu.Upload -> if (zh) "导入" else "Import"
         else -> if (zh) "操作" else "Action"
@@ -156,19 +158,25 @@ fun CircleBtn(
 ) {
     val skin = LocalSkin.current
     val resolvedDesc = contentDescription ?: if (com.dra.app.ui.LocalLang.current != "en") "操作" else "Action"
-    val bg = if (solid) skin.btn else skin.card
+    val bg = if (solid) skin.btn else skin.surfaceSolid
     val fg = if (solid) skin.on else skin.ink
-    val border = if (solid || !skin.dark) BorderStroke(0.6.dp, skin.hair) else BorderStroke(0.8.dp, skin.hair2)
+    val shape = RoundedCornerShape(com.dra.app.ui.DraRadii.icon)
+    val rim = Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom))
     Surface(
         onClick = onClick,
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .size(size)
-            .pressDetent(targetScale = 0.92f, haptic = true),
-        shape = CircleShape,
+            .pressDetent(targetScale = 0.92f, haptic = true)
+            .shadow(
+                elevation = if (skin.dark) 3.dp else 3.dp,
+                shape = shape,
+                ambientColor = skin.shadowTint,
+                spotColor = skin.shadowTint
+            ),
+        shape = shape,
         color = bg,
-        shadowElevation = if (skin.dark) 0.dp else 1.5.dp,
-        border = if (solid) null else border
+        border = if (solid) null else BorderStroke(0.9.dp, rim)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = resolvedDesc, tint = fg, modifier = Modifier.size(17.dp))
@@ -179,34 +187,32 @@ fun CircleBtn(
 @Composable
 fun WarmCard(
     modifier: Modifier = Modifier,
-    radius: Dp = 16.dp,
+    radius: Dp = com.dra.app.ui.DraRadii.card,
     accentBorder: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val skin = LocalSkin.current
     val shape = RoundedCornerShape(radius)
-    val bgColor = if (accentBorder) {
-        lerp(skin.card, skin.accentSoft, if (skin.dark) 0.56f else 0.52f)
+    val bgColor = if (accentBorder) skin.activeRow else skin.surfaceSolid
+    val rimBrush = if (accentBorder) {
+        Brush.verticalGradient(listOf(skin.fold.copy(alpha = 0.55f), skin.fold.copy(alpha = 0.22f)))
     } else {
-        skin.card
+        Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom))
     }
-    val border = when {
-        accentBorder -> BorderStroke(1.1.dp, skin.accent.copy(alpha = if (skin.dark) 0.72f else 0.52f))
-        skin.dark -> BorderStroke(0.8.dp, skin.hair)
-        else -> BorderStroke(0.65.dp, skin.hair)
-    }
+    val shadowAmt = if (skin.dark) 3.dp else 4.dp
+    val shadowTint = skin.shadowTint
     val m = modifier
         .fillMaxWidth()
-        .pressDetent(enabled = onClick != null, targetScale = 0.985f)
+        .pressDetent(enabled = onClick != null, targetScale = 0.975f)
+        .shadow(shadowAmt, shape, ambientColor = shadowTint, spotColor = shadowTint)
     if (onClick != null) {
         Surface(
             onClick = onClick,
             modifier = m,
             shape = shape,
             color = bgColor,
-            shadowElevation = if (skin.dark || accentBorder) 0.dp else 1.dp,
-            border = border
+            border = BorderStroke(if (accentBorder) 1.dp else 0.9.dp, rimBrush)
         ) {
             Column(modifier = Modifier.padding(14.dp), content = content)
         }
@@ -215,8 +221,7 @@ fun WarmCard(
             modifier = m,
             shape = shape,
             color = bgColor,
-            shadowElevation = if (skin.dark || accentBorder) 0.dp else 1.dp,
-            border = border
+            border = BorderStroke(if (accentBorder) 1.dp else 0.9.dp, rimBrush)
         ) {
             Column(modifier = Modifier.padding(14.dp), content = content)
         }
@@ -224,37 +229,34 @@ fun WarmCard(
 }
 
 /**
- * Inset grouped container with clean rounded shell and internal 0.75dp dividers
- * (dramatically lowers visual card-box crowding on Settings / Capabilities / Lists).
+ * Borderless frosted-glass grouped island matching v3 Settings screen 1:1.
  */
 @Composable
 fun GroupedCard(
     modifier: Modifier = Modifier,
-    radius: Dp = 18.dp,
+    radius: Dp = com.dra.app.ui.DraRadii.card,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val skin = LocalSkin.current
+    val shape = RoundedCornerShape(radius)
+    val rimBrush = Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom))
+    val shadowTint = skin.shadowTint
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(radius),
-        color = skin.card,
-        shadowElevation = if (skin.dark) 0.dp else 1.5.dp,
-        border = BorderStroke(if (skin.dark) 0.8.dp else 0.5.dp, skin.hair.copy(alpha = 0.75f))
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(if (skin.dark) 3.dp else 4.dp, shape, ambientColor = shadowTint, spotColor = shadowTint),
+        shape = shape,
+        color = skin.surfaceSolid,
+        border = BorderStroke(0.9.dp, rimBrush)
     ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), content = content)
     }
 }
 
 @Composable
 fun GroupDivider() {
-    val skin = LocalSkin.current
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 60.dp, end = 14.dp)
-            .height(0.65.dp)
-            .background(skin.hair.copy(alpha = 0.75f))
-    )
+    // Borderless v3 glass layout uses gentle vertical rhythm instead of harsh horizontal lines.
+    Spacer(Modifier.height(2.dp))
 }
 
 @Composable
@@ -271,19 +273,23 @@ fun GroupedRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressDetent(enabled = onClick != null, targetScale = 0.99f)
+            .padding(horizontal = 4.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .pressDetent(enabled = onClick != null, targetScale = 0.985f)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SoftIconBadge(
-            icon = icon,
-            tint = iconTint ?: skin.accent,
-            bg = iconBg ?: skin.accentSoft,
-            size = 34.dp,
-            iconSize = 17.dp
-        )
-        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconBg ?: skin.glassInset),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint ?: skin.ink, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Txt(
                 value = title,
@@ -293,10 +299,10 @@ fun GroupedRow(
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Txt(
                     value = subtitle,
-                    style = T.cap,
+                    style = T.micro,
                     color = skin.sub,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -354,16 +360,17 @@ fun Pill(
     border: Color? = null,
     onClick: (() -> Unit)? = null
 ) {
+    val shape = RoundedCornerShape(com.dra.app.ui.DraRadii.pill)
     val m = Modifier
-        .height(27.dp)
+        .height(25.dp)
         .pressDetent(enabled = onClick != null, targetScale = 0.94f)
-        .clip(RoundedCornerShape(13.5.dp))
+        .clip(shape)
         .background(bg)
-        .let { if (border != null) it.border(0.8.dp, border, RoundedCornerShape(13.5.dp)) else it }
+        .let { if (border != null) it.border(0.75.dp, border, shape) else it }
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-        .padding(horizontal = 10.dp)
+        .padding(horizontal = 9.dp)
     Box(modifier = m, contentAlignment = Alignment.Center) {
-        Txt(value = text, style = T.micro, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Txt(value = text, style = T.nano, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -372,18 +379,29 @@ fun SolidBtn(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    height: Dp = 42.dp,
+    height: Dp = 45.dp,
     onClick: () -> Unit
 ) {
     val skin = LocalSkin.current
-    val bg by animateColorAsState(if (enabled) skin.btn else skin.card2, tween(160), label = "btn_bg")
     val fg = if (enabled) skin.on else skin.faint
+    val shape = RoundedCornerShape(com.dra.app.ui.DraRadii.btn)
+    val bgBrush = if (enabled) {
+        Brush.linearGradient(listOf(skin.ctaStart, skin.ctaEnd))
+    } else {
+        Brush.linearGradient(listOf(skin.glassInset, skin.glassInset))
+    }
     Box(
         modifier = modifier
             .height(height)
-            .pressDetent(enabled = enabled, targetScale = 0.96f)
-            .clip(RoundedCornerShape(13.dp))
-            .background(bg)
+            .pressDetent(enabled = enabled, targetScale = 0.94f, haptic = true)
+            .shadow(
+                elevation = if (!enabled) 0.dp else if (skin.dark) 12.dp else 10.dp,
+                shape = shape,
+                ambientColor = if (skin.dark) Color(0x55000000) else Color(0x2E0F1319),
+                spotColor = if (skin.dark) Color(0x55000000) else Color(0x2E0F1319)
+            )
+            .clip(shape)
+            .background(bgBrush)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
@@ -397,18 +415,26 @@ fun OutlineBtn(
     text: String,
     modifier: Modifier = Modifier,
     fg: Color? = null,
-    height: Dp = 40.dp,
+    height: Dp = 38.dp,
     onClick: () -> Unit
 ) {
     val skin = LocalSkin.current
     val c = fg ?: skin.ink
+    val shape = RoundedCornerShape(com.dra.app.ui.DraRadii.btn)
+    val rim = Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom))
     Box(
         modifier = modifier
             .height(height)
-            .pressDetent(targetScale = 0.96f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(skin.card)
-            .border(1.dp, skin.hair2, RoundedCornerShape(12.dp))
+            .pressDetent(targetScale = 0.95f)
+            .shadow(
+                elevation = if (skin.dark) 4.dp else 4.dp,
+                shape = shape,
+                ambientColor = if (skin.dark) Color(0x33000000) else Color(0x120F1319),
+                spotColor = if (skin.dark) Color(0x33000000) else Color(0x120F1319)
+            )
+            .clip(shape)
+            .background(skin.activeRow)
+            .border(0.85.dp, rim, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -434,10 +460,9 @@ fun WarmInput(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 42.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(skin.card2)
-            .border(0.8.dp, skin.hair, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(com.dra.app.ui.DraRadii.input))
+            .background(skin.glassInset)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.weight(1f)) {
@@ -513,38 +538,54 @@ fun InputDock(
             tfvState = TextFieldValue(text = text, selection = TextRange(targetSel))
         }
     }
-    val borderColor by animateColorAsState(
+    val rimBrush = when {
+        voiceRecording && voiceCancelZone -> Brush.verticalGradient(listOf(skin.bad.copy(0.75f), skin.bad.copy(0.45f)))
+        voiceRecording || focused -> Brush.verticalGradient(listOf(skin.fold.copy(0.65f), skin.fold.copy(0.25f)))
+        else -> Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom))
+    }
+    val canSend = running || (!voiceMode && text.isNotBlank()) || attachCount > 0 || extraCanSend
+    val sendBgBrush = when {
+        running -> Brush.linearGradient(listOf(skin.bad, skin.bad))
+        canSend -> Brush.linearGradient(listOf(skin.sendStart, skin.sendEnd))
+        else -> Brush.linearGradient(listOf(skin.glassInset, skin.glassInset))
+    }
+    val sendTint by animateColorAsState(
         targetValue = when {
-            voiceRecording && voiceCancelZone -> skin.bad.copy(alpha = 0.72f)
-            voiceRecording -> skin.accent.copy(alpha = 0.72f)
-            focused -> skin.accent.copy(alpha = 0.55f)
-            skin.dark -> skin.hair2
-            else -> skin.hair
+            running -> Color.White
+            canSend -> skin.on
+            else -> skin.sub
         },
-        animationSpec = tween(160),
-        label = "dock_border"
+        animationSpec = tween(180),
+        label = "send_tint"
     )
-    Row(
+    val sendHaptic = LocalHapticFeedback.current
+    val dockShape = RoundedCornerShape(com.dra.app.ui.DraRadii.dock)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.Bottom
+            .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
         Surface(
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(24.dp),
-            color = skin.card,
-            shadowElevation = if (skin.dark) 2.dp else if (focused || voiceRecording) 8.dp else 4.dp,
-            border = BorderStroke(if (focused || voiceRecording) 1.15.dp else 0.85.dp, borderColor)
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = if (skin.dark) 6.dp else 6.dp,
+                    shape = dockShape,
+                    ambientColor = skin.shadowTint,
+                    spotColor = skin.shadowTint
+                ),
+            shape = dockShape,
+            color = skin.surfaceSolid,
+            border = BorderStroke(0.95.dp, rimBrush)
         ) {
             Row(
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 46.dp)
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                    .defaultMinSize(minHeight = 50.dp)
+                    .padding(start = 8.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(36.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -552,14 +593,14 @@ fun InputDock(
                             .size(34.dp)
                             .pressDetent(targetScale = 0.90f)
                             .clip(CircleShape)
-                            .background(if (attachCount > 0) skin.accentSoft else skin.card2)
+                            .background(if (attachCount > 0) skin.foldSoft else skin.glassInset)
                             .clickable(onClick = onAttach),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             if (attachCount > 0) Lu.Paperclip else Lu.Plus,
-                            contentDescription = if (com.dra.app.ui.LocalLang.current != "en") "添加附件" else "Attach",
-                            tint = if (attachCount > 0) skin.accent else skin.sub,
+                            contentDescription = if (zh) "添加附件" else "Attach",
+                            tint = if (attachCount > 0) skin.foldInk else skin.ink2,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -568,11 +609,10 @@ fun InputDock(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                                .border(1.5.dp, skin.card, RoundedCornerShape(8.dp))
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(skin.accent)
-                                .padding(horizontal = if (attachCount > 9) 4.dp else 1.dp),
+                                .defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
+                                .clip(CircleShape)
+                                .background(skin.fold)
+                                .padding(horizontal = if (attachCount > 9) 3.dp else 1.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -590,7 +630,7 @@ fun InputDock(
                         }
                     }
                 }
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(9.dp))
                 if (voiceMode && onVoiceHoldStart != null) {
                     val holdBg by animateColorAsState(
                         targetValue = when {
@@ -738,45 +778,28 @@ fun InputDock(
                         )
                     }
                 }
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .pressDetent(enabled = canSend, targetScale = 0.90f)
+                        .shadow(if (skin.dark || !canSend) 0.dp else 6.dp, CircleShape, ambientColor = skin.shadowTint, spotColor = skin.shadowTint)
+                        .clip(CircleShape)
+                        .background(sendBgBrush)
+                        .clickable(enabled = canSend) {
+                            sendHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSendOrStop()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (running) Lu.Square else Lu.ArrowUp,
+                        contentDescription = if (running) "Stop" else "Send",
+                        tint = sendTint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
-        }
-        val canSend = running || (!voiceMode && text.isNotBlank()) || attachCount > 0 || extraCanSend
-        val sendBg by animateColorAsState(
-            targetValue = when {
-                running -> skin.accent
-                canSend -> skin.btn
-                else -> skin.card2
-            },
-            animationSpec = tween(180),
-            label = "send_bg"
-        )
-        val sendTint by animateColorAsState(
-            targetValue = if (running || canSend) skin.on else skin.faint,
-            animationSpec = tween(180),
-            label = "send_tint"
-        )
-        val sendHaptic = LocalHapticFeedback.current
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .padding(bottom = 2.dp)
-                .size(44.dp)
-                .pressDetent(enabled = canSend, targetScale = 0.90f)
-                .shadow(if (skin.dark || !canSend) 0.dp else 5.dp, CircleShape)
-                .clip(CircleShape)
-                .background(sendBg)
-                .clickable(enabled = canSend) {
-                    sendHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSendOrStop()
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (running) Lu.Square else Lu.Send,
-                contentDescription = if (running) "Stop" else "Send",
-                tint = sendTint,
-                modifier = Modifier.size(16.dp)
-            )
         }
     }
 }

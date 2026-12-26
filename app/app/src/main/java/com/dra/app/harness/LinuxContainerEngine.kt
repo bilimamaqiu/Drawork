@@ -122,6 +122,44 @@ class LinuxContainerEngine(
         const val ASSET_FULL_DEBIAN = "linux/debian-bookworm-arm64-rootfs.tar.xz"
         const val ASSET_FULL_NODE = "linux/node-linux-arm64.tgz"
         const val ASSET_FULL_DSH = "linux/dsh-cli-linux.tgz"
+        internal const val DSH_LIVE_STREAM_MARKER = "/* drawork-live-stream-v1 */"
+
+        /**
+         * Injects a `ctx.on("agent/assistant-stream", ...)` listener right after `session.event`
+         * forwarding inside `dsh-sdk-jsonrpc-server/lib/index.js`. Returns original text if already
+         * patched, or null if the expected anchor is absent (so unknown future DSH versions stay intact).
+         */
+        internal fun patchDshSdkServerJsSource(source: String): String? {
+            if (source.contains(DSH_LIVE_STREAM_MARKER)) return source
+            val anchor = "this.transport.notify(\"session.event\", payload);\n\t\t}));"
+            val anchorCrLf = "this.transport.notify(\"session.event\", payload);\r\n\t\t}));"
+            val chosen = when {
+                source.contains(anchorCrLf) -> anchorCrLf
+                source.contains(anchor) -> anchor
+                else -> return null
+            }
+            val nl = if (chosen == anchorCrLf) "\r\n" else "\n"
+            val injection = listOf(
+                chosen,
+                "\t\t$DSH_LIVE_STREAM_MARKER",
+                "\t\tthis.disposers.push(ctx.on(\"agent/assistant-stream\", ({ agent, frame }) => {",
+                "\t\t\tif (!agent || !agent.session || !frame || frame.type !== \"chunk\") return;",
+                "\t\t\tconst c = frame.chunk;",
+                "\t\t\tif (!c || (c.type !== \"text-delta\" && c.type !== \"reasoning-delta\")) return;",
+                "\t\t\tif (typeof c.text !== \"string\" || c.text.length === 0) return;",
+                "\t\t\tthis.transport.notify(\"session.stream\", {",
+                "\t\t\t\tsessionId: String(agent.session.id),",
+                "\t\t\t\tattemptId: String(frame.attemptId ?? \"\"),",
+                "\t\t\t\tturn: frame.turn,",
+                "\t\t\t\tstep: frame.step,",
+                "\t\t\t\tchunkType: c.type,",
+                "\t\t\t\tindex: c.index,",
+                "\t\t\t\ttext: c.text",
+                "\t\t\t});",
+                "\t\t}));"
+            ).joinToString(nl)
+            return source.replaceFirst(chosen, injection)
+        }
 
         private const val TUNA_DEBIAN_BASE = "https://mirrors.tuna.tsinghua.edu.cn/lxc-images/images/debian/bookworm/arm64/default/"
         private const val LXC_DEBIAN_BASE = "https://images.linuxcontainers.org/images/debian/bookworm/arm64/default/"
@@ -307,6 +345,30 @@ class LinuxContainerEngine(
                 !curSdkText.contains("startupWaitMs")
             ) {
                 sdkPatch.writeText(sdkRequired, Charsets.UTF_8)
+            }
+        }
+        ensureDshSdkLiveStreamPatch()
+    }
+
+    /**
+     * Patches `@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js` idempotently so `dsh --profile sdk`
+     * forwards live `agent/assistant-stream` text/reasoning deltas as `session.stream` JSON-RPC
+     * notifications instead of waiting until the settled `assistant/message` completes.
+     */
+    fun ensureDshSdkLiveStreamPatch(root: File = rootfsDir) {
+        val candidates = listOf(
+            File(root, "usr/local/lib/drawork_dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js"),
+            File(root, "usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js"),
+            File(root, "usr/local/lib/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js")
+        )
+        for (file in candidates) {
+            if (!file.isFile) continue
+            runCatching {
+                val src = file.readText(Charsets.UTF_8)
+                val patched = patchDshSdkServerJsSource(src)
+                if (patched != null && patched != src) {
+                    file.writeText(patched, Charsets.UTF_8)
+                }
             }
         }
     }
@@ -1010,7 +1072,7 @@ class LinuxContainerEngine(
         onProgress: (frac: Float, msg: String) -> Unit = { _, _ -> }
     ): Result<LinuxContainerStatus> = synchronized(installMutex) {
         if (!isArm64Device()) {
-            val msg = "INSUFFICIENT_ABI: 内置 PRoot Linux 仅支持 arm64-v8a 真机设备（当前设备仅可使用 Drawork 原生核与 BYOK）。"
+            val msg = "INSUFFICIENT_ABI: 内置 PRoot Linux 仅支持 arm64-v8a 真机设备（当前设备仅可使用 API Key 直连模式）。"
             persistLastError(msg)
             return Result.failure(IllegalStateException(msg))
         }

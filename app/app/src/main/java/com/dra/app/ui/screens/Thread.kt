@@ -244,7 +244,6 @@ fun ThreadScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(skin.paper)
             .let { if (isHomeTab) it else it.statusBarsPadding() }
             .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
     ) {
@@ -252,23 +251,16 @@ fun ThreadScreen(
             title = sess.title,
             leftIcon = if (isHomeTab) Lu.Menu else Lu.ArrowLeft,
             onLeft = { if (isHomeTab) st.drawerOpen = true else st.popBack() },
-            secondRightIcon = if (isHomeTab) Lu.Plus else null,
-            onSecondRight = if (isHomeTab) ({ st.createNewSession(openThread = true) }) else null,
-            rightIcon = Lu.Ellipsis,
-            onRight = { showMenu = true },
-            onTitleClick = {
-                renameText = sess.title
-                showRename = true
-            }
+            rightIcon = if (isHomeTab) Lu.Settings else Lu.Ellipsis,
+            onRight = { if (isHomeTab) st.navigate(Route.Settings) else showMenu = true },
+            onTitleClick = { showMenu = true }
         )
 
-        // Live chips strip: show active external backend badge + actionable items
-        val curSessionBackend = st.activeBackendForSession(sess.id)
+        // Live chips strip: actionable live items only (active model already lives in the bottom composer pill).
         val otherRunningIds = st.runningSessionIds.filter { it != sess.id }
-        val showChipStrip = curSessionBackend != com.dra.app.harness.OfficialBackendId.DRAWORK ||
-            live.pendingApproval != null || live.running || st.runningSessionIds.isNotEmpty() ||
+        val showChipStrip = live.pendingApproval != null || live.running || st.runningSessionIds.isNotEmpty() ||
             sess.steps.isNotEmpty() || st.fileChanges.isNotEmpty() || sess.todos.isNotEmpty() ||
-            userTurns.size >= 3 || sessionJobs.isNotEmpty() || sessionSubs.isNotEmpty()
+            userTurns.size >= 3
         if (showChipStrip) {
             Row(
                 modifier = Modifier
@@ -278,31 +270,6 @@ fun ThreadScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (curSessionBackend != com.dra.app.harness.OfficialBackendId.DRAWORK) {
-                    val activeModelTag = st.activeBackendModelForSession(sess.id)
-                        .ifBlank { st.backendStates[curSessionBackend]?.selectedModelId.orEmpty() }
-                    Surface(
-                        onClick = { st.navigate(Route.Backends) },
-                        shape = RoundedCornerShape(99.dp),
-                        color = skin.accentSoft,
-                        border = BorderStroke(0.8.dp, skin.accent.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 5.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            BackendBrandLogo(id = curSessionBackend, size = 16.dp)
-                            Txt(
-                                value = if (activeModelTag.isNotBlank()) "${curSessionBackend.wireId} · $activeModelTag" else curSessionBackend.titleEn,
-                                style = T.microBold,
-                                color = skin.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
                 if (st.runningSessionIds.isNotEmpty()) {
                     Pill(
                         text = if (zh) "并发 ${st.runningSessionIds.size}/${st.maxConcurrentTurns}" else "Active ${st.runningSessionIds.size}/${st.maxConcurrentTurns}",
@@ -382,9 +349,6 @@ fun ThreadScreen(
                 if (sess.messages.isEmpty() && !live.running) {
                     item("welcome_card") {
                         ThreadWelcomeCard(st = st, sessionId = sess.id, zh = zh)
-                    }
-                    item("first_launch_onboarding") {
-                        ThreadFirstLaunchOnboardingCard(st = st, sessionId = sess.id, zh = zh)
                     }
                 }
 
@@ -684,8 +648,14 @@ fun ThreadScreen(
                         )
                     }
                 }
-                Pill(if (zh) "继续" else "Resume", skin.accent, skin.on) { st.resumeKernelTask(recTask.id) }
-                Pill(if (zh) "重试" else "Retry", skin.card2, skin.ink) { st.retryKernelTask(recTask.id) }
+                val isBudgetPaused = isPaused && recTask.lastError.startsWith(com.dra.app.harness.BudgetLedgerStore.BUDGET_EXCEEDED_PREFIX)
+                if (isBudgetPaused) {
+                    Pill(if (zh) "+$0.50" else "+$0.50", skin.accent, skin.on) { st.raiseTaskBudgetAndResume(recTask.id, 0.50) }
+                    Pill(if (zh) "本次不限" else "No Cap", skin.card2, skin.ink) { st.resumeTaskBypassBudgetOnce(recTask.id) }
+                } else {
+                    Pill(if (zh) "继续" else "Resume", skin.accent, skin.on) { st.resumeKernelTask(recTask.id) }
+                    Pill(if (zh) "重试" else "Retry", skin.card2, skin.ink) { st.retryKernelTask(recTask.id) }
+                }
                 Icon(
                     Lu.X,
                     contentDescription = if (zh) "取消任务" else "Cancel task",
@@ -747,6 +717,7 @@ fun ThreadScreen(
                 inputCursor = nextCur
             },
             onOpenAttach = onPickAttach,
+            onOpenUsage = { showUsageSheet = true },
             onInsertSlash = { cmd ->
                 voiceCtrl.exitVoiceMode()
                 input = if (input.isBlank()) cmd else "$input $cmd"
@@ -786,14 +757,8 @@ fun ThreadScreen(
             }
         )
 
-        // Centered Desktop UsageBar pill directly below InputDock
-        UsageBarStrip(st = st, live = live, sessSteps = sess.steps.size, stats = sess.stats) {
-            showUsageSheet = true
-        }
-        val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        if (isHomeTab && !imeOpen) {
-            Spacer(Modifier.height(74.dp))
-        }
+        // Bottom UsageBarStrip & tab bar spacer removed: Usage stats now live inside Model panel.
+        Spacer(Modifier.height(6.dp))
     }
 
     ThreadDialogsHost(

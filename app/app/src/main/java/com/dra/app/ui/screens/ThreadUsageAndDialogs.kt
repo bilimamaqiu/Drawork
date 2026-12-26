@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -296,15 +297,15 @@ internal fun ThreadDialogsHost(
     if (showMenu) {
         AlertDialog(
             onDismissRequest = { onDismissMenu() },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = sess.title, style = T.h2, color = skin.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlineBtn(tr("rename"), Modifier.fillMaxWidth()) {
                         onDismissMenu(); onOpenRename(sess.title)
                     }
-                    OutlineBtn(if (zh) "打开任务看板" else "Open Task Board", Modifier.fillMaxWidth()) {
-                        onDismissMenu(); st.navigate(Route.Home(1))
+                    OutlineBtn(if (zh) "待办与任务" else "Tasks & Todos", Modifier.fillMaxWidth()) {
+                        onDismissMenu(); st.navigate(Route.Tasks)
                     }
                     OutlineBtn(tr("working"), Modifier.fillMaxWidth()) { onDismissMenu(); st.navigate(Route.Process) }
                     OutlineBtn(tr("changes"), Modifier.fillMaxWidth()) { onDismissMenu(); st.navigate(Route.Files) }
@@ -331,7 +332,7 @@ internal fun ThreadDialogsHost(
     if (showRename) {
         AlertDialog(
             onDismissRequest = { onDismissRename() },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("rename"), style = T.h2, color = skin.ink) },
             text = { WarmInput(value = renameText, onValueChange = onRenameTextChange, placeholder = sess.title) },
             confirmButton = {
@@ -347,7 +348,7 @@ internal fun ThreadDialogsHost(
     if (showTurnNav) {
         AlertDialog(
             onDismissRequest = { onDismissTurnNav() },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("turn_nav"), style = T.h2, color = skin.ink) },
             text = {
                 Column(
@@ -405,7 +406,7 @@ internal fun ThreadDialogsHost(
         }
         AlertDialog(
             onDismissRequest = { onDismissUsageSheet() },
-            containerColor = skin.card,
+            containerColor = skin.sheetBg,
             title = { Txt(value = tr("usage_detail"), style = T.h2, color = skin.ink) },
             text = {
                 Column(
@@ -494,101 +495,169 @@ internal fun ThreadDialogsHost(
 
 
 @Composable
+private fun GreetingVisualCanvas(variant: Int, modifier: Modifier = Modifier) {
+    val skin = LocalSkin.current
+    val strokeColor = skin.ink.copy(alpha = 0.72f)
+    val v = ((variant % 4) + 4) % 4
+    androidx.compose.foundation.Canvas(
+        modifier = modifier.size(width = 74.dp, height = 44.dp)
+    ) {
+        val sx = size.width / 88f
+        val sy = size.height / 52f
+        val strokeW = 2.2f * ((sx + sy) * 0.5f)
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = strokeW,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        fun quad(x0: Float, y0: Float, cx: Float, cy: Float, x1: Float, y1: Float, alpha: Float = 1f) {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x0 * sx, y0 * sy)
+                quadraticTo(cx * sx, cy * sy, x1 * sx, y1 * sy)
+            }
+            drawPath(path = p, color = strokeColor.copy(alpha = strokeColor.alpha * alpha), style = stroke)
+        }
+        fun line(x0: Float, y0: Float, x1: Float, y1: Float, alpha: Float = 1f) {
+            drawLine(
+                color = strokeColor.copy(alpha = strokeColor.alpha * alpha),
+                start = androidx.compose.ui.geometry.Offset(x0 * sx, y0 * sy),
+                end = androidx.compose.ui.geometry.Offset(x1 * sx, y1 * sy),
+                strokeWidth = strokeW,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        }
+        when (v) {
+            0 -> {
+                // 微笑线稿表情（极简双弧眼 + 柔和微笑，同桌面端 Stream.jsx）
+                quad(22f, 20f, 27f, 14f, 32f, 20f)
+                quad(56f, 20f, 61f, 14f, 66f, 20f)
+                quad(35f, 32f, 44f, 40f, 53f, 32f)
+            }
+            1 -> {
+                // 俏皮眨眼线稿表情（左竖眼 + 右弯眉 + 嘴角微扬）
+                line(27f, 15f, 27f, 22f)
+                quad(55f, 20f, 61f, 14f, 67f, 20f)
+                quad(36f, 33f, 45f, 39f, 55f, 31f)
+            }
+            2 -> {
+                // 专注好奇线稿表情（微挑眉 + 平和笑）
+                quad(22f, 14f, 27f, 11f, 32f, 14f, alpha = 0.6f)
+                line(27f, 19f, 27f, 23f)
+                line(61f, 17f, 61f, 23f)
+                quad(38f, 34f, 44f, 38f, 50f, 34f)
+            }
+            else -> {
+                // 舒心淡定线稿表情（小圆点眼 + 轻微笑 + 浅腮线）
+                drawCircle(
+                    color = strokeColor,
+                    radius = 1.6f * ((sx + sy) * 0.5f),
+                    center = androidx.compose.ui.geometry.Offset(28f * sx, 19f * sy)
+                )
+                drawCircle(
+                    color = strokeColor,
+                    radius = 1.6f * ((sx + sy) * 0.5f),
+                    center = androidx.compose.ui.geometry.Offset(60f * sx, 19f * sy)
+                )
+                quad(36f, 31f, 44f, 38f, 52f, 31f)
+                line(18f, 26f, 22f, 26f, alpha = 0.35f)
+                line(66f, 26f, 70f, 26f, alpha = 0.35f)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ThreadWelcomeCard(st: AppState, sessionId: String, zh: Boolean) {
     val skin = LocalSkin.current
-    val hasAnyReady = st.hasReadyByokProvider() ||
-        st.backendStates.values.any { it.signedIn }
-    val starters = if (zh) listOf(
-        "生成月度开支 Excel 表" to "用 Python 生成一份月度开支分析 Excel 表（带公式与汇总表）",
-        "/multi 多模型对比" to "/multi 对比分析：端侧本地 Agent 与云端助手的边界",
-        "打开网页或整理工作区" to "检查当前工作区文件并生成项目概览"
-    ) else listOf(
-        "Excel Report" to "Generate a monthly expense analysis Excel sheet via Python",
-        "/multi Compare" to "/multi Compare on-device Agents vs cloud wrappers",
-        "Workspace Check" to "Inspect workspace files and summarize structure"
-    )
+    val hasAnyReady = st.hasAnyReadyAi()
+    var greetNonce by remember(sessionId) { mutableIntStateOf(0) }
+    val baseVariant = remember(sessionId) {
+        var h = 0
+        for (ch in sessionId) h = (h * 31 + ch.code)
+        kotlin.math.abs(h + (System.currentTimeMillis() / 60_000L).toInt()) % 4
+    }
+    val visualVariant = (baseVariant + greetNonce) % 4
+    val greeting = remember(zh, sessionId, greetNonce) {
+        DesktopVoice.greetNow(zh = zh, salt = "$sessionId:$greetNonce")
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 56.dp, bottom = 18.dp, start = 12.dp, end = 12.dp),
+            .padding(top = 132.dp, bottom = 28.dp, start = 26.dp, end = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        val activeBackend = st.activeBackendForSession(sessionId)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { greetNonce++ }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            BackendBrandLogo(id = com.dra.app.harness.OfficialBackendId.DRAWORK, size = 54.dp)
-            if (activeBackend != com.dra.app.harness.OfficialBackendId.DRAWORK) {
-                Txt(value = "×", style = T.h3, color = skin.faint)
-                BackendBrandLogo(id = activeBackend, size = 44.dp)
+            androidx.compose.animation.AnimatedContent(
+                targetState = visualVariant,
+                transitionSpec = {
+                    (fadeIn(androidx.compose.animation.core.tween(180)) +
+                        scaleIn(initialScale = 0.90f, animationSpec = androidx.compose.animation.core.tween(180)))
+                        .togetherWith(fadeOut(androidx.compose.animation.core.tween(120)))
+                },
+                label = "greet_visual"
+            ) { v ->
+                GreetingVisualCanvas(variant = v)
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Txt(value = "Drawork", style = T.h2, color = skin.ink)
-            Pill(
-                text = if (st.isFullEdition()) "Full" else "Lite",
-                bg = skin.card2,
-                fg = skin.sub
-            )
-            if (activeBackend != com.dra.app.harness.OfficialBackendId.DRAWORK) {
-                val activeModel = st.activeBackendModelForSession(sessionId)
-                    .ifBlank { st.backendStates[activeBackend]?.selectedModelId.orEmpty() }
-                Pill(
-                    text = if (activeModel.isNotBlank()) "${activeBackend.wireId} · $activeModel" else activeBackend.titleEn,
-                    bg = skin.accentSoft,
-                    fg = skin.accent
+            androidx.compose.animation.AnimatedContent(
+                targetState = greeting,
+                transitionSpec = {
+                    fadeIn(androidx.compose.animation.core.tween(200))
+                        .togetherWith(fadeOut(androidx.compose.animation.core.tween(120)))
+                },
+                label = "greet_text"
+            ) { text ->
+                Txt(
+                    value = text,
+                    style = T.h2.copy(
+                        fontSize = 19.sp,
+                        lineHeight = 29.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = (-0.3).sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    ),
+                    color = skin.ink.copy(alpha = 0.90f)
                 )
             }
         }
-        Txt(
-            value = if (zh) "手机本地执行引擎 · 多后端可用" else "On-Device Agent · Multi-Backend Ready",
-            style = T.cap,
-            color = skin.sub
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                starters.forEach { (shortLbl, prompt) ->
-                    Pill(
-                        text = shortLbl,
-                        bg = skin.card2,
-                        fg = skin.ink2,
-                        border = skin.hair
-                    ) {
-                        if (prompt.startsWith("/multi ")) {
-                            val cleanPrompt = prompt.removePrefix("/multi ").trim()
-                            val readyModels = st.byokProviders
-                                .filter { it.hasKey || it.isLocalNoKey }
-                                .flatMap { p -> p.models.map { m -> p.id to m } }
-                                .distinct()
-                            if (readyModels.size >= 2) {
-                                st.sendMessage(sessionId, cleanPrompt, multiModels = readyModels.take(2))
-                            } else {
-                                st.composerDraftOverride = cleanPrompt
-                                st.showToast(
-                                    if (zh) "请先在「模型」配置至少 2 个模型，或点击上方「⚡ 多模型」选择对比模型"
-                                    else "Add at least 2 models or tap Multi-Model above to compare"
-                                )
-                            }
-                        } else {
-                            st.sendMessage(sessionId, prompt)
-                        }
+        if (!hasAnyReady) {
+            DraGlassCard(
+                radius = com.dra.app.ui.DraRadii.card,
+                heroGlint = true,
+                onClick = { st.navigate(Route.Onboarding) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(
+                            value = if (zh) "还没连上 AI" else "No AI connected yet",
+                            style = T.bodyBold,
+                            color = skin.ink
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Txt(
+                            value = if (zh) "配置自己的 API Key 或登录官方账号" else "Add your API Key or sign in",
+                            style = T.micro,
+                            color = skin.sub
+                        )
                     }
+                    SolidBtn(
+                        text = if (zh) "去连接" else "Connect",
+                        height = 34.dp
+                    ) { st.navigate(Route.Onboarding) }
                 }
             }
-        }
-        if (!hasAnyReady) {
-            Pill(
-                text = if (zh) "前往「个人」配 Key / 连官方后端 →" else "Open Me to Add Key / Backends →",
-                bg = skin.accentSoft,
-                fg = skin.accent
-            ) { st.navigate(Route.Home(3)) }
         }
     }
 }

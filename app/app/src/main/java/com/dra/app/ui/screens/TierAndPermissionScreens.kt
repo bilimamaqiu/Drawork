@@ -412,7 +412,7 @@ fun FullAccessRiskDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     var ack by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = { Txt(value = tr("tier_auto_confirm_title"), style = T.h2, color = skin.ink) },
         text = {
             Column(
@@ -476,7 +476,7 @@ fun PermissionPipelineModal(st: AppState) {
             st.permPipelineActive = false
             st.showPermPipelineModal = false
         },
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -590,7 +590,7 @@ fun PermissionRationaleModal(st: AppState) {
     val zh = LocalLang.current != "en"
     AlertDialog(
         onDismissRequest = { st.dismissPendingPermRationale() },
-        containerColor = skin.card,
+        containerColor = skin.sheetBg,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Lu.ShieldAlert, contentDescription = null, tint = skin.accent, modifier = Modifier.size(18.dp))

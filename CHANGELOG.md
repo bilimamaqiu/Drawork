@@ -2,6 +2,21 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.3`, `v1.0.2`, `v1.0.1`).
 
+## [Unreleased] - Liquid Glass v3, True Multi-Backend Streaming & Effort/Context Settings
+
+### Added & Changed
+- **Monochrome Porcelain & Obsidian Liquid Glass v3 Redesign (`Theme.kt`, `DraLiquidGlass.kt`, `OnboardingWizard.kt`, `ComposerBar.kt`, `Sessions.kt`, `ModelsScreen.kt`, `SettingsScreen.kt`, `Thread*.kt`)**:
+  - Instant launch (no splash animation), removed bottom navigation bar and redundant Panel/Caps tabs (merged into 4-group Settings with default-OFF `Developer details`), floating rounded drawer island, `☰ | Title | ⚙` top bar (no duplicate top model chip or right `+`), 4-variant hand-drawn greeting faces (no logo bubble), honest **Configure your API Key** setup wizard with new OpenAI Codex icon and full `Antigravity` naming, opaque sheets/dialogs (`sheetBg`), and shadow-safe opaque cards/pills (`surfaceSolid`).
+- **Settings Controls for Thinking Effort & Context Window Size (`SettingsScreen.kt`, `AppStateChatExtensions.kt`, `AppStateSessionModelsExtensions.kt`, `ModelsScreen.kt`)**:
+  - Added **Default thinking effort** and **Context window size** (`Auto / 32K / 64K / 128K / 256K / 512K / 1M` + custom token cap + optional max output tokens) directly inside **Settings → AI & Models**, synced live with composer model sheet and clickable effort chips on `ModelsScreen`. Widened `ContextCompactor` budget from `140K` to up to `1.5M` chars and fixed `effectiveContextWindow()` for official CLI backends.
+- **True Token-by-Token Streaming Across ALL Backends (`LinuxContainerEngine.kt`, `OfficialBackendWarmPool.kt`, `ModelByokGateway.kt`, `AppStateChatExtensions.kt`)**:
+  - Added idempotent `ensureDshSdkLiveStreamPatch()` forwarding `@deepseek-ai/dsh` `agent/assistant-stream` `text-delta` & `reasoning-delta` frames as `session.stream` notifications, paired with `DshStreamState` deduplication against settled `assistant/message` events.
+  - Upgraded `ModelByokGateway` OpenAI Responses (`/responses`) and Anthropic Messages (`/messages`) paths to real SSE streaming with watchdogs and non-SSE fallback; tightened live UI stream flush interval (`64ms` → `24ms`).
+- **Multi-Backend Reliability & Visual Polish (`OfficialBackendWarmPool.kt`, `OfficialBackendEngine.kt`, `ModelCapabilities.kt`, `ComposerBar.kt`, `DraworkSmokeAndroidTest.kt`)**:
+  - Proactive `session/resume` + `dshSessionAliases` conflict retry + headless fallback for DSH, stale `codexThreads` eviction & TOML effort quoting for Codex, widened `agy` stream-input error detection & `--effort` fallback, `capPretty(128_000) == "128K"` decimal rounding fix, full unclipped 4-backend tabs & clean account header in model picker, duplicate Settings row removal, and `FlowRow` context presets.
+  - Replaced all legacy `docs/media/*.png` screenshots and hero banners with fresh status-bar-cropped `zh` & `en` Liquid Glass v3 captures from `Xiaomi M2012K11AC`.
+- **Verification**: **`188 / 188`** unit tests passing (24 suites), **0-error** `lintLiteDebug`, `DraworkSmokeAndroidTest` **`3 / 3` passing** (`2.206s`), and live incremental DSH streaming verified frame-by-frame on device.
+
 ## [1.0.3] - 2026-12-26
 
 ### Added
