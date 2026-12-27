@@ -8,6 +8,8 @@ import com.dra.app.data.local.CrashGuard
 import com.dra.app.data.local.SessionStore
 import com.dra.app.harness.AgentHarness
 import com.dra.app.harness.AutomationScheduler
+import com.dra.app.harness.DruleProactiveScheduler
+import com.dra.app.harness.DruleStore
 import com.dra.app.harness.BudgetLedgerStore
 import com.dra.app.harness.ByokStore
 import com.dra.app.harness.DynamicIslandBridge
@@ -75,6 +77,7 @@ class DraApp : Application() {
     lateinit var budget: BudgetLedgerStore private set
     lateinit var harness: AgentHarness private set
     lateinit var sessions: SessionStore private set
+    lateinit var drule: DruleStore private set
     lateinit var spaces: AgentSpaceStore private set
     lateinit var avatarStore: AvatarProfileStore private set
     lateinit var offlineAsr: OfflineAsrEngine private set
@@ -139,8 +142,10 @@ class DraApp : Application() {
         backends = OfficialBackendEngine(this, workspaces, runtimes, phoneUseVirtualDisplay, gateway, wirelessAdb, linux)
         harness = AgentHarness(workspaces, fs, net, runtimes, memory, skills, mcp, market, gateway, phoneControl, videoFrames, kernelConfig, scheduler, this, kernelTasks, artifacts, skillSdk, budget, phoneUse)
         sessions = SessionStore(this)
+        drule = DruleStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })
         scheduler.syncAllWorkManager()
+        DruleProactiveScheduler.sync(this)
         spaces = AgentSpaceStore(this)
         appState = com.dra.app.vm.AppState(this)
     }

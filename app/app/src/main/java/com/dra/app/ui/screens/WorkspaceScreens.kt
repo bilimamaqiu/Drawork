@@ -197,7 +197,7 @@ fun FilesScreen(st: AppState, onPickImport: () -> Unit) {
                             OutlineBtn(tr("revert"), Modifier.weight(1f), fg = skin.bad) {
                                 st.revertFileChange(ch.path); refreshTick++
                             }
-                            SolidBtn(if (ch.accepted) "Accepted ✓" else tr("accept"), Modifier.weight(1f), enabled = !ch.accepted) {
+                            SolidBtn(if (ch.accepted) (if (zh) "已采纳" else "Accepted") else tr("accept"), Modifier.weight(1f), enabled = !ch.accepted) {
                                 st.acceptFileChange(ch.path)
                             }
                         }
@@ -702,9 +702,9 @@ private fun WorkspaceFileViewerDialog(
                                             item {
                                                 Text(
                                                     text = if (zh) {
-                                                        "⚠ 文件超过 768KB，当前仅预览前段内容（共 ${payload?.byteCount ?: 0} B）"
+                                                        "文件超过 768KB，当前仅预览前段内容（共 ${payload?.byteCount ?: 0} B）"
                                                     } else {
-                                                        "⚠ File exceeds 768KB; previewing leading bytes (total ${payload?.byteCount ?: 0} B)"
+                                                        "File exceeds 768KB; previewing leading bytes (total ${payload?.byteCount ?: 0} B)"
                                                     },
                                                     color = skin.accent,
                                                     fontSize = 11.sp,

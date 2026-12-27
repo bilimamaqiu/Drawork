@@ -86,7 +86,7 @@ fun DiagScreen(st: AppState) {
                         Txt(value = if (zh) "系统: Android ${dev.androidRelease} (SDK ${dev.sdkInt}) · ABI ${dev.abi}" else "OS: Android ${dev.androidRelease} (SDK ${dev.sdkInt}) · ABI ${dev.abi}", style = T.micro, color = skin.ink2)
                         Txt(value = if (zh) "算力: ${dev.cpuCores} 核 CPU · 内存 $ramStr" else "Compute: ${dev.cpuCores} CPU cores · RAM $ramStr", style = T.micro, color = skin.ink2)
                         Txt(value = if (zh) "存储: ${dev.storageMode}" else "Storage: ${dev.storageMode}", style = T.micro, color = skin.ink2)
-                        val binStr = dev.availableBinaries.entries.joinToString("  ") { (k, v) -> "$k:${if (v) "✓" else "✕"}" }
+                        val binStr = dev.availableBinaries.entries.joinToString("  ") { (k, v) -> "$k:${if (v) "OK" else "--"}" }
                         Txt(value = if (zh) "系统命令: $binStr" else "Shell bins: $binStr", style = T.mono, color = skin.sub)
                     }
                 }
@@ -222,7 +222,7 @@ fun DiagScreen(st: AppState) {
                     st.connHealthReport?.let { ch ->
                         Spacer(Modifier.height(8.dp))
                         Txt(
-                            value = if (zh) "连接体检：${ch.okCount}/${ch.items.size} 通过 — " + ch.items.joinToString(" · ") { "${it.titleZh}:${if (it.ok) "✓" else "✗"}" }
+                            value = if (zh) "连接体检：${ch.okCount}/${ch.items.size} 通过 — " + ch.items.joinToString(" · ") { "${it.titleZh}:${if (it.ok) "OK" else "FAIL"}" }
                             else "Connection: ${ch.okCount}/${ch.items.size} OK — " + ch.items.joinToString(" · ") { "${it.id}:${if (it.ok) "OK" else "FAIL"}" },
                             style = T.micro,
                             color = if (ch.allPassed) skin.ok else skin.warn
@@ -236,7 +236,7 @@ fun DiagScreen(st: AppState) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Txt(
-                                    value = if (r.passed) "✓ ${r.id}" else "✗ ${r.id}",
+                                    value = if (r.passed) "${r.id} · OK" else "${r.id} · FAIL",
                                     style = T.microBold,
                                     color = if (r.passed) skin.ok else skin.bad
                                 )
@@ -593,7 +593,7 @@ fun GitManagerScreen(st: AppState, initialSessionId: String? = null) {
                                 snap.branches.forEach { br ->
                                     val isCur = br == snap.branch
                                     Pill(
-                                        text = if (isCur) "✓ $br" else br,
+                                        text = if (isCur) "$br (current)" else br,
                                         bg = if (isCur) skin.btn else skin.card2,
                                         fg = if (isCur) skin.on else skin.sub
                                     ) {

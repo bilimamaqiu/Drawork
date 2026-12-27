@@ -246,11 +246,6 @@ fun ComposerControlBar(
                 activeChips.forEach { chip ->
                     val isHighlight = chip.kind == "goal" || chip.kind == "models"
                     val prefix = when (chip.kind) {
-                        "goal" -> "🎯 "
-                        "plan" -> "📋 "
-                        "compact" -> "🗜 "
-                        "models" -> "⚡ "
-                        "file" -> "📄 "
                         "session" -> if (zh) "@会话 · " else "@Chat · "
                         "turn" -> if (zh) "@轮次 · " else "@Turn · "
                         else -> ""
@@ -394,7 +389,7 @@ fun ComposerControlBar(
                                         }
                                         .padding(horizontal = 4.dp, vertical = 1.dp)
                                 ) {
-                                    Txt(value = "📌", style = T.nano, color = Color.White)
+                                    Icon(Lu.Target, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
                                 }
                             }
                         }
@@ -473,11 +468,11 @@ fun ComposerControlBar(
                                 }
                                 if (sess != null) {
                                     Spacer(Modifier.width(6.dp))
-                                    Txt(
-                                        value = "📌",
-                                        style = T.micro,
-                                        color = skin.accent,
-                                        modifier = Modifier.clickable {
+                                    Icon(
+                                        Lu.Target,
+                                        contentDescription = "Pin",
+                                        tint = skin.accent,
+                                        modifier = Modifier.size(13.dp).clickable {
                                             st.addReserveFile(sess.id, file)
                                             st.removePendingAttachment(file, sessionId)
                                         }
@@ -506,7 +501,9 @@ fun ComposerControlBar(
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Txt(value = "📌 ${resFile.substringAfterLast('/')}", style = T.micro, color = skin.ink2, maxLines = 1)
+                        Icon(Lu.Target, contentDescription = null, tint = skin.ink2, modifier = Modifier.size(11.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Txt(value = resFile.substringAfterLast('/'), style = T.micro, color = skin.ink2, maxLines = 1)
                         Spacer(Modifier.width(5.dp))
                         Icon(
                             Lu.X,
@@ -887,6 +884,38 @@ private fun MobileModelEffortSheet(
                 if (activeExtNeedsSync && !activeExtRefreshing) {
                     st.refreshBackendAccountModels(activeTab, silent = true)
                 }
+            }
+            // Crisp live account quota bar for whichever backend tab is selected
+            val tabQuotaKey = when (activeTab) {
+                com.dra.app.harness.OfficialBackendId.CODEX -> "codex"
+                com.dra.app.harness.OfficialBackendId.DSH -> "dsh"
+                com.dra.app.harness.OfficialBackendId.ANTIGRAVITY -> "agy"
+                else -> "drawork"
+            }
+            // Dual-window quota meter card (5h & weekly bars for Codex/Agy + balance for DSH/BYOK)
+            val liveQuota = st.backendQuotaLabel(tabQuotaKey, zh)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(skin.glassInset)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Txt(if (zh) "实时账户额度" else "Live quota", style = T.nano, color = skin.faint)
+                    Row(
+                        modifier = Modifier.clickable { st.refreshAllBackendQuotas(manual = true) }.padding(horizontal = 4.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (st.quotaRefreshing) DraSpinRing(size = 10.dp, color = skin.ink, strokeWidth = 1.5.dp)
+                        else Icon(Lu.RefreshCw, contentDescription = null, tint = skin.sub, modifier = Modifier.size(10.dp))
+                        Txt(if (st.quotaRefreshing) (if (zh) "刷新中" else "Syncing") else (if (zh) "刷新" else "Refresh"), style = T.nano, color = skin.sub)
+                    }
+                }
+                QuotaWindowsStrip(state = activeExtState, fallbackLabel = liveQuota, zh = zh)
             }
 
             LazyColumn(

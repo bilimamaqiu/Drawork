@@ -136,7 +136,7 @@ fun AppState.attachmentDisplayName(pathOrUri: String): String {
  * 避免把数百 MB 视频复制一份进私有目录；若系统未授予持久访问权限则流式落盘到工作区。
  */
 fun AppState.attachLocalVideoUri(uri: Uri) {
-    val targetSid = currentSessionId
+    val targetSid = activeAttachmentTargetId.ifBlank { currentSessionId }
     scope.launch {
         val maxBytes = 500L * 1024L * 1024L
         val outcome = withContext(Dispatchers.IO) {
@@ -305,7 +305,7 @@ fun AppState.attachWorkspaceFile(relPath: String) {
 }
 
 fun AppState.attachCapturedBitmap(bmp: android.graphics.Bitmap) {
-    val targetSid = currentSessionId
+    val targetSid = activeAttachmentTargetId.ifBlank { currentSessionId }
     scope.launch {
         val fileName = "capture_${System.currentTimeMillis()}.jpg"
         withContext(Dispatchers.IO) {
@@ -351,7 +351,7 @@ fun AppState.importFileToWorkspaceAndKb(uri: Uri, attachToComposer: Boolean = tr
         attachLocalVideoUri(uri)
         return
     }
-    val targetSid = currentSessionId
+    val targetSid = activeAttachmentTargetId.ifBlank { currentSessionId }
     scope.launch {
         var importedName = ""
         var errMsg = ""

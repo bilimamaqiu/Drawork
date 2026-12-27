@@ -123,8 +123,8 @@ fun PhoneUseScreen(st: AppState) {
                 ) {
                     val adbReady = st.wirelessAdbStatus.connected || (shizukuAlive && shizukuPerm)
                     Txt(
-                        value = if (st.wirelessAdbStatus.connected) (if (zh) "内置无线调试 ✓ (${st.wirelessAdbStatus.deviceBanner})" else "Wireless ADB ✓")
-                        else if (shizukuAlive && shizukuPerm) "Shizuku ✓"
+                        value = if (st.wirelessAdbStatus.connected) (if (zh) "内置无线调试已连 (${st.wirelessAdbStatus.deviceBanner})" else "Wireless ADB ready")
+                        else if (shizukuAlive && shizukuPerm) (if (zh) "Shizuku 已就绪" else "Shizuku ready")
                         else (if (zh) "当前零权限模式（Web + ${IntentActionHub.CATALOG.size} Intent 立即可用）" else "Zero-Perm Mode Ready"),
                         style = T.micro,
                         color = if (adbReady) skin.ok else skin.sub,
@@ -145,7 +145,7 @@ fun PhoneUseScreen(st: AppState) {
                     Spacer(Modifier.height(6.dp))
                     rep.items.forEach { item ->
                         Txt(
-                            value = "${if (item.passed) "✓" else "✗"} ${if (zh) item.titleZh else item.titleEn} — ${item.detail}",
+                            value = "${if (item.passed) "OK" else "--"} · ${if (zh) item.titleZh else item.titleEn} — ${item.detail}",
                             style = T.micro,
                             color = if (item.passed) skin.ok else skin.sub
                         )
@@ -352,7 +352,7 @@ fun PhoneUseScreen(st: AppState) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Txt(
-                                value = "${if (c.passed) "✓" else "✗"} ${c.id}",
+                                value = if (c.passed) "${c.id} · OK" else "${c.id} · --",
                                 style = T.microBold,
                                 color = if (c.passed) skin.ok else skin.bad
                             )

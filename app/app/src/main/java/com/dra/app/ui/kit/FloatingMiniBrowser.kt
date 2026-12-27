@@ -612,12 +612,9 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                             shape = CircleShape,
                                             color = skin.card
                                         ) {
-                                            Txt(
-                                                value = "✕",
-                                                style = T.microBold,
-                                                color = skin.sub,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                            )
+                                            Box(Modifier.padding(5.dp)) {
+                                                Icon(Lu.X, contentDescription = "Close", tint = skin.sub, modifier = Modifier.size(13.dp))
+                                            }
                                         }
                                     }
                                     AndroidView(

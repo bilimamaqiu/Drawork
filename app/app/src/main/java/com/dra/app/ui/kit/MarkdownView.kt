@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -425,13 +426,14 @@ private fun buildAnnotatedInline(
                         i += 2
                     }
                 }
-                // Bold **text**
+                // Bold **text** (recursively parses nested `code`, *italic*, ~~strike~~ inside!)
                 text.startsWith("**", i) -> {
                     val end = text.indexOf("**", i + 2)
                     if (end > i + 2) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = skinInk)) {
-                            append(text.substring(i + 2, end))
-                        }
+                        val inner = text.substring(i + 2, end)
+                        pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = skinInk))
+                        append(buildAnnotatedInline(inner, skinInk, skinAccent, skinFaint, skinCard2))
+                        pop()
                         i = end + 2
                     } else {
                         append("**")
@@ -639,7 +641,7 @@ fun MarkdownBody(
                                 .fillMaxWidth()
                                 .padding(top = topPad)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(skin.card2.copy(alpha = 0.72f))
+                                .background(skin.card2)
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -735,7 +737,7 @@ fun MarkdownBody(
                             contentAlignment = Alignment.Center
                         ) {
                             if (b.checked) {
-                                Txt(value = "✓", style = T.microBold.copy(fontSize = 10.sp), color = skin.on)
+                                Icon(Lu.Check, contentDescription = null, tint = skin.on, modifier = Modifier.size(10.dp))
                             }
                         }
                         Spacer(Modifier.width(8.dp))
@@ -945,7 +947,7 @@ fun MarkdownBody(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(skin.card2.copy(alpha = 0.65f))
+                                        .background(skin.card2)
                                         .clickable { expanded = true }
                                         .padding(vertical = 6.dp),
                                     contentAlignment = Alignment.Center
@@ -977,54 +979,70 @@ fun MarkdownBody(
                             .border(0.8.dp, skin.hair, RoundedCornerShape(12.dp))
                     ) {
                         // Mini export toolbar for single table (CSV / PNG Image)
+                        val tblScroll = rememberScrollState()
+                        val showRightFade by remember { derivedStateOf { tblScroll.canScrollForward } }
+                        val showLeftFade by remember { derivedStateOf { tblScroll.canScrollBackward } }
                         DisableSelection {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(skin.card2.copy(alpha = 0.85f))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .background(skin.glassInset)
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Txt(
                                 value = if (zh) "表格 · ${b.rows.size} 行 × $cols 列" else "Table · ${b.rows.size}×$cols",
-                                style = T.micro,
-                                color = skin.faint,
+                                style = T.nano.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                                color = skin.sub,
                                 modifier = Modifier.weight(1f)
                             )
-                            Txt(
-                                value = if (zh) "导出 CSV" else "CSV",
-                                style = T.microBold,
-                                color = skin.accent,
-                                modifier = Modifier.clickable {
+                            Surface(
+                                onClick = {
                                     scope.launch(Dispatchers.IO) {
                                         val res = ShareExportEngine.exportTableCsvAndShare(ctx, b.headers, b.rows)
                                         if (res.isFailure) withContext(Dispatchers.Main) {
                                             Toast.makeText(ctx, if (zh) "导出 CSV 失败" else "CSV export failed", Toast.LENGTH_SHORT).show()
                                         }
                                     }
-                                }
-                            )
-                            Txt(
-                                value = if (zh) "存表格图" else "PNG",
-                                style = T.microBold,
-                                color = skin.sub,
-                                modifier = Modifier.clickable {
+                                },
+                                shape = RoundedCornerShape(99.dp),
+                                color = skin.surfaceSolid
+                            ) {
+                                Txt(
+                                    value = if (zh) "导出 CSV" else "CSV",
+                                    style = T.nano.copy(fontSize = 10.5.sp),
+                                    color = skin.ink,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Surface(
+                                onClick = {
                                     scope.launch(Dispatchers.IO) {
                                         val res = ShareExportEngine.exportTableImageAndShare(ctx, b.headers, b.rows, dark = skin.dark)
                                         if (res.isFailure) withContext(Dispatchers.Main) {
                                             Toast.makeText(ctx, if (zh) "导出表格图失败" else "Table image export failed", Toast.LENGTH_SHORT).show()
                                         }
                                     }
-                                }
-                            )
+                                },
+                                shape = RoundedCornerShape(99.dp),
+                                color = skin.surfaceSolid
+                            ) {
+                                Txt(
+                                    value = if (zh) "存表格图" else "PNG",
+                                    style = T.nano.copy(fontSize = 10.5.sp),
+                                    color = skin.sub,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                         }
-                        Box(Modifier.fillMaxWidth().height(0.6.dp).background(skin.hair))
+                        Box(Modifier.fillMaxWidth().height(0.7.dp).background(skin.hair))
+                        Box(modifier = Modifier.fillMaxWidth()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
+                                .horizontalScroll(tblScroll)
                         ) {
                             Column(modifier = Modifier.width(totalWidthDp.dp)) {
                                 // Header row with exact per-column widths
@@ -1075,7 +1093,7 @@ fun MarkdownBody(
                                                     modifier = Modifier
                                                         .fillMaxHeight()
                                                         .width(0.6.dp)
-                                                        .background(skin.hair.copy(alpha = 0.7f))
+                                                        .background(skin.hair)
                                                 )
                                             }
                                             Box(
@@ -1094,6 +1112,25 @@ fun MarkdownBody(
                                     }
                                 }
                             }
+                        }
+                        if (showLeftFade) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterStart)
+                                    .width(18.dp)
+                                    .fillMaxHeight()
+                                    .background(Brush.horizontalGradient(listOf(skin.surfaceSolid.copy(alpha = 0.92f), Color.Transparent)))
+                            )
+                        }
+                        if (showRightFade) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .width(22.dp)
+                                    .fillMaxHeight()
+                                    .background(Brush.horizontalGradient(listOf(Color.Transparent, skin.surfaceSolid.copy(alpha = 0.92f))))
+                            )
+                        }
                         }
                     }
                 }

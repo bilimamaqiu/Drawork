@@ -170,6 +170,80 @@ fun DrawerPanel(st: AppState) {
                     Txt(value = tr("app_name"), style = T.h2, color = skin.ink, modifier = Modifier.weight(1f))
                 }
 
+                // v1.2 Dual quick-switch pills: accurately reflects current primary space (Chat vs Drule) + New Group
+                val onDruleNow = st.currentRoute is Route.Drule
+                val assistantLabel = st.druleState.config.assistantName.ifBlank { "Drule" }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            st.drawerOpen = false
+                            if (onDruleNow) {
+                                val fallbackNormal = st.sessions.firstOrNull { it.mode != "group" && !it.archived }
+                                if (fallbackNormal != null) st.openSession(fallbackNormal.id)
+                                else st.createNewSession(openThread = true)
+                            } else {
+                                st.navigate(Route.Drule)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(38.dp).pressDetent(targetScale = 0.96f),
+                        shape = RoundedCornerShape(13.dp),
+                        color = skin.activeRow,
+                        border = BorderStroke(0.8.dp, rimBrush)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            if (!onDruleNow) {
+                                DruleBreathingWave(barColor = skin.ink, height = 11.dp, calm = true)
+                            } else {
+                                Icon(Lu.MessageCircleQuestion, contentDescription = null, tint = skin.ink, modifier = Modifier.size(14.dp))
+                            }
+                            Txt(
+                                value = if (onDruleNow) (if (zh) "普通对话" else "Chat") else assistantLabel,
+                                style = T.microBold,
+                                color = skin.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (!onDruleNow) {
+                                BetaTag()
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            st.drawerOpen = false
+                            st.groupUpgradeSourceId = null
+                            st.showNewGroupSheet = true
+                        },
+                        modifier = Modifier.weight(1f).height(38.dp).pressDetent(targetScale = 0.96f),
+                        shape = RoundedCornerShape(13.dp),
+                        color = skin.glassInset
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Lu.Layers, contentDescription = null, tint = skin.ink, modifier = Modifier.size(14.dp))
+                            Txt(
+                                value = if (zh) "新建群聊" else "New group",
+                                style = T.microBold,
+                                color = skin.ink,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            BetaTag()
+                        }
+                    }
+                }
+
                 // Search inset + obsidian/porcelain rounded new-session button
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(bottom = 8.dp),
@@ -243,11 +317,11 @@ fun DrawerPanel(st: AppState) {
                         itemsIndexed(pinnedList, key = { _, it -> "pin_${it.first.id}" }) { idx, (s, snippet) ->
                             DrawerSessionItem(
                                 s = s,
-                                active = s.id == st.currentSessionId,
+                                active = st.currentRoute !is Route.Drule && s.id == st.currentSessionId,
                                 running = s.id in runningIds,
                                 matchSnippet = snippet,
                                 modifier = Modifier.staggeredEntrance(idx, maxStagger = 4),
-                                onClick = { st.openSession(s.id) },
+                                onClick = { st.openGroupOrSession(s) },
                                 onMore = { menuFor = s }
                             )
                         }
@@ -271,13 +345,13 @@ fun DrawerPanel(st: AppState) {
                             itemsIndexed(itemsInWs, key = { _, it -> "ws_${wsId}_${it.first.id}" }) { idx, (s, snippet) ->
                                 DrawerSessionItem(
                                     s = s,
-                                    active = s.id == st.currentSessionId,
+                                    active = st.currentRoute !is Route.Drule && s.id == st.currentSessionId,
                                     running = s.id in runningIds,
                                     matchSnippet = snippet,
                                     modifier = Modifier.staggeredEntrance(idx, maxStagger = 5),
                                     onClick = {
                                         val switchedWs = s.workspaceId.isNotBlank() && s.workspaceId != st.activeWorkspace.id
-                                        st.openSession(s.id)
+                                        st.openGroupOrSession(s)
                                         if (switchedWs) {
                                             val targetName = wsLookup[s.workspaceId]?.name ?: s.workspaceId
                                             st.showToast(if (zh) "已切换至工作区：$targetName" else "Switched workspace: $targetName")
@@ -455,15 +529,27 @@ private fun DrawerSessionItem(
             if (running) {
                 DraPulseDot(color = skin.fold, size = 6.dp, active = true)
                 Spacer(Modifier.width(7.dp))
+            } else if (s.mode == "group" && s.groupState != null) {
+                GroupAvatarStack(members = s.groupState.members, size = 14.dp)
+                Spacer(Modifier.width(6.dp))
             }
             Column(Modifier.weight(1f)) {
-                Txt(
-                    value = s.title.ifBlank { tr("new_session") },
-                    style = if (active) T.capBold else T.cap,
-                    color = if (active) skin.ink else skin.ink2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Txt(
+                        value = s.title.ifBlank { tr("new_session") },
+                        style = if (active) T.capBold else T.cap,
+                        color = if (active) skin.ink else skin.ink2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (s.mode == "group") {
+                        BetaTag()
+                    }
+                }
                 if (!matchSnippet.isNullOrBlank()) {
                     Txt(
                         value = matchSnippet,

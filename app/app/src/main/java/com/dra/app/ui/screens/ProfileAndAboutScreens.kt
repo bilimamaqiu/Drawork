@@ -142,7 +142,7 @@ fun ProfileScreen(
                         ).forEach { (pid, title) ->
                             val ready = st.byokProviders.any { it.id == pid && (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
                             Pill(
-                                text = if (ready) "$title ✓" else "+ $title",
+                                text = if (ready) title else "+ $title",
                                 bg = if (ready) skin.ok.copy(alpha = 0.14f) else skin.card2,
                                 fg = if (ready) skin.ok else skin.ink2,
                                 border = if (ready) skin.ok.copy(0.3f) else skin.hair
@@ -511,10 +511,13 @@ fun AboutScreen(st: AppState) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        AgentAvatarView(
-                            mode = "logo",
-                            customBitmap = null,
-                            size = 64.dp
+                        DraBot3DWebStage(
+                            mood = "idle",
+                            size = 116.dp,
+                            mode = "hero",
+                            autoSpin = true,
+                            active = !st.showDruleFullStage,
+                            onTap = { st.showDruleFullStage = true }
                         )
                         Txt(value = "Drawork", style = T.h2, color = skin.ink)
                         Pill(text = "v$localVer · Apache-2.0 + NO CLAUDE", bg = skin.accentSoft, fg = skin.accent)

@@ -159,6 +159,10 @@ fun ThreadScreen(
 
     var programmaticScrolling by remember { mutableStateOf(false) }
 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    var prevImeBottomPx by remember(sess.id) { mutableIntStateOf(imeBottomPx) }
+
     val showScrollToBottom by remember(sess.id, listState) {
         derivedStateOf {
             !autoFollow && listState.canScrollForward && listState.layoutInfo.totalItemsCount > 2
@@ -166,6 +170,22 @@ fun ThreadScreen(
     }
 
     var userDragging by remember(sess.id) { mutableStateOf(false) }
+
+    // Global rule: opening the soft keyboard ALWAYS scrolls chat to latest message above keyboard!
+    LaunchedEffect(imeBottomPx, sess.id) {
+        val growing = imeBottomPx > prevImeBottomPx && imeBottomPx > 0
+        prevImeBottomPx = imeBottomPx
+        if (growing && listState.layoutInfo.totalItemsCount > 0) {
+            autoFollow = true
+            programmaticScrolling = true
+            try {
+                delay(48)
+                runCatching { listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
+            } finally {
+                programmaticScrolling = false
+            }
+        }
+    }
 
     LaunchedEffect(listState, sess.id) {
         listState.interactionSource.interactions.collect { interaction ->
@@ -490,44 +510,24 @@ fun ThreadScreen(
                 }
             }
 
-            Box(
+            ScrollToBottomPill(
+                visible = showScrollToBottom,
+                label = tr("scroll_bottom"),
+                onClick = {
+                    autoFollow = true
+                    scope.launch {
+                        programmaticScrolling = true
+                        try {
+                            runCatching { listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
+                        } finally {
+                            programmaticScrolling = false
+                        }
+                    }
+                },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 10.dp)
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showScrollToBottom,
-                    enter = fadeIn() + scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)),
-                    exit = fadeOut() + scaleOut(targetScale = 0.88f)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .pressDetent(targetScale = 0.94f, haptic = true)
-                            .clip(RoundedCornerShape(99.dp))
-                            .clickable {
-                                autoFollow = true
-                                scope.launch {
-                                    programmaticScrolling = true
-                                    try {
-                                        runCatching { listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
-                                    } finally {
-                                        programmaticScrolling = false
-                                    }
-                                }
-                            },
-                        shape = RoundedCornerShape(99.dp),
-                        color = skin.band,
-                        shadowElevation = 4.dp
-                    ) {
-                        Txt(
-                            value = "↓ ${tr("scroll_bottom")}",
-                            style = T.microBold,
-                            color = skin.bandInk,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
+            )
         }
 
         // Queued follow-up messages for this specific session
@@ -757,8 +757,8 @@ fun ThreadScreen(
             }
         )
 
-        // Bottom UsageBarStrip & tab bar spacer removed: Usage stats now live inside Model panel.
-        Spacer(Modifier.height(6.dp))
+        // Generous bottom breathing space above gesture navigation bar across the whole app.
+        Spacer(Modifier.height(18.dp))
     }
 
     ThreadDialogsHost(

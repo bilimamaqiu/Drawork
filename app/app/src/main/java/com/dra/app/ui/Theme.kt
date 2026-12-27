@@ -234,9 +234,11 @@ object S {
 
     fun systemLang(ctx: Context? = appCtx): String {
         val locale = runCatching {
+            android.content.res.Resources.getSystem().configuration.locales.get(0)
+        }.getOrNull() ?: runCatching {
             val cfg = (ctx ?: appCtx)?.resources?.configuration
-            cfg?.locales?.get(0) ?: java.util.Locale.getDefault()
-        }.getOrDefault(java.util.Locale.getDefault())
+            cfg?.locales?.get(0)
+        }.getOrNull() ?: java.util.Locale.getDefault()
         return if (locale.language.startsWith("zh", ignoreCase = true)) "zh" else "en"
     }
 

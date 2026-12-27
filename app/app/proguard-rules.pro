@@ -54,6 +54,10 @@
 -keep class com.dra.app.harness.DraAccessibilityService { *; }
 -keep class com.dra.app.harness.DraAutomationWorker { *; }
 -keep class com.dra.app.harness.AutomationAlarmReceiver { *; }
+-keep class com.dra.app.harness.DruleAlarmReceiver { *; }
+-keep class com.dra.app.harness.DrulePatrolWorker { *; }
+-keep class com.dra.app.harness.DruleSentinelActionReceiver { *; }
+-keep class com.dra.app.harness.DruleNotificationListenerService { *; }
 -keep class com.dra.app.data.local.LocalRunService { *; }
 -keep class com.dra.app.data.local.LocalRunStopReceiver { *; }
 -keep class com.dra.app.data.local.IslandOverlayService { *; }

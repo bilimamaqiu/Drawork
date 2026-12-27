@@ -617,7 +617,7 @@ fun VideoProgressCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(skin.card2.copy(alpha = 0.55f))
+                        .background(skin.card2)
                         .padding(horizontal = 13.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {

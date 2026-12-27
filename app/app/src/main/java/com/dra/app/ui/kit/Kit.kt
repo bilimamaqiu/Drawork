@@ -832,7 +832,7 @@ fun TabBar(
     val glassRim = Brush.verticalGradient(
         listOf(
             Color.White.copy(alpha = if (skin.dark) 0.24f else 0.95f),
-            skin.hair.copy(alpha = if (skin.dark) 0.65f else 0.72f)
+            skin.hair
         )
     )
     val activePillFill = if (skin.dark) Color.White.copy(alpha = 0.11f) else Color(0xFF111111).copy(alpha = 0.08f)

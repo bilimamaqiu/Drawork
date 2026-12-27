@@ -91,7 +91,8 @@ data class SessionEntry(
     val todos: List<SessionTodo> = emptyList(),
     val reserves: List<String> = emptyList(),
     val subagents: List<SubagentRecord> = emptyList(),
-    val stats: SessionStats = SessionStats()
+    val stats: SessionStats = SessionStats(),
+    val groupState: com.dra.app.harness.GroupChatState? = null
 ) {
     val lastLine: String
         get() {
@@ -400,7 +401,8 @@ class SessionStore internal constructor(
             todos = todos,
             reserves = reserves,
             subagents = subs,
-            stats = stats
+            stats = stats,
+            groupState = com.dra.app.harness.GroupContextSynchronizer.fromMap(m["groupState"] as? Map<*, *>)
         )
     }
 
@@ -511,7 +513,8 @@ class SessionStore internal constructor(
                     "usageReported" to b.usageReported
                 )
             }
-        )
+        ),
+        "groupState" to s.groupState?.let { com.dra.app.harness.GroupContextSynchronizer.toMap(it) }
     )
 
     private fun scheduleAsyncFlushLocked(): Boolean {

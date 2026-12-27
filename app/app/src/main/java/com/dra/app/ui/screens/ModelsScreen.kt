@@ -817,7 +817,7 @@ fun ModelsScreen(st: AppState) {
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Txt(
-                                value = if (zh) "✓ 连通正常 · 端点报了 $testOkCount 个模型" else "✓ Connected · $testOkCount models found",
+                                value = if (zh) "连通正常 · 端点报了 $testOkCount 个模型" else "Connected · $testOkCount models found",
                                 style = T.microBold,
                                 color = skin.ok
                             )
@@ -1132,7 +1132,7 @@ fun ModelsScreen(st: AppState) {
                                             val hasText = "text" in row.inputTypes
                                             val hasImage = "image" in row.inputTypes
                                             Pill(
-                                                text = (if (hasText) "✓ " else "") + if (zh) "文本" else "Text",
+                                                text = if (zh) "文本" else "Text",
                                                 bg = if (hasText) skin.accentSoft else skin.card,
                                                 fg = if (hasText) skin.accent else skin.sub
                                             ) {
@@ -1140,7 +1140,7 @@ fun ModelsScreen(st: AppState) {
                                                 updateRow { it.copy(inputTypes = next) }
                                             }
                                             Pill(
-                                                text = (if (hasImage) "✓ " else "") + if (zh) "图片识图" else "Vision",
+                                                text = if (zh) "图片识图" else "Vision",
                                                 bg = if (hasImage) skin.accentSoft else skin.card,
                                                 fg = if (hasImage) skin.accent else skin.sub
                                             ) {
@@ -1172,7 +1172,7 @@ fun ModelsScreen(st: AppState) {
                                                 ModelCap.BYOK_EFFORT_KEYS.forEach { lvl ->
                                                     val active = lvl in row.reasoningEfforts
                                                     Pill(
-                                                        text = (if (active) "✓ " else "+ ") + effortLevelLabel(lvl, zh),
+                                                        text = (if (active) "" else "+ ") + effortLevelLabel(lvl, zh),
                                                         bg = if (active) skin.accentSoft else skin.card,
                                                         fg = if (active) skin.accent else skin.sub
                                                     ) {

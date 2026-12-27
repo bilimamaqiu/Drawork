@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
@@ -138,6 +139,73 @@ fun SettingsScreen(
                             text = if (zh) "管理" else "Manage",
                             height = 31.dp
                         ) { st.navigate(Route.Models) }
+                    }
+                }
+            }
+
+            // v1.1.0 Launch Home swap & Drule proactive assistant entry
+            item("grp_drule_home") {
+                val curLaunchHome = st.druleState.config.launchHome
+                DraGlassCard(radius = 20.dp) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Txt(if (zh) "启动首屏" else "Launch home screen", style = T.capBold, color = skin.ink)
+                                    BetaTag(label = "Drule Beta")
+                                }
+                                Txt(if (zh) "在普通对话与主动助理间切换，侧栏自动显示另一方" else "Swap launch screen between Chat and assistant", style = T.nano, color = skin.sub)
+                            }
+                            OutlineBtn(if (zh) "打开" else "Open", height = 30.dp) { st.navigate(Route.Drule) }
+                        }
+                        DraGlidingSegmentedBar(
+                            options = listOf("chat" to (if (zh) "普通对话" else "Chat"), "drule" to st.druleState.config.assistantName.ifBlank { "Drule" }),
+                            selectedKey = curLaunchHome,
+                            onSelect = { st.setLaunchHome(it) }
+                        )
+                    }
+                }
+            }
+
+            // Live Dynamic Island / FluidCloud self-check card
+            item("grp_island_check") {
+                val islandCtx = androidx.compose.ui.platform.LocalContext.current
+                val notifOk = remember(st.devicePerms) { com.dra.app.harness.DynamicIslandBridge.canPostNotifications(islandCtx) }
+                DraGlassCard(radius = 20.dp) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(skin.glassInset),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Lu.Activity, contentDescription = null, tint = skin.ink, modifier = Modifier.size(16.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Txt(if (zh) "系统灵动岛 / 实况通知" else "Dynamic Island & Live Updates", style = T.capBold, color = skin.ink)
+                            Txt(
+                                value = if (notifOk) (if (zh) "已接入单聊、群聊、助理与 Sentinel 审批" else "Active for chat, groups, Drule & Sentinel")
+                                else (if (zh) "未授予通知权限，无法上岛显示" else "Notification permission required"),
+                                style = T.nano,
+                                color = if (notifOk) skin.sub else skin.warn
+                            )
+                        }
+                        OutlineBtn(if (zh) "测一下" else "Test", height = 30.dp) {
+                            if (notifOk) {
+                                com.dra.app.harness.DynamicIslandBridge.notifyDruleProactive(
+                                    ctx = islandCtx,
+                                    title = st.druleState.config.assistantName.ifBlank { "Drawork" },
+                                    body = if (zh) "实况通知与灵动岛联动正常" else "Live island bridge active",
+                                    capsuleText = if (zh) "正常" else "Live",
+                                    withSound = false
+                                )
+                                st.showToast(if (zh) "已发送实况通知测试" else "Sent live island test")
+                            } else {
+                                com.dra.app.harness.DruleProactiveScheduler.openNotificationSettings(islandCtx)
+                            }
+                        }
                     }
                 }
             }

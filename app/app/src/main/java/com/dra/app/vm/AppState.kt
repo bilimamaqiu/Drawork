@@ -56,6 +56,8 @@ sealed class Route {
     object Onboarding : Route()
     object Tasks : Route()
     data class Thread(val sessionId: String) : Route()
+    data class GroupChat(val sessionId: String) : Route()
+    object Drule : Route()
     object Approval : Route()
     object Process : Route()
     object Files : Route()
@@ -391,29 +393,30 @@ class AppState(context: Context) {
     var showProcessInline by mutableStateOf(uiPrefs.getBoolean("show_process_inline", true))
     var showThinkingInline by mutableStateOf(uiPrefs.getBoolean("show_thinking_inline", false))
     internal val sessionAttachments = mutableStateMapOf<String, List<String>>()
+    var activeAttachmentTargetId by mutableStateOf("")
     val pendingAttachments: List<String>
-        get() = sessionAttachments[currentSessionId].orEmpty()
+        get() = sessionAttachments[activeAttachmentTargetId.ifBlank { currentSessionId }].orEmpty()
 
     fun pendingAttachmentsFor(sessionId: String? = null): List<String> =
-        sessionAttachments[sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId].orEmpty()
+        sessionAttachments[sessionId?.takeIf { it.isNotBlank() } ?: activeAttachmentTargetId.ifBlank { currentSessionId }].orEmpty()
 
     fun addPendingAttachment(path: String, sessionId: String? = null) {
         val clean = path.trim()
         if (clean.isBlank()) return
-        val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+        val sid = sessionId?.takeIf { it.isNotBlank() } ?: activeAttachmentTargetId.ifBlank { currentSessionId }
         val cur = sessionAttachments[sid].orEmpty()
         if (clean !in cur) sessionAttachments[sid] = cur + clean
     }
 
     fun removePendingAttachment(path: String, sessionId: String? = null) {
-        val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+        val sid = sessionId?.takeIf { it.isNotBlank() } ?: activeAttachmentTargetId.ifBlank { currentSessionId }
         val cur = sessionAttachments[sid].orEmpty()
         val next = cur.filterNot { it == path }
         if (next.isEmpty()) sessionAttachments.remove(sid) else sessionAttachments[sid] = next
     }
 
     fun takePendingAttachments(sessionId: String? = null): List<String> {
-        val sid = sessionId?.takeIf { it.isNotBlank() } ?: currentSessionId
+        val sid = sessionId?.takeIf { it.isNotBlank() } ?: activeAttachmentTargetId.ifBlank { currentSessionId }
         return sessionAttachments.remove(sid).orEmpty()
     }
 
@@ -670,6 +673,33 @@ class AppState(context: Context) {
 
     var onRequestRuntimePerms: ((List<String>, String) -> Unit)? = null
     var onOpenSafPicker: (() -> Unit)? = null
+    var onRequestCalendarPerm: (() -> Unit)? = null
+
+    // v1.1.0 Group Chat & Drule reactive state
+    var druleState by mutableStateOf(app.drule.snapshot())
+    var druleToast by mutableStateOf<Pair<String, String>?>(null)
+    var druleRunning by mutableStateOf(false)
+    var druleStreamingText by mutableStateOf("")
+    var druleStreamingReasoning by mutableStateOf("")
+    var druleCurrentMood by mutableStateOf("idle")
+    var druleLiveToolKind by mutableStateOf("")
+    var druleAvatarGenerating by mutableStateOf(false)
+    var showDruleAvatarStudio by mutableStateOf(false)
+    var druleMascotRefUri by mutableStateOf<android.net.Uri?>(null)
+    internal var druleCancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+    val groupStreaming = mutableStateMapOf<String, String>() // "${groupSid}:${backendId}" -> live text
+    val groupStreamingReasoning = mutableStateMapOf<String, String>() // "${groupSid}:${backendId}" -> live reasoning
+    val groupRunningMembers = mutableStateMapOf<String, Set<String>>() // groupSid -> running backendIds
+    val groupRelayActive = mutableStateMapOf<String, Boolean>()
+    val groupWakingMember = mutableStateMapOf<String, String>() // groupSid -> backendId animating wake ripple
+    var showNewGroupSheet by mutableStateOf(false)
+    var groupUpgradeSourceId by mutableStateOf<String?>(null)
+    internal val groupRelayCancelFlags = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
+    internal val groupWriteLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    val byokQuotaMap = mutableStateMapOf<String, String>()
+    var quotaRefreshing by mutableStateOf(false)
+    var showDruleControlCenter by mutableStateOf(false)
+    var showDruleFullStage by mutableStateOf(false)
     internal var promptedRuntimePerms = false
     internal var runtimePermSilentBlocked = false
 

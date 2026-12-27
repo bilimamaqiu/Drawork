@@ -219,7 +219,7 @@ internal fun UsageBarStrip(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(99.dp))
-                .background(if (liveTps > 0) skin.accentSoft.copy(alpha = 0.72f) else skin.card2)
+                .background(if (liveTps > 0) skin.accentSoft else skin.card2)
                 .border(0.7.dp, if (liveTps > 0) skin.accent.copy(alpha = 0.35f) else skin.hair, RoundedCornerShape(99.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 5.dp),
@@ -322,6 +322,11 @@ internal fun ThreadDialogsHost(
                     }
                     OutlineBtn(tr("preview"), Modifier.fillMaxWidth()) { onDismissMenu(); st.navigate(Route.Preview) }
                     OutlineBtn(tr("fork"), Modifier.fillMaxWidth()) { onDismissMenu(); st.forkSession(sess.id) }
+                    OutlineBtn(if (zh) "拉人升级为群聊" else "Upgrade to group chat", Modifier.fillMaxWidth()) {
+                        onDismissMenu()
+                        st.groupUpgradeSourceId = sess.id
+                        st.showNewGroupSheet = true
+                    }
                     OutlineBtn(tr("perm_tier"), Modifier.fillMaxWidth()) { onDismissMenu(); st.navigate(Route.Tier) }
                 }
             },
@@ -646,7 +651,13 @@ internal fun ThreadWelcomeCard(st: AppState, sessionId: String, zh: Boolean) {
                 },
                 label = "greet_visual"
             ) { v ->
-                GreetingVisualCanvas(variant = v)
+                DraworkLanternBot3D(
+                    mood = "idle",
+                    size = 76.dp,
+                    seed = v,
+                    customMascotDir = st.druleState.config.customMascotDir,
+                    customPhotoPath = st.druleState.config.avatarPath
+                )
             }
             androidx.compose.animation.AnimatedContent(
                 targetState = greeting,

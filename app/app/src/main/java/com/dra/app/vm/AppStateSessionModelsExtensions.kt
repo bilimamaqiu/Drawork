@@ -47,7 +47,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
-internal fun AppState.initialRoute(): Route = Route.Thread(resolveLandingSessionId())
+internal fun Route.isPrimarySpace(): Boolean =
+    this is Route.Home || this is Route.Drule || this is Route.GroupChat
+
+internal fun AppState.initialRoute(): Route {
+    if (app.drule.snapshot().config.launchHome == "drule") return Route.Drule
+    val landingId = resolveLandingSessionId()
+    val s = sessions.firstOrNull { it.id == landingId }
+    return if (s?.mode == "group" && s.groupState != null) Route.GroupChat(landingId) else Route.Home(0)
+}
 
 internal fun AppState.resolveLandingSessionId(): String {
     val activeSessions = AppState.filterChatTabSessions(sessions)
@@ -82,27 +90,46 @@ internal fun AppState.rememberLastSession(id: String, syncWorkspace: Boolean = f
 internal fun AppState.landOnLastSession() {
     val landingId = resolveLandingSessionId()
     rememberLastSession(landingId, syncWorkspace = true)
+    val s = sessions.firstOrNull { it.id == landingId }
     drawerOpen = false
     backStack.clear()
-    backStack.add(Route.Home(0))
+    backStack.add(if (s?.mode == "group" && s.groupState != null) Route.GroupChat(landingId) else Route.Home(0))
 }
 
 fun AppState.showToast(msg: String) {
     toastMessage = msg
 }
 
+/**
+ * Single root-stack navigation contract:
+ * - Switching between primary spaces (Chat Home / GroupChat / Drule) resets the root stack to `[r]`
+ *   so Android Back never ping-pongs into stale prior sessions or random chats.
+ * - Secondary screens (Settings, Models, Files, Git, etc.) push cleanly on top of the active
+ *   primary space and pop straight back to the exact GroupChat / Drule / Chat they came from.
+ */
 fun AppState.navigate(r: Route) {
     drawerOpen = false
-    if (r is Route.Home) {
+    if (r is Route.Onboarding) {
         backStack.clear()
         backStack.add(r)
-    } else if (backStack.lastOrNull() != r) {
+        return
+    }
+    if (r.isPrimarySpace()) {
+        backStack.clear()
+        backStack.add(r)
+        return
+    }
+    if (backStack.lastOrNull() != r) {
         backStack.add(r)
     }
 }
 
 fun AppState.popBack(): Boolean {
     if (drawerOpen) { drawerOpen = false; return true }
+    if (inspectingSubagentId != null || inspectingJobId != null) { closeInspectorDrawers(); return true }
+    if (showDruleFullStage) { showDruleFullStage = false; return true }
+    if (showDruleControlCenter) { showDruleControlCenter = false; return true }
+    if (showNewGroupSheet) { showNewGroupSheet = false; return true }
     if (backStack.size > 1) {
         backStack.removeAt(backStack.lastIndex)
         return true
@@ -183,9 +210,15 @@ fun AppState.refreshSessions() {
 }
 
 fun AppState.openSession(id: String) {
+    val target = sessions.firstOrNull { it.id == id } ?: app.sessions.get(id)
     rememberLastSession(id, syncWorkspace = true)
-    navigate(Route.Home(0))
-    triggerBackendPrewarmForSession(id)
+    if (target?.mode == "group" && target.groupState != null) {
+        navigate(Route.GroupChat(id))
+        prewarmGroupMembers(id)
+    } else {
+        navigate(Route.Home(0))
+        triggerBackendPrewarmForSession(id)
+    }
 }
 
 fun AppState.updateSessionWorkspaceScope(scopeVal: String) {

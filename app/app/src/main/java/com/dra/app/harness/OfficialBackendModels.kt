@@ -85,6 +85,32 @@ data class BackendModelInfo(
     val effortModelIds: Map<String, String> = emptyMap()
 )
 
+data class BackendQuotaSnapshot(
+    val plan: String = "",
+    val fiveHourLeftPct: Int = -1,
+    val fiveHourResetText: String = "",
+    val weeklyLeftPct: Int = -1,
+    val weeklyResetText: String = "",
+    val summaryText: String = ""
+) {
+    val hasWindows: Boolean get() = fiveHourLeftPct >= 0 || weeklyLeftPct >= 0
+
+    fun formattedSummary(): String {
+        if (summaryText.isNotBlank() && !hasWindows) return summaryText
+        val parts = ArrayList<String>(3)
+        if (plan.isNotBlank()) parts.add(plan)
+        if (fiveHourLeftPct >= 0) {
+            val tail = if (fiveHourResetText.isNotBlank()) " ($fiveHourResetText)" else ""
+            parts.add("5h ${fiveHourLeftPct}%$tail")
+        }
+        if (weeklyLeftPct >= 0) {
+            val tail = if (weeklyResetText.isNotBlank()) " ($weeklyResetText)" else ""
+            parts.add("7d ${weeklyLeftPct}%$tail")
+        }
+        return parts.joinToString(" · ").ifBlank { summaryText }
+    }
+}
+
 data class BackendClientState(
     val id: OfficialBackendId,
     val installed: Boolean = false,
@@ -95,6 +121,11 @@ data class BackendClientState(
     val signedIn: Boolean = false,
     val accountLabel: String = "",
     val quotaSummary: String = "",
+    val quotaPlan: String = "",
+    val quota5hLeftPct: Int = -1,
+    val quota5hReset: String = "",
+    val quota7dLeftPct: Int = -1,
+    val quota7dReset: String = "",
     val models: List<BackendModelInfo> = emptyList(),
     val selectedModelId: String = "",
     val desktopHostUrl: String = "",
@@ -1350,6 +1381,11 @@ object OfficialBackendModels {
                 signedIn = HarnessCore.mapBool(bm, "signedIn", false),
                 accountLabel = HarnessCore.mapStr(bm, "accountLabel"),
                 quotaSummary = HarnessCore.mapStr(bm, "quotaSummary"),
+                quotaPlan = HarnessCore.mapStr(bm, "quotaPlan"),
+                quota5hLeftPct = HarnessCore.mapInt(bm, "quota5hLeftPct", -1),
+                quota5hReset = HarnessCore.mapStr(bm, "quota5hReset"),
+                quota7dLeftPct = HarnessCore.mapInt(bm, "quota7dLeftPct", -1),
+                quota7dReset = HarnessCore.mapStr(bm, "quota7dReset"),
                 models = models,
                 selectedModelId = HarnessCore.mapStr(bm, "selectedModelId"),
                 desktopHostUrl = HarnessCore.mapStr(bm, "desktopHostUrl"),
@@ -1374,6 +1410,11 @@ object OfficialBackendModels {
                 "signedIn" to st.signedIn,
                 "accountLabel" to st.accountLabel,
                 "quotaSummary" to st.quotaSummary,
+                "quotaPlan" to st.quotaPlan,
+                "quota5hLeftPct" to st.quota5hLeftPct,
+                "quota5hReset" to st.quota5hReset,
+                "quota7dLeftPct" to st.quota7dLeftPct,
+                "quota7dReset" to st.quota7dReset,
                 "selectedModelId" to st.selectedModelId,
                 "desktopHostUrl" to st.desktopHostUrl,
                 "deviceAuthUrl" to "",
@@ -1394,5 +1435,232 @@ object OfficialBackendModels {
             )
         }
         return JsonCodec.write(payload)
+    }
+
+    /** Formats a Unix epoch (sec or ms) or ISO-8601 reset timestamp into compact countdown (`2h14m`, `3d5h`). */
+    fun formatResetCountdown(raw: Any?, nowMs: Long = System.currentTimeMillis()): String {
+        val targetMs: Long = when (raw) {
+            is Number -> {
+                val v = raw.toLong()
+                when {
+                    v <= 0L -> return ""
+                    v < 10_000_000_000L -> v * 1000L
+                    else -> v
+                }
+            }
+            is String -> {
+                val s = raw.trim()
+                if (s.isEmpty()) return ""
+                s.toLongOrNull()?.let { num ->
+                    return formatResetCountdown(num, nowMs)
+                }
+                if (Regex("""^\d+[dhm](\s*\d+[hm])?$""", RegexOption.IGNORE_CASE).matches(s)) {
+                    return s.lowercase().replace(" ", "")
+                }
+                runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrDefault(0L)
+            }
+            else -> return ""
+        }
+        val diffMin = ((targetMs - nowMs) / 60_000L)
+        if (diffMin <= 0L) return ""
+        val days = diffMin / (60L * 24L)
+        val hrs = (diffMin % (60L * 24L)) / 60L
+        val mins = diffMin % 60L
+        return when {
+            days > 0 -> "${days}d${hrs}h"
+            hrs > 0 -> "${hrs}h${mins}m"
+            else -> "${mins}m"
+        }
+    }
+
+    /**
+     * Parses Codex `account/rateLimits/read` or `chatgpt.com/backend-api/wham/usage` JSON payload
+     * into structured 5-hour & 7-day remaining quota windows.
+     */
+    fun parseCodexRateLimitsMap(doc: Map<*, *>, nowMs: Long = System.currentTimeMillis()): BackendQuotaSnapshot? {
+        val rl = (doc["rateLimits"] as? Map<*, *>)
+            ?: (doc["rate_limit"] as? Map<*, *>)
+            ?: ((doc["rateLimitsByLimitId"] as? Map<*, *>)?.values?.firstOrNull() as? Map<*, *>)
+            ?: doc
+        val plan = HarnessCore.mapStr(rl, "planType")
+            .ifBlank { HarnessCore.mapStr(doc, "planType") }
+            .ifBlank { HarnessCore.mapStr(doc, "plan_type") }
+            .replaceFirstChar { it.uppercase() }
+
+        fun parseWin(raw: Any?): Pair<Int, String> {
+            val wm = raw as? Map<*, *> ?: return -1 to ""
+            val used = (wm["usedPercent"] as? Number)?.toDouble()
+                ?: (wm["used_percent"] as? Number)?.toDouble()
+                ?: (wm["used_percentage"] as? Number)?.toDouble()
+                ?: return -1 to ""
+            val normUsed = if (used in 0.0..1.0 && used > 0.0 && wm.containsKey("used_fraction")) used * 100.0 else used
+            val left = (100.0 - normUsed).toInt().coerceIn(0, 100)
+            val reset = wm["resetsAt"] ?: wm["resets_at"] ?: wm["reset_at"] ?: wm["resetAt"]
+            return left to formatResetCountdown(reset, nowMs)
+        }
+
+        val pObj = rl["primary"] ?: rl["primary_window"]
+        val sObj = rl["secondary"] ?: rl["secondary_window"]
+        val (pLeft, pReset) = parseWin(pObj)
+        val (sLeft, sReset) = parseWin(sObj)
+        // Determine whether primary is 5h vs 7d (Pro tiers omit 5h window and expose only 7d in primary)
+        val pDur = (pObj as? Map<*, *>)?.let {
+            (it["windowDurationMins"] as? Number)?.toInt()
+                ?: ((it["limit_window_seconds"] as? Number)?.toInt()?.div(60))
+                ?: 300
+        } ?: 300
+        val (h5Left, h5Reset, d7Left, d7Reset) = if (sLeft < 0 && pLeft >= 0 && pDur >= 1440) {
+            listOf(-1, "", pLeft, pReset)
+        } else {
+            listOf(pLeft, pReset, sLeft, sReset)
+        }
+        val h5 = h5Left as Int
+        val d7 = d7Left as Int
+        if (h5 < 0 && d7 < 0 && plan.isBlank()) return null
+        val snap = BackendQuotaSnapshot(
+            plan = plan,
+            fiveHourLeftPct = h5,
+            fiveHourResetText = h5Reset as String,
+            weeklyLeftPct = d7,
+            weeklyResetText = d7Reset as String
+        )
+        return snap.copy(summaryText = snap.formattedSummary())
+    }
+
+    /**
+     * Parses `agy usage --json` or plain-text `agy usage` into structured 5h & weekly quota windows.
+     */
+    fun parseAgyUsageOutput(raw: String, nowMs: Long = System.currentTimeMillis()): BackendQuotaSnapshot? {
+        val clean = stripAnsi(raw).lines()
+            .filter { ln ->
+                val t = ln.trim()
+                t.isNotEmpty() &&
+                    !t.startsWith("ERROR:", true) &&
+                    !Regex("""^[IWEF]\d{4}\s+\d{2}:\d{2}:\d{2}\.""").containsMatchIn(t)
+            }
+            .joinToString("\n")
+            .trim()
+        if (clean.isEmpty()) return null
+
+        // 1. Try JSON payload first (`agy usage --json`)
+        val jsonStart = clean.indexOfFirst { it == '{' || it == '[' }
+        if (jsonStart >= 0) {
+            val parsed = JsonCodec.parseOrNull(clean.substring(jsonStart))
+            val snapFromJson = parsed?.let { parseAgyUsageJson(it, nowMs) }
+            if (snapFromJson != null && (snapFromJson.hasWindows || snapFromJson.summaryText.isNotBlank())) {
+                return snapFromJson
+            }
+        }
+
+        // 2. Plain text fallback (`5h / 5-hour / weekly / 7d` remaining or used %)
+        var plan = ""
+        var h5Left = -1
+        var h5Reset = ""
+        var d7Left = -1
+        var d7Reset = ""
+        val resetRx = Regex("""(?:reset(?:s)?\s*(?:in|at)?[:\s]+)(\d+[dhm](?:\s*\d+[hm])?|\d{4}-\d{2}-\d{2}T[\d:Z.+-]+)""", RegexOption.IGNORE_CASE)
+        val pctRx = Regex("""(\d{1,3})\s*%""")
+        for (line in clean.lines()) {
+            val low = line.lowercase()
+            if (plan.isBlank() && (low.contains("plan") || low.contains("tier"))) {
+                plan = line.substringAfter(':', "").trim().take(24)
+            }
+            val pctM = pctRx.find(line)
+            if (pctM != null) {
+                val n = pctM.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: continue
+                val isUsed = low.contains("used") || low.contains("已用")
+                val left = if (isUsed && !low.contains("remain") && !low.contains("left") && !low.contains("剩余")) (100 - n) else n
+                val rst = resetRx.find(line)?.groupValues?.getOrNull(1)?.let { formatResetCountdown(it, nowMs) }.orEmpty()
+                when {
+                    low.contains("5h") || low.contains("5-hour") || low.contains("5 hour") || low.contains("five hour") || low.contains("5小时") -> {
+                        if (h5Left < 0 || left < h5Left) { h5Left = left; if (rst.isNotBlank()) h5Reset = rst }
+                    }
+                    low.contains("week") || low.contains("7d") || low.contains("7-day") || low.contains("周") -> {
+                        if (d7Left < 0 || left < d7Left) { d7Left = left; if (rst.isNotBlank()) d7Reset = rst }
+                    }
+                }
+            }
+        }
+        val fallbackSummary = clean.lines().filter { it.isNotBlank() }.take(2).joinToString(" · ").take(72)
+        val snap = BackendQuotaSnapshot(
+            plan = plan,
+            fiveHourLeftPct = h5Left,
+            fiveHourResetText = h5Reset,
+            weeklyLeftPct = d7Left,
+            weeklyResetText = d7Reset,
+            summaryText = fallbackSummary
+        )
+        return snap.copy(summaryText = snap.formattedSummary())
+    }
+
+    private fun parseAgyUsageJson(root: Any, nowMs: Long): BackendQuotaSnapshot? {
+        var plan = ""
+        var h5Left = -1
+        var h5Reset = ""
+        var d7Left = -1
+        var d7Reset = ""
+
+        fun visit(node: Any?, hint: String) {
+            when (node) {
+                is Map<*, *> -> {
+                    if (plan.isBlank()) {
+                        val p = HarnessCore.mapStr(node, "plan")
+                            .ifBlank { HarnessCore.mapStr(node, "planName") }
+                            .ifBlank { HarnessCore.mapStr(node, "tier") }
+                        if (p.isNotBlank()) plan = p.take(24)
+                    }
+                    val label = listOf(
+                        hint,
+                        HarnessCore.mapStr(node, "window"),
+                        HarnessCore.mapStr(node, "name"),
+                        HarnessCore.mapStr(node, "label"),
+                        HarnessCore.mapStr(node, "type"),
+                        HarnessCore.mapStr(node, "id"),
+                        HarnessCore.mapStr(node, "period")
+                    ).joinToString(" ").lowercase()
+
+                    val remPct: Int? = when {
+                        node["remainingPercent"] is Number -> (node["remainingPercent"] as Number).toDouble().toInt()
+                        node["remaining_percent"] is Number -> (node["remaining_percent"] as Number).toDouble().toInt()
+                        node["remainingFraction"] is Number -> ((node["remainingFraction"] as Number).toDouble() * 100.0).toInt()
+                        node["remaining_fraction"] is Number -> ((node["remaining_fraction"] as Number).toDouble() * 100.0).toInt()
+                        node["usedPercent"] is Number -> 100 - (node["usedPercent"] as Number).toDouble().toInt()
+                        node["used_percent"] is Number -> 100 - (node["used_percent"] as Number).toDouble().toInt()
+                        node["usedFraction"] is Number -> 100 - ((node["usedFraction"] as Number).toDouble() * 100.0).toInt()
+                        node["used_fraction"] is Number -> 100 - ((node["used_fraction"] as Number).toDouble() * 100.0).toInt()
+                        else -> null
+                    }?.coerceIn(0, 100)
+                    val rst = formatResetCountdown(
+                        node["resetAt"] ?: node["reset_at"] ?: node["resetsAt"] ?: node["resets_at"] ?: node["resetTime"] ?: node["reset_time"] ?: node["resetIn"],
+                        nowMs
+                    )
+                    if (remPct != null) {
+                        val is5h = label.contains("5h") || label.contains("5_hour") || label.contains("5-hour") || label.contains("five") || label.contains("primary") || label.contains("short")
+                        val is7d = label.contains("week") || label.contains("7d") || label.contains("7_day") || label.contains("7-day") || label.contains("secondary")
+                        if (is5h && (h5Left < 0 || remPct < h5Left)) {
+                            h5Left = remPct
+                            if (rst.isNotBlank()) h5Reset = rst
+                        } else if (is7d && (d7Left < 0 || remPct < d7Left)) {
+                            d7Left = remPct
+                            if (rst.isNotBlank()) d7Reset = rst
+                        }
+                    }
+                    for ((k, v) in node) {
+                        visit(v, "$hint ${k?.toString().orEmpty()}")
+                    }
+                }
+                is List<*> -> node.forEach { visit(it, hint) }
+            }
+        }
+        visit(root, "")
+        if (h5Left < 0 && d7Left < 0 && plan.isBlank()) return null
+        val snap = BackendQuotaSnapshot(
+            plan = plan,
+            fiveHourLeftPct = h5Left,
+            fiveHourResetText = h5Reset,
+            weeklyLeftPct = d7Left,
+            weeklyResetText = d7Reset
+        )
+        return snap.copy(summaryText = snap.formattedSummary())
     }
 }

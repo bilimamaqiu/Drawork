@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: transparent;
+    -webkit-user-select: none; user-select: none; touch-action: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; background: transparent; }
+</style>
+<script src="three.min.js"></script>
+</head>
+<body>
+<script>
+(function () {
+  if (typeof THREE === 'undefined') {
+    console.error('THREE_MISSING');
+    document.body.innerHTML = '';
+    return;
+  }
+
+  // ── Parse initial URL params for zero-flicker boot ────────────────────────
+  const qs = new URLSearchParams(location.search);
+  let curMood = (qs.get('mood') || 'idle').toLowerCase();
+  let isDark = qs.get('dark') === '1';
+  let viewMode = (qs.get('mode') || 'hero').toLowerCase(); // badge | hero | stage
+  const autoSpinInit = qs.get('autospin') === '1';
+
+  // ── Scene / Camera / Transparent Renderer ─────────────────────────────────
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(32, window.innerWidth / Math.max(1, window.innerHeight), 0.1, 40);
+
+  function targetCamDist() {
+    if (viewMode === 'badge') return 5.15;
+    if (viewMode === 'stage') return 5.45;
+    return 5.35;
+  }
+  let camDist = targetCamDist();
+  let camTargetDist = camDist;
+  camera.position.set(0, 0.30, camDist);
+
+  // Render Three.js WebGL offscreen, then blit RGBA via ImageData -> 2D <canvas> so
+  // AdrenoVK / WebView 157 composites 100% true-alpha 3D cleanly inside Compose AndroidView!
+  const displayCanvas = document.createElement('canvas');
+  displayCanvas.style.cssText = 'display:block;width:100%;height:100%;background:transparent;touch-action:none;';
+  document.body.appendChild(displayCanvas);
+  const dctx = displayCanvas.getContext('2d');
+  const tmpCanvas = document.createElement('canvas');
+  const tctx = tmpCanvas.getContext('2d');
+
+  let glBuf = null;
+  let imgData = null;
+  function computeRenderSize(cssW, cssH) {
+    const cap = viewMode === 'stage' ? 420 : 240;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    let rw = Math.max(2, Math.round(cssW * dpr));
+    let rh = Math.max(2, Math.round(cssH * dpr));
+    const maxSide = Math.max(rw, rh);
+    if (maxSide > cap) {
+      const s = cap / maxSide;
+      rw = Math.max(2, Math.round(rw * s));
+      rh = Math.max(2, Math.round(rh * s));
+    }
+    return [rw, rh];
+  }
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, premultipliedAlpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  } catch (err) {
+    console.error('WEBGL_FAIL:' + (err && err.message || err));
+    return;
+  }
+  renderer.setPixelRatio(1);
+  const initW = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 120);
+  const initH = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 120);
+  let [rw, rh] = computeRenderSize(initW, initH);
+  function allocBlitBuffers(w, h) {
+    rw = w; rh = h;
+    renderer.setSize(rw, rh, false);
+    displayCanvas.width = rw; displayCanvas.height = rh;
+    tmpCanvas.width = rw; tmpCanvas.height = rh;
+    glBuf = new Uint8Array(rw * rh * 4);
+    imgData = tctx.createImageData(rw, rh);
+    camera.aspect = initW / initH;
+    camera.updateProjectionMatrix();
+  }
+  allocBlitBuffers(rw, rh);
+  renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.98;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // Touch events bind directly to the visible displayCanvas!
+
+  // ── Pure Studio Soft-Box Lighting Rig (zero PMREM/clearcoat for 100% AdrenoVK/Vulkan compatibility!) ──
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x7c8798, isDark ? 1.18 : 1.32);
+  scene.add(hemiLight);
+
+  const keyLight = new THREE.DirectionalLight(0xffffff, isDark ? 1.65 : 1.48);
+  keyLight.position.set(-3.2, 4.8, 4.6);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0xcbe2f8, isDark ? 1.35 : 0.92);
+  rimLight.position.set(3.8, 2.2, -3.6);
+  scene.add(rimLight);
+
+  const fillLight = new THREE.DirectionalLight(0xe5eaf2, isDark ? 0.62 : 0.72);
+  fillLight.position.set(3.2, 0.4, 2.9);
+  scene.add(fillLight);
+
+  const lowBounce = new THREE.DirectionalLight(0x94a3b8, 0.34);
+  lowBounce.position.set(0, -3.5, 2.0);
+  scene.add(lowBounce);
+
+  // ── Materials (exact approved Matte Ceramic Desk Lantern-Bot, universal WebGL shaders!) ──
+  const ceramicMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f3f1,
+    roughness: 0.42,
+    metalness: 0.04
+  });
+  const metalDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4048,
+    roughness: 0.36,
+    metalness: 0.52
+  });
+  const jointMat = new THREE.MeshStandardMaterial({
+    color: 0x22262e,
+    roughness: 0.48,
+    metalness: 0.38
+  });
+  const ribbonOuterMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2229,
+    roughness: 0.58,
+    metalness: 0.08,
+    side: THREE.DoubleSide
+  });
+  const ribbonInnerMat = new THREE.MeshStandardMaterial({
+    color: 0x1a7f8a, // Restrained cyan-teal inner silk fold echoing Drawork's D mark
+    roughness: 0.44,
+    metalness: 0.14,
+    side: THREE.DoubleSide
+  });
+
+  // ── Soft Contact Ground Shadow (pure alpha gradient, zero box!) ───────────
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = 256; shadowCanvas.height = 256;
+  const sctx = shadowCanvas.getContext('2d');
+  const sg = sctx.createRadialGradient(128, 128, 8, 128, 128, 120);
+  sg.addColorStop(0, 'rgba(12,16,24,0.38)');
+  sg.addColorStop(0.5, 'rgba(12,16,24,0.14)');
+  sg.addColorStop(1, 'rgba(12,16,24,0.0)');
+  sctx.fillStyle = sg;
+  sctx.fillRect(0, 0, 256, 256);
+  const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.3, 2.3),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: isDark ? 0.55 : 0.72 })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = -1.03;
+  scene.add(shadowPlane);
+
+  // ── Root & Groups ─────────────────────────────────────────────────────────
+  const root = new THREE.Group();
+  root.position.y = -0.32;
+  scene.add(root);
+
+  const botBody = new THREE.Group();
+  root.add(botBody);
+
+  // ── Sculpted Lower Torso (Lathe profile for exact soft rounded fillets!) ──
+  const torsoPts = [
+    new THREE.Vector2(0.0, -0.78),
+    new THREE.Vector2(0.46, -0.78),
+    new THREE.Vector2(0.56, -0.73),
+    new THREE.Vector2(0.61, -0.60),
+    new THREE.Vector2(0.615, -0.15),
+    new THREE.Vector2(0.60, 0.08),
+    new THREE.Vector2(0.53, 0.14),
+    new THREE.Vector2(0.0, 0.14)
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoPts, 56);
+  const torso = new THREE.Mesh(torsoGeo, ceramicMat);
+  botBody.add(torso);
+
+  // Brushed charcoal aluminum base ring
+  const basePts = [
+    new THREE.Vector2(0.0, -0.92),
+    new THREE.Vector2(0.42, -0.92),
+    new THREE.Vector2(0.54, -0.88),
+    new THREE.Vector2(0.59, -0.79),
+    new THREE.Vector2(0.605, -0.71),
+    new THREE.Vector2(0.55, -0.71),
+    new THREE.Vector2(0.0, -0.72)
+  ];
+  const baseMesh = new THREE.Mesh(new THREE.LatheGeometry(basePts, 56), metalDarkMat);
+  botBody.add(baseMesh);
+
+  // Subtle recessed back detail plate (looks designed from 360°!)
+  const backPlate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.22, 0.04),
+    metalDarkMat
+  );
+  backPlate.position.set(0, -0.34, -0.595);
+  const backSlot = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.032, 0.05),
+    new THREE.MeshBasicMaterial({ color: 0x1a7f8a })
+  );
+  backSlot.position.set(0, -0.34, -0.60);
+  botBody.add(backPlate, backSlot);
+
+  // Dark anodized neck seam collar
+  const neckCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.48, 0.50, 0.12, 48),
+    jointMat
+  );
+  neckCollar.position.y = 0.15;
+  botBody.add(neckCollar);
+
+  // ── Articulated Head Group ────────────────────────────────────────────────
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.20, 0);
+  botBody.add(headGroup);
+
+  const headPts = [
+    new THREE.Vector2(0.0, -0.04),
+    new THREE.Vector2(0.56, -0.04),
+    new THREE.Vector2(0.62, 0.02),
+    new THREE.Vector2(0.635, 0.20),
+    new THREE.Vector2(0.625, 0.45),
+    new THREE.Vector2(0.56, 0.66),
+    new THREE.Vector2(0.40, 0.80),
+    new THREE.Vector2(0.18, 0.85),
+    new THREE.Vector2(0.0, 0.86)
+  ];
+  const headShell = new THREE.Mesh(new THREE.LatheGeometry(headPts, 56), ceramicMat);
+  headGroup.add(headShell);
+
+  // Rear subtle ear/vent cap rings on head sides for crisp 360° silhouette
+  [-1, 1].forEach(side => {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 24), metalDarkMat);
+    cap.rotation.z = Math.PI / 2;
+    cap.position.set(side * 0.62, 0.31, -0.02);
+    headGroup.add(cap);
+  });
+
+  // ── Curved Obsidian Smoked-Glass Visor + Animated Canvas Eyes ────────────
+  const faceCanvas = document.createElement('canvas');
+  faceCanvas.width = 512; faceCanvas.height = 256;
+  const fctx = faceCanvas.getContext('2d');
+  const faceTex = new THREE.CanvasTexture(faceCanvas);
+  faceTex.colorSpace = THREE.SRGBColorSpace;
+
+  // Curved cylindrical segment wrapped tightly onto front of head — rounded rect alpha directly in faceCanvas!
+  const visorGeo = new THREE.CylinderGeometry(0.642, 0.642, 0.46, 40, 1, true, -0.78, 1.56);
+  const visorBezelMat = new THREE.MeshBasicMaterial({
+    map: faceTex,
+    transparent: true
+  });
+  const visor = new THREE.Mesh(visorGeo, visorBezelMat);
+  visor.position.set(0, 0.31, 0.0);
+  headGroup.add(visor);
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  let blinkVal = 0; // 0 = open, 1 = closed
+  let eyeLookX = 0, eyeLookY = 0;
+  function drawFace(mood, t) {
+    fctx.clearRect(0, 0, 512, 256);
+    fctx.save();
+    roundRect(fctx, 18, 12, 476, 232, 96);
+    fctx.clip();
+    fctx.fillStyle = '#090c11';
+    fctx.fillRect(0, 0, 512, 256);
+
+    // Subtle smoked glass sheen gradient
+    const gloss = fctx.createLinearGradient(0, 0, 0, 130);
+    gloss.addColorStop(0, 'rgba(255,255,255,0.14)');
+    gloss.addColorStop(1, 'rgba(255,255,255,0.0)');
+    fctx.fillStyle = gloss;
+    fctx.fillRect(0, 0, 512, 130);
+
+    const lx = 166 + eyeLookX * 26;
+    const rx = 346 + eyeLookX * 26;
+    const ey = 132 + eyeLookY * 18;
+
+    fctx.save();
+    fctx.shadowColor = 'rgba(220,242,250,0.85)';
+    fctx.shadowBlur = mood === 'sleepy' ? 4 : 16;
+    fctx.strokeStyle = mood === 'sleepy' ? 'rgba(180,205,215,0.58)' : '#f4f8fb';
+    fctx.fillStyle = mood === 'sleepy' ? 'rgba(180,205,215,0.58)' : '#f4f8fb';
+    fctx.lineCap = 'round';
+    fctx.lineWidth = 14;
+
+    if (mood === 'sleepy') {
+      [lx, rx].forEach(cx => {
+        fctx.beginPath();
+        fctx.arc(cx, ey + 2, 28, 0.22 * Math.PI, 0.78 * Math.PI);
+        fctx.stroke();
+      });
+    } else if (blinkVal > 0.6) {
+      [lx, rx].forEach(cx => {
+        fctx.beginPath();
+        fctx.moveTo(cx - 26, ey);
+        fctx.lineTo(cx + 26, ey);
+        fctx.stroke();
+      });
+    } else if (mood === 'happy' || (mood === 'idle' && Math.sin(t * 0.45) > -0.25) || mood === 'coding') {
+      [lx, rx].forEach(cx => {
+        fctx.beginPath();
+        fctx.arc(cx, ey + 18, 30, 1.15 * Math.PI, 1.85 * Math.PI);
+        fctx.stroke();
+      });
+    } else if (mood === 'sentinel') {
+      [lx, rx].forEach(cx => {
+        roundRect(fctx, cx - 22, ey - 24, 44, 48, 18);
+        fctx.fill();
+      });
+      // Soft amber micro indicator dot in bottom center corner of visor
+      fctx.shadowColor = 'rgba(245,158,11,0.9)';
+      fctx.fillStyle = '#f59e0b';
+      fctx.beginPath(); fctx.arc(256, 206, 6, 0, Math.PI * 2); fctx.fill();
+    } else if (mood === 'web') {
+      // Curious slightly larger eye behind magnifying glass
+      fctx.beginPath(); fctx.ellipse(lx, ey, 18, 22, 0, 0, Math.PI * 2); fctx.fill();
+      fctx.beginPath(); fctx.ellipse(rx, ey, 22, 26, 0, 0, Math.PI * 2); fctx.fill();
+    } else {
+      // Friendly luminous rounded eyes (thinking / notif / idle blink cycle)
+      const sy = (1 - blinkVal * 0.85);
+      const oy = mood === 'thinking' ? -12 : mood === 'notif' ? 10 : 0;
+      const ox = mood === 'thinking' ? 12 : 0;
+      [lx, rx].forEach(cx => {
+        fctx.beginPath();
+        fctx.ellipse(cx + ox, ey + oy, 18, Math.max(4, 24 * sy), 0, 0, Math.PI * 2);
+        fctx.fill();
+      });
+    }
+    fctx.restore();
+    fctx.restore();
+    faceTex.needsUpdate = true;
+  }
+
+  // ── Signature 3D Folded Silk-Ribbon Top Loop (with Teal-Cyan Inner Lining!) ─
+  const ribbonGroup = new THREE.Group();
+  ribbonGroup.position.set(0, 0.84, -0.02);
+  headGroup.add(ribbonGroup);
+
+  const ribBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.06, 24), metalDarkMat);
+  ribbonGroup.add(ribBase);
+
+  function buildRibbonLoopGeometry(inset) {
+    const pts = [];
+    const steps = 36;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const ang = u * Math.PI * 2;
+      // Graceful teardrop/D-curve loop leaning slightly backward
+      const y = 0.02 + (1 - Math.cos(ang)) * (0.24 - inset * 0.5);
+      const z = -Math.sin(ang) * (0.14 - inset * 0.4) - (1 - Math.cos(ang)) * 0.05;
+      pts.push(new THREE.Vector3(0, y, z));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts, true);
+    const width = 0.19;
+    const positions = [];
+    const indices = [];
+    const segs = 48;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const p = curve.getPointAt(t);
+      positions.push(p.x - width / 2, p.y, p.z);
+      positions.push(p.x + width / 2, p.y, p.z);
+      if (i < segs) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const ribOuter = new THREE.Mesh(buildRibbonLoopGeometry(0.0), ribbonOuterMat);
+  const ribInner = new THREE.Mesh(buildRibbonLoopGeometry(0.028), ribbonInnerMat);
+  ribbonGroup.add(ribOuter, ribInner);
+
+  // ── Articulated 3D Flippers (Left & Right Arms) ───────────────────────────
+  function createArm(side) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.61, -0.05, 0.02);
+    const socket = new THREE.Mesh(new THREE.SphereGeometry(0.09, 20, 20), jointMat);
+    pivot.add(socket);
+
+    const armPts = [
+      new THREE.Vector2(0.0, 0.06),
+      new THREE.Vector2(0.095, 0.04),
+      new THREE.Vector2(0.115, -0.14),
+      new THREE.Vector2(0.105, -0.34),
+      new THREE.Vector2(0.065, -0.48),
+      new THREE.Vector2(0.0, -0.52)
+    ];
+    const armMesh = new THREE.Mesh(new THREE.LatheGeometry(armPts, 28), ceramicMat);
+    armMesh.scale.set(0.82, 1.0, 1.05);
+    armMesh.position.set(side * 0.07, -0.02, 0);
+    pivot.add(armMesh);
+    botBody.add(pivot);
+    return pivot;
+  }
+  const leftArm = createArm(-1);
+  const rightArm = createArm(1);
+
+  // ── All 8 Real 3D Task Props ──────────────────────────────────────────────
+  // 1. Thinking floating dots
+  const thinkDots = new THREE.Group();
+  const dotPositions = [[0.92, 0.68, 0.05], [1.05, 0.86, 0.08], [0.96, 1.03, 0.0]];
+  dotPositions.forEach(([dx, dy, dz], i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.036 + i * 0.012, 18, 18), metalDarkMat);
+    m.position.set(dx, dy, dz);
+    thinkDots.add(m);
+  });
+  root.add(thinkDots);
+
+  // 2. Sentinel faceted obsidian shield
+  const shieldShape = new THREE.Shape();
+  shieldShape.moveTo(0, 0.34);
+  shieldShape.lineTo(0.28, 0.20);
+  shieldShape.quadraticCurveTo(0.26, -0.14, 0, -0.34);
+  shieldShape.quadraticCurveTo(-0.26, -0.14, -0.28, 0.20);
+  shieldShape.closePath();
+  const shieldGroup = new THREE.Group();
+  const shieldMat = new THREE.MeshStandardMaterial({
+    color: 0x1c222b, roughness: 0.24, metalness: 0.45,
+    transparent: true, opacity: 0.90
+  });
+  const shieldMesh = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(shieldShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.018, bevelSegments: 3 }),
+    shieldMat
+  );
+  shieldMesh.position.z = -0.025;
+  shieldGroup.add(shieldMesh);
+  shieldGroup.position.set(0.32, -0.18, 0.80);
+  shieldGroup.rotation.y = -0.25;
+  root.add(shieldGroup);
+
+  // 3. Sleepy charging dock ring
+  const dockGroup = new THREE.Group();
+  const dockBase = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.80, 0.14, 48), metalDarkMat);
+  dockBase.position.y = -0.94;
+  dockGroup.add(dockBase);
+  root.add(dockGroup);
+
+  // 4. Notif folded paper envelope (crisp tucked flap & soft contrast on both Light & Dark!)
+  const envGroup = new THREE.Group();
+  const envBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.44, 0.045),
+    new THREE.MeshStandardMaterial({ color: 0xcbd4df, roughness: 0.50 })
+  );
+  // Crisp thin perimeter outline for high readability against matte white ceramic torso
+  const envEdges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(0.684, 0.444, 0.048)),
+    new THREE.LineBasicMaterial({ color: 0x475569 })
+  );
+  const envFlapShape = new THREE.Shape();
+  envFlapShape.moveTo(-0.33, 0.21);
+  envFlapShape.lineTo(0, -0.02);
+  envFlapShape.lineTo(0.33, 0.21);
+  envFlapShape.closePath();
+  const envFlap = new THREE.Mesh(
+    new THREE.ShapeGeometry(envFlapShape),
+    new THREE.MeshStandardMaterial({ color: 0xdbe3ed, roughness: 0.46, side: THREE.DoubleSide })
+  );
+  envFlap.position.z = 0.026;
+  const envFlapEdges = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-0.33, 0.21, 0.028),
+      new THREE.Vector3(0, -0.02, 0.028),
+      new THREE.Vector3(0.33, 0.21, 0.028)
+    ]),
+    new THREE.LineBasicMaterial({ color: 0x334155 })
+  );
+  const envSeal = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.052, 0.052, 0.022, 20),
+    new THREE.MeshStandardMaterial({ color: 0x1a7f8a, roughness: 0.35, metalness: 0.2 })
+  );
+  envSeal.rotation.x = Math.PI / 2;
+  envSeal.position.set(0, -0.015, 0.032);
+  envGroup.add(envBody, envEdges, envFlap, envFlapEdges, envSeal);
+  envGroup.position.set(0, -0.22, 0.82);
+  envGroup.rotation.x = -0.18;
+  root.add(envGroup);
+
+  // 5. Coding miniature charcoal laptop
+  const laptopGroup = new THREE.Group();
+  const lapBase = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.045, 0.56), metalDarkMat);
+  const lapScreenPivot = new THREE.Group();
+  lapScreenPivot.position.set(0, 0.02, -0.26);
+  const lapLid = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.54, 0.04), metalDarkMat);
+  lapLid.position.set(0, 0.27, 0);
+  const lapGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.74, 0.44),
+    new THREE.MeshBasicMaterial({ color: 0x1a7f8a, side: THREE.DoubleSide })
+  );
+  lapGlow.position.set(0, 0.27, 0.022);
+  lapScreenPivot.add(lapLid, lapGlow);
+  lapScreenPivot.rotation.x = -0.35;
+  laptopGroup.add(lapBase, lapScreenPivot);
+  laptopGroup.position.set(0.0, -0.34, 1.05);
+  laptopGroup.rotation.set(0.10, 0.28, 0);
+  root.add(laptopGroup);
+
+  // 6. Web searching magnifying glass
+  const lensGroup = new THREE.Group();
+  const lensRim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.036, 16, 40), metalDarkMat);
+  const lensGlass = new THREE.Mesh(
+    new THREE.CircleGeometry(0.22, 32),
+    new THREE.MeshBasicMaterial({ color: 0xd9f2f7, transparent: true, opacity: 0.34, side: THREE.DoubleSide })
+  );
+  const lensHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 0.38, 16), jointMat);
+  lensHandle.position.set(0.18, -0.31, 0);
+  lensHandle.rotation.z = 0.58;
+  lensGroup.add(lensRim, lensGlass, lensHandle);
+  lensGroup.position.set(0.32, 0.50, 0.78);
+  lensGroup.rotation.set(0, -0.18, 0);
+  root.add(lensGroup);
+
+  // 7. Happy floating porcelain 5-point star
+  const starShape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 0.14 : 0.065;
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    if (i === 0) starShape.moveTo(Math.cos(a) * r, -Math.sin(a) * r);
+    else starShape.lineTo(Math.cos(a) * r, -Math.sin(a) * r);
+  }
+  starShape.closePath();
+  const starMesh = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(starShape, { depth: 0.045, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.012, bevelSegments: 2 }),
+    ceramicMat
+  );
+  starMesh.position.set(0.76, 0.94, 0.08);
+  root.add(starMesh);
+
+  function syncPropsVisibility() {
+    thinkDots.visible = (curMood === 'thinking' || curMood === 'busy');
+    shieldGroup.visible = (curMood === 'sentinel' || curMood === 'alert');
+    dockGroup.visible = (curMood === 'sleepy');
+    envGroup.visible = (curMood === 'notif' || curMood === 'reading');
+    laptopGroup.visible = (curMood === 'coding' || curMood === 'file');
+    lensGroup.visible = (curMood === 'web' || curMood === 'inspecting');
+    starMesh.visible = (curMood === 'happy');
+  }
+  syncPropsVisibility();
+
+  // ── 360° Free Orbit + Inertia + Pinch Zoom + Tap Bounce ──────────────────
+  let yaw = autoSpinInit ? 0.35 : -0.12;
+  let pitch = 0.04;
+  let velYaw = 0, velPitch = 0;
+  let dragging = false, pointerDownAt = 0, lastX = 0, lastY = 0, dragDist = 0;
+  let lastUserInteractAt = 0;
+  let gyroX = 0, gyroY = 0;
+  let tapBounce = 0;
+
+  // Multi-touch pinch state
+  const activePtrs = new Map();
+  let lastPinchDist = 0;
+
+  displayCanvas.addEventListener('pointerdown', (e) => {
+    activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePtrs.size === 1) {
+      dragging = true; lastX = e.clientX; lastY = e.clientY; dragDist = 0; pointerDownAt = performance.now();
+    } else if (activePtrs.size === 2) {
+      dragging = false;
+      const arr = [...activePtrs.values()];
+      lastPinchDist = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+    }
+    lastUserInteractAt = performance.now();
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!activePtrs.has(e.pointerId)) return;
+    activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePtrs.size === 2 && viewMode === 'stage') {
+      const arr = [...activePtrs.values()];
+      const d = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+      if (lastPinchDist > 0) {
+        camTargetDist = Math.max(2.9, Math.min(6.8, camTargetDist - (d - lastPinchDist) * 0.008));
+      }
+      lastPinchDist = d;
+      lastUserInteractAt = performance.now();
+      return;
+    }
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    dragDist += Math.hypot(dx, dy);
+    lastX = e.clientX; lastY = e.clientY;
+    velYaw = dx * 0.011;
+    velPitch = dy * 0.008;
+    yaw += velYaw;
+    pitch = Math.max(-0.55, Math.min(0.65, pitch + velPitch));
+    lastUserInteractAt = performance.now();
+  });
+  function onPtrEnd(e) {
+    activePtrs.delete(e.pointerId);
+    if (activePtrs.size < 2) lastPinchDist = 0;
+    if (dragging && dragDist < 10 && (performance.now() - pointerDownAt) < 280) {
+      tapBounce = 1.0;
+      blinkVal = 1.0;
+      if (window.DraBotBridge && typeof window.DraBotBridge.onBotTap === 'function') {
+        window.DraBotBridge.onBotTap();
+      }
+    }
+    if (activePtrs.size === 0) dragging = false;
+  }
+  window.addEventListener('pointerup', onPtrEnd);
+  window.addEventListener('pointercancel', onPtrEnd);
+
+  // ── External JS Bridge for Android Compose ────────────────────────────────
+  window.setMood = function (m) {
+    const next = (m || 'idle').toLowerCase();
+    if (next !== curMood) {
+      curMood = next;
+      syncPropsVisibility();
+      tapBounce = Math.max(tapBounce, 0.55);
+    }
+  };
+  window.setTheme = function (dark) {
+    isDark = !!dark;
+    hemiLight.intensity = isDark ? 0.95 : 1.15;
+    keyLight.intensity = isDark ? 1.85 : 1.65;
+    rimLight.intensity = isDark ? 1.45 : 0.85;
+    fillLight.intensity = isDark ? 0.65 : 0.85;
+    shadowPlane.material.opacity = isDark ? 0.55 : 0.72;
+  };
+  window.setViewAngle = function (newYaw, newPitch) {
+    yaw = newYaw; pitch = newPitch; velYaw = 0; velPitch = 0;
+    lastUserInteractAt = performance.now();
+  };
+  window.setDeviceTilt = function (gx, gy) {
+    gyroX = Math.max(-1, Math.min(1, gx || 0));
+    gyroY = Math.max(-1, Math.min(1, gy || 0));
+  };
+  window.orbitBy = function (dx, dy) {
+    velYaw = (dx || 0) * 0.011;
+    velPitch = (dy || 0) * 0.008;
+    yaw += velYaw;
+    pitch = Math.max(-0.55, Math.min(0.65, pitch + velPitch));
+    lastUserInteractAt = performance.now();
+  };
+  window.zoomBy = function (factor) {
+    if (factor && factor > 0) {
+      camTargetDist = Math.max(2.9, Math.min(6.8, camTargetDist / factor));
+      lastUserInteractAt = performance.now();
+    }
+  };
+  window.triggerTap = function () {
+    tapBounce = 1.0;
+    blinkVal = 1.0;
+  };
+  window.setMode = function (m) {
+    viewMode = (m || 'hero').toLowerCase();
+    camTargetDist = targetCamDist();
+    handleResize();
+  };
+
+  window.__draBotDiag = function () {
+    let px = [0, 0, 0, 0];
+    try {
+      const p = dctx.getImageData(Math.floor(rw / 2), Math.floor(rh / 2), 1, 1).data;
+      px = [p[0], p[1], p[2], p[3]];
+    } catch (e) {}
+    return JSON.stringify({
+      w: window.innerWidth,
+      h: window.innerHeight,
+      cw: rw,
+      ch: rh,
+      mood: curMood,
+      dark: isDark,
+      mode: viewMode,
+      frames: frameCount,
+      px: px
+    });
+  };
+
+  function handleResize() {
+    const w = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 120);
+    const h = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 120);
+    const [nw, nh] = computeRenderSize(w, h);
+    if (nw !== rw || nh !== rh) allocBlitBuffers(nw, nh);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', handleResize);
+
+  // ── Animation Loop (rock-solid offscreen WebGL -> transparent 2D canvas blit!) ──
+  let nextBlinkAt = performance.now() + 2600;
+  let lastFrame = performance.now();
+  let lastSizeW = initW, lastSizeH = initH, frameCount = 0;
+  function animate(now) {
+    requestAnimationFrame(animate);
+    frameCount++;
+    const curW = window.innerWidth || document.documentElement.clientWidth || 0;
+    const curH = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (curW > 2 && curH > 2 && (curW !== lastSizeW || curH !== lastSizeH)) {
+      lastSizeW = curW; lastSizeH = curH;
+      handleResize();
+    }
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+    const t = now * 0.001;
+
+    // Inertia & subtle idle sway
+    if (!dragging) {
+      yaw += velYaw;
+      pitch = Math.max(-0.55, Math.min(0.65, pitch + velPitch));
+      velYaw *= Math.pow(0.08, dt);
+      velPitch *= Math.pow(0.08, dt);
+      if (autoSpinInit && (now - lastUserInteractAt) > 1500) {
+        yaw += dt * 0.28;
+      } else if (viewMode !== 'stage' && (now - lastUserInteractAt) > 10000) {
+        // Gently ease back toward charming front 3/4 view when idle in compact slots
+        yaw += (-0.12 - yaw) * dt * 0.9;
+        pitch += (0.04 - pitch) * dt * 0.9;
+      }
+    }
+
+    camDist += (camTargetDist - camDist) * Math.min(1, dt * 8);
+    camera.position.set(0, 0.26 + Math.sin(t * 0.9) * 0.02, camDist);
+    camera.lookAt(0, 0.02, 0);
+
+    // Tap bounce spring decay
+    tapBounce = Math.max(0, tapBounce - dt * 3.2);
+    const bounceY = Math.sin(tapBounce * Math.PI) * 0.14;
+    const bounceScale = 1 + Math.sin(tapBounce * Math.PI) * 0.06;
+
+    root.rotation.y = yaw;
+    root.rotation.x = pitch;
+    const breathAmp = curMood === 'sleepy' ? 0.015 : 0.032;
+    botBody.position.y = Math.sin(t * (curMood === 'sleepy' ? 1.1 : 2.1)) * breathAmp + bounceY;
+    botBody.scale.set(bounceScale, 1 + (bounceScale - 1) * 0.9, bounceScale);
+
+    // Organic ribbon antenna secondary sway
+    ribbonGroup.rotation.z = Math.sin(t * 1.9) * 0.055 - velYaw * 4.5;
+    ribbonGroup.rotation.x = Math.cos(t * 1.5) * 0.04 + velPitch * 3.5;
+
+    // Head tracking (gyroscope + mood posture)
+    const targetHeadZ = curMood === 'thinking' ? -0.14 : curMood === 'sleepy' ? 0.05 : Math.sin(t * 0.9) * 0.045;
+    const targetHeadX = curMood === 'sleepy' ? 0.14 : curMood === 'notif' ? 0.10 : gyroY * 0.14;
+    const targetHeadY = gyroX * 0.22 + (curMood === 'web' ? -0.10 : 0);
+    headGroup.rotation.z += (targetHeadZ - headGroup.rotation.z) * Math.min(1, dt * 7);
+    headGroup.rotation.x += (targetHeadX - headGroup.rotation.x) * Math.min(1, dt * 7);
+    headGroup.rotation.y += (targetHeadY - headGroup.rotation.y) * Math.min(1, dt * 7);
+
+    // Articulated flipper poses per mood
+    let lRotZ = -0.16, rRotZ = 0.16, lRotX = 0, rRotX = 0;
+    if (curMood === 'idle') {
+      rRotZ = 2.05 + Math.sin(t * 4.6) * 0.24;
+      rRotX = -0.12;
+      lRotZ = -0.16 - Math.sin(t * 1.8) * 0.04;
+    } else if (curMood === 'happy') {
+      lRotZ = -2.35 - Math.sin(t * 5.2) * 0.16;
+      rRotZ = 2.35 + Math.sin(t * 5.2) * 0.16;
+    } else if (curMood === 'coding' || curMood === 'file') {
+      lRotX = -0.95 + Math.sin(t * 9.5) * 0.09; lRotZ = -0.32;
+      rRotX = -0.95 + Math.cos(t * 9.5) * 0.09; rRotZ = 0.32;
+    } else if (curMood === 'notif' || curMood === 'reading') {
+      lRotX = -0.85; lRotZ = -0.45;
+      rRotX = -0.85; rRotZ = 0.45;
+    } else if (curMood === 'sentinel' || curMood === 'alert') {
+      rRotX = -0.78; rRotZ = 0.35;
+      lRotZ = -0.14;
+    } else if (curMood === 'web' || curMood === 'inspecting') {
+      rRotX = -1.10; rRotZ = 0.30;
+      lRotZ = -0.18;
+    } else if (curMood === 'sleepy') {
+      lRotZ = -0.06; rRotZ = 0.06;
+    }
+    leftArm.rotation.z += (lRotZ - leftArm.rotation.z) * Math.min(1, dt * 8);
+    rightArm.rotation.z += (rRotZ - rightArm.rotation.z) * Math.min(1, dt * 8);
+    leftArm.rotation.x += (lRotX - leftArm.rotation.x) * Math.min(1, dt * 8);
+    rightArm.rotation.x += (rRotX - rightArm.rotation.x) * Math.min(1, dt * 8);
+
+    // Animated props
+    if (thinkDots.visible) {
+      thinkDots.children.forEach((d, i) => {
+        d.position.y = dotPositions[i][1] + Math.sin(t * 3.0 + i * 0.9) * 0.05;
+      });
+    }
+    if (starMesh.visible) {
+      starMesh.rotation.y = t * 1.4;
+      starMesh.position.y = 0.94 + Math.sin(t * 2.5) * 0.06;
+    }
+    if (shieldGroup.visible) {
+      shieldGroup.position.y = -0.18 + Math.sin(t * 2.2) * 0.03;
+    }
+    if (envGroup.visible) {
+      envGroup.position.y = -0.22 + Math.sin(t * 2.0) * 0.025;
+    }
+    if (laptopGroup.visible) {
+      laptopGroup.position.y = -0.34 + Math.sin(t * 2.2) * 0.02;
+    }
+    if (lensGroup.visible) {
+      lensGroup.position.y = 0.50 + Math.sin(t * 1.8) * 0.025;
+    }
+
+    // Natural eye blink & gaze tracking
+    if (now > nextBlinkAt) {
+      blinkVal = 1.0;
+      nextBlinkAt = now + 2400 + Math.random() * 2800;
+    } else {
+      blinkVal = Math.max(0, blinkVal - dt * 7.5);
+    }
+    eyeLookX += (gyroX * 0.9 - eyeLookX) * Math.min(1, dt * 6);
+    eyeLookY += (gyroY * 0.7 - eyeLookY) * Math.min(1, dt * 6);
+
+    drawFace(curMood, t);
+    renderer.render(scene, camera);
+    // Read WebGL RGBA and flip vertically into transparent 2D canvas (Skia compositor path!)
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, glBuf);
+    imgData.data.set(glBuf);
+    tctx.putImageData(imgData, 0, 0);
+    dctx.clearRect(0, 0, rw, rh);
+    dctx.save();
+    dctx.translate(0, rh);
+    dctx.scale(1, -1);
+    dctx.drawImage(tmpCanvas, 0, 0);
+    dctx.restore();
+
+    // Stream true-alpha WebP frame (~2-4 KB) to native Compose Image (~24 FPS active)
+    // so rendering is 100% immune to Android WebView 157 / AdrenoVK transparent compositor drops!
+    if (window.DraBotBridge && typeof window.DraBotBridge.onFrame === 'function') {
+      if (!window.__lastFrameSentAt || (now - window.__lastFrameSentAt) >= (viewMode === 'stage' ? 42 : 46)) {
+        window.__lastFrameSentAt = now;
+        try {
+          window.DraBotBridge.onFrame(displayCanvas.toDataURL('image/webp', 0.86));
+        } catch (e) {}
+      }
+    }
+  }
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

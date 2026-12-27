@@ -275,7 +275,7 @@ internal fun ThreadUserMessageBubble(
                                             ) {
                                                 parsedUser.reserves.forEach { res ->
                                                     Pill(
-                                                        text = "📌 ${res.substringAfterLast('/')}",
+                                                        text = res.substringAfterLast('/'),
                                                         bg = skin.card,
                                                         fg = skin.sub,
                                                         border = skin.hair
@@ -512,7 +512,7 @@ internal fun ThreadAssistantMessageBubble(
                                 ) {
                                     urlsInReply.forEach { link ->
                                         Pill(
-                                            text = "🌐 ${link.removePrefix("https://").removePrefix("http://").take(28)}",
+                                            text = link.removePrefix("https://").removePrefix("http://").take(28),
                                             bg = skin.card2,
                                             fg = skin.ink,
                                             border = skin.hair

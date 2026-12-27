@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -218,7 +219,7 @@ fun BackendActionSheet(
                         Txt(value = tagTxt, style = T.micro, color = if (bState.signedIn) skin.ok else skin.sub)
                     }
                     Pill(
-                        text = if (activeNow) (if (zh) "使用中 ✓" else "Active ✓")
+                        text = if (activeNow) (if (zh) "使用中" else "Active")
                         else if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) (if (zh) "切换" else "Use")
                         else (if (zh) "需先登录" else "Sign in first"),
                         bg = if (activeNow) skin.ok.copy(0.16f) else if (backendId == OfficialBackendId.DRAWORK || bState.signedIn) skin.btn else skin.card2,
@@ -386,10 +387,12 @@ fun BackendActionSheet(
             // Discovered models selector + Sign out
             if (bState.models.isNotEmpty()) {
                 item("models_hdr") {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Txt(value = if (zh) "可用模型（点选立即对话）" else "Models", style = T.microBold, color = skin.sub, modifier = Modifier.weight(1f))
-                        if (bState.quotaSummary.isNotBlank()) {
-                            Pill(bState.quotaSummary, skin.accentSoft, skin.accent)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Txt(value = if (zh) "可用模型（点选立即对话）" else "Models", style = T.microBold, color = skin.sub)
+                        if (bState.quotaSummary.isNotBlank() || bState.quota5hLeftPct >= 0 || bState.quota7dLeftPct >= 0) {
+                            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(skin.glassInset).padding(horizontal = 11.dp, vertical = 8.dp)) {
+                                QuotaWindowsStrip(state = bState, fallbackLabel = bState.quotaSummary, zh = zh)
+                            }
                         }
                     }
                 }
@@ -521,7 +524,7 @@ fun BackendsScreen(st: AppState) {
                                 val stVal = lx.componentStatuses[key].orEmpty()
                                 val ok = stVal == "ready"
                                 Pill(
-                                    text = if (ok) "$key ✓" else key,
+                                    text = key,
                                     bg = if (ok) skin.ok.copy(alpha = 0.14f) else skin.card2,
                                     fg = if (ok) skin.ok else skin.sub
                                 )
@@ -657,7 +660,7 @@ fun InlineBackendAuthCard(
                     )
                 }
                 val badgeText = when {
-                    signedIn -> if (zh) "已登录 ✓" else "Signed in ✓"
+                    signedIn -> if (zh) "已登录" else "Signed in"
                     hasUrl -> if (zh) "未登录 · 待授权" else "Not signed in"
                     else -> "${(progFrac * 100).toInt()}%"
                 }
@@ -760,7 +763,7 @@ fun InlineBackendAuthCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Txt(
-                            value = "🔗 $compactHostLabel",
+                            value = compactHostLabel,
                             style = T.mono,
                             color = skin.accent,
                             maxLines = 1,
@@ -884,15 +887,15 @@ private fun AuthStepRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Txt(
-                value = if (done) "✓" else stepNum,
-                style = T.microBold,
-                color = when {
-                    done -> skin.ok
-                    active -> skin.accent
-                    else -> skin.faint
-                }
-            )
+            if (done) {
+                Icon(Lu.Check, contentDescription = null, tint = skin.ok, modifier = Modifier.size(11.dp))
+            } else {
+                Txt(
+                    value = stepNum,
+                    style = T.microBold,
+                    color = if (active) skin.accent else skin.faint
+                )
+            }
         }
         Txt(
             value = label,

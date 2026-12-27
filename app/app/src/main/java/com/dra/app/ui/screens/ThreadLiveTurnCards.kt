@@ -110,13 +110,13 @@ internal fun ThreadFirstLaunchOnboardingCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Pill(
-                text = if (zh) "1.内核✓" else "1.Kernel ✓",
+                text = if (zh) "1.内核就绪" else "1.Kernel OK",
                 bg = skin.ok.copy(alpha = 0.14f),
                 fg = skin.ok
             ) { st.navigate(Route.Diag) }
             val netOk = st.connHealthReport?.allPassed == true
             Pill(
-                text = if (netOk) (if (zh) "2.连接✓" else "2.Net ✓") else (if (zh) "2.连接体检" else "2.Net Check"),
+                text = if (netOk) (if (zh) "2.连接就绪" else "2.Net OK") else (if (zh) "2.连接体检" else "2.Net Check"),
                 bg = if (netOk) skin.ok.copy(alpha = 0.14f) else skin.card2,
                 fg = if (netOk) skin.ok else skin.ink2
             ) { st.runConnectionHealthCheck() }

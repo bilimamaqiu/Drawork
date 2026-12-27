@@ -1,6 +1,21 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.0.6`、`v1.0.5`、`v1.0.4`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.1.0`、`v1.0.6`、`v1.0.5`）。
+
+## [1.1.0] - 2026-12-27
+
+### 新增与重大升级（Drule Beta · 多模型群聊 Beta · 真透明 3D 哑光陶瓷小灯灵）
+- **Drule 个人主动助理（Beta）**（`DruleScreen.kt`、`DruleControlCenter.kt`、`DruleAtelierKit.kt`、`DruleEngine.kt`、`DruleProactiveScheduler.kt`、`DruleSystemHooks.kt`、`DruleAvatarStudio.kt`）：
+  - **居中悬浮真透明 3D「哑光陶瓷小灯灵」**：内置离线 Three.js `lantern_bot_3d.html`，采用离屏 WebGL → 2D 透明帧桥接渲染，零白框悬浮于日/夜双主题渐隐消息之上；支持单指 360° 惯性旋转、重力视线视差、8 姿态 props（招手/琢磨/写码/看信/查资料/守卫/开心/小憩），点击打开全屏沉浸 3D 舞台（支持双指缩放与 3D 形象工坊自定义）。
+  - **居中顶栏重构 & 原创「手账工作台」**：左 `Menu`、居中 3D 小灯灵与 `Drule [Beta]` 胶囊（点击打开「手账 / 守卫 / 算力 / 节律 / 记忆」五栏工作台）、右 `Settings` 直达设置；加深顶部渐变遮罩杜绝文字穿模；左侧气泡换用瓷白小灯灵头像与轻玻璃气泡。
+  - **真实后台与守卫闭环**：静默抓取系统通知（无白名单、无刷屏日志）、自由绘图 `drule-view` HTML/SVG 自动撑高卡片（注入浅/深玻璃样式并抑制刺眼亮绿）、3 档权限 Sentinel 审批闭环（含灵动岛/实况通知直达操作）、精确进程内 `Handler` + 前台 15 秒补跑提醒 + `oneShot` 单次定时任务，补齐 4 项 Drule 组件 ProGuard keep 规则，杜绝原始 `[tool] -> OK:` 调试串外泄。
+- **多模型协同群聊（Beta）**（`GroupChatScreen.kt`、`GroupChatEngine.kt`、`AppStateGroupAndDruleExtensions.kt`）：
+  - 支持将 `OpenAI Codex`、`DeepSeek DSH`、`Antigravity`、`Drule` 拉入同一群聊，自由增删成员、独立选择模型与权限档位，共享统一 `#seq` 时间线记忆，支持 `@点名`、并行/接力模式、附件上传与真流式输出。
+  - 修复群聊与 Drule 误把正文提及文件当作 `本轮产出文件` 的严重 Bug（严格依据真实工作区快照 diff），群聊产出文件卡片默认折叠为单行汇总条；修复加粗内嵌套行内代码的递归解析（不再裸露反引号）。
+- **官方额度双窗口、全局键盘贴底与全软件体验打磨**（`OfficialBackendAuth.kt`、`OfficialBackendModels.kt`、`AppStateBackendQuotaExtensions.kt`、`DraBot3DStage.kt`、`Sessions.kt`、`SettingsScreen.kt`）：
+  - 修复 `Antigravity` 登录识别并接入 `Codex` 与 `Antigravity` 的 5 小时 / 周 / 月实时额度窗口条（`QuotaWindowsStrip`）。
+  - 统一全应用 `Thread / GroupChat / Drule` 尾锚点 `bottom_anchor` 与键盘弹起自动贴底、发送强制贴底、上滑看历史不强拉（右下角纯 SVG `↓ 回到底部` 胶囊）；内联 `WebView` 卡片透传纵向滑动解决无法下滑问题。
+  - 修复跨界面 `BackHandler` 与单根导航栈错跳，补齐 `Drule` / `群聊` `Beta` 标签，全应用统一使用 SVG `Lu` 图标并完善系统灵动岛与启动首屏切换。
 
 ## [1.0.6] - 2026-12-26
 

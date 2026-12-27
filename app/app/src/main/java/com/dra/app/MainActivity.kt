@@ -180,10 +180,13 @@ class MainActivity : ComponentActivity() {
                 return
             }
         }
+        val openDrule = intent.getBooleanExtra(com.dra.app.harness.DynamicIslandBridge.EXTRA_OPEN_DRULE, false)
         val tab = intent.getIntExtra(com.dra.app.harness.DynamicIslandBridge.EXTRA_TARGET_TAB, -1)
         val sid = intent.getStringExtra(com.dra.app.harness.DynamicIslandBridge.EXTRA_TARGET_SESSION)
         val expand = intent.getBooleanExtra(com.dra.app.harness.DynamicIslandBridge.EXTRA_EXPAND_PANEL, false)
-        if (expand || tab == 1) {
+        if (openDrule) {
+            pendingTargetSession = "__OPEN_DRULE__"
+        } else if (expand || tab == 1) {
             pendingOpenPanel = true
             if (!sid.isNullOrBlank()) pendingTargetSession = sid
         } else if (!sid.isNullOrBlank()) {
@@ -292,7 +295,11 @@ private fun DraRoot(
 
     LaunchedEffect(pendingTargetSession, pendingOpenPanel) {
         val target = pendingTargetSession?.trim().orEmpty()
-        if (pendingOpenPanel || target.isNotBlank()) {
+        if (target == "__OPEN_DRULE__") {
+            st.navigate(Route.Drule)
+            st.onAppForegroundChanged(true)
+            onConsumeTargetSession()
+        } else if (pendingOpenPanel || target.isNotBlank()) {
             st.openSessionFromIsland(sessionId = target, openPanel = pendingOpenPanel)
             onConsumeTargetSession()
         }
@@ -300,6 +307,9 @@ private fun DraRoot(
 
     LaunchedEffect(pendingShareNonce) {
         if (pendingShareNonce > 0 && (!pendingShareText.isNullOrBlank() || pendingShareUris.isNotEmpty())) {
+            if (!pendingShareText.isNullOrBlank()) {
+                st.ingestSharedTextToDrule(pendingShareText)
+            }
             st.handleIncomingShare(pendingShareText, pendingShareUris)
             onConsumeShare()
         }
@@ -356,6 +366,19 @@ private fun DraRoot(
         if (granted) cameraLauncher.launch(null)
         else st.showToast(if (com.dra.app.ui.S.lang(ctx) == "en") "Camera permission not granted" else "未授权相机权限")
     }
+    val calendarPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            st.checkDruleCalendarConflicts()
+        } else {
+            st.showToast(if (com.dra.app.ui.S.lang(ctx) == "en") "Calendar permission not granted" else "未授权日历权限")
+        }
+    }
+    val druleAvatarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            st.druleMascotRefUri = uri
+            if (!st.showDruleAvatarStudio) st.setDruleAvatarFromUri(uri)
+        }
+    }
     val launchCameraSafe = {
         val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (granted) cameraLauncher.launch(null)
@@ -394,9 +417,11 @@ private fun DraRoot(
             }
         }
         st.onOpenSafPicker = { safLauncher.launch(null) }
+        st.onRequestCalendarPerm = { calendarPermLauncher.launch(Manifest.permission.READ_CALENDAR) }
         onDispose {
             st.onRequestRuntimePerms = null
             st.onOpenSafPicker = null
+            st.onRequestCalendarPerm = null
         }
     }
 
@@ -434,21 +459,30 @@ private fun DraRoot(
                 ) {
                     AnimatedContent(
                         targetState = route,
-                        contentKey = { r -> if (r is Route.Home) "home_shell" else r },
+                        contentKey = { r ->
+                            when (r) {
+                                is Route.Home -> "primary_home"
+                                is Route.Drule -> "primary_drule"
+                                is Route.GroupChat -> "primary_group_${r.sessionId}"
+                                else -> r
+                            }
+                        },
                         transitionSpec = {
-                            val toSub = targetState !is Route.Home
-                            val fromSub = initialState !is Route.Home
+                            val toSub = !targetState.isPrimarySpace()
+                            val fromSub = !initialState.isPrimarySpace()
                             when {
                                 toSub && !fromSub ->
-                                    (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { it / 5 } + fadeIn(tween(200)))
+                                    (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { it / 5 } + fadeIn(tween(210)))
                                         .togetherWith(slideOutHorizontally(tween(DraMotion.ROUTE_MS)) { -it / 7 } + fadeOut(tween(150)))
                                 !toSub && fromSub ->
-                                    (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { -it / 7 } + fadeIn(tween(200)))
+                                    (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { -it / 7 } + fadeIn(tween(210)))
                                         .togetherWith(slideOutHorizontally(tween(DraMotion.ROUTE_MS)) { it / 5 } + fadeOut(tween(150)))
-                                toSub && fromSub ->
+                                !toSub && !fromSub ->
+                                    (fadeIn(tween(220, easing = DraMotion.routeEasing)) + androidx.compose.animation.scaleIn(tween(240, easing = DraMotion.routeEasing), initialScale = 0.985f))
+                                        .togetherWith(fadeOut(tween(140)))
+                                else ->
                                     (slideInHorizontally(tween(DraMotion.ROUTE_MS, easing = DraMotion.routeEasing)) { it / 6 } + fadeIn(tween(180)))
                                         .togetherWith(fadeOut(tween(130)))
-                                else -> fadeIn(tween(DraMotion.COLD_START_MS)) togetherWith fadeOut(tween(120))
                             }
                         },
                         label = "route"
@@ -456,9 +490,16 @@ private fun DraRoot(
                         when (r) {
                             is Route.Onboarding -> OnboardingWizardScreen(st)
                             is Route.Home -> {
-                                val homeSessId = st.currentSession().id
-                                key(homeSessId) {
-                                    ThreadScreen(st = st, sessionId = homeSessId, isHomeTab = true) { st.showAttachmentSheet = true }
+                                val homeSess = st.currentSession()
+                                key(homeSess.id, homeSess.mode) {
+                                    if (homeSess.mode == "group" && homeSess.groupState != null) {
+                                        GroupChatScreen(st = st, sessionId = homeSess.id)
+                                    } else {
+                                        ThreadScreen(st = st, sessionId = homeSess.id, isHomeTab = true) {
+                                            st.activeAttachmentTargetId = ""
+                                            st.showAttachmentSheet = true
+                                        }
+                                    }
                                 }
                             }
                             is Route.Settings -> SettingsScreen(
@@ -473,7 +514,12 @@ private fun DraRoot(
                                 onScaleChange = { scaleKey = it; S.setScaleKey(ctx, it) }
                             )
                             is Route.About -> AboutScreen(st)
-                            is Route.Thread -> ThreadScreen(st = st, sessionId = r.sessionId, isHomeTab = false) { st.showAttachmentSheet = true }
+                            is Route.Thread -> ThreadScreen(st = st, sessionId = r.sessionId, isHomeTab = false) {
+                                st.activeAttachmentTargetId = r.sessionId
+                                st.showAttachmentSheet = true
+                            }
+                            is Route.GroupChat -> GroupChatScreen(st = st, sessionId = r.sessionId)
+                            is Route.Drule -> DruleScreen(st = st, onPickAvatar = { druleAvatarLauncher.launch("image/*") })
                             is Route.Approval -> ApprovalScreen(st)
                             is Route.Process -> ProcessScreen(st)
                             is Route.Files -> FilesScreen(st) { importLauncher.launch(arrayOf("*/*")) }
@@ -498,7 +544,7 @@ private fun DraRoot(
                 }
             }
 
-            if (route is Route.Home && !st.drawerOpen) {
+            if ((route is Route.Home || route is Route.Drule || route is Route.GroupChat) && !st.drawerOpen) {
                 var edgeDragSum = 0f
                 Box(
                     Modifier
@@ -533,15 +579,50 @@ private fun DraRoot(
             SubagentSideDrawer(st)
             BgJobSideDrawer(st)
 
-            BackHandler(enabled = st.inspectingSubagentId != null || st.inspectingJobId != null || st.drawerOpen) {
-                if (st.inspectingSubagentId != null || st.inspectingJobId != null) {
-                    st.closeInspectorDrawers()
-                } else if (st.drawerOpen) {
-                    st.drawerOpen = false
+            BackHandler(
+                enabled = st.inspectingSubagentId != null ||
+                    st.inspectingJobId != null ||
+                    st.drawerOpen ||
+                    st.showNewGroupSheet ||
+                    st.showDruleFullStage ||
+                    st.showDruleControlCenter
+            ) {
+                when {
+                    st.inspectingSubagentId != null || st.inspectingJobId != null -> st.closeInspectorDrawers()
+                    st.showNewGroupSheet -> st.showNewGroupSheet = false
+                    st.showDruleFullStage -> st.showDruleFullStage = false
+                    st.showDruleControlCenter -> st.showDruleControlCenter = false
+                    st.drawerOpen -> st.drawerOpen = false
                 }
             }
 
             FloatingMiniBrowserOverlay(st)
+
+            NewGroupChatSheet(st)
+
+            com.dra.app.ui.kit.DraBotFullScreenStage(
+                visible = st.showDruleFullStage,
+                assistantName = st.druleState.config.assistantName,
+                initialMood = st.druleLiveToolKind.ifBlank { st.druleCurrentMood.ifBlank { "idle" } },
+                zh = com.dra.app.ui.LocalLang.current != "en",
+                customMascotDir = st.druleState.config.customMascotDir,
+                customPhotoPath = st.druleState.config.avatarPath,
+                onOpenStudio = {
+                    st.navigate(Route.Drule)
+                    st.showDruleControlCenter = true
+                    st.showDruleAvatarStudio = true
+                },
+                onDismiss = { st.showDruleFullStage = false }
+            )
+
+            com.dra.app.ui.kit.DruleInAppToast(
+                payload = st.druleToast,
+                onClick = {
+                    st.druleToast = null
+                    st.navigate(Route.Drule)
+                },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
 
             HeadlessBackendAuthOverlay(st)
 

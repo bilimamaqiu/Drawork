@@ -50,6 +50,8 @@ object DynamicIslandBridge {
     const val EXTRA_TARGET_SESSION = "target_session_id"
     const val EXTRA_TARGET_TAB = "target_tab"
     const val EXTRA_EXPAND_PANEL = "expand_panel_steps"
+    const val EXTRA_OPEN_DRULE = "open_drule_screen"
+    const val NOTIF_DRULE_SENTINEL_ID = 1088
 
     private val postedEventNotifIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
@@ -421,6 +423,274 @@ object DynamicIslandBridge {
             postedEventNotifIds.clear()
             ids.forEach { id -> runCatching { nm.cancel(id) } }
         }
+    }
+
+    /** Only cancels a Sentinel approval alert once the user explicitly taps Deny or Allow once. */
+    fun clearDruleSentinelNotification(ctx: Context) {
+        runCatching {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_DRULE_SENTINEL_ID)
+        }
+    }
+
+    /** Posts a Drule proactive push notification (opens directly into Drule screen). */
+    fun notifyDruleProactive(
+        ctx: Context,
+        title: String,
+        body: String,
+        capsuleText: String = "Drule",
+        withSound: Boolean = true,
+        soundStyle: String = MessageSoundEngine.STYLE_CHIME
+    ) {
+        val normStyle = MessageSoundEngine.normalizeStyle(soundStyle)
+        if (!canPostNotifications(ctx)) {
+            if (withSound) MessageSoundEngine.playChime(ctx, normStyle)
+            return
+        }
+        ensureChannels(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+            putExtra(EXTRA_OPEN_DRULE, true)
+        }
+        val openPi = PendingIntent.getActivity(
+            ctx,
+            8801,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val channelId = if (withSound) MessageSoundEngine.channelIdForStyle(normStyle) else CH_ALERT_SILENT
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(ctx, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
+        }
+        builder
+            .setContentTitle(title.ifBlank { "Drule" })
+            .setContentText(body)
+            .setSubText("Drule")
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setSmallIcon(R.drawable.ic_stat_drawork)
+            .setLargeIcon(resolveBrandMark(ctx))
+            .setColor(0xFF12161C.toInt())
+            .setAutoCancel(true)
+            .setShowWhen(true)
+            .setWhen(System.currentTimeMillis())
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(openPi)
+        builder.addExtras(
+            buildOemIslandExtras(
+                ctx = ctx,
+                title = title.ifBlank { "Drule" },
+                body = body,
+                capsuleText = capsuleText,
+                pct = 100,
+                ongoing = false,
+                enableFloatPopup = true
+            )
+        )
+        val notifId = resolveEventNotificationId("drule_proactive_${title.hashCode()}")
+        postedEventNotifIds.add(notifId)
+        runCatching { nm.notify(notifId, builder.build()) }
+    }
+
+    /** Posts a Drule Sentinel hard-gate approval with strictly ONLY Deny / Allow once. */
+    fun notifyDruleSentinelGate(
+        ctx: Context,
+        sentinelId: String,
+        taskTitle: String,
+        toolName: String,
+        targetSummary: String
+    ) {
+        if (!canPostNotifications(ctx)) return
+        ensureChannels(ctx)
+        val zh = com.dra.app.ui.S.isZh(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+            putExtra(EXTRA_OPEN_DRULE, true)
+        }
+        val openPi = PendingIntent.getActivity(ctx, 8802, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val denyPi = PendingIntent.getBroadcast(
+            ctx,
+            8803 + (sentinelId.hashCode() and 0xFF),
+            Intent(ctx, DruleSentinelActionReceiver::class.java).apply {
+                action = DruleSentinelActionReceiver.ACTION_SENTINEL_DECISION
+                putExtra(DruleSentinelActionReceiver.EXTRA_SENTINEL_ID, sentinelId)
+                putExtra(DruleSentinelActionReceiver.EXTRA_ALLOW_ONCE, false)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val allowPi = PendingIntent.getBroadcast(
+            ctx,
+            8903 + (sentinelId.hashCode() and 0xFF),
+            Intent(ctx, DruleSentinelActionReceiver::class.java).apply {
+                action = DruleSentinelActionReceiver.ACTION_SENTINEL_DECISION
+                putExtra(DruleSentinelActionReceiver.EXTRA_SENTINEL_ID, sentinelId)
+                putExtra(DruleSentinelActionReceiver.EXTRA_ALLOW_ONCE, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val body = if (zh) {
+            "「$taskTitle」请求执行 $toolName($targetSummary)。不可逆操作已冻结。"
+        } else {
+            "\"$taskTitle\" paused before $toolName($targetSummary)."
+        }
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(ctx, MessageSoundEngine.channelIdForStyle(MessageSoundEngine.STYLE_CHIME))
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
+        }
+        builder
+            .setContentTitle(if (zh) "Sentinel 守卫 · 后台冻结" else "Sentinel · Action paused")
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setSmallIcon(R.drawable.ic_stat_drawork)
+            .setLargeIcon(resolveBrandMark(ctx))
+            .setColor(0xFF12161C.toInt())
+            .setAutoCancel(false)
+            .setOngoing(true)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(openPi)
+            .addAction(Notification.Action.Builder(null, if (zh) "拒绝" else "Deny", denyPi).build())
+            .addAction(Notification.Action.Builder(null, if (zh) "允许一次" else "Allow once", allowPi).build())
+        builder.addExtras(
+            buildOemIslandExtras(
+                ctx = ctx,
+                title = if (zh) "Sentinel 守卫" else "Sentinel",
+                body = body,
+                capsuleText = if (zh) "需确认" else "Approval",
+                pct = 50,
+                ongoing = true,
+                enableFloatPopup = true
+            )
+        )
+        runCatching { nm.notify(NOTIF_DRULE_SENTINEL_ID, builder.build()) }
+    }
+
+    private val notifiedLowQuotaKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private const val NOTIF_GROUP_LIVE_ID = 1091
+    private const val NOTIF_DRULE_LIVE_ID = 1092
+
+    /** Posts a deduplicated low-quota warning on the system island / notification bar. */
+    fun notifyLowQuota(
+        ctx: Context,
+        dedupKey: String,
+        backendLabel: String,
+        windowLabel: String,
+        leftPct: Int
+    ) {
+        if (!notifiedLowQuotaKeys.add(dedupKey)) return
+        val zh = com.dra.app.ui.S.isZh(ctx)
+        val title = if (zh) "$backendLabel · 额度偏低" else "$backendLabel · Low quota"
+        val body = if (zh) "$windowLabel 窗口仅剩 ${leftPct}%，请留意重置时间。" else "$windowLabel window is down to ${leftPct}%."
+        notifyEventWithSound(
+            ctx = ctx,
+            title = title,
+            body = body,
+            notificationKey = "low_quota_$dedupKey",
+            withSound = false,
+            withBadge = false
+        )
+    }
+
+    /** Updates the system live island during multi-member Group Chat streaming. */
+    fun updateGroupLiveIsland(
+        ctx: Context,
+        sessionId: String,
+        groupTitle: String,
+        runningCount: Int,
+        totalMembers: Int,
+        latestSeq: Int
+    ) {
+        if (!canPostNotifications(ctx)) return
+        ensureChannels(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (runningCount <= 0) {
+            runCatching { nm.cancel(NOTIF_GROUP_LIVE_ID) }
+            return
+        }
+        val zh = com.dra.app.ui.S.isZh(ctx)
+        val capsule = if (zh) "${runningCount}人回复" else "$runningCount live"
+        val body = if (zh) "$runningCount/$totalMembers 位成员并行思考中 · #$latestSeq" else "$runningCount/$totalMembers responding · #$latestSeq"
+        val openPi = mainExpandPendingIntent(ctx, sessionId = sessionId, openTaskPanel = false)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CH_LIVE) else @Suppress("DEPRECATION") Notification.Builder(ctx)
+        builder
+            .setContentTitle(groupTitle.ifBlank { if (zh) "Drawork 群聊" else "Group Chat" })
+            .setContentText(body)
+            .setSubText("Drawork · $capsule")
+            .setSmallIcon(R.drawable.ic_stat_drawork)
+            .setLargeIcon(resolveBrandMark(ctx))
+            .setColor(0xFF12161C.toInt())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(openPi)
+        if (Build.VERSION.SDK_INT >= 36) applyAndroid16PromotedOngoing(builder, capsule)
+        builder.addExtras(
+            buildOemIslandExtras(
+                ctx = ctx,
+                title = groupTitle.ifBlank { "Drawork" },
+                body = body,
+                capsuleText = capsule,
+                pct = ((totalMembers - runningCount).coerceAtLeast(1) * 100 / totalMembers.coerceAtLeast(1)).coerceIn(20, 95),
+                ongoing = true
+            )
+        )
+        runCatching { nm.notify(NOTIF_GROUP_LIVE_ID, builder.build()) }
+    }
+
+    /** Updates the system live island while Drule runs background tasks, routines, or live tool calls. */
+    fun updateDruleLiveIsland(
+        ctx: Context,
+        assistantName: String,
+        taskLabel: String,
+        active: Boolean
+    ) {
+        if (!canPostNotifications(ctx)) return
+        ensureChannels(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!active) {
+            runCatching { nm.cancel(NOTIF_DRULE_LIVE_ID) }
+            return
+        }
+        val zh = com.dra.app.ui.S.isZh(ctx)
+        val name = assistantName.ifBlank { "Drule" }
+        val capsule = name.take(8)
+        val openIntent = Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
+            putExtra(EXTRA_OPEN_DRULE, true)
+        }
+        val openPi = PendingIntent.getActivity(ctx, 8809, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CH_LIVE) else @Suppress("DEPRECATION") Notification.Builder(ctx)
+        builder
+            .setContentTitle(name)
+            .setContentText(taskLabel.ifBlank { if (zh) "正在忙碌中…" else "Working…" })
+            .setSmallIcon(R.drawable.ic_stat_drawork)
+            .setLargeIcon(resolveBrandMark(ctx))
+            .setColor(0xFF12161C.toInt())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(openPi)
+        if (Build.VERSION.SDK_INT >= 36) applyAndroid16PromotedOngoing(builder, capsule)
+        builder.addExtras(
+            buildOemIslandExtras(
+                ctx = ctx,
+                title = name,
+                body = taskLabel.ifBlank { if (zh) "正在执行任务…" else "Running…" },
+                capsuleText = capsule,
+                pct = 62,
+                ongoing = true
+            )
+        )
+        runCatching { nm.notify(NOTIF_DRULE_LIVE_ID, builder.build()) }
     }
 
     private fun buildOemIslandExtras(

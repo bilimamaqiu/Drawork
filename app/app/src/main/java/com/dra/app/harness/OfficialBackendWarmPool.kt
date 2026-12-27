@@ -1559,6 +1559,48 @@ internal class OfficialBackendWarmPool(
         }
     }
 
+    /**
+     * Reads live ChatGPT / OpenAI Codex account rate-limit windows via `codex app-server`
+     * JSON-RPC `account/rateLimits/read`, cold-starting the worker if needed.
+     */
+    fun readCodexRateLimitSnapshot(wsDir: File): BackendQuotaSnapshot? {
+        val lock = lockFor(OfficialBackendId.CODEX)
+        if (!lock.tryLock(6L, TimeUnit.SECONDS)) return null
+        try {
+            val worker = workers[OfficialBackendId.CODEX]?.takeIf { it.isAlive() }
+                ?: ensureCodexAppServerLocked(wsDir, requireSignedIn = false)
+                ?: return null
+            val reqId = worker.rpcSeq.getAndIncrement()
+            val req = JsonCodec.write(
+                linkedMapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to reqId,
+                    "method" to "account/rateLimits/read",
+                    "params" to linkedMapOf<String, Any?>()
+                )
+            )
+            if (!worker.sendLine(req)) return null
+            val deadline = System.currentTimeMillis() + 8_000L
+            while (System.currentTimeMillis() < deadline) {
+                val ln = worker.pollLine(120) ?: continue
+                if (ln == EOF_SENTINEL) return null
+                val t = ln.trim()
+                if (!t.startsWith("{")) continue
+                val doc = JsonCodec.parseOrNull(t) as? Map<*, *> ?: continue
+                val respId = (doc["id"] as? Number)?.toInt() ?: continue
+                if (respId != reqId) continue
+                if (doc["error"] != null) return null
+                val res = doc["result"] as? Map<*, *> ?: return null
+                return OfficialBackendModels.parseCodexRateLimitsMap(res)
+            }
+            return null
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun readCodexRateLimits(wsDir: File): String = readCodexRateLimitSnapshot(wsDir)?.formattedSummary().orEmpty()
+
     fun tryRunCodexTurn(
         modelId: String,
         effortLevel: String,

@@ -317,7 +317,7 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlineBtn(
-                        text = if (perms.batteryUnrestrictedReady) (if (zh) "电池无限制 ✓" else "Battery OK ✓") else (if (zh) "关闭省电限制" else "Ignore Battery"),
+                        text = if (perms.batteryUnrestrictedReady) (if (zh) "电池无限制" else "Battery OK") else (if (zh) "关闭省电限制" else "Ignore Battery"),
                         modifier = Modifier.weight(1f),
                         height = 34.dp
                     ) { st.openBatteryOptimizationSettings() }
@@ -350,22 +350,22 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     Pill(
-                        text = (if (zh) "通知 " else "Notif ") + if (perms.notificationsReady) "✓" else "✕",
+                        text = (if (zh) "通知 " else "Notif ") + if (perms.notificationsReady) (if (zh) "已开" else "On") else (if (zh) "未开" else "Off"),
                         bg = if (perms.notificationsReady) skin.ok.copy(0.14f) else skin.card2,
                         fg = if (perms.notificationsReady) skin.ok else skin.sub
                     )
                     Pill(
-                        text = (if (zh) "相机 " else "Cam ") + if (perms.cameraReady) "✓" else "✕",
+                        text = (if (zh) "相机 " else "Cam ") + if (perms.cameraReady) (if (zh) "已开" else "On") else (if (zh) "未开" else "Off"),
                         bg = if (perms.cameraReady) skin.ok.copy(0.14f) else skin.card2,
                         fg = if (perms.cameraReady) skin.ok else skin.sub
                     )
                     Pill(
-                        text = (if (zh) "定位 " else "Loc ") + if (perms.locationReady) "✓" else "✕",
+                        text = (if (zh) "定位 " else "Loc ") + if (perms.locationReady) (if (zh) "已开" else "On") else (if (zh) "未开" else "Off"),
                         bg = if (perms.locationReady) skin.ok.copy(0.14f) else skin.card2,
                         fg = if (perms.locationReady) skin.ok else skin.sub
                     )
                     Pill(
-                        text = (if (zh) "电池无限制 " else "Battery ") + if (perms.batteryUnrestrictedReady) "✓" else "✕",
+                        text = (if (zh) "电池无限制 " else "Battery ") + if (perms.batteryUnrestrictedReady) (if (zh) "已开" else "On") else (if (zh) "未开" else "Off"),
                         bg = if (perms.batteryUnrestrictedReady) skin.ok.copy(0.14f) else skin.card2,
                         fg = if (perms.batteryUnrestrictedReady) skin.ok else skin.sub
                     )
@@ -525,11 +525,15 @@ fun PermissionPipelineModal(st: AppState) {
                                 .background(if (s.granted) skin.ok.copy(alpha = 0.16f) else skin.accentSoft),
                             contentAlignment = Alignment.Center
                         ) {
-                            Txt(
-                                value = if (s.granted) "✓" else "${idx + 1}",
-                                style = T.microBold,
-                                color = if (s.granted) skin.ok else skin.accent
-                            )
+                            if (s.granted) {
+                                Icon(Lu.Check, contentDescription = null, tint = skin.ok, modifier = Modifier.size(12.dp))
+                            } else {
+                                Txt(
+                                    value = "${idx + 1}",
+                                    style = T.microBold,
+                                    color = skin.accent
+                                )
+                            }
                         }
                         Column(Modifier.weight(1f)) {
                             Txt(

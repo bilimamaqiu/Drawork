@@ -152,18 +152,27 @@ fun OnboardingWizardScreen(st: AppState) {
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 6.dp)
                     ) {
-                        Txt(
-                            value = if (zh) "连上你的 AI" else "Connect your AI",
-                            style = T.display,
-                            color = skin.ink
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Txt(
-                            value = if (zh) "选一种方式即可开始，随时可以在设置里添加或切换。"
-                            else "Choose a connection method to start. Add or switch anytime in Settings.",
-                            style = T.body,
-                            color = skin.sub
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(
+                                    value = if (zh) "连上你的 AI" else "Connect your AI",
+                                    style = T.display,
+                                    color = skin.ink
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Txt(
+                                    value = if (zh) "选一种方式即可开始，随时可以在设置里添加或切换。"
+                                    else "Choose a connection method to start. Add or switch anytime in Settings.",
+                                    style = T.body,
+                                    color = skin.sub
+                                )
+                            }
+                            DraworkLanternBot3D(mood = "idle", size = 56.dp, seed = 0)
+                        }
                         Spacer(Modifier.height(18.dp))
 
                         // Asymmetric Hero Card: Own API Key (bare brand.png logo, no fake Drawork model!)

@@ -16,8 +16,8 @@ internal object OfficialBackendAuth {
         RegexOption.IGNORE_CASE
     )
     private val AGY_POSITIVE_AUTH_RX = Regex(
-        """\b(signed\s+in|logged\s+in|authenticated)\b(?:\s+as\s+|\s+with\s+|\s*$|[:\s])""",
-        RegexOption.IGNORE_CASE
+        """(?:\b(signed\s+in|logged\s+in|authenticated)\b(?:\s+as\s+|\s+with\s+|\s*$|[:\s])|^\s*(?:active\s+account|current\s+account|account|email|user)\s*:\s*\S+|"(?:signedIn|loggedIn|authenticated|signed_in|logged_in)"\s*:\s*true\b)""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
     )
 
     internal fun isCodexLoginStatusSignedIn(rc: Int, rawOutput: String): Boolean {
@@ -316,6 +316,8 @@ internal object OfficialBackendAuth {
         var transientFailure = false
         var authMode = prevState.authMode
         var acctLabel = prevState.accountLabel
+        var codexQuota = prevState.quotaSummary
+        var codexQuotaSnap: BackendQuotaSnapshot? = null
         val models = ArrayList<BackendModelInfo>()
 
         var modelSyncErr = ""
@@ -342,6 +344,13 @@ internal object OfficialBackendAuth {
                     engine.warmPool.listCodexAccountModels(engine.activeWorkspaceDir())
                 }.getOrDefault(emptyList())
                 rpcModels.forEach { rm -> if (models.none { it.id == rm.id }) models += rm }
+                val liveSnap = runCatching {
+                    engine.warmPool.readCodexRateLimitSnapshot(engine.activeWorkspaceDir())
+                }.getOrNull() ?: probeCodexWhamUsage(engine)
+                if (liveSnap != null) {
+                    codexQuotaSnap = liveSnap
+                    codexQuota = liveSnap.formattedSummary()
+                }
             }
             // 2. Fallback to Codex CLI's own account-synced `models_cache.json`
             val isoCodexCache = engine.linuxRef?.let { File(it.hostBackendHome(OfficialBackendId.CODEX), ".codex/models_cache.json") }
@@ -397,7 +406,12 @@ internal object OfficialBackendAuth {
                 authMode = if (signedIn) authMode else if (desktopOk) "desktop_host" else "none",
                 signedIn = effectiveSignedIn,
                 accountLabel = if (signedIn) acctLabel else if (desktopOk) cur.accountLabel else "",
-                quotaSummary = if (effectiveSignedIn) cur.quotaSummary else "",
+                quotaSummary = if (effectiveSignedIn) codexQuota else "",
+                quotaPlan = if (effectiveSignedIn) (codexQuotaSnap?.plan ?: cur.quotaPlan) else "",
+                quota5hLeftPct = if (effectiveSignedIn) (codexQuotaSnap?.fiveHourLeftPct ?: cur.quota5hLeftPct) else -1,
+                quota5hReset = if (effectiveSignedIn) (codexQuotaSnap?.fiveHourResetText ?: cur.quota5hReset) else "",
+                quota7dLeftPct = if (effectiveSignedIn) (codexQuotaSnap?.weeklyLeftPct ?: cur.quota7dLeftPct) else -1,
+                quota7dReset = if (effectiveSignedIn) (codexQuotaSnap?.weeklyResetText ?: cur.quota7dReset) else "",
                 models = mergedModels,
                 selectedModelId = nextSel,
                 deviceAuthCode = if (effectiveSignedIn) "" else cur.deviceAuthCode,
@@ -832,6 +846,7 @@ internal object OfficialBackendAuth {
         var authMode = prevState.authMode
         var acct = prevState.accountLabel
         var quota = prevState.quotaSummary
+        var agyQuotaSnap: BackendQuotaSnapshot? = null
         val models = ArrayList<BackendModelInfo>()
 
         var modelSyncErr = ""
@@ -845,10 +860,21 @@ internal object OfficialBackendAuth {
                 backendId = OfficialBackendId.ANTIGRAVITY
             )
             val cleanSt = OfficialBackendModels.stripAnsi(stOut).trim()
-            if (isAgyLoginStatusSignedIn(rc, cleanSt)) {
+            val statusLooksSignedIn = isAgyLoginStatusSignedIn(rc, cleanSt)
+            val hasNegAuth = NEGATIVE_AUTH_RX.containsMatchIn(cleanSt)
+            var usageProbedSnap: BackendQuotaSnapshot? = null
+            if (!statusLooksSignedIn && rc == 0 && !hasNegAuth) {
+                // Fallback for newer `agy` CLI builds whose `--status` omits "signed in" wording
+                val (ujRc, ujOut) = engine.runCommandAcrossRunners(listOf(bin, "usage", "--json"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
+                if (ujRc == 0) {
+                    val snap = OfficialBackendModels.parseAgyUsageOutput(ujOut)
+                    if (snap != null && snap.hasWindows) usageProbedSnap = snap
+                }
+            }
+            if (statusLooksSignedIn || usageProbedSnap != null) {
                 signedIn = true
                 authMode = "account"
-                acct = cleanSt.lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") }?.take(64) ?: "Google Account"
+                acct = cleanSt.lines().lastOrNull { it.isNotBlank() && !it.startsWith("ERROR:") && !Regex("""^[IWEF]\d{4}\s+""").containsMatchIn(it) }?.take(64) ?: "Google Account"
                 // Give `agy models` up to 45s on Android PRoot so the 268 MB Go Language Server can boot & fetch real account models cleanly.
                 val (mrc, mOut) = engine.runCommandAcrossRunners(listOf(bin, "models"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 45, backendId = OfficialBackendId.ANTIGRAVITY)
                 if (mrc == 0) {
@@ -859,8 +885,19 @@ internal object OfficialBackendAuth {
                         ?.take(120)
                         ?: "agy models exited with rc=$mrc"
                 }
-                val (urc, uOut) = engine.runCommandAcrossRunners(listOf(bin, "usage"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
-                if (urc == 0) quota = OfficialBackendModels.stripAnsi(uOut).lines().filter { it.isNotBlank() && !it.startsWith("ERROR:") }.take(2).joinToString(" · ").take(64)
+                val qSnap = usageProbedSnap ?: run {
+                    val (ujRc, ujOut) = engine.runCommandAcrossRunners(listOf(bin, "usage", "--json"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
+                    val parsedJson = if (ujRc == 0) OfficialBackendModels.parseAgyUsageOutput(ujOut) else null
+                    if (parsedJson != null && parsedJson.hasWindows) parsedJson
+                    else {
+                        val (urc, uOut) = engine.runCommandAcrossRunners(listOf(bin, "usage"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
+                        if (urc == 0) OfficialBackendModels.parseAgyUsageOutput(uOut) else null
+                    }
+                }
+                if (qSnap != null) {
+                    agyQuotaSnap = qSnap
+                    quota = qSnap.formattedSummary()
+                }
             } else if (rc == -2 || rc == -3) {
                 transientFailure = true
             }
@@ -904,6 +941,11 @@ internal object OfficialBackendAuth {
                 signedIn = effectiveSignedIn,
                 accountLabel = if (signedIn) acct else if (desktopOk) cur.accountLabel else "",
                 quotaSummary = if (effectiveSignedIn) quota else "",
+                quotaPlan = if (effectiveSignedIn) (agyQuotaSnap?.plan ?: cur.quotaPlan) else "",
+                quota5hLeftPct = if (effectiveSignedIn) (agyQuotaSnap?.fiveHourLeftPct ?: cur.quota5hLeftPct) else -1,
+                quota5hReset = if (effectiveSignedIn) (agyQuotaSnap?.fiveHourResetText ?: cur.quota5hReset) else "",
+                quota7dLeftPct = if (effectiveSignedIn) (agyQuotaSnap?.weeklyLeftPct ?: cur.quota7dLeftPct) else -1,
+                quota7dReset = if (effectiveSignedIn) (agyQuotaSnap?.weeklyResetText ?: cur.quota7dReset) else "",
                 models = merged,
                 selectedModelId = if (effectiveSignedIn) {
                     cur.selectedModelId.takeIf { id -> merged.any { it.id == id } } ?: merged.firstOrNull()?.id.orEmpty()
@@ -1051,6 +1093,11 @@ internal object OfficialBackendAuth {
                 signedIn = false,
                 accountLabel = "",
                 quotaSummary = "",
+                quotaPlan = "",
+                quota5hLeftPct = -1,
+                quota5hReset = "",
+                quota7dLeftPct = -1,
+                quota7dReset = "",
                 models = emptyList(),
                 selectedModelId = "",
                 desktopHostUrl = "",
@@ -1060,5 +1107,37 @@ internal object OfficialBackendAuth {
             )
         }
         engine.shutdownWarmBackend(id)
+    }
+
+    /**
+     * Fallback live usage probe via Codex's own `chatgpt.com/backend-api/wham/usage` endpoint
+     * using the local CLI auth file strictly in memory (zero logging, zero token persistence).
+     */
+    private fun probeCodexWhamUsage(engine: OfficialBackendEngine): BackendQuotaSnapshot? {
+        return runCatching {
+            val isoAuth = engine.linuxRef?.let { File(it.hostBackendHome(OfficialBackendId.CODEX), ".codex/auth.json") }
+            val authFile = listOfNotNull(isoAuth, File(engine.codexHomeDirPath(), "auth.json"))
+                .firstOrNull { it.isFile } ?: return@runCatching null
+            val doc = JsonCodec.parseOrNull(authFile.readText(Charsets.UTF_8)) as? Map<*, *> ?: return@runCatching null
+            val tokens = doc["tokens"] as? Map<*, *> ?: doc
+            val accessToken = HarnessCore.mapStr(tokens, "access_token")
+                .ifBlank { HarnessCore.mapStr(tokens, "accessToken") }
+            if (accessToken.isBlank()) return@runCatching null
+            val accountId = HarnessCore.mapStr(tokens, "account_id")
+                .ifBlank { HarnessCore.mapStr(tokens, "accountId") }
+            val headers = LinkedHashMap<String, String>()
+            headers["Authorization"] = "Bearer $accessToken"
+            if (accountId.isNotBlank()) headers["ChatGPT-Account-Id"] = accountId
+            val resp = PhoneHttp.call(
+                rawUrl = "https://chatgpt.com/backend-api/wham/usage",
+                extraHeaders = headers,
+                maxBytes = 256_000L,
+                connectTimeoutMs = 8_000,
+                readTimeoutMs = 10_000
+            )
+            if (!resp.ok) return@runCatching null
+            val payload = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return@runCatching null
+            OfficialBackendModels.parseCodexRateLimitsMap(payload)
+        }.getOrNull()
     }
 }

@@ -131,7 +131,7 @@ fun AskUserQuestionCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(skin.accentSoft.copy(alpha = if (skin.dark) 0.55f else 0.72f))
+                    .background(skin.accentSoft)
                     .clickable { collapsed = !collapsed }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -238,7 +238,7 @@ fun AskUserQuestionCard(
                                 val isCur = idx == safeStep
                                 val hasAns = answersFor(qItem).isNotEmpty()
                                 val chipLabel = buildString {
-                                    if (hasAns) append("✓ ")
+                                    if (hasAns) append("• ")
                                     append(qItem.header.ifBlank { if (zh) "问题 ${idx + 1}" else "Q${idx + 1}" })
                                 }
                                 Pill(

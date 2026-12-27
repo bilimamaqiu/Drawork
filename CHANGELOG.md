@@ -1,6 +1,21 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.0.6`, `v1.0.5`, `v1.0.4`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.1.0`, `v1.0.6`, `v1.0.5`).
+
+## [1.1.0] - 2026-12-27
+
+### Added & Changed (`Drule Beta` · `Group Chat Beta` · True-Alpha 3D Matte Ceramic Lantern-Bot)
+- **`Drule` Proactive Personal Assistant (`Beta`)** (`DruleScreen.kt`, `DruleControlCenter.kt`, `DruleAtelierKit.kt`, `DruleEngine.kt`, `DruleProactiveScheduler.kt`, `DruleSystemHooks.kt`, `DruleAvatarStudio.kt`):
+  - **Centered True-Alpha 3D Matte Ceramic Lantern-Bot**: Offline Three.js `lantern_bot_3d.html` running via offscreen WebGL → 2D transparent WebP frame bridge straight into native Compose `Image` (zero white box, immune to WebView/AdrenoVK compositor drops). Supports 360° drag-to-orbit with inertia, gravity gaze parallax, 8 3D poses/props (wave, think, code, mail, browse, guard, happy, rest), and tap-to-open full-screen immersive 3D Stage (pinch-to-zoom + custom AI Avatar Studio).
+  - **Centered Floating Header & Atelier Workbench**: Left `Menu`, dead-center frameless 3D Lantern-Bot with overlapping frosted `Drule [Beta]` pill (opens the 5-tab `Journal / Guard / Compute / Rhythm / Memory` Workbench), right `Settings` button (`Back` returns straight to `Drule`). Strengthened frosted top gradient scrim prevents scrolled text from bleeding behind the pill; upgraded reply avatars to porcelain Lantern-Bot with airy glass bubbles.
+  - **Real Background Patrol, Reminders & Sentinel Closure**: Quiet notification inbox sync (zero whitelist/toast spam), auto-sizing `drule-view` HTML/SVG cards styled for Porcelain/Obsidian Liquid Glass (raw bright greens neutralized to restrained teal `#1A7F8A`), 3-tier Sentinel approvals executing approved actions with OS Dynamic Island hooks, in-process exact `Handler` timer + 15s foreground catch-up + `oneShot` reminders, ProGuard keep rules for all 4 Drule components, and strict elimination of raw `[tool] -> OK:` debug leaks.
+- **Multi-Backend Group Chat (`Beta`)** (`GroupChatScreen.kt`, `GroupChatEngine.kt`, `AppStateGroupAndDruleExtensions.kt`):
+  - Combine `OpenAI Codex`, `DeepSeek DSH`, `Antigravity`, and `Drule` in one shared `#seq` timeline with unified memory, add/remove members, per-member model & access tier selection, `@mentions`, parallel/relay modes, attachments, and true streaming.
+  - Removed false `extractMentionedWorkspaceFiles` scanning so `Turn outputs` reflect strictly real workspace snapshot diffs, collapsed by default to a single summary bar in Group Chat. Fixed recursive inline code parsing inside `**bold**` spans so nested backticks never leak verbatim.
+- **Live Quota Windows, Global Keyboard Auto-Scroll & Polish** (`OfficialBackendAuth.kt`, `OfficialBackendModels.kt`, `AppStateBackendQuotaExtensions.kt`, `DraBot3DStage.kt`, `Sessions.kt`, `SettingsScreen.kt`):
+  - Fixed `Antigravity` login detection and wired live 5h / weekly / monthly quota meters (`QuotaWindowsStrip`) for `Codex` and `Antigravity`.
+  - Unified trailing `bottom_anchor` + keyboard-open auto-scroll + send-to-bottom + anti-yank history reading with pure-SVG `↓ Latest` pill across `Thread`, `GroupChatScreen`, and `DruleScreen`. Passed inline `WebView` card touches through to `LazyColumn` so scrolling inside `Drule` is silky smooth.
+  - Fixed root-stack `BackHandler` navigation across all overlays/drawers, added consistent monochrome `Beta` tags on `Drule` and `Group Chat`, swept legacy symbols to pure SVG `Lu` icons, and expanded Dynamic Island hooks.
 
 ## [1.0.6] - 2026-12-26
 
