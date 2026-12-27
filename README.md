@@ -56,13 +56,13 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/media/v110_drule_zh.png" width="205" alt="Drule Beta Centered 3D Lantern-Bot" /><br /><sub><b>Drule <code>Beta</code> Home</b><br />Centered 3D bot, renaming &amp; frosted scrim</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v110_stage_zh.png" width="205" alt="Full-Screen 3D Stage Front" /><br /><sub><b>3D Stage (Front)</b><br />360° drag-to-orbit, pinch-zoom &amp; 8 poses</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v110_group_zh.png" width="205" alt="Multi-Backend Group Chat Beta" /><br /><sub><b>Group Chat <code>Beta</code></b><br />Unified <code>#seq</code> memory &amp; diff-only cards</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v110_compute_zh.png" width="205" alt="Live 5h Weekly Monthly Quota Windows" /><br /><sub><b>Live Quota Windows</b><br />Codex monthly · Antigravity 5h / weekly</sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_drule_en.png" width="205" alt="Drule Beta Centered 3D Lantern-Bot" /><br /><sub><b>Drule <code>Beta</code> Home</b><br />Centered 3D bot, renaming &amp; frosted scrim</sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_stage_en.png" width="205" alt="Full-Screen 3D Stage Front" /><br /><sub><b>3D Stage (Front)</b><br />360° drag-to-orbit, pinch-zoom &amp; 8 poses</sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_group_en.png" width="205" alt="Multi-Backend Group Chat Beta" /><br /><sub><b>Group Chat <code>Beta</code></b><br />Unified <code>#seq</code> memory &amp; diff-only cards</sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_compute_en.png" width="205" alt="Live 5h Weekly Monthly Quota Windows" /><br /><sub><b>Live Quota Windows</b><br />Codex monthly · Antigravity 5h / weekly</sub></td>
   </tr>
 </table>
-<p><sub>Note: <code>v110_*.png</code> screenshots are authentic live captures from the maintainer's daily <code>zh-CN</code> phone (with Drule renamed to "奶龙" in chat); core English UI captures are included below.</sub></p>
+<p><sub>Note: All <code>v110_*_en.png</code> captures are real English UI screenshots from <code>OnePlus 15</code> (zero status bar; existing sample chat turns remain in the maintainer's original language).</sub></p>
 </div>
 
 <details>
@@ -71,14 +71,14 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/media/v110_stage_back_zh.png" width="200" alt="3D Lantern-Bot Back View" /><br /><sub><b>3D Stage (Back Glow Accent)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/v110_workbench_zh.png" width="200" alt="Atelier Workbench 5 Tabs" /><br /><sub><b>Atelier Workbench (5 Tabs)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/v110_drawer_zh.png" width="200" alt="Floating Drawer with Beta Badges" /><br /><sub><b>Drawer with Beta Badges</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/v110_settings_zh.png" width="200" alt="Settings Launch Screen Toggle" /><br /><sub><b>Launch Screen &amp; Island</b></sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_stage_back_en.png" width="200" alt="3D Lantern-Bot Back View" /><br /><sub><b>3D Stage (Back Glow &amp; Laptop)</b></sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_workbench_en.png" width="200" alt="Atelier Workbench 5 Tabs" /><br /><sub><b>Atelier Workbench (5 Tabs)</b></sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_drawer_en.png" width="200" alt="Floating Drawer with Beta Badges" /><br /><sub><b>Drawer with Beta Badges</b></sub></td>
+    <td align="center" width="25%"><img src="docs/media/en/v110_settings_en.png" width="200" alt="Settings Launch Screen Toggle" /><br /><sub><b>Launch Screen &amp; Island</b></sub></td>
   </tr>
   <tr>
+    <td align="center" width="25%"><img src="docs/media/en/v110_home_en.png" width="200" alt="English Chat Home with Rollback" /><br /><sub><b>Chat &amp; Warm Engine (EN)</b></sub></td>
     <td align="center" width="25%"><img src="docs/media/en/v3_onboarding_en.png" width="200" alt="Connect your AI Setup Wizard" /><br /><sub><b>Connect your AI (EN)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v3_home_day_en.png" width="200" alt="Porcelain Day Home EN" /><br /><sub><b>Porcelain Day Home (EN)</b></sub></td>
     <td align="center" width="25%"><img src="docs/media/en/v3_home_night_en.png" width="200" alt="Obsidian Night Home EN" /><br /><sub><b>Obsidian Night Home (EN)</b></sub></td>
     <td align="center" width="25%"><img src="docs/media/en/v3_model_picker_en.png" width="200" alt="Model & Thinking Picker Sheet EN" /><br /><sub><b>Model &amp; Effort Sheet (EN)</b></sub></td>
   </tr>
