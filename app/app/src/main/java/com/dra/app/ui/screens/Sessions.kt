@@ -81,7 +81,10 @@ fun DrawerPanel(st: AppState) {
     }
 
     val runningIds by remember {
-        derivedStateOf { st.liveStates.filterValues { it.running }.keys }
+        derivedStateOf {
+            st.liveStates.filterValues { it.running }.keys +
+                st.groupRunningMembers.filterValues { it.isNotEmpty() }.keys
+        }
     }
     val wsLookup = remember(st.workspaces) { st.workspaces.associateBy { it.id } }
     val filteredPairs = remember(st.sessions, runningIds, search) {
@@ -227,16 +230,17 @@ fun DrawerPanel(st: AppState) {
                         color = skin.glassInset
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Lu.Layers, contentDescription = null, tint = skin.ink, modifier = Modifier.size(14.dp))
+                            Icon(Lu.Layers, contentDescription = null, tint = skin.ink, modifier = Modifier.size(13.dp))
                             Txt(
-                                value = if (zh) "新建群聊" else "New group",
+                                value = if (zh) "群聊" else "Group",
                                 style = T.microBold,
                                 color = skin.ink,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             BetaTag()

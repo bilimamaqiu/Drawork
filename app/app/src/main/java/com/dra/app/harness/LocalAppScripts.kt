@@ -216,8 +216,14 @@ object LocalAppScripts {
 
         if (out.ok && expectText.isNotBlank()) {
             val svc = DraAccessibilityService.current()
-            if (svc != null) {
-                runCatching { Thread.sleep(450L) }
+            if (svc == null) {
+                return ToolOutput(
+                    ok = false,
+                    step = if (en) "Accessibility offline" else "无障碍未开启",
+                    body = "${out.body}\n\n[Assertion FAILED]: Accessibility service is unavailable, cannot verify expected UI text '$expectText'."
+                )
+            }
+            runCatching { Thread.sleep(450L) }
                 val screenDump = runCatching {
                     svc.dumpNodes(maxNodes = 45).joinToString(" ") { "${it.text} ${it.desc} ${it.hint}" }
                 }.getOrDefault("")
@@ -229,7 +235,6 @@ object LocalAppScripts {
                     )
                 }
                 return out.copy(body = "${out.body}\n[Assertion PASSED]: confirmed '$expectText' visible on screen.")
-            }
         }
         return out
     }

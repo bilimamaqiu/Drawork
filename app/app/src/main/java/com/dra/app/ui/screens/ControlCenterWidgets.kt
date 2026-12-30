@@ -268,7 +268,7 @@ internal fun ControlCenterRuntimesColumn(
             val runtimeRows = listOf(
                 Triple("CPython 3.13.9", st.app.runtimes.pythonAvailableShallow(), if (zh) "JNI 原生解释器" else "JNI Embedded"),
                 Triple("Node.js 26 (V8)", st.app.runtimes.nodeAvailableShallow(), if (zh) "Javet 隔离运行时" else "Javet V8 Isolate"),
-                Triple("Eclipse JGit", true, if (zh) "本地版本控制" else "Pure JVM Git"),
+                Triple("Eclipse JGit", remember { runCatching { Class.forName("org.eclipse.jgit.api.Git"); true }.getOrDefault(false) }, if (zh) "本地版本控制" else "Pure JVM Git"),
                 Triple("Accessibility UI", DraAccessibilityService.isRunning(), if (zh) "跨应用控件操控" else "OS Node Automation"),
                 Triple("Mini-Browser", st.miniBrowserOpen, if (zh) "DOM 悬浮小窗" else "Floating WebView")
             )

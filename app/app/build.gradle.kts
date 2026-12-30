@@ -7,13 +7,13 @@ plugins {
 
 android {
     namespace = "com.dra.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "1.1.0"
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = versionName!!.split('.').let { p ->
             fun seg(i: Int): Int = (p.getOrNull(i) ?: "0")
@@ -29,8 +29,8 @@ android {
 
     val requestedTasks = gradle.startParameter.taskNames
     val abiArm64Only = project.hasProperty("abiArm64Only") ||
-        (requestedTasks.any { it.contains("Full", ignoreCase = true) } &&
-            requestedTasks.none { it.contains("Lite", ignoreCase = true) })
+        (requestedTasks.any { Regex("^(assemble|bundle|package)Full", RegexOption.IGNORE_CASE).containsMatchIn(it.substringAfterLast(':')) } &&
+            requestedTasks.none { Regex("^(assemble|bundle|package)Lite", RegexOption.IGNORE_CASE).containsMatchIn(it.substringAfterLast(':')) })
 
     flavorDimensions += "edition"
     productFlavors {

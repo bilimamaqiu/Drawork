@@ -186,6 +186,8 @@ fun AppState.toggleFloatingIsland() {
     app.avatarStore.setFloatingIslandEnabled(floatingIslandEnabled)
     if (!floatingIslandEnabled) {
         IslandOverlayService.hide(ctx)
+        com.dra.app.data.local.LocalRunService.stop(ctx)
+        DynamicIslandBridge.cancelAllLiveNotifications(ctx)
     }
 }
 
@@ -204,11 +206,16 @@ fun AppState.onAppForegroundChanged(foreground: Boolean) {
 }
 
 fun AppState.openSessionFromIsland(sessionId: String = "", openPanel: Boolean = true) {
-    val target = sessions.firstOrNull { it.id == sessionId && it.mode != "muse" }
+    val target = sessions.firstOrNull { it.id == sessionId }
     if (target != null) {
-        openSession(target.id)
+        if (target.mode == "group" && target.groupState != null) {
+            navigate(Route.GroupChat(target.id))
+        } else {
+            openSession(target.id)
+            if (openPanel) navigate(Route.Home(1))
+        }
     } else if (openPanel && currentSessionId.isNotBlank()) {
-        navigate(Route.Home(0))
+        navigate(Route.Home(1))
     } else {
         navigate(Route.Home(0))
     }

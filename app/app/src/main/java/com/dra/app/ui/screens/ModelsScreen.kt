@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -121,6 +122,7 @@ fun ModelsScreen(st: AppState) {
     val zh = LocalLang.current != "en"
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
 
     var draft by remember { mutableStateOf<ProviderDraft?>(null) }
     var showAddModeChooser by remember { mutableStateOf(false) }
@@ -313,7 +315,7 @@ fun ModelsScreen(st: AppState) {
             apiKey = cur.apiKey.trim(),
             models = outIds,
             defaultContextWindow = defCtx,
-            defaultMaxTokens = 8192,
+            defaultMaxTokens = st.app.byok.listProviders().firstOrNull { it.id == pid }?.defaultMaxTokens?.takeIf { it > 0 } ?: 8192,
             modelConfigs = outCfgs
         )
         st.upsertByokProvider(provider)
@@ -924,15 +926,15 @@ fun ModelsScreen(st: AppState) {
                                             .size(16.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(when {
-                                                alreadyIn -> skin.hair
-                                                checked -> skin.accent
+                                                alreadyIn -> skin.glassInset
+                                                checked -> skin.btn
                                                 else -> Color.Transparent
                                             })
-                                            .border(1.dp, if (checked) skin.accent else skin.faint, RoundedCornerShape(4.dp)),
+                                            .border(1.dp, if (checked) skin.btn else skin.faint, RoundedCornerShape(4.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (checked || alreadyIn) {
-                                            Icon(Lu.Check, contentDescription = null, tint = skin.on, modifier = Modifier.size(11.dp))
+                                            Icon(Lu.Check, contentDescription = null, tint = if (alreadyIn) skin.sub else skin.on, modifier = Modifier.size(11.dp))
                                         }
                                     }
                                     Column(Modifier.weight(1f)) {
@@ -1441,8 +1443,24 @@ fun ModelsScreen(st: AppState) {
                     }
                 } else {
                     SolidBtn(if (zh) "复制全部 JSON" else "Copy JSON") {
-                        clipboard.setText(AnnotatedString(exportedJson))
-                        st.showToast(if (zh) "已复制模型配置 JSON 到剪贴板" else "Copied JSON to clipboard")
+                        runCatching {
+                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clip = android.content.ClipData.newPlainText("drawork_models_json", exportedJson)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                                clip.description.extras = android.os.PersistableBundle().apply {
+                                    putBoolean(
+                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                            android.content.ClipDescription.EXTRA_IS_SENSITIVE
+                                        } else "android.content.extra.IS_SENSITIVE",
+                                        true
+                                    )
+                                }
+                            }
+                            cm?.setPrimaryClip(clip)
+                        }.onFailure {
+                            clipboard.setText(AnnotatedString(exportedJson))
+                        }
+                        st.showToast(if (zh) "已复制脱敏敏感标记配置到剪贴板" else "Copied JSON to clipboard")
                         showJsonDialog = false
                     }
                 }

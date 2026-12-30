@@ -68,7 +68,7 @@ else {
             Fail "$docName does not reference current versionName '$appVer'"
         }
     }
-    foreach ($licDoc in @('README.md', 'README_ZH.md', 'CONTRIBUTING.md', 'SECURITY.md', 'app\app\src\main\java\com\dra\app\ui\Strings.kt')) {
+    foreach ($licDoc in @('README.md', 'README_ZH.md', 'CONTRIBUTING.md', 'SECURITY.md', 'ROADMAP.md', 'app\app\src\main\java\com\dra\app\ui\Strings.kt', 'app\app\src\main\java\com\dra\app\harness\AppUpdateEngine.kt')) {
         $rawText = Get-Content (Join-Path $root $licDoc) -Raw
         if ($rawText -match 'Section 10|第 10 条') {
             Fail "$licDoc still references nonexistent 'Section 10' instead of LICENSE-NO-CLAUDE / NOTICE"

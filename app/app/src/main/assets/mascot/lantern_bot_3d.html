@@ -90,6 +90,15 @@
   }
   allocBlitBuffers(rw, rh);
   renderer.setClearColor(0x000000, 0);
+  if (renderer.domElement && renderer.domElement.addEventListener) {
+    renderer.domElement.addEventListener('webglcontextlost', function(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      console.error('WEBGL_FAIL:context_lost');
+    }, false);
+    renderer.domElement.addEventListener('webglcontextrestored', function() {
+      console.warn('WEBGL_RESTORED');
+    }, false);
+  }
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.98;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -138,7 +147,7 @@
     side: THREE.DoubleSide
   });
   const ribbonInnerMat = new THREE.MeshStandardMaterial({
-    color: 0x1a7f8a, // Restrained cyan-teal inner silk fold echoing Drawork's D mark
+    color: 0x3b4252, // Restrained slate graphite inner silk fold matching monochrome Liquid Glass
     roughness: 0.44,
     metalness: 0.14,
     side: THREE.DoubleSide

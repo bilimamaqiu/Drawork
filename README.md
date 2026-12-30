@@ -7,7 +7,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.1.0-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="Download Drawork v1.1.0 Official APK" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.2.0-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="Download Drawork v1.2.0 Official APK" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-334155?style=for-the-badge" alt="切换到简体中文" /></a>
 </p>
@@ -15,7 +15,7 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Total Downloads" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Tests-205%2F205%20Passing-12161C?style=flat-square" alt="205/205 Passing Tests" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Tests-214%2F214%20Passing-12161C?style=flat-square" alt="214/214 Passing Tests" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/Binaries-140%20Audited-475569?style=flat-square" alt="140 Audited Binaries" /></a>
   <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/License-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat%20Model-64748b?style=flat-square" alt="Security Policy" /></a>
@@ -25,7 +25,7 @@
 <p><sub>Source-available Android workspace by <b>Drawork</b> (<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE Addendum (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · Bring your own API Key or official accounts · Sole official releases at <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v110-official-release"><b>Download v1.1.0 Lite / Full APK</b></a> &nbsp;·&nbsp;
+  <a href="#download--signature-verification-v120-official-release"><b>Download v1.2.0 Lite / Full APK</b></a> &nbsp;·&nbsp;
   <a href="#v110-promo-showcase-inline--zero-download"><b>Watch Promo Inline</b></a> &nbsp;·&nbsp;
   <a href="#drule-beta--group-chat-beta-on-device-zero-status-bar"><b>On-Device Screens</b></a> &nbsp;·&nbsp;
   <a href="#four-engines-one-native-workspace"><b>4-Engine Matrix</b></a> &nbsp;·&nbsp;
@@ -37,7 +37,7 @@
 ---
 
 > [!IMPORTANT]
-> **Drawork `v1.1.0` Official Release is Live!** Introducing two major Beta capabilities: **`Drule` Proactive Personal Assistant (`Beta`)** (centered true-alpha **3D Matte Ceramic Lantern-Bot**, Atelier Workbench, quiet notification inbox & exact reminders) and **Multi-Model Group Chat (`Beta`)** (unified `#seq` timeline memory, member add/remove, per-member models & permissions, real diff-only outputs), alongside **live 5h / weekly / monthly quota windows** for `Codex` & `Antigravity` and **global IME auto-scroll**.
+> **Drawork `v1.2.0` Official Release is Live!** Full **P0 / P1 / P2 security, privacy & reliability audit closure**: **`Drule` refactored onto `AgentHarness`** with a dedicated **Backend & Model switcher inside `Atelier -> Compute`**, native **Android 16+ Live Updates** (`compileSdk = 36`, `ProgressStyle`, `android.requestPromotedOngoing`, `shortCriticalText`, opt-in promoted notification check), fail-closed `SkillSdkEngine` / `ByokStore` / `Drule` / `WebView` sandboxing, and refreshed status-bar-free `v1.2.0` `zh`/`en` captures from `OnePlus 15` (`Android 17`).
 
 ## `v1.1.0` Promo Showcase (Inline · Zero Download)
 
@@ -104,7 +104,7 @@
 - **True Streaming, Native Kernel & Fail-Closed Security**:
   - **True token-by-token streaming across ALL backends** (`dsh --profile sdk` `agent/assistant-stream` patch, Codex / Antigravity warm pools, OpenAI Chat/Responses & Anthropic Messages SSE), **Default thinking effort**, and **Context window size** (up to `1.5M` chars).
   - Bundles **CPython 3.13.9 (JNI)**, **Node.js 26.10 (Javet V8)**, **Eclipse JGit**, **Sherpa-ONNX offline ASR/TTS**, **52 local tools + MCP**, `/multi`, `@Subagents`, and 1-tap `TurnCheckpointStore` rollback.
-  - Zero telemetry and zero fake self-hosted models. Secrets stay in `ByokVaultCrypto` (**AndroidKeyStore AES-256-GCM `v1:`**, `0600` state files), verified by **`205 / 205`** unit tests, **0-error** Android Lint, and **`140`** audited binaries.
+  - Zero telemetry and zero fake self-hosted models. Secrets stay in `ByokVaultCrypto` (**AndroidKeyStore AES-256-GCM `v1:`**, `0600` state files), verified by **`214 / 214`** unit tests, **0-error** Android Lint, and **`140`** audited binaries.
 
 ---
 
@@ -120,7 +120,7 @@ Switch freely mid-conversation with per-session isolation, authentic brand icons
 | **Antigravity** | `agy@1.6.0` (`linux_arm64`) | `/var/drawork/backends/agy/home` | Official Browser OAuth + PKCE code or live-verified `GEMINI_API_KEY` | Official Antigravity CLI, live 5h / weekly quotas & auto-folded effort variants |
 
 > [!NOTE]
-> **License Notice (`Apache-2.0-NC-1.0`)**: Drawork is distributed under standard [Apache License 2.0](LICENSE) together with the [NO CLAUDE Addendum](LICENSE-NO-CLAUDE) and [NOTICE](NOTICE) (source-available). Anthropic/Claude models, APIs, SDKs, and agent workflows are excluded from license grants and removed from Drawork.
+> **License Notice (`Apache-2.0-NC-1.0`)**: Drawork is distributed under standard [Apache License 2.0](LICENSE) together with the [NO CLAUDE Addendum](LICENSE-NO-CLAUDE) and [NOTICE](NOTICE) (source-available). Anthropic/Claude official backends, presets, and branding are removed and excluded from license grants; the generic `anthropic-messages` HTTP/SSE protocol parser remains solely for user-configured compatible third-party endpoints.
 
 ---
 
@@ -153,24 +153,24 @@ Switch freely mid-conversation with per-session isolation, authentic brand icons
 
 ---
 
-## Download & Signature Verification (`v1.1.0` Official Release)
+## Download & Signature Verification (`v1.2.0` Official Release)
 
 > [!IMPORTANT]
 > **Choose Your Edition (`Lite` vs `Full`)**:
 > - **`Lite` (Recommended for most phones)**: Bundles **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + Dual Phone-use + PRoot engine + offline Three.js 3D Lantern-Bot**; installs Debian 12 and official backends on demand with progress bars & 1-tap `Auto / Mirror / Official` line selection.
 > - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official DSH + Codex (+ GPT-6 `codex-code-mode-host` & `rg`) + Antigravity** completely offline inside the APK and auto-initializes on first launch.
 
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.1.0`, `v1.0.6`, `v1.0.5`; in-app **Settings → Check for Updates** auto-matches your installed `Lite` or `Full` edition; install directly over existing builds to keep logins and memory):
+Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.2.0`, `v1.1.0`, `v1.0.6`; in-app **Settings → Check for Updates** auto-matches your installed `Lite` or `Full` edition; install directly over existing builds to keep logins and memory):
 
 | Artifact | Edition & Built-in Stack | Target Devices | Direct Download |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-1.1.0-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–17 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.1.0/Drawork-1.1.0-lite-arm64-stable.apk) |
-| **`Drawork-1.1.0-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.1.0/Drawork-1.1.0-full-arm64-stable.apk) |
-| **`Drawork-1.1.0-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.1.0/Drawork-1.1.0-lite-x86_64-stable.apk) |
-| **`Drawork-1.1.0-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.1.0/Drawork-1.1.0-lite-universal-stable.apk) |
+| **`Drawork-1.2.0-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–17 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-arm64-stable.apk) |
+| **`Drawork-1.2.0-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-full-arm64-stable.apk) |
+| **`Drawork-1.2.0-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-x86_64-stable.apk) |
+| **`Drawork-1.2.0-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-universal-stable.apk) |
 
 > [!NOTE]
-> Verify [`v1.1.0 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.1.0/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+> Verify [`v1.2.0 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
 
 ---
 
@@ -195,7 +195,7 @@ flowchart TB
 
 | Verification Item (`OnePlus 15 · Android 17` & `Xiaomi M2012K11AC · Android 13`) | Directly Observed Result |
 | :--- | :--- |
-| **Unit Tests (`:app:testLiteDebugUnitTest`)** | **`205 / 205` passing** across 27 suites (Drule reminders/dedup/humanization, Group `#seq` & diff-only outputs, nested bold+code parsing, quota windows, DSH live stream patch, and 115-item audit guards) |
+| **Unit Tests (`:app:testLiteDebugUnitTest`)** | **`214 / 214` passing** across 28 suites (including `V120AuditRegressionTest`: Drule Sentinel stripping & privacy filters, `AgentHarness`/gateway SSE streaming & truncated tool-call rejection, `SandboxPolicy` path normalization, `MemoryStore` title/tag secret redaction, `VideoDeconEngine` EN parity, XLSX self-closing cells, and `SkillSdkEngine` fail-closed state) |
 | **Android Lint (`:app:lintLiteDebug`)** | **`0` errors** (`abortOnError = true`) |
 | **Binary Audit & Consistency Gate** | **`140 / 140` exact-set verified** ([BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)) + `check-docs-consistency` green |
 | **On-Device `v1.1.0` Validation (`OnePlus 15`)** | **Verified live**: true-alpha 24 FPS 3D Lantern-Bot & 360° orbit, exact `17:20` one-shot reminder delivery, quiet notification inbox, live `Codex 99% monthly` / `Antigravity 5h 99% · weekly 92%` quotas, `Beta` badges & global IME auto-scroll |

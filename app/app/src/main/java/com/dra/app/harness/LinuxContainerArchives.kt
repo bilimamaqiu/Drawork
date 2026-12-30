@@ -447,10 +447,32 @@ internal object LinuxContainerArchives {
         }
 
         // Create validated symlinks AFTER regular files to prevent symlink-assisted write escapes.
+        val canonicalRootFile = File(canonicalRoot)
         for ((target, link) in pendingSymlinks) {
-            val linkParentCanon = runCatching { link.parentFile?.canonicalPath }.getOrNull() ?: continue
-            if (linkParentCanon == canonicalRoot || linkParentCanon.startsWith(canonicalRoot + File.separator)) {
-                createSymlinkForce(target, link)
+            if (!isSafeGuestSymlinkTarget(destRoot, link, target)) continue
+            // Reject creating a symlink when any ancestor directory inside destRoot is already a symlink (prevents chained symlink escapes)
+            var parentDir = link.parentFile
+            var hasSymlinkParent = false
+            while (parentDir != null && parentDir.path != destRoot.path && parentDir.path.startsWith(destRoot.path)) {
+                if (isSymlink(parentDir)) {
+                    hasSymlinkParent = true
+                    break
+                }
+                parentDir = parentDir.parentFile
+            }
+            if (hasSymlinkParent) continue
+            runCatching {
+                link.parentFile?.mkdirs()
+                val parentCanon = link.parentFile?.canonicalFile
+                if (parentCanon != null && (parentCanon.path == canonicalRootFile.path || parentCanon.path.startsWith(canonicalRootFile.path + File.separator))) {
+                    createSymlinkForce(target, link)
+                    if (!target.startsWith("/")) {
+                        val real = runCatching { link.canonicalFile }.getOrNull()
+                        if (real != null && real.path != canonicalRootFile.path && !real.path.startsWith(canonicalRootFile.path + File.separator)) {
+                            link.delete()
+                        }
+                    }
+                }
             }
         }
         for ((target, link) in pendingHardLinks) {
@@ -458,10 +480,12 @@ internal object LinuxContainerArchives {
             val linkParentCanon = runCatching { link.parentFile?.canonicalPath }.getOrNull() ?: continue
             val targetInside = targetCanon == canonicalRoot || targetCanon.startsWith(canonicalRoot + File.separator)
             val linkInside = linkParentCanon == canonicalRoot || linkParentCanon.startsWith(canonicalRoot + File.separator)
-            if (targetInside && linkInside && target.isFile) {
+            if (targetInside && linkInside && target.isFile && !isSymlink(link)) {
                 link.parentFile?.mkdirs()
                 runCatching { Os.link(target.absolutePath, link.absolutePath) }.onFailure {
-                    runCatching { target.copyTo(link, overwrite = true); if (target.canExecute()) link.setExecutable(true, false) }
+                    if (!isSymlink(link)) {
+                        runCatching { target.copyTo(link, overwrite = true); if (target.canExecute()) link.setExecutable(true, false) }
+                    }
                 }
             }
         }

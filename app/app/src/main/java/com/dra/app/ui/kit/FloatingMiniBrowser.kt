@@ -369,7 +369,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                         settings.displayZoomControls = false
                                         runCatching {
                                             CookieManager.getInstance().setAcceptCookie(true)
-                                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                                         }
                                         addJavascriptInterface(
                                             DraWebJsBridge(
@@ -427,6 +427,11 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                 }
                                                 val child = WebView(ctx).apply {
                                                     settings.javaScriptEnabled = true
+                                                    settings.allowFileAccess = false
+                                                    settings.allowContentAccess = false
+                                                    settings.allowFileAccessFromFileURLs = false
+                                                    settings.allowUniversalAccessFromFileURLs = false
+                                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                                     webViewClient = object : WebViewClient() {
                                                         override fun onRenderProcessGone(v: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                                                             scheduleChildDestroy(v, renderGone = true)
@@ -443,7 +448,7 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                                 scheduleChildDestroy(v)
                                                                 return true
                                                             }
-                                                            return false
+                                                            return true
                                                         }
 
                                                         override fun onPageStarted(v: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -495,24 +500,31 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                     urlInput = u
                                                     return false
                                                 }
-                                                return !u.startsWith("about:", true) && !u.startsWith("file://", true)
+                                                return !u.startsWith("about:", true)
                                             }
 
                                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                                 if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
                                                     view?.settings?.allowFileAccess = false
                                                 }
+                                                if (!url.isNullOrBlank()) urlInput = url
                                             }
 
                                             override fun onPageFinished(view: WebView?, url: String?) {
-                                                if (!url.isNullOrBlank() && !url.startsWith("data:") && !url.startsWith("file://")) {
-                                                    urlInput = url
+                                                val safeUrl = url.orEmpty()
+                                                if (safeUrl.isNotBlank()) {
+                                                    urlInput = safeUrl
                                                 }
-                                                view?.evaluateJavascript(DRA_INSPECTOR_JS, null)
-                                                view?.evaluateJavascript(
-                                                    "window.__draSetMode && window.__draSetMode(${JsonCodec.write(latestInteractMode)}, ${JsonCodec.write(if (zh) "zh" else "en")});",
-                                                    null
-                                                )
+                                                val injectInspector = safeUrl.startsWith("http://127.0.0.1:", true) ||
+                                                    safeUrl.startsWith("http://localhost:", true) ||
+                                                    (safeUrl.startsWith("file://", true) && !safeUrl.contains("/.dra_preview/"))
+                                                if (injectInspector) {
+                                                    view?.evaluateJavascript(DRA_INSPECTOR_JS, null)
+                                                    view?.evaluateJavascript(
+                                                        "window.__draSetMode && window.__draSetMode(${JsonCodec.write(latestInteractMode)}, ${JsonCodec.write(if (zh) "zh" else "en")});",
+                                                        null
+                                                    )
+                                                }
                                                 if (pendingRestoreScrollY > 0) {
                                                     val sy = pendingRestoreScrollY
                                                     pendingRestoreScrollY = 0
@@ -627,13 +639,16 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                 settings.javaScriptEnabled = true
                                                 settings.domStorageEnabled = true
                                                 settings.databaseEnabled = true
-                                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                                 settings.allowFileAccess = false
+                                                settings.allowContentAccess = false
+                                                settings.allowFileAccessFromFileURLs = false
+                                                settings.allowUniversalAccessFromFileURLs = false
                                                 settings.builtInZoomControls = true
                                                 settings.displayZoomControls = false
                                                 runCatching {
                                                     CookieManager.getInstance().setAcceptCookie(true)
-                                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                                                 }
                                                 setOnTouchListener { v, _ ->
                                                     if (!v.hasFocus()) v.requestFocus()

@@ -50,13 +50,6 @@ import kotlinx.coroutines.withContext
 internal fun Route.isPrimarySpace(): Boolean =
     this is Route.Home || this is Route.Drule || this is Route.GroupChat
 
-internal fun AppState.initialRoute(): Route {
-    if (app.drule.snapshot().config.launchHome == "drule") return Route.Drule
-    val landingId = resolveLandingSessionId()
-    val s = sessions.firstOrNull { it.id == landingId }
-    return if (s?.mode == "group" && s.groupState != null) Route.GroupChat(landingId) else Route.Home(0)
-}
-
 internal fun AppState.resolveLandingSessionId(): String {
     val activeSessions = AppState.filterChatTabSessions(sessions)
     val savedId = uiPrefs.getString("last_session_id", "").orEmpty()

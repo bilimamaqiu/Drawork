@@ -225,7 +225,11 @@ class MainActivity : ComponentActivity() {
 
         val out = ArrayList<android.net.Uri>(uris.size)
         for (uri in uris) {
-            if (uri.scheme != "content" || uri in alreadyPersisted) {
+            if (uri.scheme != "content") {
+                // Reject external file:// or arbitrary schemes (prevents confused-deputy access to app-private files)
+                continue
+            }
+            if (uri in alreadyPersisted) {
                 out.add(uri)
                 continue
             }
@@ -323,6 +327,7 @@ private fun DraRoot(
                 Lifecycle.Event.ON_RESUME -> {
                     lang = S.lang(ctx)
                     appear = S.appear(ctx)
+                    scaleKey = S.scaleKey(ctx)
                     st.onActivityResumed()
                     st.onAppForegroundChanged(true)
                     st.recheckHeadlessAuthNow()
@@ -493,7 +498,7 @@ private fun DraRoot(
                                 val homeSess = st.currentSession()
                                 key(homeSess.id, homeSess.mode) {
                                     if (homeSess.mode == "group" && homeSess.groupState != null) {
-                                        GroupChatScreen(st = st, sessionId = homeSess.id)
+                                        GroupChatScreen(st = st, sessionId = homeSess.id, isHomeTab = true)
                                     } else {
                                         ThreadScreen(st = st, sessionId = homeSess.id, isHomeTab = true) {
                                             st.activeAttachmentTargetId = ""
@@ -584,14 +589,14 @@ private fun DraRoot(
                     st.inspectingJobId != null ||
                     st.drawerOpen ||
                     st.showNewGroupSheet ||
-                    st.showDruleFullStage ||
-                    st.showDruleControlCenter
+                    st.showDruleAvatarStudio ||
+                    st.showDruleFullStage
             ) {
                 when {
                     st.inspectingSubagentId != null || st.inspectingJobId != null -> st.closeInspectorDrawers()
                     st.showNewGroupSheet -> st.showNewGroupSheet = false
+                    st.showDruleAvatarStudio -> if (!st.druleAvatarGenerating) st.showDruleAvatarStudio = false
                     st.showDruleFullStage -> st.showDruleFullStage = false
-                    st.showDruleControlCenter -> st.showDruleControlCenter = false
                     st.drawerOpen -> st.drawerOpen = false
                 }
             }

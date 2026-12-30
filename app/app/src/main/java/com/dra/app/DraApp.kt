@@ -144,10 +144,10 @@ class DraApp : Application() {
         sessions = SessionStore(this)
         drule = DruleStore(this)
         harness.restoreSubagents(sessions.all(includeArchived = true).flatMap { it.subagents })
-        scheduler.syncAllWorkManager()
-        DruleProactiveScheduler.sync(this)
         spaces = AgentSpaceStore(this)
         appState = com.dra.app.vm.AppState(this)
+        scheduler.syncAllWorkManager()
+        DruleProactiveScheduler.sync(this)
     }
 
     companion object {

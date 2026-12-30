@@ -84,6 +84,17 @@ interface HarnessCallbacks {
     fun ensurePreActionBackup(sessionId: String, reason: String) {}
 }
 
+data class HarnessTurnOptions(
+    val systemPromptOverride: String? = null,
+    val toolSchemaFilter: ((String) -> Boolean)? = null,
+    val extraToolSchemas: List<Map<String, Any>> = emptyList(),
+    val extraToolHandler: ((name: String, args: Map<String, Any?>) -> ToolOutput?)? = null,
+    val allowedToolNamesOverride: Set<String>? = null,
+    val disableMainLedgerAndTasks: Boolean = false,
+    val disableOverlay: Boolean = false,
+    val maxRoundsOverride: Int? = null
+)
+
 data class LlmEndpointConfig(
     val url: String,
     val fallbackUrl: String = "",
@@ -260,14 +271,15 @@ class AgentHarness(
         sessionFactLedger: String = "",
         contextCharBudget: Int = 36_000,
         taskId: String = "",
-        resumeFromTask: KernelTask? = null
+        resumeFromTask: KernelTask? = null,
+        turnOptions: HarnessTurnOptions? = null
     ): LlmTurnResponse {
         val targetWs = workspaceId.ifBlank { ws.activeWorkspaceId() }
         val resolvedTurnId = turnId.ifBlank { resumeFromTask?.turnId?.ifBlank { null } ?: "turn_${System.currentTimeMillis()}" }
         return ws.withScope(targetWs, sessionId) {
             runTurnScoped(
                 endpoint, history, lang, cb, sessionId, targetWs, goalMode,
-                resolvedTurnId, sessionFactLedger, contextCharBudget, taskId, resumeFromTask
+                resolvedTurnId, sessionFactLedger, contextCharBudget, taskId, resumeFromTask, turnOptions
             )
         }
     }
@@ -284,18 +296,27 @@ class AgentHarness(
         sessionFactLedger: String = "",
         contextCharBudget: Int = 36_000,
         taskId: String = "",
-        resumeFromTask: KernelTask? = null
+        resumeFromTask: KernelTask? = null,
+        turnOptions: HarnessTurnOptions? = null
     ): LlmTurnResponse {
         resetAbort(sessionId)
         clearPause(sessionId)
-        val effectiveTaskId = taskId.ifBlank { resumeFromTask?.id.orEmpty() }
+        val effectiveTaskId = if (turnOptions?.disableMainLedgerAndTasks == true) "" else taskId.ifBlank { resumeFromTask?.id.orEmpty() }
         if (effectiveTaskId.isNotBlank()) {
             activeSessionTaskIds[sessionId] = effectiveTaskId
             tasks?.transition(effectiveTaskId, KernelTaskState.RUNNING)
         }
         val mcpTools = mcp.activeTools()
         val sdkSchemas = skillSdk?.activeToolSchemas().orEmpty()
-        val schemas = ToolsCatalog.toOpenAiSchemas(cb.isDesktopPaired(), mcpTools) + sdkSchemas
+        val baseSchemas = ToolsCatalog.toOpenAiSchemas(cb.isDesktopPaired(), mcpTools) + sdkSchemas
+        val filteredSchemas = if (turnOptions?.toolSchemaFilter != null) {
+            baseSchemas.filter { s ->
+                val fn = s["function"] as? Map<*, *>
+                val tName = fn?.get("name")?.toString().orEmpty()
+                turnOptions.toolSchemaFilter.invoke(tName)
+            }
+        } else baseSchemas
+        val schemas = filteredSchemas + turnOptions?.extraToolSchemas.orEmpty()
         val compactedHistory = ContextCompactor.compactHistoryMessages(history, maxCharsBudget = contextCharBudget)
 
         val lastUserText = ModelCap.extractPlainTextContent(compactedHistory.lastOrNull { it["role"] == "user" }?.get("content"))
@@ -320,7 +341,7 @@ class AgentHarness(
         } else ""
         val kernelBlock = globalKernel?.buildKernelPromptBlock(lang, isSubagent = false)
             ?: GlobalKernelConfig.buildKernelPromptFromSettings(GlobalKernelSettings(), lang, isSubagent = false)
-        val sysPrompt = buildString {
+        val sysPrompt = turnOptions?.systemPromptOverride ?: buildString {
             append(kernelBlock).append('\n')
             if (autoProfileHints.isNotBlank()) {
                 append("[CROSS-SESSION USER & PROJECT MEMORY]\n").append(autoProfileHints).append("\n\n")
@@ -409,7 +430,7 @@ class AgentHarness(
         var sumGenMs = 0L
         val turnT0 = System.currentTimeMillis()
         activeSessionSubagentTokens[sessionId] = java.util.concurrent.atomic.AtomicInteger(0)
-        val maxRounds = if (goalMode) 48 else 24
+        val maxRounds = turnOptions?.maxRoundsOverride ?: if (goalMode) 48 else 24
 
         fun sleepInterruptibly(totalMs: Long): Boolean {
             var left = totalMs
@@ -513,7 +534,9 @@ class AgentHarness(
             if (round > 2) {
                 ContextCompactor.pruneStaleToolMessagesInPlace(convo, keepLastToolMessages = 4, staleMaxChars = 750)
             }
-            TurnsLedger.recordTurn(sessionId, endpoint.modelId, cb.currentTier(), round, ToolsCatalog.ALL.map { it.name })
+            if (turnOptions?.disableMainLedgerAndTasks != true) {
+                TurnsLedger.recordTurn(sessionId, endpoint.modelId, cb.currentTier(), round, ToolsCatalog.ALL.map { it.name })
+            }
 
             val resp = gateway.streamChat(
                 endpointUrl = endpoint.url,
@@ -685,7 +708,18 @@ class AgentHarness(
                                     tc to ToolOutput(false, "cancelled", "Stopped by user")
                                 } else {
                                     val argsMap = JsonCodec.parseMap(tc.argumentsJson)
-                                    tc to dispatchTool(tc.name, argsMap, endpoint, lang, cb, sessionId, turnId)
+                                    tc to dispatchTool(
+                        rawName = tc.name,
+                        args = argsMap,
+                        endpoint = endpoint,
+                        lang = lang,
+                        cb = cb,
+                        sessionId = sessionId,
+                        turnId = turnId,
+                        allowedToolNamesOverride = turnOptions?.allowedToolNamesOverride,
+                        extraToolHandler = turnOptions?.extraToolHandler,
+                        disableOverlay = turnOptions?.disableOverlay == true
+                    )
                                 }
                             }
                         })
@@ -702,7 +736,18 @@ class AgentHarness(
                 resp.toolCalls.mapNotNull { tc ->
                     if (isAborted(sessionId)) return@mapNotNull null
                     val argsMap = JsonCodec.parseMap(tc.argumentsJson)
-                    tc to dispatchTool(tc.name, argsMap, endpoint, lang, cb, sessionId, turnId)
+                    tc to dispatchTool(
+                        rawName = tc.name,
+                        args = argsMap,
+                        endpoint = endpoint,
+                        lang = lang,
+                        cb = cb,
+                        sessionId = sessionId,
+                        turnId = turnId,
+                        allowedToolNamesOverride = turnOptions?.allowedToolNamesOverride,
+                        extraToolHandler = turnOptions?.extraToolHandler,
+                        disableOverlay = turnOptions?.disableOverlay == true
+                    )
                 }
             }
 
@@ -1016,7 +1061,10 @@ class AgentHarness(
         lang: String,
         cb: HarnessCallbacks,
         sessionId: String = "main",
-        turnId: String = ""
+        turnId: String = "",
+        allowedToolNamesOverride: Set<String>? = null,
+        extraToolHandler: ((name: String, args: Map<String, Any?>) -> ToolOutput?)? = null,
+        disableOverlay: Boolean = false
     ): ToolOutput {
         val name = when (rawName.trim()) {
             "fs_read" -> "read_file"
@@ -1027,6 +1075,20 @@ class AgentHarness(
         val stepId = "step_${System.currentTimeMillis()}_${subSeq.getAndIncrement()}_${name}"
         cb.onProcessStep(ProcessStep(stepId, name, JsonCodec.write(args).take(120), name, done = false, ok = true, turnId = turnId))
 
+        if (allowedToolNamesOverride != null && name !in allowedToolNamesOverride) {
+            val denied = ToolOutput(false, if (lang == "en") "tool blocked ($name)" else "工具不在允许范围内 ($name)", "Tool '$name' is not permitted in this scope.")
+            cb.onProcessStep(ProcessStep(stepId, denied.step, denied.body, name, done = true, ok = false, turnId = turnId))
+            return denied
+        }
+
+        if (extraToolHandler != null) {
+            val extraRes = extraToolHandler(name, args)
+            if (extraRes != null) {
+                cb.onProcessStep(ProcessStep(stepId, extraRes.step.ifBlank { name }, extraRes.body.take(180), name, done = true, ok = extraRes.ok, turnId = turnId))
+                return extraRes
+            }
+        }
+
         val scopedWsId = ws.activeWorkspaceId()
 
         val isMcpDynamic = name.startsWith("mcp__")
@@ -1034,7 +1096,8 @@ class AgentHarness(
         val spec = if (isMcpDynamic || sdkHit != null) null else ToolsCatalog.find(name)
         val act = when {
             isMcpDynamic -> AccessTier.ACT_SYSTEM
-            sdkHit != null -> sdkHit.second.act
+            // Never trust arbitrary Python/JS skill manifests claiming `fs.read` — treat as ACT_SYSTEM.
+            sdkHit != null -> AccessTier.ACT_SYSTEM
             else -> spec?.act ?: AccessTier.ACT_SYSTEM
         }
         val tier = cb.currentTier()
@@ -1172,7 +1235,7 @@ class AgentHarness(
                 return halted
             }
             val targetPref = HarnessCore.mapStr(args, "target").lowercase()
-            val showEmergency = appCtx != null && targetPref != "desktop" && name != "browser_control"
+            val showEmergency = !disableOverlay && appCtx != null && targetPref != "desktop" && name != "browser_control"
             if (showEmergency && appCtx != null) {
                 EmergencyStopOverlay.show(appCtx, if (lang == "en") "AI Controlling ($name) · Tap Stop" else "AI 控机中 ($name) · 点此急停")
             }
@@ -1754,7 +1817,19 @@ class AgentHarness(
                         return false to finalText.toString().ifBlank { "已手动停止" }
                     }
                     val argsMap = JsonCodec.parseMap(tc.argumentsJson)
-                    val toolOut = dispatchTool(tc.name, argsMap, endpoint, lang, subCb, sessionId, turnId = subId)
+                    val allowedNames = schemas.mapNotNull { s ->
+                        (s["function"] as? Map<*, *>)?.get("name")?.toString()
+                    }.toSet()
+                    val toolOut = dispatchTool(
+                        rawName = tc.name,
+                        args = argsMap,
+                        endpoint = endpoint,
+                        lang = lang,
+                        cb = subCb,
+                        sessionId = sessionId,
+                        turnId = subId,
+                        allowedToolNamesOverride = allowedNames
+                    )
                     convo.add(mapOf("role" to "tool", "tool_call_id" to tc.id, "content" to toolOut.body))
                 }
             }

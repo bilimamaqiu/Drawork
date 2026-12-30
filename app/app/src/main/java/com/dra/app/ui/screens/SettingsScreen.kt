@@ -167,43 +167,64 @@ fun SettingsScreen(
                 }
             }
 
-            // Live Dynamic Island / FluidCloud self-check card
+            // Live Updates / Dynamic Island self-check card (honest API 36+ & OEM whitelist status)
             item("grp_island_check") {
                 val islandCtx = androidx.compose.ui.platform.LocalContext.current
                 val notifOk = remember(st.devicePerms) { com.dra.app.harness.DynamicIslandBridge.canPostNotifications(islandCtx) }
+                val liveChOk = remember(st.devicePerms) { com.dra.app.harness.DynamicIslandBridge.isLiveChannelEnabled(islandCtx) }
+                val isApi36 = android.os.Build.VERSION.SDK_INT >= 36
+                val promotedOk = remember(st.devicePerms) { com.dra.app.harness.DynamicIslandBridge.canPostPromotedNotifications(islandCtx) }
+                val statusDesc = when {
+                    !notifOk -> if (zh) "未授予通知权限，无法显示实况进度" else "Notification permission required"
+                    !st.floatingIslandEnabled -> if (zh) "已在下方「实况进度开关」中关闭" else "Disabled by Live Updates toggle below"
+                    !liveChOk -> if (zh) "实况通知通道被系统关闭或静音拦截" else "Live Updates channel disabled in OS settings"
+                    isApi36 && promotedOk -> if (zh) "Android 16+ 原生实况已授权（16 QPR1+ 显示状态栏胶囊）" else "Android 16+ Promoted Ongoing enabled"
+                    isApi36 && !promotedOk -> if (zh) "需在系统设置允许「实况/提升持续通知」才会上胶囊" else "Allow Promoted Ongoing in OS settings for status chip"
+                    else -> if (zh) "当前系统以标准进度通知展示（国产 ROM 私有岛需厂商白名单）" else "Using standard progress card (OEM islands require whitelist)"
+                }
                 DraGlassCard(radius = 20.dp) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(skin.glassInset),
-                            contentAlignment = Alignment.Center
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Lu.Activity, contentDescription = null, tint = skin.ink, modifier = Modifier.size(16.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Txt(if (zh) "系统灵动岛 / 实况通知" else "Dynamic Island & Live Updates", style = T.capBold, color = skin.ink)
-                            Txt(
-                                value = if (notifOk) (if (zh) "已接入单聊、群聊、助理与 Sentinel 审批" else "Active for chat, groups, Drule & Sentinel")
-                                else (if (zh) "未授予通知权限，无法上岛显示" else "Notification permission required"),
-                                style = T.nano,
-                                color = if (notifOk) skin.sub else skin.warn
-                            )
-                        }
-                        OutlineBtn(if (zh) "测一下" else "Test", height = 30.dp) {
-                            if (notifOk) {
-                                com.dra.app.harness.DynamicIslandBridge.notifyDruleProactive(
-                                    ctx = islandCtx,
-                                    title = st.druleState.config.assistantName.ifBlank { "Drawork" },
-                                    body = if (zh) "实况通知与灵动岛联动正常" else "Live island bridge active",
-                                    capsuleText = if (zh) "正常" else "Live",
-                                    withSound = false
+                            Box(
+                                Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(skin.glassInset),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Lu.Activity, contentDescription = null, tint = skin.ink, modifier = Modifier.size(16.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Txt(if (zh) "系统实况通知 / 灵动岛" else "Live Updates & Progress", style = T.capBold, color = skin.ink)
+                                Txt(
+                                    value = statusDesc,
+                                    style = T.nano,
+                                    color = if (notifOk && liveChOk && (!isApi36 || promotedOk)) skin.sub else skin.warn
                                 )
-                                st.showToast(if (zh) "已发送实况通知测试" else "Sent live island test")
-                            } else {
-                                com.dra.app.harness.DruleProactiveScheduler.openNotificationSettings(islandCtx)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (isApi36 && notifOk && !promotedOk) {
+                                OutlineBtn(if (zh) "开启实况权限" else "Allow Live", height = 30.dp) {
+                                    com.dra.app.harness.DynamicIslandBridge.openPromotionSettings(islandCtx)
+                                }
+                            }
+                            OutlineBtn(if (zh) "发送实况测试" else "Test Live", height = 30.dp) {
+                                if (!notifOk || !liveChOk) {
+                                    com.dra.app.harness.DruleProactiveScheduler.openNotificationSettings(islandCtx)
+                                } else if (!st.floatingIslandEnabled) {
+                                    st.showToast(if (zh) "请先开启下方「系统实况进度条」开关" else "Enable Live Updates toggle first")
+                                } else {
+                                    val (posted, promotable) = com.dra.app.harness.DynamicIslandBridge.sendLiveIslandTest(islandCtx)
+                                    st.showToast(
+                                        when {
+                                            !posted -> if (zh) "系统拒绝发送实况测试通知" else "OS rejected test notification"
+                                            isApi36 && promotable -> if (zh) "已发送真实 ongoing 实况测试（12s 自动结束，符合上岛标准）" else "Sent real ongoing Live Update test (promotable)"
+                                            else -> if (zh) "已发送持续进度条测试（12s 自动结束）" else "Sent ongoing progress test (12s)"
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

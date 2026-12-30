@@ -150,7 +150,7 @@ class LocalRunService : Service() {
         fun stopSession(ctx: Context, sessionId: String) {
             val key = sessionId.ifBlank { "_default" }
             sessionNotices.remove(key)
-            if (sessionId.isNotBlank()) sessionNotices.remove("_default")
+            DynamicIslandBridge.clearStartTime(key)
             val next = resolveDisplayNotice()
             if (next == null) {
                 stop(ctx)
@@ -171,6 +171,7 @@ class LocalRunService : Service() {
         }
 
         fun stop(ctx: Context) {
+            sessionNotices.keys.forEach { DynamicIslandBridge.clearStartTime(it) }
             sessionNotices.clear()
             activeFocusSessionId = ""
             activeInstance?.releaseRunLocks()
@@ -287,9 +288,11 @@ class LocalRunService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        sessionNotices.keys.forEach { DynamicIslandBridge.clearStartTime(it) }
         sessionNotices.clear()
         activeFocusSessionId = ""
         releaseRunLocks()
+        DynamicIslandBridge.onStopCallback?.invoke()
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         stopSelf(startId)
     }
@@ -311,12 +314,16 @@ class LocalRunService : Service() {
  */
 class LocalRunStopReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != DynamicIslandBridge.ACTION_STOP_FROM_ISLAND) return
-        LocalRunService.stop(context)
-        runCatching {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.cancel(DynamicIslandBridge.NOTIF_LIVE_ID)
+        when (intent?.action) {
+            DynamicIslandBridge.ACTION_DISMISS_LIVE -> {
+                val k = intent.getStringExtra("notif_key").orEmpty()
+                if (k.isNotBlank()) DynamicIslandBridge.clearStartTime(k)
+            }
+            DynamicIslandBridge.ACTION_STOP_FROM_ISLAND -> {
+                LocalRunService.stop(context)
+                DynamicIslandBridge.cancelAllLiveNotifications(context)
+                DynamicIslandBridge.onStopCallback?.invoke()
+            }
         }
-        DynamicIslandBridge.onStopCallback?.invoke()
     }
 }

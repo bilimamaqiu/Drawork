@@ -934,11 +934,21 @@ fun PreviewScreen(st: AppState) {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.allowFileAccess = false
+                                settings.allowContentAccess = false
                                 settings.allowFileAccessFromFileURLs = false
                                 settings.allowUniversalAccessFromFileURLs = false
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                                 addJavascriptInterface(
                                     DraWebJsBridge(
-                                        onElementPickedCb = { info -> mainHandler.post { st.previewPickedElement = info.take(240) } }
+                                        onElementPickedCb = { info ->
+                                            mainHandler.post {
+                                                val curUrl = this.url.orEmpty()
+                                                if (curUrl.startsWith("http://127.0.0.1:", true) || curUrl.startsWith("http://localhost:", true)) {
+                                                    st.previewPickedElement = info.take(240)
+                                                }
+                                            }
+                                        }
                                     ),
                                     "DraBridge"
                                 )
@@ -965,7 +975,7 @@ fun PreviewScreen(st: AppState) {
                                             view?.settings?.allowUniversalAccessFromFileURLs = false
                                             return false
                                         }
-                                        return !u.startsWith("about:", true) && !u.startsWith("file://", true)
+                                        return !u.startsWith("about:", true)
                                     }
 
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {

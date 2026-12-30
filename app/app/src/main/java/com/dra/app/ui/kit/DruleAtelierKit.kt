@@ -288,7 +288,7 @@ fun DruleLivingAvatarBadge(
         if (customMascotDir.isNotBlank() || customPhotoPath.isNotBlank()) null
         else {
             val pool = doodles.filter { it.mood == mood }.ifEmpty { doodles }
-            if (pool.isNotEmpty() && (seed % 5 == 0)) pool[kotlin.math.abs(seed) % pool.size] else null
+            if (pool.isNotEmpty()) pool[kotlin.math.abs(seed) % pool.size] else null
         }
     }
     if (matching != null && matching.svgMarkup.contains("<svg", ignoreCase = true)) {
@@ -315,14 +315,17 @@ fun DruleLivingAvatarBadge(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun DruleInlineSvgBox(svg: String, dark: Boolean, modifier: Modifier = Modifier) {
     val fg = if (dark) "#F3F5F8" else "#11151B"
-    val html = remember(svg, dark) {
-        """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+    val safeSvg = remember(svg) {
+        svg.replace(Regex("""<script[\s\S]*?</script>""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE), "")
+    }
+    val html = remember(safeSvg, dark) {
+        """<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:$fg;overflow:hidden;}svg{max-width:100%;max-height:100%;}</style>
-</head><body>$svg</body></html>"""
+</head><body>$safeSvg</body></html>"""
     }
     AndroidView(
         modifier = modifier,
@@ -332,13 +335,32 @@ private fun DruleInlineSvgBox(svg: String, dark: Boolean, modifier: Modifier = M
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 settings.javaScriptEnabled = false
+                settings.domStorageEnabled = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.allowFileAccessFromFileURLs = false
+                settings.allowUniversalAccessFromFileURLs = false
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean = true
+                    override fun shouldInterceptRequest(view: WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? =
+                        android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean = true
+                }
             }
         },
         update = { wv ->
             if (wv.tag != html) {
                 wv.tag = html
                 wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        onRelease = { wv ->
+            runCatching {
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                wv.destroy()
             }
         }
     )
@@ -407,28 +429,37 @@ fun DruleCustomViewCard(
     val subHex = if (skin.dark) "#94A3B8" else "#64748B"
     val lineHex = if (skin.dark) "rgba(255,255,255,0.08)" else "rgba(15,23,42,0.08)"
     val insetHex = if (skin.dark) "rgba(255,255,255,0.04)" else "rgba(241,245,249,0.72)"
-    val tealHex = if (skin.dark) "#5CC7D3" else "#1A7F8A"
+    val accentHex = if (skin.dark) "#CBD5E1" else "#1E293B"
+    val cspMeta = if (card.kind == "svg") {
+        """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;">"""
+    } else {
+        """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:;">"""
+    }
 
     val glassCss = remember(skin.dark) {
         """
-:root{color-scheme:${if (skin.dark) "dark" else "light"};--bg:$bgHex;--fg:$fgHex;--sub:$subHex;--line:$lineHex;--inset:$insetHex;--accent:$tealHex;}
+:root{color-scheme:${if (skin.dark) "dark" else "light"};--bg:$bgHex;--fg:$fgHex;--sub:$subHex;--line:$lineHex;--inset:$insetHex;--accent:$accentHex;}
 *{box-sizing:border-box;}
 html,body{margin:0;padding:12px 14px 14px;background:$bgHex !important;color:$fgHex !important;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Segoe UI',sans-serif;line-height:1.48;-webkit-font-smoothing:antialiased;overflow-x:hidden;}
 svg{max-width:100%;height:auto;display:block;margin:0 auto;}
-[style*="#16a34a"],[style*="#15803d"],[style*="#22c55e"],[style*="#00a86b"],[style*="rgb(22, 163, 74)"],[style*="rgb(34, 197, 94)"]{color:$tealHex !important;border-color:$tealHex !important;}
-[style*="background:#16a34a"],[style*="background: #16a34a"],[style*="background:#22c55e"],[style*="background-color:#16a34a"],[style*="background-color:#22c55e"]{background:$tealHex !important;color:#FFFFFF !important;}
-[style*="border-left"][style*="green"],[style*="border-left"][style*="#16a34a"],[style*="border-left"][style*="#22c55e"]{border-left-color:$tealHex !important;}
+[style*="#16a34a"],[style*="#15803d"],[style*="#22c55e"],[style*="#00a86b"],[style*="rgb(22, 163, 74)"],[style*="rgb(34, 197, 94)"]{color:$accentHex !important;border-color:$accentHex !important;}
+[style*="background:#16a34a"],[style*="background: #16a34a"],[style*="background:#22c55e"],[style*="background-color:#16a34a"],[style*="background-color:#22c55e"]{background:$accentHex !important;color:#FFFFFF !important;}
+[style*="border-left"][style*="green"],[style*="border-left"][style*="#16a34a"],[style*="border-left"][style*="#22c55e"]{border-left-color:$accentHex !important;}
 """.trimIndent()
     }
 
-    val htmlDoc = remember(card.code, card.kind, glassCss) {
-        if (card.kind == "html" && card.code.contains("<html", ignoreCase = true)) {
-            val injected = "<style id=\"dra-glass\">$glassCss</style>"
-            if (card.code.contains("</head>", ignoreCase = true)) {
-                card.code.replaceFirst(Regex("</head>", RegexOption.IGNORE_CASE), "$injected</head>")
-            } else injected + card.code
+    val htmlDoc = remember(card.code, card.kind, glassCss, cspMeta) {
+        val baseCode = if (card.kind == "svg") {
+            card.code.replace(Regex("""<script[\s\S]*?</script>""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE), "")
+        } else card.code
+        if (card.kind == "html" && baseCode.contains("<html", ignoreCase = true)) {
+            val injected = "$cspMeta<style id=\"dra-glass\">$glassCss</style>"
+            if (baseCode.contains("</head>", ignoreCase = true)) {
+                baseCode.replaceFirst(Regex("</head>", RegexOption.IGNORE_CASE), "$injected</head>")
+            } else injected + baseCode
         } else {
-            """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>$glassCss</style></head><body>${card.code}</body></html>"""
+            """<!doctype html><html><head><meta charset="utf-8">$cspMeta<meta name="viewport" content="width=device-width,initial-scale=1"><style>$glassCss</style></head><body>$baseCode</body></html>"""
         }
     }
 
@@ -494,6 +525,9 @@ svg{max-width:100%;height:auto;display:block;margin:0 auto;}
                             settings.domStorageEnabled = false
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
+                            settings.allowFileAccessFromFileURLs = false
+                            settings.allowUniversalAccessFromFileURLs = false
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.cacheMode = WebSettings.LOAD_NO_CACHE
                             isVerticalScrollBarEnabled = false
                             isHorizontalScrollBarEnabled = false
@@ -502,6 +536,17 @@ svg{max-width:100%;height:auto;display:block;margin:0 auto;}
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
                                     request: android.webkit.WebResourceRequest?
+                                ): Boolean = true
+
+                                override fun shouldInterceptRequest(
+                                    view: WebView?,
+                                    request: android.webkit.WebResourceRequest?
+                                ): android.webkit.WebResourceResponse? =
+                                    android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+
+                                override fun onRenderProcessGone(
+                                    view: WebView?,
+                                    detail: android.webkit.RenderProcessGoneDetail?
                                 ): Boolean = true
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -524,6 +569,13 @@ svg{max-width:100%;height:auto;display:block;margin:0 auto;}
                         if (wv.tag != htmlDoc) {
                             wv.tag = htmlDoc
                             wv.loadDataWithBaseURL(null, htmlDoc, "text/html", "utf-8", null)
+                        }
+                    },
+                    onRelease = { wv ->
+                        runCatching {
+                            wv.stopLoading()
+                            wv.loadUrl("about:blank")
+                            wv.destroy()
                         }
                     }
                 )

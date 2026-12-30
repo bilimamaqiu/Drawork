@@ -428,14 +428,17 @@ fun ProfileScreen(
                             val probeKey = key.ifBlank { existing?.apiKey.orEmpty() }
                             val targetUrl = existing?.baseUrl?.ifBlank { url } ?: url
                             val targetProto = existing?.apiProtocol?.ifBlank { proto } ?: proto
-                            val probed = st.probeByokProviderModels(targetUrl, probeKey, targetProto, pid).getOrNull().orEmpty()
-                            val modelIds = probed.map { it.id }.ifEmpty {
-                                existing?.models?.takeIf { it.isNotEmpty() } ?: when (pid) {
-                                    "deepseek" -> listOf("deepseek-chat", "deepseek-reasoner")
-                                    "openai" -> listOf("gpt-4.1", "gpt-5.4")
-                                    "gemini" -> listOf("gemini-2.5-pro", "gemini-2.5-flash")
-                                    else -> listOf("qwen2.5:7b")
-                                }
+                            val probeRes = st.probeByokProviderModels(targetUrl, probeKey, targetProto, pid)
+                            val probed = probeRes.getOrNull().orEmpty()
+                            val modelIds = probed.map { it.id }.ifEmpty { existing?.models.orEmpty() }
+                            if (probeRes.isFailure && modelIds.isEmpty()) {
+                                val errMsg = probeRes.exceptionOrNull()?.message ?: if (zh) "连接失败" else "Connection failed"
+                                st.showToast(if (zh) "验证失败：$errMsg" else "Verification failed: $errMsg")
+                                return@launch
+                            }
+                            if (modelIds.isEmpty()) {
+                                st.showToast(if (zh) "未检测到可用模型，请前往「详细编辑」手动添加" else "No models detected — open Full Edit to add manually")
+                                return@launch
                             }
                             val prov = com.dra.app.harness.ByokProvider(
                                 id = pid,
@@ -449,6 +452,7 @@ fun ProfileScreen(
                             )
                             st.app.byok.upsertProvider(prov, keepExistingKeyIfBlank = true)
                             st.byokProviders = st.app.byok.listProviders()
+                            st.setSessionBackendAndModel(st.currentSessionId, com.dra.app.harness.OfficialBackendId.DRAWORK, "")
                             st.selectByokModel(pid, modelIds.first())
                             quickPresetId = null
                             st.showToast(if (zh) "$title 已就绪 (${modelIds.size} 模型)" else "$title ready (${modelIds.size})")
@@ -737,7 +741,11 @@ internal fun AppUpdateDialog(st: AppState) {
                 OutlineBtn(if (zh) "重新检测" else "Refresh", height = 36.dp) {
                     st.checkForAppUpdates(openDialog = true, manual = true)
                 }
-                val dlUrl = prefAsset?.downloadUrl ?: latest?.htmlUrl ?: AppUpdateEngine.RELEASES_WEB_URL
+                val dlUrl = if (res?.hasUpdate == true) {
+                    prefAsset?.downloadUrl ?: latest?.htmlUrl ?: AppUpdateEngine.RELEASES_WEB_URL
+                } else {
+                    latest?.htmlUrl ?: AppUpdateEngine.RELEASES_WEB_URL
+                }
                 SolidBtn(
                     text = if (res?.hasUpdate == true) {
                         if (zh) "下载新版 APK" else "Download APK"

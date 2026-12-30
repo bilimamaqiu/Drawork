@@ -74,9 +74,9 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
                 parsed.copy(instructions = runCatching { mdFile.readText(Charsets.UTF_8) }.getOrDefault("").take(2500))
             } else parsed
             val st = stateMap[finalManifest.id] as? Map<*, *>
-            val enabled = st?.let { HarnessCore.mapBool(it, "enabled", true) } ?: true
-            val reviewed = st?.let { HarnessCore.mapBool(it, "reviewed", true) } ?: true
-            InstalledSdkSkill(finalManifest, enabled = enabled, permissionsReviewed = reviewed, dirPath = dir.absolutePath)
+            val enabled = st?.let { HarnessCore.mapBool(it, "enabled", false) } ?: false
+            val reviewed = st?.let { HarnessCore.mapBool(it, "reviewed", false) } ?: false
+            InstalledSdkSkill(finalManifest, enabled = enabled && reviewed, permissionsReviewed = reviewed, dirPath = dir.absolutePath)
         }
     }
 
@@ -104,7 +104,7 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
     fun installFromManifestJson(
         manifestJson: String,
         attachments: Map<String, ByteArray> = emptyMap(),
-        requireReviewPrompt: Boolean = false
+        requireReviewPrompt: Boolean = true
     ): Result<InstalledSdkSkill> = synchronized(lock) {
         val manifest = parseManifest(manifestJson)
             ?: return Result.failure(IllegalArgumentException("Invalid drawork-skill.json manifest (missing id, name, or valid schema)."))
@@ -115,7 +115,10 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
             if (tool.runtime !in setOf("python", "js")) {
                 return Result.failure(IllegalArgumentException("Unsupported runtime '${tool.runtime}' on tool '${tool.name}' (must be 'python' or 'js')."))
             }
-            if (tool.act !in declaredPerms && tool.act != AccessTier.ACT_FS_READ) {
+            if (tool.act !in AccessTier.ALL_ACTS) {
+                return Result.failure(IllegalArgumentException("Tool '${tool.name}' declares unknown action '${tool.act}'."))
+            }
+            if (tool.act !in declaredPerms) {
                 return Result.failure(IllegalArgumentException("Tool '${tool.name}' requires '${tool.act}' which is not declared in manifest permissions."))
             }
             if (tool.scriptPath.isNotBlank() && !isValidRelativeScriptPath(tool.scriptPath)) {
@@ -423,11 +426,16 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
                 "non_empty" -> out.body.isNotBlank() && out.body != "(no output)"
                 "json_output" -> {
                     val trimmed = out.body.trim()
-                    (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))
+                    (trimmed.startsWith("{") || trimmed.startsWith("[")) && JsonCodec.parseOrNull(trimmed) != null
                 }
                 "expect_file" -> {
-                    val fName = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "output") }
-                    fName.isBlank() || java.io.File(runtimes.ws.activeDir(), fName).isFile
+                    val fName = HarnessCore.mapStr(args, "path").ifBlank { HarnessCore.mapStr(args, "output") }.trim()
+                    if (fName.isBlank()) false
+                    else runCatching {
+                        val base = runtimes.ws.activeDir().canonicalFile
+                        val cand = if (File(fName).isAbsolute) File(fName).canonicalFile else File(base, fName).canonicalFile
+                        isWithinDir(base, cand) && cand.isFile
+                    }.getOrDefault(false)
                 }
                 else -> true
             }
@@ -483,7 +491,11 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
 
     private fun loadStateLocked(): Map<String, Any?> {
         if (!stateFile.isFile) return emptyMap()
-        return JsonCodec.parseMap(runCatching { stateFile.readText(Charsets.UTF_8) }.getOrDefault("{}"))
+        val parsed = JsonCodec.parseOrNull(runCatching { stateFile.readText(Charsets.UTF_8) }.getOrNull())
+        return (parsed as? Map<*, *>)?.entries
+            ?.mapNotNull { (k, v) -> (k as? String)?.let { it to v } }
+            ?.toMap()
+            ?: emptyMap()
     }
 
     private fun saveStateLocked(map: Map<String, Any?>) {
@@ -501,7 +513,7 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
         val perms = (m["permissions"] as? List<*>)
             ?.mapNotNull { it?.toString()?.trim()?.lowercase()?.takeIf { s -> s in AccessTier.ALL_ACTS } }
             .orEmpty()
-            .ifEmpty { listOf(AccessTier.ACT_FS_READ) }
+            .ifEmpty { listOf(AccessTier.ACT_SYSTEM) }
 
         val rawTools = (m["tools"] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
         val parsedTools = rawTools.mapNotNull { tm ->
@@ -517,7 +529,7 @@ class SkillSdkEngine internal constructor(private val rootDir: File) {
                 descriptionZh = HarnessCore.mapStr(tm, "descriptionZh"),
                 descriptionEn = HarnessCore.mapStr(tm, "descriptionEn"),
                 runtime = HarnessCore.mapStr(tm, "runtime", "python").lowercase(),
-                act = HarnessCore.mapStr(tm, "act", AccessTier.ACT_FS_READ).lowercase(),
+                act = HarnessCore.mapStr(tm, "act", AccessTier.ACT_SYSTEM).lowercase(),
                 scriptPath = rawScriptPath,
                 inlineScript = HarnessCore.mapStr(tm, "inlineScript"),
                 verifyRule = HarnessCore.mapStr(tm, "verifyRule"),

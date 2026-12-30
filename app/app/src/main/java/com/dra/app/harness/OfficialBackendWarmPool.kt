@@ -656,6 +656,7 @@ internal class OfficialBackendWarmPool(
         if (sessionIdOrCancelKey.isBlank()) return
         for ((bid, activeKey) in activeCancelKeyByBackend.entries.toList()) {
             if (activeKey == sessionIdOrCancelKey || activeKey.startsWith("$sessionIdOrCancelKey::")) {
+                generationByBackend[bid]?.incrementAndGet()
                 bootingProcesses.remove(bid)?.let { LinuxContainerArchives.killProcessTree(it) }
                 workers.remove(bid)?.destroy()
             }
@@ -665,9 +666,15 @@ internal class OfficialBackendWarmPool(
     fun reapIdleWorkers() {
         val now = System.currentTimeMillis()
         for ((id, w) in workers.entries.toList()) {
-            if (activeCancelKeyByBackend.containsKey(id)) continue
-            if (!w.isAlive() || (now - w.lastUsedAt) > IDLE_TTL_MS) {
-                if (workers.remove(id, w)) w.destroy()
+            val lk = lockFor(id)
+            if (!lk.tryLock()) continue
+            try {
+                if (activeCancelKeyByBackend.containsKey(id)) continue
+                if (!w.isAlive() || (now - w.lastUsedAt) > IDLE_TTL_MS) {
+                    if (workers.remove(id, w)) w.destroy()
+                }
+            } finally {
+                lk.unlock()
             }
         }
     }
@@ -755,10 +762,10 @@ internal class OfficialBackendWarmPool(
                 BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).useLines { seq ->
                     for (ln in seq) {
                         if (worker.stdoutClosed) break
-                        try {
-                            lines.put(ln)
-                        } catch (_: InterruptedException) {
-                            break
+                        if (!lines.offer(ln)) {
+                            // Evict oldest buffered line instead of blocking stdout reader (prevents child pipe deadlock)
+                            lines.poll()
+                            lines.offer(ln)
                         }
                     }
                 }
@@ -1024,7 +1031,11 @@ internal class OfficialBackendWarmPool(
             }
             val st = engine.stateOf(OfficialBackendId.DSH)
             val effectiveModel = modelId.ifBlank { st.selectedModelId }.ifBlank { "deepseek-flash" }
-            val baseSdkSid = "dra_${sessionId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(42).ifBlank { "default" }}"
+            val sidClean = sessionId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").take(28).ifBlank { "default" }
+            val sidHash = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sessionId.toByteArray(Charsets.UTF_8))
+                .take(5).joinToString("") { "%02x".format(it) }
+            val baseSdkSid = "dra_${sidClean}_$sidHash"
             var activeSdkSid = worker.dshSessionAliases[baseSdkSid] ?: baseSdkSid
             val isFirstTurnInWarmSession = worker.warmedSessions.add(activeSdkSid)
             // Drain any trailing post-turn notifications from a previous turn before dispatching.
@@ -2190,7 +2201,7 @@ internal class OfficialBackendWarmPool(
             // If warm stream-json hits an input-protocol mismatch or exits before emitting any reply,
             // shut down the warm worker and return null so `OfficialBackendEngine` transparently falls
             // back to one-shot `agy -p -` instead of failing the user's turn.
-            if (!ok && textSb.isEmpty() && (!turnDone || isAgyStreamInputProtocolError(errBox.value))) {
+            if (!ok && textSb.isEmpty()) {
                 shutdown(OfficialBackendId.ANTIGRAVITY)
                 return null
             }

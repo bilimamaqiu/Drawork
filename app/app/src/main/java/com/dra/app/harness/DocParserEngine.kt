@@ -231,7 +231,7 @@ object DocParserEngine {
         if (resolvedSheets.isEmpty()) return "(XLSX 中未找到工作表)"
 
         val rowRe = Regex("<row\\b[^>]*>(.*?)</row>", RegexOption.DOT_MATCHES_ALL)
-        val cellRe = Regex("<c\\b([^>]*)>(.*?)</c>", RegexOption.DOT_MATCHES_ALL)
+        val cellRe = Regex("<c\\b([^>]*?)(?:/>|>(.*?)</c>)", RegexOption.DOT_MATCHES_ALL)
         val refAttrRe = Regex("""\br="([A-Za-z]+)\d+"""")
         val typeAttrRe = Regex("""\bt="([^"]+)"""")
         val vTagRe = Regex("<v\\b[^>]*>(.*?)</v>", RegexOption.DOT_MATCHES_ALL)

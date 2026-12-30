@@ -5,55 +5,74 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
+import com.dra.app.DraApp
 import com.dra.app.MainActivity
 import com.dra.app.R
-import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 data class IslandStepSummary(
     val title: String,
-    val done: Boolean,
+    val done: Boolean = false,
     val ok: Boolean = true
 )
 
 /**
- * Cross-OEM System Dynamic Island & Live Updates bridge:
- * - Android 16+ (API 36+): Native Promoted Ongoing + `Notification.ProgressStyle` segmented by real execution steps.
- * - Android 8–15: Native system notification card with step timeline (`✓` / `●` / `○`) +
- *   Xiaomi HyperOS 1/2/3 Focus Notification (`miui.focus.param` v2 + `param_island`),
- *   OPPO/OnePlus/Realme ColorOS FluidCloud, vivo/iQOO OriginOS Atomic Island,
- *   Huawei HarmonyOS / Honor MagicOS Live Capsule, Samsung OneUI Now Bar, and Meizu Flyme.
- * - Clicking any island opens & expands directly into the active Drawork Task Panel (`Route.Home(1)`).
+ * OS Live Updates / Dynamic Island Bridge.
+ *
+ * Honest platform coverage (zero fabricated vendor Bundle keys):
+ * - Android 16+ (API 36+, full status-bar chip on 16 QPR1+): Native Promoted Ongoing +
+ *   `Notification.ProgressStyle` segmented by real steps, checked via
+ *   `NotificationManager.canPostPromotedNotifications()` & `Notification.hasPromotableCharacteristics()`.
+ * - Android 8–15: `DecoratedCustomViewStyle` step timeline (`✓` / `●` / `○`) with Stop action.
+ * - Xiaomi HyperOS: Optional Focus Notification (`miui.focus.param`) attached ONLY when `ongoing == true`
+ *   (requires vendor app whitelist approval on retail HyperOS builds; never suppresses alert sounds).
  */
 object DynamicIslandBridge {
-    const val CH_LIVE = "dra_local_run"
+    private const val LEGACY_CH_LIVE = "dra_local_run"
+    const val CH_LIVE = "dra_local_run_v2"
     const val CH_ALERT = MessageSoundEngine.CH_ALERT_CHIME
     const val CH_ALERT_SILENT = "dra_events_alert_silent"
     const val NOTIF_LIVE_ID = 1001
     const val NOTIF_EVENT_ID = 1002
     const val NOTIF_AUTO_WORK_ID = 1003
-    const val ACTION_STOP_FROM_ISLAND = "com.dra.app.ACTION_STOP_FROM_ISLAND"
+    const val NOTIF_TEST_LIVE_ID = 1093
+    const val NOTIF_GROUP_LIVE_ID = 1091
+    const val NOTIF_DRULE_LIVE_ID = 1092
+    const val NOTIF_DRULE_SENTINEL_ID = 1088 // legacy single ID, still cancelled on cleanup
+    const val ACTION_STOP_FROM_ISLAND = "com.dra.app.open.ACTION_STOP_FROM_ISLAND"
+    const val ACTION_DISMISS_LIVE = "com.dra.app.open.ACTION_DISMISS_LIVE"
     const val EXTRA_TARGET_SESSION = "target_session_id"
     const val EXTRA_TARGET_TAB = "target_tab"
     const val EXTRA_EXPAND_PANEL = "expand_panel_steps"
     const val EXTRA_OPEN_DRULE = "open_drule_screen"
-    const val NOTIF_DRULE_SENTINEL_ID = 1088
 
-    private val postedEventNotifIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private val postedEventNotifIds = ConcurrentHashMap.newKeySet<Int>()
+    private val sentinelNotifIds = ConcurrentHashMap<String, Int>()
+    private val turnStartMsByKey = ConcurrentHashMap<String, Long>()
+    private val notifiedLowQuotaKeys = ConcurrentHashMap.newKeySet<String>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var lastTestPromotable: Boolean? = null
 
     fun resolveEventNotificationId(notificationKey: String = "", sessionId: String? = null): Int {
         val k = notificationKey.trim().ifBlank { sessionId?.trim().orEmpty() }
@@ -61,24 +80,51 @@ object DynamicIslandBridge {
         return 2000 + (k.hashCode() and 0x7FFF)
     }
 
+    fun resolveSentinelNotificationId(sentinelId: String): Int {
+        if (sentinelId.isBlank()) return NOTIF_DRULE_SENTINEL_ID
+        return sentinelNotifIds.getOrPut(sentinelId) {
+            30000 + (sentinelId.hashCode() and 0x3FFF)
+        }
+    }
+
     @Volatile
     var onStopCallback: (() -> Unit)? = null
+
+    private fun isLiveIslandEnabled(ctx: Context): Boolean =
+        runCatching { DraApp.instance.avatarStore.floatingIslandEnabled() }.getOrDefault(true)
+
+    fun cancelAllLiveNotifications(ctx: Context) {
+        runCatching {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_LIVE_ID)
+            nm.cancel(NOTIF_GROUP_LIVE_ID)
+            nm.cancel(NOTIF_DRULE_LIVE_ID)
+            nm.cancel(NOTIF_TEST_LIVE_ID)
+        }
+        turnStartMsByKey.clear()
+    }
 
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val zh = com.dra.app.ui.S.lang(ctx) != "en"
+        val zh = com.dra.app.ui.S.isZh(ctx)
 
+        // Remove legacy IMPORTANCE_LOW channel so upgraded installs move to IMPORTANCE_DEFAULT (muted, promotable).
+        runCatching {
+            if (nm.getNotificationChannel(LEGACY_CH_LIVE) != null) {
+                nm.deleteNotificationChannel(LEGACY_CH_LIVE)
+            }
+        }
         if (nm.getNotificationChannel(CH_LIVE) == null) {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CH_LIVE,
-                    if (zh) "Drawork 系统实况与灵动岛" else "Drawork Live Progress",
-                    NotificationManager.IMPORTANCE_LOW
+                    if (zh) "Drawork 系统实况与灵动岛" else "Drawork Live Updates",
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = if (zh) "在系统灵动岛、锁屏与通知栏展示实时步骤进度"
-                    else "Shows live task steps on lockscreen, status bar, and OS Live Updates"
-                    setShowBadge(true)
+                    description = if (zh) "在系统实况通知、状态栏胶囊与锁屏展示实时任务步骤（静音）"
+                    else "Shows live task progress on lock screen, status bar chip, and Live Updates (muted)"
+                    setShowBadge(false)
                     setSound(null, null)
                     enableVibration(false)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -86,7 +132,7 @@ object DynamicIslandBridge {
             )
         }
 
-        // Clean up legacy channel whose OS-cached sound could have been muted on upgraded installs.
+        // Clean up legacy alert channel whose OS-cached sound could have been muted.
         runCatching {
             if (nm.getNotificationChannel(MessageSoundEngine.LEGACY_CH_ALERT) != null) {
                 nm.deleteNotificationChannel(MessageSoundEngine.LEGACY_CH_ALERT)
@@ -144,7 +190,39 @@ object DynamicIslandBridge {
         return true
     }
 
-    /** Crisp geometric Drawork brand emblem (cached once, never leaks intermediate Bitmaps). */
+    /** True if the OS allows promoted Live Updates (Android 16+ API 36+). Always false below API 36. */
+    fun canPostPromotedNotifications(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 36) return false
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        return runCatching { nm.canPostPromotedNotifications() }.getOrDefault(false)
+    }
+
+    fun openPromotionSettings(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= 36) {
+            val ok = runCatching {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                true
+            }.getOrDefault(false)
+            if (ok) return
+        }
+        DruleProactiveScheduler.openNotificationSettings(ctx)
+    }
+
+    fun isLiveChannelEnabled(ctx: Context): Boolean {
+        if (!canPostNotifications(ctx)) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        val ch = nm.getNotificationChannel(CH_LIVE) ?: return true
+        return ch.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    fun lastTestWasPromotable(): Boolean? = lastTestPromotable
+
     private fun resolveBrandMark(ctx: Context): Bitmap {
         cachedBrandMark?.takeIf { !it.isRecycled }?.let { return it }
         val size = 128
@@ -197,12 +275,26 @@ object DynamicIslandBridge {
         )
     }
 
+    private fun dismissPendingIntent(ctx: Context, notifKey: String): PendingIntent {
+        val intent = Intent(ctx, com.dra.app.data.local.LocalRunStopReceiver::class.java).apply {
+            action = ACTION_DISMISS_LIVE
+            putExtra("notif_key", notifKey)
+        }
+        return PendingIntent.getBroadcast(
+            ctx,
+            200 + (notifKey.hashCode() and 0xFFF),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun formatStepLines(
         steps: List<IslandStepSummary>,
-        fallbackBody: String
+        fallbackBody: String,
+        zh: Boolean
     ): List<String> {
         if (steps.isEmpty()) {
-            val defTxt = if (com.dra.app.ui.S.isZh()) "正在执行本机任务…" else "Running local task…"
+            val defTxt = if (zh) "正在执行本机任务…" else "Running local task…"
             return listOf("● ${fallbackBody.ifBlank { defTxt }}")
         }
         val activeIdx = steps.indexOfLast { !it.done }.let { if (it >= 0) it else steps.lastIndex }
@@ -217,6 +309,19 @@ object DynamicIslandBridge {
             val clean = st.title.replace('\n', ' ').trim().take(28)
             "$mark ${start + i + 1}. $clean"
         }
+    }
+
+    private fun shortChipText(done: Int, total: Int, ctrlLabel: String?, zh: Boolean): String = when {
+        ctrlLabel != null -> ctrlLabel.take(6)
+        total > 0 -> "$done/$total"
+        else -> if (zh) "执行中" else "Live"
+    }
+
+    private fun startTimeFor(key: String): Long =
+        turnStartMsByKey.getOrPut(key.ifBlank { "_default" }) { System.currentTimeMillis() }
+
+    fun clearStartTime(key: String) {
+        turnStartMsByKey.remove(key.ifBlank { "_default" })
     }
 
     fun buildLiveIslandNotification(
@@ -239,20 +344,20 @@ object DynamicIslandBridge {
         val effectiveDone = if (steps.isNotEmpty()) steps.count { it.done } else done
         val effectiveTotal = if (steps.isNotEmpty()) steps.size else total
         val activeStepTitle = steps.lastOrNull { !it.done }?.title ?: steps.lastOrNull()?.title ?: cleanBody
-        val stepLines = formatStepLines(steps, cleanBody)
-
-        val badgeText = when {
-            ctrlLabel != null -> (if (zh) "小窗 · $ctrlLabel" else "Float · $ctrlLabel").take(14)
-            effectiveTotal > 0 -> if (zh) "$effectiveDone/$effectiveTotal 步" else "Step $effectiveDone/$effectiveTotal"
-            else -> if (zh) "实时执行" else "Live"
-        }
+        val stepLines = formatStepLines(steps, cleanBody, zh)
+        val chipText = shortChipText(effectiveDone, effectiveTotal, ctrlLabel, zh)
+        val subText = ctrlLabel?.let { if (zh) "小窗 · $it" else "Float · $it" }
+            ?: if (effectiveTotal > 0) (if (zh) "$effectiveDone/$effectiveTotal 步" else "Step $effectiveDone/$effectiveTotal")
+            else (if (zh) "Drawork · 实时执行" else "Drawork · Live")
         val stepChainSummary = stepLines.joinToString("  ·  ")
+        val isIndeterminate = effectiveTotal <= 0 && steps.isEmpty()
         val pct = if (effectiveTotal > 0) {
-            ((effectiveDone * 100) / effectiveTotal.coerceAtLeast(1)).coerceIn(10, 100)
-        } else 36
+            ((effectiveDone * 100) / effectiveTotal.coerceAtLeast(1)).coerceIn(0, 100)
+        } else 0
         val brandMark = resolveBrandMark(ctx)
-        val expandPi = mainExpandPendingIntent(ctx, sessionId = sessionId, openTaskPanel = false)
+        val expandPi = mainExpandPendingIntent(ctx, sessionId = sessionId, openTaskPanel = true)
         val stopPi = stopPendingIntent(ctx)
+        val startedAt = startTimeFor(sessionId)
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(ctx, CH_LIVE)
@@ -264,48 +369,43 @@ object DynamicIslandBridge {
         builder
             .setContentTitle(cleanTitle)
             .setContentText(activeStepTitle.take(60))
-            .setSubText(ctrlLabel?.let { "小窗 · $it" } ?: "Drawork · $badgeText")
+            .setSubText(subText)
             .setSmallIcon(R.drawable.ic_stat_drawork)
             .setLargeIcon(brandMark)
             .setColor(0xFF12161C.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(true)
-            .setWhen(System.currentTimeMillis())
+            .setWhen(startedAt)
             .setUsesChronometer(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setContentIntent(expandPi)
-            .addAction(Notification.Action.Builder(null, if (zh) "打开会话" else "Open chat", expandPi).build())
+            .setDeleteIntent(dismissPendingIntent(ctx, sessionId.ifBlank { "live" }))
+            .addAction(Notification.Action.Builder(null, if (zh) "打开面板" else "Open", expandPi).build())
             .addAction(Notification.Action.Builder(null, if (zh) "停止" else "Stop", stopPi).build())
 
         if (badgeCount > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setNumber(badgeCount)
         }
 
-        val isAndroid16Plus = Build.VERSION.SDK_INT >= 36
-        if (isAndroid16Plus) {
-            // Android 16 Live Updates MUST use Notification.ProgressStyle (with step Segments) and NO custom RemoteViews.
-            val appliedProgressStyle = applyAndroid16ProgressStyle(builder, pct, steps)
-            if (!appliedProgressStyle) {
-                if (effectiveTotal > 0) builder.setProgress(effectiveTotal.coerceAtLeast(1), effectiveDone.coerceIn(0, effectiveTotal), false)
-                else builder.setProgress(100, pct, true)
-                builder.setStyle(Notification.BigTextStyle().bigText(stepChainSummary).setSummaryText(badgeText))
-            }
-            applyAndroid16PromotedOngoing(builder, badgeText)
+        if (Build.VERSION.SDK_INT >= 36) {
+            // Native Android 16+ Live Updates (zero reflection, zero custom RemoteViews)
+            applyAndroid16NativeProgress(builder, pct, isIndeterminate, steps, chipText, ctx)
         } else {
+            val activeStepLine = stepLines.firstOrNull { it.startsWith("●") } ?: stepLines.lastOrNull() ?: cleanBody
             val collapsed = RemoteViews(ctx.packageName, R.layout.notif_live_island).apply {
                 setImageViewBitmap(R.id.island_avatar, brandMark)
                 setTextViewText(R.id.island_title, cleanTitle)
-                setTextViewText(R.id.island_body, stepLines.lastOrNull() ?: cleanBody)
-                setTextViewText(R.id.island_badge, badgeText)
+                setTextViewText(R.id.island_body, activeStepLine)
+                setTextViewText(R.id.island_badge, chipText)
                 setOnClickPendingIntent(R.id.island_root, expandPi)
             }
             val expanded = RemoteViews(ctx.packageName, R.layout.notif_live_island_big).apply {
                 setImageViewBitmap(R.id.island_avatar, brandMark)
                 setTextViewText(R.id.island_eyebrow, if (ctrlLabel != null) (if (zh) "Drawork · 小窗操控 ($ctrlLabel)" else "Drawork · Control ($ctrlLabel)") else (if (zh) "Drawork · 实时步骤" else "Drawork · Live steps"))
                 setTextViewText(R.id.island_title, cleanTitle)
-                setTextViewText(R.id.island_badge, badgeText)
+                setTextViewText(R.id.island_badge, subText)
                 setTextViewText(R.id.island_step_1, stepLines.getOrElse(0) { "" })
                 setViewVisibility(R.id.island_step_1, if (stepLines.isNotEmpty()) View.VISIBLE else View.GONE)
                 setTextViewText(R.id.island_step_2, stepLines.getOrElse(1) { "" })
@@ -313,37 +413,96 @@ object DynamicIslandBridge {
                 setTextViewText(R.id.island_step_3, stepLines.getOrElse(2) { "" })
                 setViewVisibility(R.id.island_step_3, if (stepLines.size > 2) View.VISIBLE else View.GONE)
                 setTextViewText(R.id.island_body, cleanBody)
-                setTextViewText(R.id.island_step_hint, if (zh) "点击打开对应会话" else "Tap to open chat")
-                setTextViewText(R.id.island_action_open, if (zh) "打开会话" else "Open")
+                setTextViewText(R.id.island_step_hint, if (zh) "点击打开对应任务面板" else "Tap to open task panel")
+                setTextViewText(R.id.island_action_open, if (zh) "打开面板" else "Open")
                 setTextViewText(R.id.island_action_stop, if (zh) "停止" else "Stop")
                 setViewVisibility(R.id.island_progress, View.VISIBLE)
-                setProgressBar(R.id.island_progress, 100, pct, effectiveTotal <= 0 && steps.isEmpty())
+                setProgressBar(R.id.island_progress, 100, pct, isIndeterminate)
                 setOnClickPendingIntent(R.id.island_root_big, expandPi)
                 setOnClickPendingIntent(R.id.island_action_open, expandPi)
                 setOnClickPendingIntent(R.id.island_action_stop, stopPi)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                builder.setStyle(Notification.DecoratedCustomViewStyle())
                 builder.setCustomContentView(collapsed)
                 builder.setCustomBigContentView(expanded)
             } else {
                 @Suppress("DEPRECATION")
                 builder.setContent(collapsed)
             }
-            if (effectiveTotal > 0) builder.setProgress(effectiveTotal.coerceAtLeast(1), effectiveDone.coerceIn(0, effectiveTotal), false)
-            else builder.setProgress(100, pct, true)
+            builder.setProgress(100, pct, isIndeterminate)
         }
 
-        val extras = buildOemIslandExtras(
-            ctx = ctx,
+        val extras = buildHonestIslandExtras(
             title = cleanTitle,
             body = stepChainSummary.ifBlank { cleanBody },
-            capsuleText = badgeText,
+            capsuleText = chipText,
             pct = pct,
             ongoing = true,
-            steps = steps
+            enableFloatPopup = true
         )
         builder.addExtras(extras)
         return builder.build()
+    }
+
+    /**
+     * Sends a REAL `ongoing = true` + `ProgressStyle` + `setRequestPromotedOngoing(true)` Live Update
+     * test notification (steps forward automatically across 12s, then clears cleanly).
+     */
+    fun sendLiveIslandTest(ctx: Context): Pair<Boolean, Boolean> {
+        val zh = com.dra.app.ui.S.isZh(ctx)
+        if (!canPostNotifications(ctx)) return false to false
+        if (!isLiveIslandEnabled(ctx)) return false to false
+        ensureChannels(ctx)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val testKey = "__island_test__"
+        turnStartMsByKey[testKey] = System.currentTimeMillis()
+        val notif1 = buildLiveIslandNotification(
+            ctx = ctx,
+            title = if (zh) "Drawork · 实况通知测试" else "Drawork · Live Update Test",
+            body = if (zh) "正在验证状态栏胶囊与进度条…" else "Testing Live Update chip & progress…",
+            done = 1,
+            total = 3,
+            sessionId = testKey,
+            steps = listOf(
+                IslandStepSummary(if (zh) "连接通知通道" else "Channel ready", done = true, ok = true),
+                IslandStepSummary(if (zh) "发送实况胶囊" else "Sending live chip", done = false, ok = true),
+                IslandStepSummary(if (zh) "完成自动清理" else "Auto clean up", done = false, ok = true)
+            )
+        )
+        val promotable = if (Build.VERSION.SDK_INT >= 36) {
+            runCatching { notif1.hasPromotableCharacteristics() }.getOrDefault(false)
+        } else false
+        lastTestPromotable = promotable
+        val posted = runCatching { nm.notify(NOTIF_TEST_LIVE_ID, notif1); true }.getOrDefault(false)
+        if (posted) {
+            val appCtx = ctx.applicationContext
+            mainHandler.postDelayed({
+                runCatching {
+                    val notif2 = buildLiveIslandNotification(
+                        ctx = appCtx,
+                        title = if (zh) "Drawork · 实况通知测试" else "Drawork · Live Update Test",
+                        body = if (zh) "第 2/3 步：进度推进正常" else "Step 2/3: Progress advancing",
+                        done = 2,
+                        total = 3,
+                        sessionId = testKey,
+                        steps = listOf(
+                            IslandStepSummary(if (zh) "连接通知通道" else "Channel ready", done = true, ok = true),
+                            IslandStepSummary(if (zh) "发送实况胶囊" else "Sending live chip", done = true, ok = true),
+                            IslandStepSummary(if (zh) "完成自动清理" else "Auto clean up", done = false, ok = true)
+                        )
+                    )
+                    nm.notify(NOTIF_TEST_LIVE_ID, notif2)
+                }
+            }, 3500L)
+            mainHandler.postDelayed({
+                runCatching {
+                    nm.cancel(NOTIF_TEST_LIVE_ID)
+                    clearStartTime(testKey)
+                }
+            }, 12_000L)
+        }
+        return posted to promotable
     }
 
     fun notifyEventWithSound(
@@ -364,6 +523,7 @@ object DynamicIslandBridge {
             return
         }
         ensureChannels(ctx)
+        val zh = com.dra.app.ui.S.isZh(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val brandMark = resolveBrandMark(ctx)
         val effectiveOpenPanel = openTaskPanel || sessionId.isNullOrBlank()
@@ -378,7 +538,10 @@ object DynamicIslandBridge {
         builder
             .setContentTitle(title)
             .setContentText(body)
-            .setSubText(if (effectiveOpenPanel) "Drawork · 点击查看任务" else "Drawork · 点击查看对话")
+            .setSubText(
+                if (effectiveOpenPanel) (if (zh) "Drawork · 点击查看任务" else "Drawork · Tap to view task")
+                else (if (zh) "Drawork · 点击查看对话" else "Drawork · Tap to open chat")
+            )
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setSmallIcon(R.drawable.ic_stat_drawork)
             .setLargeIcon(brandMark)
@@ -399,8 +562,7 @@ object DynamicIslandBridge {
             @Suppress("DEPRECATION")
             builder.setDefaults(Notification.DEFAULT_VIBRATE)
         }
-        // Keep standard message heads-up float without attaching HyperOS `miui.focus.enable = true`
-        // (Focus Island mode on Xiaomi HyperOS/MIUI suppresses standard notification alert sounds).
+        // Float heads-up without attaching HyperOS Focus Island (which suppresses alert sounds!)
         builder.addExtras(Bundle().apply {
             putBoolean("miui.enableFloat", true)
             putInt("miui.floatTime", 6000)
@@ -425,15 +587,23 @@ object DynamicIslandBridge {
         }
     }
 
-    /** Only cancels a Sentinel approval alert once the user explicitly taps Deny or Allow once. */
-    fun clearDruleSentinelNotification(ctx: Context) {
+    /** Cancels a specific Sentinel approval alert (or legacy single ID if blank). */
+    fun clearDruleSentinelNotification(ctx: Context, sentinelId: String = "") {
         runCatching {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(NOTIF_DRULE_SENTINEL_ID)
+            if (sentinelId.isNotBlank()) {
+                val id = sentinelNotifIds.remove(sentinelId) ?: resolveSentinelNotificationId(sentinelId)
+                nm.cancel(id)
+            } else {
+                nm.cancel(NOTIF_DRULE_SENTINEL_ID)
+                val ids = sentinelNotifIds.values.toList()
+                sentinelNotifIds.clear()
+                ids.forEach { nm.cancel(it) }
+            }
         }
     }
 
-    /** Posts a Drule proactive push notification (opens directly into Drule screen). */
+    /** Posts a Drule proactive message notification (never attaches HyperOS Focus mode so sound works). */
     fun notifyDruleProactive(
         ctx: Context,
         title: String,
@@ -453,9 +623,10 @@ object DynamicIslandBridge {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra(EXTRA_OPEN_DRULE, true)
         }
+        val reqCode = 8801 + ((title + body).hashCode() and 0x3FF)
         val openPi = PendingIntent.getActivity(
             ctx,
-            8801,
+            reqCode,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -469,7 +640,7 @@ object DynamicIslandBridge {
         builder
             .setContentTitle(title.ifBlank { "Drule" })
             .setContentText(body)
-            .setSubText("Drule")
+            .setSubText(capsuleText.take(12).ifBlank { "Drule" })
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setSmallIcon(R.drawable.ic_stat_drawork)
             .setLargeIcon(resolveBrandMark(ctx))
@@ -480,23 +651,29 @@ object DynamicIslandBridge {
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openPi)
-        builder.addExtras(
-            buildOemIslandExtras(
-                ctx = ctx,
-                title = title.ifBlank { "Drule" },
-                body = body,
-                capsuleText = capsuleText,
-                pct = 100,
-                ongoing = false,
-                enableFloatPopup = true
-            )
-        )
-        val notifId = resolveEventNotificationId("drule_proactive_${title.hashCode()}")
+        if (withSound && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            @Suppress("DEPRECATION")
+            builder.setSound(MessageSoundEngine.resolveSoundUri(ctx, normStyle))
+        }
+        builder.addExtras(Bundle().apply {
+            putBoolean("miui.enableFloat", true)
+            putInt("miui.floatTime", 6000)
+        })
+        val notifId = resolveEventNotificationId("drule_proactive_${title}_${body.hashCode()}")
         postedEventNotifIds.add(notifId)
-        runCatching { nm.notify(notifId, builder.build()) }
+        val posted = runCatching { nm.notify(notifId, builder.build()); true }.getOrDefault(false)
+        val channelSoundReady = MessageSoundEngine.isChannelSoundReady(ctx, normStyle)
+        if (MessageSoundEngine.shouldPlayInAppAudio(withSound, posted, channelSoundReady)) {
+            MessageSoundEngine.playChime(ctx, normStyle)
+        }
     }
 
-    /** Posts a Drule Sentinel hard-gate approval with strictly ONLY Deny / Allow once. */
+    /**
+     * Posts a Drule Sentinel hard-gate approval with:
+     * - Unique notification ID per `sentinelId` (never overwrites concurrent approvals!)
+     * - Strictly DISJOINT request codes for Deny vs Allow-Once (zero 156-slot collision!)
+     * - `VISIBILITY_PRIVATE` + `setAuthenticationRequired(true)` on API 31+ (lockscreen-safe!)
+     */
     fun notifyDruleSentinelGate(
         ctx: Context,
         sentinelId: String,
@@ -508,16 +685,18 @@ object DynamicIslandBridge {
         ensureChannels(ctx)
         val zh = com.dra.app.ui.S.isZh(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val baseReq = 40000 + ((sentinelId.hashCode() and 0x3FFF) * 3)
         val openIntent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra(EXTRA_OPEN_DRULE, true)
         }
-        val openPi = PendingIntent.getActivity(ctx, 8802, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openPi = PendingIntent.getActivity(ctx, baseReq, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val denyPi = PendingIntent.getBroadcast(
             ctx,
-            8803 + (sentinelId.hashCode() and 0xFF),
+            baseReq + 1,
             Intent(ctx, DruleSentinelActionReceiver::class.java).apply {
                 action = DruleSentinelActionReceiver.ACTION_SENTINEL_DECISION
+                data = Uri.parse("drawork://sentinel/$sentinelId/deny")
                 putExtra(DruleSentinelActionReceiver.EXTRA_SENTINEL_ID, sentinelId)
                 putExtra(DruleSentinelActionReceiver.EXTRA_ALLOW_ONCE, false)
             },
@@ -525,9 +704,10 @@ object DynamicIslandBridge {
         )
         val allowPi = PendingIntent.getBroadcast(
             ctx,
-            8903 + (sentinelId.hashCode() and 0xFF),
+            baseReq + 2,
             Intent(ctx, DruleSentinelActionReceiver::class.java).apply {
                 action = DruleSentinelActionReceiver.ACTION_SENTINEL_DECISION
+                data = Uri.parse("drawork://sentinel/$sentinelId/allow")
                 putExtra(DruleSentinelActionReceiver.EXTRA_SENTINEL_ID, sentinelId)
                 putExtra(DruleSentinelActionReceiver.EXTRA_ALLOW_ONCE, true)
             },
@@ -538,6 +718,12 @@ object DynamicIslandBridge {
         } else {
             "\"$taskTitle\" paused before $toolName($targetSummary)."
         }
+        val denyAction = Notification.Action.Builder(null, if (zh) "拒绝" else "Deny", denyPi).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAuthenticationRequired(true)
+        }.build()
+        val allowAction = Notification.Action.Builder(null, if (zh) "允许一次" else "Allow once", allowPi).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAuthenticationRequired(true)
+        }.build()
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(ctx, MessageSoundEngine.channelIdForStyle(MessageSoundEngine.STYLE_CHIME))
         } else {
@@ -554,29 +740,24 @@ object DynamicIslandBridge {
             .setAutoCancel(false)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_ALARM)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openPi)
-            .addAction(Notification.Action.Builder(null, if (zh) "拒绝" else "Deny", denyPi).build())
-            .addAction(Notification.Action.Builder(null, if (zh) "允许一次" else "Allow once", allowPi).build())
+            .addAction(denyAction)
+            .addAction(allowAction)
         builder.addExtras(
-            buildOemIslandExtras(
-                ctx = ctx,
+            buildHonestIslandExtras(
                 title = if (zh) "Sentinel 守卫" else "Sentinel",
                 body = body,
-                capsuleText = if (zh) "需确认" else "Approval",
+                capsuleText = if (zh) "需确认" else "Gate",
                 pct = 50,
                 ongoing = true,
                 enableFloatPopup = true
             )
         )
-        runCatching { nm.notify(NOTIF_DRULE_SENTINEL_ID, builder.build()) }
+        runCatching { nm.notify(resolveSentinelNotificationId(sentinelId), builder.build()) }
     }
 
-    private val notifiedLowQuotaKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private const val NOTIF_GROUP_LIVE_ID = 1091
-    private const val NOTIF_DRULE_LIVE_ID = 1092
-
-    /** Posts a deduplicated low-quota warning on the system island / notification bar. */
+    /** Posts a deduplicated low-quota warning on the notification bar. */
     fun notifyLowQuota(
         ctx: Context,
         dedupKey: String,
@@ -598,7 +779,7 @@ object DynamicIslandBridge {
         )
     }
 
-    /** Updates the system live island during multi-member Group Chat streaming. */
+    /** Updates the live notification during multi-member Group Chat streaming. */
     fun updateGroupLiveIsland(
         ctx: Context,
         sessionId: String,
@@ -607,17 +788,21 @@ object DynamicIslandBridge {
         totalMembers: Int,
         latestSeq: Int
     ) {
-        if (!canPostNotifications(ctx)) return
-        ensureChannels(ctx)
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (runningCount <= 0) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (runningCount <= 0 || !isLiveIslandEnabled(ctx)) {
             runCatching { nm.cancel(NOTIF_GROUP_LIVE_ID) }
+            clearStartTime("grp_$sessionId")
             return
         }
+        if (!canPostNotifications(ctx)) return
+        ensureChannels(ctx)
         val zh = com.dra.app.ui.S.isZh(ctx)
-        val capsule = if (zh) "${runningCount}人回复" else "$runningCount live"
+        val capsule = if (zh) "${runningCount}人" else "$runningCount live"
         val body = if (zh) "$runningCount/$totalMembers 位成员并行思考中 · #$latestSeq" else "$runningCount/$totalMembers responding · #$latestSeq"
         val openPi = mainExpandPendingIntent(ctx, sessionId = sessionId, openTaskPanel = false)
+        val stopPi = stopPendingIntent(ctx)
+        val completed = (totalMembers - runningCount).coerceAtLeast(0)
+        val pct = if (totalMembers > 0) ((completed * 100) / totalMembers).coerceIn(0, 100) else 0
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CH_LIVE) else @Suppress("DEPRECATION") Notification.Builder(ctx)
         builder
             .setContentTitle(groupTitle.ifBlank { if (zh) "Drawork 群聊" else "Group Chat" })
@@ -628,45 +813,54 @@ object DynamicIslandBridge {
             .setColor(0xFF12161C.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(true)
+            .setWhen(startTimeFor("grp_$sessionId"))
+            .setUsesChronometer(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setContentIntent(openPi)
-        if (Build.VERSION.SDK_INT >= 36) applyAndroid16PromotedOngoing(builder, capsule)
+            .addAction(Notification.Action.Builder(null, if (zh) "停止" else "Stop", stopPi).build())
+        if (Build.VERSION.SDK_INT >= 36) {
+            applyAndroid16NativeProgress(builder, pct, completed == 0, emptyList(), capsule, ctx)
+        } else {
+            builder.setProgress(100, pct, completed == 0)
+        }
         builder.addExtras(
-            buildOemIslandExtras(
-                ctx = ctx,
+            buildHonestIslandExtras(
                 title = groupTitle.ifBlank { "Drawork" },
                 body = body,
                 capsuleText = capsule,
-                pct = ((totalMembers - runningCount).coerceAtLeast(1) * 100 / totalMembers.coerceAtLeast(1)).coerceIn(20, 95),
+                pct = pct,
                 ongoing = true
             )
         )
         runCatching { nm.notify(NOTIF_GROUP_LIVE_ID, builder.build()) }
     }
 
-    /** Updates the system live island while Drule runs background tasks, routines, or live tool calls. */
+    /** Updates the live notification while Drule runs background tasks, routines, or live tool calls. */
     fun updateDruleLiveIsland(
         ctx: Context,
         assistantName: String,
         taskLabel: String,
         active: Boolean
     ) {
-        if (!canPostNotifications(ctx)) return
-        ensureChannels(ctx)
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (!active) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (!active || !isLiveIslandEnabled(ctx)) {
             runCatching { nm.cancel(NOTIF_DRULE_LIVE_ID) }
+            clearStartTime("drule_live")
             return
         }
+        if (!canPostNotifications(ctx)) return
+        ensureChannels(ctx)
         val zh = com.dra.app.ui.S.isZh(ctx)
         val name = assistantName.ifBlank { "Drule" }
-        val capsule = name.take(8)
+        val capsule = name.take(6)
         val openIntent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra(EXTRA_OPEN_DRULE, true)
         }
         val openPi = PendingIntent.getActivity(ctx, 8809, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stopPi = stopPendingIntent(ctx)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CH_LIVE) else @Suppress("DEPRECATION") Notification.Builder(ctx)
         builder
             .setContentTitle(name)
@@ -676,179 +870,118 @@ object DynamicIslandBridge {
             .setColor(0xFF12161C.toInt())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(true)
+            .setWhen(startTimeFor("drule_live"))
+            .setUsesChronometer(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setContentIntent(openPi)
-        if (Build.VERSION.SDK_INT >= 36) applyAndroid16PromotedOngoing(builder, capsule)
+            .addAction(Notification.Action.Builder(null, if (zh) "停止" else "Stop", stopPi).build())
+        if (Build.VERSION.SDK_INT >= 36) {
+            applyAndroid16NativeProgress(builder, 0, true, emptyList(), capsule, ctx)
+        } else {
+            builder.setProgress(100, 0, true)
+        }
         builder.addExtras(
-            buildOemIslandExtras(
-                ctx = ctx,
+            buildHonestIslandExtras(
                 title = name,
                 body = taskLabel.ifBlank { if (zh) "正在执行任务…" else "Running…" },
                 capsuleText = capsule,
-                pct = 62,
+                pct = 0,
                 ongoing = true
             )
         )
         runCatching { nm.notify(NOTIF_DRULE_LIVE_ID, builder.build()) }
     }
 
-    private fun buildOemIslandExtras(
-        ctx: Context,
+    /**
+     * Native Android 16+ (API 36+) Promoted Ongoing & `Notification.ProgressStyle` — zero reflection.
+     */
+    private fun applyAndroid16NativeProgress(
+        builder: Notification.Builder,
+        pct: Int,
+        indeterminate: Boolean,
+        steps: List<IslandStepSummary>,
+        shortText: String,
+        ctx: Context
+    ) {
+        if (Build.VERSION.SDK_INT < 36) return
+        val isNight = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val doneColor = if (isNight) Color.parseColor("#FFF3F5F8") else Color.parseColor("#FF12161C")
+        val pendingColor = if (isNight) Color.parseColor("#FF4B5563") else Color.parseColor("#FFD1D5DB")
+        val failColor = Color.parseColor("#FFC43131")
+
+        val style = Notification.ProgressStyle()
+            .setProgressIndeterminate(indeterminate)
+        if (!indeterminate) {
+            style.setProgress(pct.coerceIn(0, 100))
+        }
+        if (steps.isNotEmpty()) {
+            val count = steps.size.coerceAtMost(8)
+            val segLen = (100 / count).coerceAtLeast(1)
+            val segList = ArrayList<Notification.ProgressStyle.Segment>(count)
+            for (i in 0 until count) {
+                val s = steps[i]
+                val len = if (i == count - 1) (100 - segLen * (count - 1)).coerceAtLeast(1) else segLen
+                val segColor = when {
+                    s.done && s.ok -> doneColor
+                    s.done && !s.ok -> failColor
+                    else -> pendingColor
+                }
+                segList.add(Notification.ProgressStyle.Segment(len).setColor(segColor))
+            }
+            style.setProgressSegments(segList)
+        }
+        builder.setStyle(style)
+        builder.addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
+        builder.setShortCriticalText(shortText.take(7))
+    }
+
+    /**
+     * Honest platform extras only (all fabricated OPPO/vivo/Huawei/Honor/Meizu Bundle keys removed).
+     * HyperOS `miui.focus.param` is attached ONLY when `ongoing == true` (retail Focus Island requires
+     * Xiaomi open-platform app whitelist approval).
+     */
+    private fun buildHonestIslandExtras(
         title: String,
         body: String,
         capsuleText: String,
         pct: Int,
         ongoing: Boolean,
-        steps: List<IslandStepSummary> = emptyList(),
         enableFloatPopup: Boolean = ongoing
     ): Bundle = Bundle().apply {
-        val shortCapsule = capsuleText.take(12)
-        // Android 16+ system Live Updates flags
-        putBoolean("android.requestPromotedOngoing", ongoing)
-        putString("android.shortCriticalText", shortCapsule)
-
-        // Xiaomi HyperOS 1/2/3 Focus Notification JSON v2 (`param_v2` + `param_island`)
-        val zh = com.dra.app.ui.S.isZh(ctx)
-        val hyperJson = runCatching {
-            val baseInfo = JSONObject()
-                .put("type", 1)
-                .put("title", title.take(36))
-                .put("content", body.take(88))
-                .put("subTitle", "Drawork")
-                .put("colorTitle", "#FF11151B")
-                .put("colorTitleDark", "#FFF3F5F8")
-            val progressInfo = JSONObject()
-                .put("progress", pct.coerceIn(0, 100))
-                .put("colorProgress", "#FF12161C")
-                .put("colorProgressEnd", "#FF6B7280")
-            val paramV2 = JSONObject()
-                .put("protocol", 1)
-                .put("business", "drawork_task")
-                .put("ticker", shortCapsule)
-                .put("enableFloat", enableFloatPopup)
-                .put("updatable", true)
-                .put("timeout", if (ongoing) 10 else 6)
-                .put("baseInfo", baseInfo)
-                .put("progressInfo", progressInfo)
-            if (steps.isNotEmpty()) {
-                val pts = JSONArray()
-                steps.take(5).forEach { st ->
-                    pts.put(JSONObject().put("text", st.title.take(18)).put("done", st.done))
-                }
-                paramV2.put("stepNodes", pts)
+        val shortCapsule = capsuleText.take(7)
+        if (ongoing && Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) {
+            val hyperJson = runCatching {
+                val baseInfo = JSONObject()
+                    .put("type", 1)
+                    .put("title", title.take(36))
+                    .put("content", body.take(88))
+                    .put("subTitle", "Drawork")
+                val progressInfo = JSONObject()
+                    .put("progress", pct.coerceIn(0, 100))
+                val paramV2 = JSONObject()
+                    .put("protocol", 1)
+                    .put("business", "drawork_task")
+                    .put("ticker", shortCapsule)
+                    .put("enableFloat", enableFloatPopup)
+                    .put("updatable", true)
+                    .put("timeout", 10)
+                    .put("baseInfo", baseInfo)
+                    .put("progressInfo", progressInfo)
+                JSONObject().put("param_v2", paramV2).toString()
+            }.getOrDefault("")
+            if (hyperJson.isNotBlank()) {
+                putString("miui.focus.param", hyperJson)
+                putBoolean("miui.focus.enable", true)
+                putBoolean("miui.focus.updatable", true)
             }
-            val islandFirst = JSONObject()
-                .put("type", 1)
-                .put("title", shortCapsule)
-            val islandSecond = JSONObject()
-                .put("type", 1)
-                .put("title", if (ongoing) "${pct}%" else (if (zh) "已完成" else "Done"))
-            val paramIsland = JSONObject()
-                .put("islandProperty", 1)
-                .put("bigIslandArea", JSONObject()
-                    .put("imageTextInfoLeft", islandFirst)
-                    .put("imageTextInfoRight", islandSecond))
-                .put("smallIslandArea", JSONObject()
-                    .put("combinePicInfo", JSONObject().put("title", shortCapsule)))
-            paramV2.put("param_island", paramIsland)
-            JSONObject().put("param_v2", paramV2).toString()
-        }.getOrDefault("")
-        if (hyperJson.isNotBlank()) {
-            putString("miui.focus.param", hyperJson)
         }
-        putBoolean("miui.focus.enable", true)
-        putBoolean("miui.focus.updatable", true)
-        putString("miui.focus.ticker", shortCapsule)
-        putString("miui.focus.title", title.take(36))
-        putString("miui.focus.content", body.take(88))
-        putBoolean("miui.enableFloat", enableFloatPopup)
-        putInt("miui.floatTime", if (ongoing) 8000 else 6000)
-
-        // OPPO / OnePlus / Realme ColorOS 14–16 FluidCloud
-        putBoolean("oplus_live_notification_enable", ongoing)
-        putInt("oplus_live_notification_type", 1)
-        putString("oplus_live_capsule_text", shortCapsule)
-        putString("oplus_live_capsule_sub_text", body.take(48))
-        putInt("oplus_live_progress", pct.coerceIn(0, 100))
-        putString("oplus_live_capsule_bg_color", "#FF141518")
-
-        // vivo / iQOO OriginOS 4–6 Atomic Island
-        putBoolean("origin_island_enable", ongoing)
-        putInt("origin_island_type", 1)
-        putString("origin_island_text", shortCapsule)
-        putString("origin_island_sub", body.take(48))
-        putInt("origin_island_progress", pct.coerceIn(0, 100))
-
-        // Huawei HarmonyOS / Honor MagicOS Live Capsule
-        putBoolean("magic_capsule_enable", ongoing)
-        putString("magic_capsule_text", shortCapsule)
-        putString("magic_capsule_pkg", ctx.packageName)
-        putBoolean("hw_live_view_enable", ongoing)
-        putString("com.huawei.ohos.notification.capsuleText", shortCapsule)
-
-        // Meizu Flyme Live
-        putBoolean("meizu_live_enable", ongoing)
-        putString("meizu_live_title", shortCapsule)
-    }
-
-    private fun applyAndroid16PromotedOngoing(builder: Notification.Builder, shortText: String) {
-        runCatching {
-            val mReq = Notification.Builder::class.java.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-            mReq.invoke(builder, true)
+        if (enableFloatPopup) {
+            putBoolean("miui.enableFloat", true)
+            putInt("miui.floatTime", if (ongoing) 8000 else 6000)
         }
-        runCatching {
-            val mShort = Notification.Builder::class.java.getMethod("setShortCriticalText", String::class.java)
-            mShort.invoke(builder, shortText.take(12))
-        }
-    }
-
-    /**
-     * Reflects Android 16 (API 36+) `Notification.ProgressStyle` + `ProgressStyle.Segment`s
-     * so each execution step renders directly inside the system Live Updates progress track.
-     */
-    private fun applyAndroid16ProgressStyle(
-        builder: Notification.Builder,
-        pct: Int,
-        steps: List<IslandStepSummary>
-    ): Boolean {
-        return runCatching {
-            val cls = Class.forName("android.app.Notification\$ProgressStyle")
-            val style = cls.getDeclaredConstructor().newInstance()
-            val clampedPct = pct.coerceIn(0, 100)
-            runCatching {
-                cls.getMethod("setProgress", Int::class.javaPrimitiveType).invoke(style, clampedPct)
-            }
-            runCatching {
-                cls.getMethod("setProgressIndeterminate", Boolean::class.javaPrimitiveType)
-                    .invoke(style, steps.isEmpty() && pct <= 15)
-            }
-            if (steps.isNotEmpty()) {
-                runCatching {
-                    val segCls = Class.forName("android.app.Notification\$ProgressStyle\$Segment")
-                    val ctor = segCls.getDeclaredConstructor(Int::class.javaPrimitiveType)
-                    val totalWeight = 100
-                    val count = steps.size.coerceAtMost(8)
-                    val segLen = (totalWeight / count).coerceAtLeast(1)
-                    val segList = ArrayList<Any>(count)
-                    for (i in 0 until count) {
-                        val s = steps[i]
-                        val len = if (i == count - 1) (totalWeight - segLen * (count - 1)).coerceAtLeast(1) else segLen
-                        val seg = ctor.newInstance(len)
-                        val segColor = when {
-                            s.done && s.ok -> 0xFF12161C.toInt()
-                            s.done && !s.ok -> 0xFFC43131.toInt()
-                            else -> 0xFF6B7280.toInt()
-                        }
-                        runCatching { segCls.getMethod("setColor", Int::class.javaPrimitiveType).invoke(seg, segColor) }
-                        segList.add(seg)
-                    }
-                    cls.getMethod("setProgressSegments", List::class.java).invoke(style, segList)
-                }
-            }
-            builder.setStyle(style as Notification.Style)
-            true
-        }.getOrDefault(false)
     }
 
     fun updateLauncherBadge(ctx: Context, count: Int) {
@@ -858,48 +991,12 @@ object DynamicIslandBridge {
             cls.getMethod("applyCount", Context::class.java, Int::class.javaPrimitiveType).invoke(null, ctx, c)
         }
         val launcherClass = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.component?.className
-            ?: "com.dra.app.MainActivity"
-        runCatching {
-            val bundle = Bundle().apply {
-                putString("package", ctx.packageName)
-                putString("class", launcherClass)
-                putInt("badgenumber", c)
-            }
-            ctx.contentResolver.call(
-                Uri.parse("content://com.huawei.android.launcher.settings/badge/"),
-                "change_badge",
-                null,
-                bundle
-            )
-        }
-        runCatching {
-            ctx.contentResolver.call(
-                Uri.parse("content://com.hihonor.android.launcher.settings/badge/"),
-                "change_badge",
-                null,
-                Bundle().apply {
-                    putString("package", ctx.packageName)
-                    putString("class", launcherClass)
-                    putInt("badgenumber", c)
-                }
-            )
-        }
-        runCatching {
-            ctx.sendBroadcast(Intent("com.vivo.notification.badge.action.APPLICATION_MESSAGE_UPDATE").apply {
-                putExtra("packageName", ctx.packageName)
-                putExtra("className", launcherClass)
-                putExtra("notificationNum", c)
-            })
-        }
-        runCatching {
-            val extra = Bundle().apply { putInt("app_badge_count", c) }
-            ctx.contentResolver.call(Uri.parse("content://com.android.badge/badge"), "setAppBadgeCount", null, extra)
-        }
+            ?: return
         runCatching {
             ctx.sendBroadcast(Intent("android.intent.action.BADGE_COUNT_UPDATE").apply {
+                putExtra("badge_count", c)
                 putExtra("badge_count_package_name", ctx.packageName)
                 putExtra("badge_count_class_name", launcherClass)
-                putExtra("badge_count", c)
             })
         }
     }

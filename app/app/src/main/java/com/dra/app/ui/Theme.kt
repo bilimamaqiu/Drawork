@@ -293,7 +293,7 @@ fun DraTheme(
     val colorScheme = if (skin.dark) {
         darkColorScheme(
             primary = skin.fold,
-            onPrimary = Color.White,
+            onPrimary = skin.on,
             primaryContainer = skin.foldSoft,
             onPrimaryContainer = skin.ink,
             secondary = skin.ink2,
@@ -314,7 +314,7 @@ fun DraTheme(
     } else {
         lightColorScheme(
             primary = skin.accent,
-            onPrimary = Color.White,
+            onPrimary = skin.on,
             primaryContainer = skin.accentSoft,
             onPrimaryContainer = skin.ink,
             secondary = skin.ink2,

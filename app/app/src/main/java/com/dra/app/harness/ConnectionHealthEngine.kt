@@ -81,7 +81,7 @@ object ConnectionHealthEngine {
                 extraHeaders = mapOf("User-Agent" to "Drawork-HealthCheck"),
                 connectTimeoutMs = 5_000,
                 readTimeoutMs = 6_000,
-                maxBytes = 16_384L
+                maxBytes = 65_536L
             )
         }.getOrNull()
         val ghMs = (System.currentTimeMillis() - tGh0).coerceAtLeast(1L)
@@ -112,7 +112,8 @@ object ConnectionHealthEngine {
                 detailZh = "尚未导入任何提供商密钥，请在「模型与 API」配置。",
                 latencyMs = 1L
             )
-            apiKey.isBlank() && activeProv.apiProtocol != "ollama" && activeProv.apiProtocol != "lmstudio" -> HealthProbeResult(
+            apiKey.isBlank() && activeProv.apiProtocol != "ollama" && activeProv.apiProtocol != "lmstudio" &&
+                !activeProv.baseUrl.contains("127.0.0.1") && !activeProv.baseUrl.contains("localhost", ignoreCase = true) -> HealthProbeResult(
                 id = "byok",
                 titleEn = "BYOK (${activeProv.displayName})",
                 titleZh = "模型接口 (${activeProv.displayName})",

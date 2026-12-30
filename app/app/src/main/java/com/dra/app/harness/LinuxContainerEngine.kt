@@ -332,7 +332,7 @@ class LinuxContainerEngine(
                     disabled: false
                 - id: sandbox-policy
                   config:
-                    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'danger-full-access'
+                    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
                     workspaceRoot: !!js process.cwd()
                 - id: sdk-jsonrpc-server
                   config:

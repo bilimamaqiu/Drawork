@@ -474,17 +474,19 @@ internal fun TurnFileChangesCard(
                                         if (fc.op == "delete") {
                                             "--- a/${fc.path}\n+++ /dev/null\n" + (if (zh) "-（文件已删除）" else "-(file deleted)")
                                         } else {
-                                            val txt = st.app.workspaces.nodeFor(fc.path)?.text()
-                                            if (txt != null && txt.isNotEmpty()) {
-                                                WorkspaceManager.computeUnifiedDiff(
-                                                    fc.path.substringAfterLast('/'),
-                                                    "",
-                                                    txt.take(16_000)
-                                                ).third
-                                            } else if (txt != null) {
-                                                "--- a/${fc.path}\n+++ b/${fc.path}\n" + (if (zh) "（空文件 / 无文本差异）" else "(empty file / no text diff)")
+                                            if (fc.op == "create") {
+                                                val txt = st.app.workspaces.nodeFor(fc.path)?.text()
+                                                if (txt != null && txt.isNotEmpty()) {
+                                                    WorkspaceManager.computeUnifiedDiff(
+                                                        fc.path.substringAfterLast('/'),
+                                                        "",
+                                                        txt.take(16_000)
+                                                    ).third
+                                                } else {
+                                                    "--- /dev/null\n+++ b/${fc.path}\n" + (if (zh) "（新建空文件或快照不可用）" else "(new empty file or snapshot unavailable)")
+                                                }
                                             } else {
-                                                "--- a/${fc.path}\n+++ b/${fc.path}\n" + (if (zh) "（暂无历史 Diff 记录，文件当前未在工作区中）" else "(no diff snapshot recorded)")
+                                                "--- a/${fc.path}\n+++ b/${fc.path}\n" + (if (zh) "（暂无此轮修改前后的 Diff 快照，已跳过全量伪造对比）" else "(diff snapshot unavailable for this edit)")
                                             }
                                         }
                                     }

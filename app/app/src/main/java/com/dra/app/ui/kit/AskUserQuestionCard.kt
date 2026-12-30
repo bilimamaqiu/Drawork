@@ -91,7 +91,7 @@ fun AskUserQuestionCard(
         for (q in questions) {
             map[q.id] = answersFor(q)
         }
-        val summary = UserQuestionCodec.formatPlainSummary(request.copy(questions = questions), map)
+        val summary = UserQuestionCodec.formatRedactedSummary(request.copy(questions = questions), map)
         return UserQuestionResponse(
             cancelled = false,
             answersById = map,

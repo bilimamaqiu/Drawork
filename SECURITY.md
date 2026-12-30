@@ -7,10 +7,10 @@
 
 | Version | Security & Bugfix Support | Release Channel |
 | :--- | :--- | :--- |
-| **`v1.0.3`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.3) |
-| **`v1.0.2`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.2) |
-| **`v1.0.1`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.1) |
-| `< v1.0.1` | End-of-Life (Upgrade recommended) | Pruned from Releases |
+| **`v1.2.0`** | Active (Latest · `Lite` & `Full`) | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.2.0) |
+| **`v1.1.0`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.1.0) |
+| **`v1.0.6`** | Maintenance | [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.6) |
+| `< v1.0.6` | End-of-Life (Upgrade recommended) | Pruned from Releases |
 
 ## 2. Data Boundary & Threat Model
 
@@ -38,7 +38,7 @@
 
 ### Network, SSRF Guard & Local Component Boundaries (`PhoneHttp.kt`, `JsonHelper.kt`, `AndroidManifest.xml`)
 - `HarnessCore.safeUrl` / `isBlockedHost` blocks loopback, RFC1918, CGNAT (`100.64.0.0/10`), link-local/cloud metadata (`169.254.0.0/16`), IPv6 ULA (`fc00::/7`), and IPv4-mapped/compatible IPv6 private literals (`::ffff:127.0.0.1`, `::ffff:169.254.169.254`). Cleartext LAN model endpoints (`http://192.168.x.x` / `10.x.x.x` for Ollama/vLLM) require explicitly enabling **Settings → Allow LAN Cleartext HTTP Models** while public cleartext HTTP remains blocked.
-- `AutomationAlarmReceiver` is `android:exported="false"`, `FileProvider` is scoped to app private directories and `Download/Drawork/` only, `FloatingMiniBrowser` enforces an origin allowlist & mixed-content block, and `VoiceMessageStorage` canonicalizes all voice file paths inside `<filesDir>/voice_clips/`.
+- `AutomationAlarmReceiver` is `android:exported="false"`, `FileProvider` is scoped strictly to `workshop/`, `workspaces/`, `voice/`, `exports/`, `share_staging/`, `external-files-path`, and `Download/Drawork/` (no root `.` grants), `FloatingMiniBrowser` & `Drule` card WebViews enforce strict CSP, origin allowlists, deny-all interception & mixed-content blocks, `Drule` notification sync and `druleBridgeAuthorized` group bridge are **opt-in (default OFF)** with LLM-emitted `sentinel` card stripping, `SkillSdkEngine` fails closed (`enabled=false`, `reviewed=false`) on missing/corrupt state, and `VoiceMessageStorage` canonicalizes all voice file paths inside `<filesDir>/voice/`.
 - Crash logs and optional diagnostic exports (`CrashGuard.kt`) stay 100% offline inside app storage until the user explicitly copies or shares a redacted bundle (API keys including `sk-proj-`/`glpat-`/`github_pat_`, JWTs, `x-dsh-auth-token`, Basic auth, query tokens, and private filesystem paths stripped).
 
 ## 3. Binary Provenance & Release Integrity
@@ -54,4 +54,4 @@ Please **do not** open public issues for exploitable security bugs:
 1. Use GitHub **Private Vulnerability Reporting** under **Security -> Advisories -> Report a vulnerability** on `bilimamaqiu/Drawork`, **or**
 2. Contact maintainers via GitHub Security Advisory / Discussions notice marked confidential.
 
-Include app version (`v0.3.x`), Android API level, reproduction steps, and affected file/component if known. We aim to acknowledge reports within **72 hours**.
+Include app version (`v1.2.x`), Android API level, reproduction steps, and affected file/component if known. We aim to acknowledge reports within **72 hours**.

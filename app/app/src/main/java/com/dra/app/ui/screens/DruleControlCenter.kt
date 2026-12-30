@@ -405,10 +405,11 @@ private fun AtelierJournalTab(ds: DruleState, zh: Boolean) {
     }
     val grouped = remember(ds.activities, zh) {
         ds.activities.groupBy { act ->
-            when (DruleBudgetGuard.todayKey(act.ts)) {
-                todayKey -> if (zh) "今天" else "Today"
-                yestKey -> if (zh) "昨天" else "Yesterday"
-                else -> SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(act.ts))
+            val key = DruleBudgetGuard.todayKey(act.ts)
+            when (key) {
+                todayKey -> key to (if (zh) "今天" else "Today")
+                yestKey -> key to (if (zh) "昨天" else "Yesterday")
+                else -> key to key
             }
         }
     }
@@ -454,9 +455,9 @@ private fun AtelierJournalTab(ds: DruleState, zh: Boolean) {
                 }
             }
         }
-        grouped.forEach { (dayLabel, entries) ->
-            item("hdr_$dayLabel") {
-                Txt(dayLabel, style = T.microBold, color = skin.sub, modifier = Modifier.padding(top = 6.dp))
+        grouped.forEach { (dayPair, entries) ->
+            item("hdr_${dayPair.first}") {
+                Txt(dayPair.second, style = T.microBold, color = skin.sub, modifier = Modifier.padding(top = 6.dp))
             }
             itemsIndexed(entries, key = { _, a -> a.id }) { idx, act ->
                 val isRunning = act.status == "running"
@@ -520,8 +521,11 @@ private fun AtelierGuardTab(
 ) {
     val skin = LocalSkin.current
     val ctx = LocalContext.current
-    val cfg = st.druleState.config
+    val ds = st.druleState
+    val cfg = ds.config
     val curTier = remember(cfg.sandboxMode) { SandboxMode.fromRaw(cfg.sandboxMode) }
+    var confirmFullAccess by remember { mutableStateOf(false) }
+    var confirmClearInbox by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (pendingSentinels.isNotEmpty()) {
@@ -541,12 +545,15 @@ private fun AtelierGuardTab(
             val tierSpecs = listOf(
                 Triple(SandboxMode.READ_ONLY, if (zh) "只读" else "Read-only", if (zh) "读文件/通知/网页/额度直接放行；任何写入、编辑、删除或改例程都会弹出 Sentinel 单次审批。" else "Reads freely; any mutation pauses for Sentinel approval."),
                 Triple(SandboxMode.WORKSPACE_WRITE, if (zh) "工作区可写" else "Workspace write", if (zh) "可读写改工作区文件与例程记忆；删除操作和越界请求必须经你「允许一次」。" else "Reads & edits inside workspace; deletes pause for approval."),
-                Triple(SandboxMode.FULL_ACCESS, if (zh) "完全访问" else "Full access", if (zh) "在用户已授权范围内直接执行全部文件与例程操作（仍严守工作区安全边界）。" else "Full execution inside granted scope.")
+                Triple(SandboxMode.FULL_ACCESS, if (zh) "完全访问" else "Full access", if (zh) "在用户已授权范围内直接执行全部工作区操作（不可逆删除仍需 Sentinel 确认）。" else "Full execution inside granted scope (deletes still require Sentinel).")
             )
             tierSpecs.forEach { (mode, title, desc) ->
                 val sel = curTier == mode
                 Surface(
-                    onClick = { st.setDruleSandboxMode(mode) },
+                    onClick = {
+                        if (mode == SandboxMode.FULL_ACCESS && curTier != SandboxMode.FULL_ACCESS) confirmFullAccess = true
+                        else st.setDruleSandboxMode(mode)
+                    },
                     modifier = Modifier.fillMaxWidth().pressDetent(targetScale = 0.98f),
                     shape = RoundedCornerShape(16.dp),
                     color = if (sel) skin.surfaceSolid else skin.glassInset,
@@ -564,9 +571,43 @@ private fun AtelierGuardTab(
             }
         }
 
-        Txt(if (zh) "系统权限体检（静默读取 · 无白名单）" else "OS permissions (live probe)", style = T.h2, color = skin.ink)
+        // Opt-in notification inbox (moved cleanly out of Compute tab!)
+        Txt(if (zh) "通知收件箱（${ds.inboxNotifications.size} 条）" else "Notification inbox (${ds.inboxNotifications.size})", style = T.h2, color = skin.ink)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Txt(if (zh) "允许读取系统通知（默认关闭）" else "Capture notifications (opt-in)", style = T.capBold, color = skin.ink)
+                    Txt(if (zh) "自动忽略验证码、私密通知、银行与认证应用；可配包名白名单。" else "Skips OTPs, private/secret notices, banks & authenticators.", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub)
+                }
+                Switch(
+                    checked = cfg.sourceNotifEnabled,
+                    onCheckedChange = { en ->
+                        st.updateDruleConfig { it.copy(sourceNotifEnabled = en) }
+                    }
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(onClick = { if (notifGranted) st.pullDruleNotificationsNow(silent = false) else onOpenNotifAccess() }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.btn) {
+                    Box(contentAlignment = Alignment.Center) { Txt(if (zh) "同步通知" else "Sync shade", style = T.microBold, color = skin.on) }
+                }
+                Surface(onClick = { st.summarizeDruleNotificationsNow() }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.glassInset) {
+                    Box(contentAlignment = Alignment.Center) { Txt(if (zh) "分类汇总" else "Classify", style = T.microBold, color = skin.ink) }
+                }
+            }
+            if (ds.inboxNotifications.isNotEmpty()) {
+                ds.inboxNotifications.takeLast(5).reversed().forEach { n ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(skin.glassInset).padding(10.dp)) {
+                        Txt("[${n.appLabel}] ${n.title}", style = T.microBold, color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (n.text.isNotBlank()) Txt(n.text, style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Txt(if (zh) "清空收件箱" else "Clear inbox", style = T.nano, color = skin.faint, modifier = Modifier.clickable { confirmClearInbox = true }.padding(4.dp))
+            }
+        }
+
+        Txt(if (zh) "系统权限体检（默认隐私关闭）" else "OS permissions (live probe)", style = T.h2, color = skin.ink)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AtelierPermRow(if (zh) "通知读取（静默收件箱）" else "Notification listener", notifGranted, if (zh) "已授权" else "OK", if (zh) "去开启" else "Allow", onOpenNotifAccess)
+            AtelierPermRow(if (zh) "通知读取（可选收件箱）" else "Notification listener", notifGranted, if (zh) "已授权" else "OK", if (zh) "去开启" else "Allow", onOpenNotifAccess)
             AtelierPermRow(if (zh) "实况与灵动岛通知" else "Live notifications", health.notifAllowed, if (zh) "已开启" else "OK", if (zh) "去开启" else "Allow") { DruleProactiveScheduler.openNotificationSettings(ctx) }
             AtelierPermRow(if (zh) "日历冲突检测" else "Calendar read", DruleCalendarReader.hasPermission(ctx), if (zh) "已授权" else "OK", if (zh) "去授权" else "Allow") { st.onRequestCalendarPerm?.invoke() }
             AtelierPermRow(if (zh) "电池无限制（防杀后台）" else "Battery unrestricted", health.batteryUnrestricted, if (zh) "无限制" else "OK", if (zh) "去放行" else "Allow") { DruleProactiveScheduler.openBatteryOptimizationSettings(ctx) }
@@ -581,6 +622,20 @@ private fun AtelierGuardTab(
         }
         Spacer(Modifier.height(18.dp))
     }
+
+    if (confirmFullAccess) {
+        FullAccessRiskDialog(onDismiss = { confirmFullAccess = false }, onConfirm = { confirmFullAccess = false; st.setDruleSandboxMode(SandboxMode.FULL_ACCESS) })
+    }
+    if (confirmClearInbox) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmClearInbox = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(if (zh) "清空通知收件箱？" else "Clear notification inbox?", style = T.h2, color = skin.ink) },
+            text = { Txt(if (zh) "将删除本地已抓取的 ${ds.inboxNotifications.size} 条通知记录。" else "Delete ${ds.inboxNotifications.size} captured local notifications.", style = T.cap, color = skin.sub) },
+            confirmButton = { Surface(onClick = { confirmClearInbox = false; st.clearDruleInbox() }, shape = RoundedCornerShape(10.dp), color = skin.bad) { Txt(if (zh) "清空" else "Clear", style = T.microBold, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } },
+            dismissButton = { Surface(onClick = { confirmClearInbox = false }, shape = RoundedCornerShape(10.dp), color = skin.glassInset) { Txt(if (zh) "取消" else "Cancel", style = T.microBold, color = skin.ink, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } }
+        )
+    }
 }
 
 @Composable
@@ -592,12 +647,75 @@ private fun AtelierComputeTab(
 ) {
     val skin = LocalSkin.current
     val ds = st.druleState
+    val dcfg = ds.config
     val groupCount = st.sessions.count { it.mode == "group" && !it.archived }
     val chatCount = st.sessions.count { it.mode != "group" && !it.archived }
+    val (activeBackend, activeProv, activeModel) = st.resolveDruleBackendTargetTriple()
+    val modelChoices = remember(activeBackend, st.backendStates, st.byokProviders) {
+        if (activeBackend.isBlank()) emptyList() else st.availableModelsForBackend(activeBackend)
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Dedicated Drule model switcher (strictly housed inside Atelier -> Compute per user preference!)
+        Txt(if (zh) "${dcfg.assistantName} 专属模型" else "${dcfg.assistantName} model", style = T.h2, color = skin.ink)
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(18.dp)).padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Txt(
+                value = if (zh) "独立绑定 ${dcfg.assistantName} 与定时例程使用的后端和模型，不会修改单聊全局默认。" else "Dedicated backend & model for ${dcfg.assistantName} and routines (never changes chat defaults).",
+                style = T.nano.copy(fontWeight = FontWeight.Normal),
+                color = skin.sub
+            )
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("drawork", "codex", "dsh", "agy").forEach { bid ->
+                    val sel = activeBackend == bid
+                    Surface(
+                        onClick = {
+                            val opts = st.availableModelsForBackend(bid)
+                            val first = opts.firstOrNull()?.first.orEmpty()
+                            st.setDruleAssistantModel(bid, "", first)
+                        },
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (sel) skin.btn else skin.glassInset
+                    ) {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            GroupMemberLogo(bid, size = 13.dp)
+                            Txt(GroupMemberSlot(bid).shortTag(), style = T.nano.copy(fontWeight = FontWeight.SemiBold), color = if (sel) skin.on else skin.sub, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            if (modelChoices.isEmpty()) {
+                Txt(
+                    value = if (zh) "当前后端尚未配置 Key 或未登录，请前往「设置」连接后在此选择。" else "No models available on this backend yet. Connect in Settings first.",
+                    style = T.nano,
+                    color = skin.faint
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    modelChoices.take(12).forEach { (wireVal, label) ->
+                        val (optProv, optModel) = if (wireVal.contains("::")) wireVal.substringBefore("::") to wireVal.substringAfter("::") else "" to wireVal
+                        val sel = (optModel == activeModel) && (activeBackend != "drawork" || optProv.isBlank() || optProv == activeProv)
+                        Surface(
+                            onClick = { st.setDruleAssistantModel(activeBackend, optProv, optModel) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) skin.activeRow else skin.glassInset,
+                            border = BorderStroke(if (sel) 1.dp else 0.5.dp, if (sel) skin.ink else skin.hair),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Txt(label, style = T.microBold, color = if (sel) skin.ink else skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (sel) Icon(Lu.Check, contentDescription = null, tint = skin.ink, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Txt(if (zh) "5 小时与周额度" else "5h & weekly quotas", style = T.h2, color = skin.ink)
+            Txt(if (zh) "额度与配额窗口" else "Quota windows", style = T.h2, color = skin.ink)
             Row(
                 modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(skin.glassInset).clickable { st.refreshAllBackendQuotas(manual = true) }.padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -626,25 +744,6 @@ private fun AtelierComputeTab(
                     QuotaWindowsStrip(state = bs, fallbackLabel = st.backendQuotaLabel(bid, zh), zh = zh)
                 }
             }
-        }
-
-        Txt(if (zh) "静默收件箱（${ds.inboxNotifications.size} 条）" else "Silent inbox (${ds.inboxNotifications.size})", style = T.h2, color = skin.ink)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(onClick = { if (notifGranted) st.pullDruleNotificationsNow(silent = false) else onOpenNotifAccess() }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.btn) {
-                Box(contentAlignment = Alignment.Center) { Txt(if (zh) "同步通知" else "Sync shade", style = T.microBold, color = skin.on) }
-            }
-            Surface(onClick = { st.summarizeDruleNotificationsNow() }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.glassInset) {
-                Box(contentAlignment = Alignment.Center) { Txt(if (zh) "分类汇总" else "Classify", style = T.microBold, color = skin.ink) }
-            }
-        }
-        if (ds.inboxNotifications.isNotEmpty()) {
-            ds.inboxNotifications.takeLast(5).reversed().forEach { n ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(skin.surfaceSolid).border(0.65.dp, skin.hair, RoundedCornerShape(13.dp)).padding(10.dp)) {
-                    Txt("[${n.appLabel}] ${n.title}", style = T.microBold, color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (n.text.isNotBlank()) Txt(n.text, style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Txt(if (zh) "清空收件箱" else "Clear inbox", style = T.nano, color = skin.faint, modifier = Modifier.clickable { st.clearDruleInbox() }.padding(4.dp))
         }
 
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(18.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -720,7 +819,17 @@ private fun AtelierRhythmTab(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Txt(rt.title, style = T.capBold, color = skin.ink)
-                            Txt(if (rt.intervalMinutes > 0) "每 ${rt.intervalMinutes} 分钟 · ${rt.prompt.take(40)}" else "${DruleSchedulePlanner.formatHm(rt.hour, rt.minute)} · ${rt.prompt.take(40)}", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Txt(
+                                value = if (rt.intervalMinutes > 0) {
+                                    if (zh) "每 ${rt.intervalMinutes} 分钟 · ${rt.prompt.take(40)}" else "Every ${rt.intervalMinutes}m · ${rt.prompt.take(40)}"
+                                } else {
+                                    "${DruleSchedulePlanner.formatHm(rt.hour, rt.minute)}${if (rt.oneShot) (if (zh) " 仅一次" else " once") else ""} · ${rt.prompt.take(40)}"
+                                },
+                                style = T.nano.copy(fontWeight = FontWeight.Normal),
+                                color = skin.sub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Switch(checked = rt.enabled, onCheckedChange = { st.toggleDruleRoutine(rt.id, it) })
                     }
@@ -735,11 +844,37 @@ private fun AtelierRhythmTab(
                 }
             }
         }
-        Surface(onClick = onAddWatcher, modifier = Modifier.fillMaxWidth().height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.glassInset) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                Icon(Lu.Plus, contentDescription = null, tint = skin.ink, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(5.dp))
-                Txt(if (zh) "添加网页/价格盯防" else "Add watcher", style = T.microBold, color = skin.ink)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Txt(if (zh) "网页与价格盯防（${ds.watchers.size}）" else "Watchers (${ds.watchers.size})", style = T.h2, color = skin.ink)
+            Surface(onClick = onAddWatcher, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
+                Row(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(Lu.Plus, contentDescription = null, tint = skin.ink, modifier = Modifier.size(12.dp))
+                    Txt(if (zh) "添加盯防" else "Add", style = T.nano, color = skin.ink)
+                }
+            }
+        }
+        if (ds.watchers.isEmpty()) {
+            Txt(if (zh) "添加网页/RSS/价格监控，内容无变化时 0 Token 静默跳过。" else "Add web/RSS/price rules (0 tokens when unchanged).", style = T.micro, color = skin.sub)
+        } else {
+            ds.watchers.forEach { w ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(16.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(w.title, style = T.capBold, color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Txt("${w.kind} · ${w.url.take(48)}", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (w.lastSummary.isNotBlank()) Txt(w.lastSummary, style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Switch(checked = w.enabled, onCheckedChange = { st.toggleDruleWatcher(w.id, it) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(onClick = { st.runDruleWatcherPrecheck(w.id) }, shape = RoundedCornerShape(99.dp), color = skin.btn) {
+                            Txt(if (zh) "立即检查" else "Check now", style = T.nano, color = skin.on, modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp))
+                        }
+                        Surface(onClick = { st.deleteDruleWatcher(w.id) }, shape = RoundedCornerShape(99.dp), color = skin.bad.copy(0.10f)) {
+                            Txt(if (zh) "删除" else "Delete", style = T.nano, color = skin.bad, modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp))
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -866,7 +1001,7 @@ private fun DruleAvatarStudioSheet(
 
     Box(
         Modifier.fillMaxSize().background(skin.scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-            if (!st.druleAvatarGenerating) onDismiss()
+            onDismiss()
         },
         contentAlignment = Alignment.BottomCenter
     ) {

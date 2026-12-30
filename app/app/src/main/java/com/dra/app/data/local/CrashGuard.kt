@@ -82,13 +82,17 @@ object CrashGuard {
             pkgInfo?.versionCode?.toLong() ?: 0L
         }
         val device = "${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})".trim()
-        val snap = formatSnapshot(
+        val rawSnap = formatSnapshot(
             versionName = vName,
             versionCode = vCode,
             device = device,
             androidRelease = Build.VERSION.RELEASE.orEmpty(),
             threadName = thread.name,
             throwable = throwable
+        )
+        val snap = rawSnap.copy(
+            exceptionSummary = sanitizeDiagnosticText(rawSnap.exceptionSummary),
+            stackTrace = sanitizeDiagnosticText(rawSnap.stackTrace)
         )
         val dir = File(ctx.filesDir, DIR_NAME).apply { mkdirs() }
         val map = toMap(snap)
@@ -124,12 +128,12 @@ object CrashGuard {
             .reversed()
     }
 
-    private val SECRET_KEY_RX = Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|gh[pou]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})\b""")
+    private val SECRET_KEY_RX = Regex("""\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16})\b""")
     private val JWT_RX = Regex("""\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b""")
     private val BEARER_RX = Regex("""(?i)(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{10,}""")
-    private val HEADER_SECRET_RX = Regex("""(?i)(x-dsh-auth-token|x-api-key|api[_-]?key|authorization|cookie)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{8,}['"]?""")
+    private val HEADER_SECRET_RX = Regex("""(?i)(x-dsh-auth-token|x-api-key|api[_-]?key|authorization|cookie|token|secret|password)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{8,}['"]?""")
     private val QUERY_SECRET_RX = Regex("""(?i)([?&](?:token|key|api_key|access_token|secret|auth)=)[^&\s"'<>]+""")
-    private val PRIVATE_DATA_PATH_RX = Regex("""/data/(?:user/\d+|data)/[^\s:)\]]+""")
+    private val PRIVATE_DATA_PATH_RX = Regex("""(?:/data/(?:user/\d+|data)/|/storage/emulated/\d+/|/sdcard/)[^\s:)\]]+""")
 
     fun sanitizeDiagnosticText(raw: String): String = raw
         .replace(SECRET_KEY_RX, "[REDACTED_KEY]")

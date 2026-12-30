@@ -104,13 +104,13 @@ fun TaskPanelScreen(st: AppState) {
         st.subagents.filter {
             it.sessionId == sess.id || it.sessionId.isBlank() ||
                 (sess.id == st.currentSessionId && it.sessionId == "main")
-        }.ifEmpty { st.subagents }
+        }
     }
     val scopedJobs = remember(st.jobs, sess.id, st.currentSessionId, tick) {
         st.jobs.filter {
             it.sessionId == sess.id || it.sessionId.isBlank() ||
                 (sess.id == st.currentSessionId && it.sessionId == "main")
-        }.ifEmpty { st.jobs }
+        }
     }
     val scopedChanges = remember(st.fileChanges, sess.workspaceId, st.activeWorkspace.id) {
         if (sess.workspaceId == st.activeWorkspace.id) st.fileChanges else emptyList()

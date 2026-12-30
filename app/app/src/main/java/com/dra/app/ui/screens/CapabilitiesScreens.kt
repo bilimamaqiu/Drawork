@@ -255,11 +255,12 @@ fun ToolListScreen(st: AppState) {
             items(filtered, key = { it.name }) { t ->
                 WarmCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        val dotColor = if (t.act == com.dra.app.harness.AccessTier.ACT_FS_READ) skin.ok else skin.accent
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(skin.ok)
+                                .background(dotColor)
                         )
                         Spacer(Modifier.width(8.dp))
                         Txt(
@@ -1218,7 +1219,7 @@ fun MemoryScreen(st: AppState, onImportDoc: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
 
-    val displayed = remember(st.memories, query) {
+    val displayed = remember(st.memories, st.kbDocs, query) {
         if (query.isBlank()) st.memories.map { it to 0.0 }
         else st.app.memory.searchBm25(query, limit = 30)
     }

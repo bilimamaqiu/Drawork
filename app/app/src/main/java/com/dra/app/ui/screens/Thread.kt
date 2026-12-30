@@ -81,8 +81,8 @@ fun ThreadScreen(
     val zh = LocalLang.current != "en"
     val sess = st.sessions.firstOrNull { it.id == sessionId } ?: st.currentSession()
     val live = st.liveOf(sess.id)
-    var input by remember { mutableStateOf("") }
-    var inputCursor by remember { mutableIntStateOf(0) }
+    var input by remember(sess.id) { mutableStateOf("") }
+    var inputCursor by remember(sess.id) { mutableIntStateOf(0) }
     var visibleMessageLimit by remember(sess.id) { mutableIntStateOf(30) }
     var autoFollow by remember(sess.id) { mutableStateOf(true) }
     val voiceCtrl = rememberVoiceHoldController(
@@ -399,7 +399,7 @@ fun ThreadScreen(
                     }
                 }
 
-                itemsIndexed(visibleMessages, key = { localIdx, m -> "${startIdx + localIdx}_${m.id}" }) { localIdx, m ->
+                itemsIndexed(visibleMessages, key = { _, m -> m.id }) { localIdx, m ->
                     val idx = startIdx + localIdx
                     if (m.role == "user") {
                         ThreadUserMessageBubble(st = st, sess = sess, idx = idx, m = m, ctx = ctx, clip = clip, zh = zh)

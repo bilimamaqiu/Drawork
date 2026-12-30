@@ -151,11 +151,39 @@ class SessionStore internal constructor(
     private fun atomicWrite(target: File, text: String) {
         synchronized(ioLock) {
             sessionsDir.mkdirs()
+            val payload = text.toByteArray(Charsets.UTF_8)
             val tmp = File(sessionsDir, "${target.name}.${System.nanoTime()}.tmp")
+            val bak = File(sessionsDir, "${target.name}.bak")
             try {
-                tmp.writeText(text, Charsets.UTF_8)
+                java.io.FileOutputStream(tmp).use { fos ->
+                    fos.write(payload)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                runCatching {
+                    tmp.setReadable(false, false); tmp.setReadable(true, true)
+                    tmp.setWritable(false, false); tmp.setWritable(true, true)
+                }
+                if (target.isFile) {
+                    runCatching {
+                        target.copyTo(bak, overwrite = true)
+                        bak.setReadable(false, false); bak.setReadable(true, true)
+                        bak.setWritable(false, false); bak.setWritable(true, true)
+                    }
+                }
                 if (!tmp.renameTo(target)) {
-                    target.writeText(text, Charsets.UTF_8)
+                    runCatching {
+                        java.nio.file.Files.move(
+                            tmp.toPath(),
+                            target.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                        )
+                    }
+                }
+                runCatching {
+                    target.setReadable(false, false); target.setReadable(true, true)
+                    target.setWritable(false, false); target.setWritable(true, true)
                 }
             } finally {
                 if (tmp.exists()) runCatching { tmp.delete() }

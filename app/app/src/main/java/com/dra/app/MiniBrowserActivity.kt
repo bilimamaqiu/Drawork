@@ -233,10 +233,13 @@ private fun MiniBrowserWindowScreen(
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = false
+                            settings.allowContentAccess = false
                             settings.allowFileAccessFromFileURLs = false
                             settings.allowUniversalAccessFromFileURLs = false
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.builtInZoomControls = true
                             settings.displayZoomControls = false
+                            android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                             webChromeClient = object : WebChromeClient() {
                                 override fun onReceivedTitle(view: WebView?, title: String?) {
                                     if (!title.isNullOrBlank()) pageTitle = title
@@ -259,17 +262,18 @@ private fun MiniBrowserWindowScreen(
                                         urlInput = u
                                         return false
                                     }
-                                    return !u.startsWith("about:", true) && !u.startsWith("file://", true)
+                                    return !u.startsWith("about:", true)
                                 }
 
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                     if (url != null && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
                                         view?.settings?.allowFileAccess = false
                                     }
+                                    if (!url.isNullOrBlank()) urlInput = url
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
-                                    if (!url.isNullOrBlank() && !url.startsWith("data:") && !url.startsWith("file://")) {
+                                    if (!url.isNullOrBlank()) {
                                         urlInput = url
                                     }
                                 }

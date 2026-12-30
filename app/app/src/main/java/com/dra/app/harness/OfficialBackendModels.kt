@@ -847,6 +847,13 @@ object OfficialBackendModels {
         val lastThinkingByStep = HashMap<Int, String>()
         var sawTextDelta: Boolean = false
         var completedCleanly: Boolean = false
+
+        fun resetForRetry() {
+            lastResponseByStep.clear()
+            lastThinkingByStep.clear()
+            sawTextDelta = false
+            completedCleanly = false
+        }
     }
 
     private fun appendIncrementalSnapshot(
@@ -1289,9 +1296,8 @@ object OfficialBackendModels {
         val cleanParsed = parsedText.trim()
         val cleanRaw = stripAnsi(rawOut).trim()
         val sanitizedFallback = sanitizeFallbackRawCliOutput(rawOut)
-        // Fail-closed: non-zero exit code, explicit error, cancel, or timeout is never marked succeeded
-        // even if stale/partial assistant text was streamed before failure.
-        val succeeded = explicitError.isBlank() && rc == 0
+        // Fail-closed: non-zero exit code or explicit error MUST never report ok = true (even if partial text exists).
+        val succeeded = rc == 0 && explicitError.isBlank()
         val finalizedSteps = steps.map { if (!it.done) it.copy(done = true, ok = succeeded) else it }
         if (rc == -3) {
             return BackendTurnResult(
@@ -1457,7 +1463,9 @@ object OfficialBackendModels {
                 if (Regex("""^\d+[dhm](\s*\d+[hm])?$""", RegexOption.IGNORE_CASE).matches(s)) {
                     return s.lowercase().replace(" ", "")
                 }
-                runCatching { java.time.Instant.parse(s).toEpochMilli() }.getOrDefault(0L)
+                runCatching { java.time.Instant.parse(s).toEpochMilli() }
+                    .recoverCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }
+                    .getOrDefault(0L)
             }
             else -> return ""
         }
@@ -1489,11 +1497,16 @@ object OfficialBackendModels {
 
         fun parseWin(raw: Any?): Pair<Int, String> {
             val wm = raw as? Map<*, *> ?: return -1 to ""
-            val used = (wm["usedPercent"] as? Number)?.toDouble()
+            val pctVal = (wm["usedPercent"] as? Number)?.toDouble()
                 ?: (wm["used_percent"] as? Number)?.toDouble()
                 ?: (wm["used_percentage"] as? Number)?.toDouble()
-                ?: return -1 to ""
-            val normUsed = if (used in 0.0..1.0 && used > 0.0 && wm.containsKey("used_fraction")) used * 100.0 else used
+            val fracVal = (wm["used_fraction"] as? Number)?.toDouble()
+                ?: (wm["usedFraction"] as? Number)?.toDouble()
+            val normUsed = when {
+                pctVal != null -> if (pctVal in 0.0..1.0 && pctVal > 0.0 && (wm.containsKey("used_fraction") || wm.containsKey("usedFraction"))) pctVal * 100.0 else pctVal
+                fracVal != null -> if (fracVal in 0.0..1.0) fracVal * 100.0 else fracVal
+                else -> return -1 to ""
+            }
             val left = (100.0 - normUsed).toInt().coerceIn(0, 100)
             val reset = wm["resetsAt"] ?: wm["resets_at"] ?: wm["reset_at"] ?: wm["resetAt"]
             return left to formatResetCountdown(reset, nowMs)

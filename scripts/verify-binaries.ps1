@@ -7,9 +7,11 @@ $lines = Get-Content $Manifest -Encoding UTF8 | Where-Object { $_ -match '^\| `(
 if ($lines.Count -lt 140) { throw "Expected >=140 entries in BINARY_PROVENANCE.md, got $($lines.Count)" }
 
 $failures = 0
+$verifiedCount = 0
 $manifestSet = New-Object 'System.Collections.Generic.HashSet[string]'
 foreach ($ln in $lines) {
     if ($ln -match '^\| `([^`]+)` \| [^|]+ \| (\d+) \| .* \| `([0-9a-f]{64})` \|$') {
+        $verifiedCount++
         $rel = $Matches[1]
         $expectedSize = [long]$Matches[2]
         $expectedHash = $Matches[3]
@@ -47,4 +49,5 @@ foreach ($scanRel in @("app\app\src\main\jniLibs", "app\app\src\main\assets\linu
 }
 
 if ($failures -gt 0) { throw "Binary provenance check failed with $failures error(s)." }
-Write-Host "OK: Verified $($lines.Count) bundled binaries (exact set) against BINARY_PROVENANCE.md" -ForegroundColor Green
+if ($verifiedCount -lt 140) { throw "Only $verifiedCount fully parsed binary rows verified (expected >=140)." }
+Write-Host "OK: Verified $verifiedCount bundled binaries (exact set) against BINARY_PROVENANCE.md" -ForegroundColor Green

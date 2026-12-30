@@ -64,6 +64,7 @@ object VoiceAudioCodec {
         }
         val bb = ByteBuffer.wrap(wavBytes).order(ByteOrder.LITTLE_ENDIAN)
         var off = 12
+        var audioFormat = 0
         var channels = 0
         var sampleRate = 0
         var bitsPerSample = 0
@@ -74,6 +75,7 @@ object VoiceAudioCodec {
             val chunkSize = bb.getInt(off + 4).toLong() and 0xFFFFFFFFL
             val body = off + 8
             if (chunkId == "fmt " && body + 16 <= wavBytes.size) {
+                audioFormat = bb.getShort(body).toInt() and 0xFFFF
                 channels = bb.getShort(body + 2).toInt() and 0xFFFF
                 sampleRate = bb.getInt(body + 4)
                 bitsPerSample = bb.getShort(body + 14).toInt() and 0xFFFF
@@ -88,6 +90,7 @@ object VoiceAudioCodec {
         }
         if (sampleRate <= 0 || channels <= 0) throw IllegalArgumentException("Missing fmt chunk in WAV")
         if (dataOff < 0 || dataLen <= 1) throw IllegalArgumentException("Missing data chunk in WAV")
+        if (audioFormat != 1) throw IllegalArgumentException("Unsupported WAV format (expected PCM=1): $audioFormat")
         if (bitsPerSample != 16) throw IllegalArgumentException("Unsupported WAV bit depth: $bitsPerSample")
 
         val bytesPerFrame = channels * 2
@@ -373,7 +376,8 @@ class OfflineAsrEngine(private val ctx: Context) {
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location").orEmpty()
                     if (loc.isBlank()) return Result.failure(IllegalStateException("HTTP $code 无跳转地址"))
-                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    val nextUrl = URL(URL(currentUrl), loc).toString()
+                    currentUrl = HarnessCore.safeUrl(nextUrl) ?: return Result.failure(IllegalStateException("不安全的重定向地址"))
                     redirects++
                     continue
                 }
@@ -387,7 +391,8 @@ class OfflineAsrEngine(private val ctx: Context) {
                 if (code != 200 && code != 206) {
                     return Result.failure(IllegalStateException("HTTP $code"))
                 }
-                val isPartial = (code == 206 && resumeOffset > 0L)
+                val contentRange = c.getHeaderField("Content-Range").orEmpty().trim()
+                val isPartial = code == 206 && resumeOffset > 0L && contentRange.startsWith("bytes $resumeOffset-")
                 if (!isPartial) resumeOffset = 0L
                 val contentLen = c.contentLengthLong
                 val totalExpected = if (contentLen > 0L) resumeOffset + contentLen else -1L
@@ -441,9 +446,10 @@ class OfflineAsrEngine(private val ctx: Context) {
                 if (totalExpected > 0L && abs(partFile.length() - totalExpected) > 64L) {
                     return Result.failure(IllegalStateException("连接中断，已缓存 ${partFile.length() / (1024 * 1024)} MB，请点重试断点续传"))
                 }
-                if (partFile.length() < minBytes) {
+                val actualLen = partFile.length()
+                if (actualLen < minBytes) {
                     partFile.delete()
-                    return Result.failure(IllegalStateException("文件内容不完整 (${partFile.length()} bytes)"))
+                    return Result.failure(IllegalStateException("文件内容不完整 ($actualLen bytes)"))
                 }
                 if (dstFile.exists()) dstFile.delete()
                 if (!partFile.renameTo(dstFile)) {

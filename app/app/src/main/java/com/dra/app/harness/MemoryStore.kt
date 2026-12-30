@@ -140,7 +140,7 @@ class MemoryStore(private val rootDir: File) {
         items.filter { m ->
             when (m.scope) {
                 MemoryItem.SCOPE_SESSION -> sid.isNotBlank() && m.sessionId == sid
-                MemoryItem.SCOPE_PROJECT -> ws.isNotBlank() && (m.workspaceId == ws || (m.workspaceId.isBlank() && m.source == "manual"))
+                MemoryItem.SCOPE_PROJECT -> ws.isNotBlank() && m.workspaceId == ws
                 else -> true
             }
         }.sortedWith(compareByDescending<MemoryItem> { it.pinned }.thenByDescending { it.updatedAt })
@@ -159,17 +159,19 @@ class MemoryStore(private val rootDir: File) {
         workspaceId: String = "",
         sessionId: String = ""
     ): MemoryItem = synchronized(lock) {
+        val sanitizedTitle = redactSensitiveText(title.trim())
         val sanitizedContent = redactSensitiveText(content.trim())
+        val sanitizedTags = tags.map { redactSensitiveText(it.trim()) }.filter { it.isNotBlank() }
         val normScope = when {
-            sessionId.isNotBlank() && scope == MemoryItem.SCOPE_SESSION -> MemoryItem.SCOPE_SESSION
-            workspaceId.isNotBlank() && scope == MemoryItem.SCOPE_PROJECT -> MemoryItem.SCOPE_PROJECT
-            else -> scope.ifBlank { MemoryItem.SCOPE_GLOBAL }
+            scope == MemoryItem.SCOPE_SESSION && sessionId.isNotBlank() -> MemoryItem.SCOPE_SESSION
+            scope == MemoryItem.SCOPE_PROJECT && workspaceId.isNotBlank() -> MemoryItem.SCOPE_PROJECT
+            else -> MemoryItem.SCOPE_GLOBAL
         }
         val existingIdx = if (!id.isNullOrBlank()) {
             items.indexOfFirst { it.id == id }
         } else {
             items.indexOfFirst {
-                it.title.equals(title.trim(), ignoreCase = true) &&
+                it.title.equals(sanitizedTitle, ignoreCase = true) &&
                     it.scope == normScope &&
                     it.workspaceId == workspaceId.trim() &&
                     it.sessionId == sessionId.trim()
@@ -178,9 +180,9 @@ class MemoryStore(private val rootDir: File) {
         val item = if (existingIdx >= 0) {
             val old = items[existingIdx]
             old.copy(
-                title = title.trim().ifBlank { old.title },
+                title = sanitizedTitle.ifBlank { old.title },
                 content = sanitizedContent,
-                tags = if (tags.isNotEmpty()) tags else old.tags,
+                tags = if (sanitizedTags.isNotEmpty()) sanitizedTags else old.tags,
                 pinned = pinned || old.pinned,
                 updatedAt = System.currentTimeMillis(),
                 scope = normScope,
@@ -190,9 +192,9 @@ class MemoryStore(private val rootDir: File) {
         } else {
             MemoryItem(
                 id = "mem_" + System.currentTimeMillis().toString(36) + "_" + (items.size + 1),
-                title = title.trim().ifBlank { sanitizedContent.take(28) },
+                title = sanitizedTitle.ifBlank { sanitizedContent.take(28) },
                 content = sanitizedContent,
-                tags = tags,
+                tags = sanitizedTags,
                 pinned = pinned,
                 source = source,
                 scope = normScope,
@@ -319,13 +321,18 @@ class MemoryStore(private val rootDir: File) {
             Regex("""-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^\r\n]*(?:\r?\n[A-Za-z0-9+/=\s]{16,})*"""),
             Regex("""\bsk-[A-Za-z0-9_-]{16,}\b"""),
             Regex("""\bAIza[0-9A-Za-z_-]{28,}\b"""),
-            Regex("""\bgh[pousr]_[A-Za-z0-9_]{24,}\b"""),
-            Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b"""),
-            Regex("""(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|x-dsh-auth-token)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{12,}['"]?""")
+            Regex("""\b(?:gh[pousr]_[A-Za-z0-9_]{24,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16})\b"""),
+            Regex("""\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"""),
+            Regex("""(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}\b"""),
+            Regex("""(?i)\b(?:authorization|cookie|set-cookie)\s*:\s*[^\r\n]{8,}"""),
+            Regex("""(?i)([?&](?:token|key|api_key|access_token|secret|auth)=)[^&\s"'<>]+"""),
+            Regex("""(?i)["']?(?:api[_-]?key|apiKey|secret[_-]?key|secretKey|access[_-]?token|accessToken|password|passwd|x-dsh-auth-token)["']?\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{8,}['"]?""")
         )
 
         fun containsSensitiveSecret(raw: String): Boolean =
             raw.isNotEmpty() && SECRET_PATTERNS.any { it.containsMatchIn(raw) }
+
+        fun redactSecrets(raw: String): String = redactSensitiveText(raw)
 
         fun redactSensitiveText(raw: String): String {
             var cur = raw

@@ -528,18 +528,20 @@ private fun OnboardingApiKeyStep(
                     errorMsg = ""
                     scope.launch {
                         val res = st.probeByokProviderModels(url, cleanKey, "openai-completions", "")
+                        if (res.isFailure) {
+                            busy = false
+                            errorMsg = res.exceptionOrNull()?.message ?: (if (zh) "连接失败，请检查地址和密钥" else "Connection failed — verify base URL and API key")
+                            return@launch
+                        }
                         val probedIds = res.getOrNull().orEmpty().map { it.id }
                         val models = when {
                             customModel.isNotBlank() -> (listOf(customModel.trim()) + probedIds).distinct()
                             probedIds.isNotEmpty() -> probedIds
-                            preset == "deepseek" -> listOf("deepseek-chat", "deepseek-reasoner")
-                            preset == "openai" -> listOf("gpt-4.1", "gpt-5.4")
-                            preset == "gemini" -> listOf("gemini-2.5-pro", "gemini-2.5-flash")
                             else -> emptyList()
                         }
-                        if (res.isFailure && models.isEmpty()) {
+                        if (models.isEmpty()) {
                             busy = false
-                            errorMsg = res.exceptionOrNull()?.message ?: (if (zh) "连接失败，请检查地址和密钥" else "Connection failed")
+                            errorMsg = if (zh) "接口已连通但未返回可用模型，请手动填写模型 ID" else "Connected, but no models were returned — enter a model ID manually"
                             return@launch
                         }
                         val prov = ByokProvider(
@@ -817,7 +819,9 @@ private fun OnboardingLocalModelStep(
                     }
                     busy = true
                     errorMsg = ""
-                    st.setAllowLanCleartextModelsEnabled(true)
+                    if (cleanUrl.startsWith("http://", ignoreCase = true)) {
+                        st.setAllowLanCleartextModelsEnabled(true)
+                    }
                     scope.launch {
                         val res = st.probeByokProviderModels(cleanUrl, "", "openai-completions", "")
                         val models = res.getOrNull().orEmpty().map { it.id }

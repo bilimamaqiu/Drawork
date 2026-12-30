@@ -693,19 +693,11 @@ fun AppState.setSessionBackendAndModel(
             updateLive(sid) { if (it.running && it.currentTurnId.isBlank()) it.copy(running = false, streamingText = "") else it }
         }
     }
-    if (backendId != OfficialBackendId.DRAWORK && chosenModel.isNotBlank()) {
-        val cur = backendStates[backendId]
-        if (cur != null) {
-            backendStates = backendStates.toMutableMap().apply { put(backendId, cur.copy(selectedModelId = chosenModel)) }
-        }
-    }
+    // Only update session-level backend/model override — do NOT mutate global default backend selection
     sessions = sessions.map { cur ->
         if (cur.id == sid) cur.copy(backendId = backendId.wireId, backendModelId = chosenModel) else cur
     }
     scope.launch(Dispatchers.IO) {
-        if (backendId != OfficialBackendId.DRAWORK && chosenModel.isNotBlank()) {
-            app.backends.selectBackendModel(backendId, chosenModel)
-        }
         app.sessions.update(sid) { cur ->
             cur.copy(backendId = backendId.wireId, backendModelId = chosenModel)
         }

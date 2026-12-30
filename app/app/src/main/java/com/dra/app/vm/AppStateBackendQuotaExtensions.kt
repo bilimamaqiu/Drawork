@@ -141,12 +141,13 @@ fun AppState.formatAllQuotasSummary(zh: Boolean = isZh()): String = buildString 
 }.trim()
 
 private fun probeByokBalance(prov: ByokProvider): String {
-    val base = ByokStore.normBase(prov.baseUrl).lowercase()
+    val base = ByokStore.normBase(prov.baseUrl).trim()
+    val host = runCatching { java.net.URI(base).host?.lowercase().orEmpty() }.getOrDefault("")
     val key = prov.apiKey
-    if (key.isBlank()) return ""
+    if (key.isBlank() || host.isBlank()) return ""
     return runCatching {
-        when {
-            base.contains("api.deepseek.com") -> {
+        when (host) {
+            "api.deepseek.com" -> {
                 val r = PhoneHttp.call("https://api.deepseek.com/user/balance", extraHeaders = mapOf("Authorization" to "Bearer $key"), maxBytes = 64_000L, connectTimeoutMs = 8_000, readTimeoutMs = 10_000)
                 if (!r.ok) return@runCatching ""
                 val infos = (JsonCodec.parseOrNull(r.text) as? Map<*, *>)?.get("balance_infos") as? List<*>
@@ -155,22 +156,22 @@ private fun probeByokBalance(prov: ByokProvider): String {
                 val cur = HarnessCore.mapStr(f, "currency", "CNY")
                 if (tot.isNotBlank()) "$tot $cur" else ""
             }
-            base.contains("openrouter.ai") -> {
+            "openrouter.ai", "www.openrouter.ai" -> {
                 val r = PhoneHttp.call("https://openrouter.ai/api/v1/credits", extraHeaders = mapOf("Authorization" to "Bearer $key"), maxBytes = 64_000L, connectTimeoutMs = 8_000, readTimeoutMs = 10_000)
                 if (!r.ok) return@runCatching ""
                 val data = (JsonCodec.parseOrNull(r.text) as? Map<*, *>)?.get("data") as? Map<*, *> ?: return@runCatching ""
                 val total = (data["total_credits"] as? Number)?.toDouble() ?: return@runCatching ""
                 val used = (data["total_usage"] as? Number)?.toDouble() ?: 0.0
-                "$${"%.2f".format((total - used).coerceAtLeast(0.0))} USD"
+                "$${String.format(java.util.Locale.US, "%.2f", (total - used).coerceAtLeast(0.0))} USD"
             }
-            base.contains("siliconflow.cn") || base.contains("siliconflow.com") -> {
+            "api.siliconflow.cn" -> {
                 val r = PhoneHttp.call("https://api.siliconflow.cn/v1/user/info", extraHeaders = mapOf("Authorization" to "Bearer $key"), maxBytes = 64_000L, connectTimeoutMs = 8_000, readTimeoutMs = 10_000)
                 if (!r.ok) return@runCatching ""
                 val data = (JsonCodec.parseOrNull(r.text) as? Map<*, *>)?.get("data") as? Map<*, *> ?: return@runCatching ""
                 val bal = HarnessCore.mapStr(data, "totalBalance").ifBlank { HarnessCore.mapStr(data, "balance") }
                 if (bal.isNotBlank()) "¥$bal" else ""
             }
-            base.contains("moonshot.cn") || base.contains("moonshot.ai") -> {
+            "api.moonshot.cn" -> {
                 val r = PhoneHttp.call("https://api.moonshot.cn/v1/users/me/balance", extraHeaders = mapOf("Authorization" to "Bearer $key"), maxBytes = 64_000L, connectTimeoutMs = 8_000, readTimeoutMs = 10_000)
                 if (!r.ok) return@runCatching ""
                 val data = (JsonCodec.parseOrNull(r.text) as? Map<*, *>)?.get("data") as? Map<*, *> ?: return@runCatching ""

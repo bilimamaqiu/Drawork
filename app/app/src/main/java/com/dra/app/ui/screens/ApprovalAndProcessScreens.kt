@@ -41,6 +41,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,18 +77,23 @@ fun ApprovalScreen(st: AppState) {
     val sid = st.pendingApprovalSessionId ?: st.currentSessionId
     var remainingSec by remember(req?.id) { mutableIntStateOf(req?.countdownAutoAllowSec ?: 0) }
 
-    LaunchedEffect(req?.id, req?.countdownAutoAllowSec) {
-        if (req != null && req.countdownAutoAllowSec > 0) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(req?.id, req?.countdownAutoAllowSec, st.freeRiskPromptEnabled, lifecycleOwner) {
+        if (req != null && req.countdownAutoAllowSec > 0 && st.freeRiskPromptEnabled) {
             var r = req.countdownAutoAllowSec
             remainingSec = r
-            while (r > 0) {
-                delay(1000L)
-                r -= 1
-                remainingSec = r
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (r > 0 && st.freeRiskPromptEnabled && st.pendingApproval?.id == req.id) {
+                    delay(1000L)
+                    r -= 1
+                    remainingSec = r
+                }
+                if (r <= 0 && st.freeRiskPromptEnabled && st.appInForeground && st.pendingApproval?.id == req.id) {
+                    st.resolveApproval(ApprovalOutcome.ALLOW_ONCE, sid)
+                }
             }
-            if (st.pendingApproval?.id == req.id) {
-                st.resolveApproval(ApprovalOutcome.ALLOW_ONCE, sid)
-            }
+        } else {
+            remainingSec = 0
         }
     }
 
@@ -233,7 +241,10 @@ fun ApprovalScreen(st: AppState) {
                             )
                             Switch(
                                 checked = st.freeRiskPromptEnabled,
-                                onCheckedChange = { st.toggleFreeRiskPromptEnabled() }
+                                onCheckedChange = {
+                                    st.toggleFreeRiskPromptEnabled()
+                                    if (!st.freeRiskPromptEnabled) remainingSec = 0
+                                }
                             )
                         }
                     }

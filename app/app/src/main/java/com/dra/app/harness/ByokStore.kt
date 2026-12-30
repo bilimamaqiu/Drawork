@@ -79,23 +79,44 @@ class ByokStore(ctx: Context) {
     private val prefs: SharedPreferences
         get() = if (keystoreKey != null) vaultPrefs else fallbackPrefs
 
+    @Volatile
+    private var providersDecryptFailed: Boolean = false
+
     private fun readProvidersJson(): String {
         val key = keystoreKey
         if (key == null) return fallbackPrefs.getString("providers_v1", "[]") ?: "[]"
         val enc = vaultPrefs.getString("providers_v1_enc", "").orEmpty()
         if (enc.isBlank()) return fallbackPrefs.getString("providers_v1", "[]") ?: "[]"
-        return runCatching { ByokVaultCrypto.decrypt(key, enc) }.getOrNull() ?: "[]"
+        val dec = runCatching { ByokVaultCrypto.decrypt(key, enc) }.getOrNull()
+        if (dec == null) {
+            providersDecryptFailed = true
+            DraLog.w("ByokStore", "KeyStore decrypt failed for providers_v1_enc; refusing to clobber stored blob")
+            return "[]"
+        }
+        providersDecryptFailed = false
+        return dec
     }
 
     private fun writeProvidersJson(rawJson: String) {
+        if (providersDecryptFailed && rawJson == "[]") {
+            DraLog.w("ByokStore", "Skipping empty overwrite after decrypt failure to preserve existing vault")
+            return
+        }
         val key = keystoreKey
         if (key != null) {
             val enc = runCatching { ByokVaultCrypto.encrypt(key, rawJson) }.getOrNull()
             if (enc != null) {
+                if (providersDecryptFailed) {
+                    vaultPrefs.getString("providers_v1_enc", "")?.takeIf { it.isNotBlank() }?.let { prev ->
+                        vaultPrefs.edit().putString("providers_v1_enc_bak", prev).apply()
+                    }
+                    providersDecryptFailed = false
+                }
                 vaultPrefs.edit().putString("providers_v1_enc", enc).apply()
                 return
             }
-            DraLog.w("ByokStore", "KeyStore encrypt failed for providers; falling back safely")
+            DraLog.w("ByokStore", "KeyStore encrypt failed for providers; keeping previous vault intact")
+            return
         }
         fallbackPrefs.edit().putString("providers_v1", rawJson).apply()
     }

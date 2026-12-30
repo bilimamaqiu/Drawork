@@ -195,10 +195,10 @@ jobs:
             local dir="$1" stem="$2"
             if [ -f "$dir/${stem}-release.apk" ]; then
               echo "$dir/${stem}-release.apk"
-            elif [ -f "$dir/${stem}-release-unsigned.apk" ]; then
+            elif [ "$SIGNED" != "true" ] && [ -f "$dir/${stem}-release-unsigned.apk" ]; then
               echo "$dir/${stem}-release-unsigned.apk"
             else
-              echo "ERROR: Missing APK matching ${stem}-release*.apk in $dir" >&2
+              echo "ERROR: Missing signed APK ${stem}-release.apk in $dir" >&2
               exit 1
             fi
           }
@@ -358,10 +358,7 @@ jobs:
           def fmt_mb(key):
               sz = m.get("assets", {}).get(key, {}).get("size", 0)
               return f"{sz / (1024 * 1024):.1f} MB" if sz else "—"
-          if ver == "1.0.0":
-              print(f"## Drawork v{ver} — Official 1.0.0 Release / 1.0.0 正式版（Dual Edition: Lite vs Full All-in-One）\n")
-          else:
-              print(f"## Drawork v{ver} — Dual Edition Packages (Lite vs Full All-in-One)\n")
+          print(f"## Drawork v{ver} — Dual Edition Packages (Lite vs Full All-in-One)\n")
           print("### Package Editions / 安装包版本说明")
           print(f"| Edition | File | Size | Built-in Backends & Runtime | Recommended For |")
           print(f"| :--- | :--- | :---: | :--- | :--- |")

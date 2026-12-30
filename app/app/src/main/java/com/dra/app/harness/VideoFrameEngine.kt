@@ -433,7 +433,7 @@ class VideoFrameEngine(
                     conn.disconnect()
                     return null
                 }
-                val stamp = System.currentTimeMillis()
+                val stamp = "${System.currentTimeMillis()}_${System.nanoTime()}"
                 val outPart = File(ctx.cacheDir, "dra_dl_$stamp.mp4.part")
                 val outTmp = File(ctx.cacheDir, "dra_dl_$stamp.mp4")
                 partFile = outPart

@@ -141,6 +141,7 @@ object VideoDeconEngine {
         val (hookType, hookLine) = detectHook(sentences.firstOrNull().orEmpty(), meta.title)
         val (track, audience) = classifyTrackAndAudience(meta.platform, meta.title, desc, transcript, tags)
 
+        val zh = lang != "en"
         val beats = ArrayList<String>()
         val targetBeats = when (depth) {
             "quick" -> 3
@@ -154,73 +155,120 @@ object VideoDeconEngine {
                 val idx = (b * step).toInt().coerceAtMost(sentences.lastIndex)
                 val ts = fmtSec((effectiveDur * idx) / sentences.size.coerceAtLeast(1))
                 val roleLabel = when (b) {
-                    0 -> "01 钩子开场"
-                    targetBeats - 1 -> "0${b + 1} 收口与互动引导"
-                    else -> "0${b + 1} 核心推进"
+                    0 -> if (zh) "01 钩子开场" else "01 Hook Opening"
+                    targetBeats - 1 -> if (zh) "0${b + 1} 收口与互动引导" else "0${b + 1} Wrap & CTA"
+                    else -> if (zh) "0${b + 1} 核心推进" else "0${b + 1} Core Beat"
                 }
-                beats.add("- `$ts` **$roleLabel**：${sentences[idx].take(110)}")
+                beats.add("- `$ts` **$roleLabel**${if (zh) "：" else ": "}${sentences[idx].take(110)}")
             }
-        } else {
+        } else if (zh) {
             beats.add("- `00:00` **开场抓手（元数据推导）**：围绕「${hookLine.take(64)}」建立前3秒主题预期")
             beats.add("- `${fmtSec(effectiveDur / 3)}` **信息展开**：" + if (desc.isNotBlank()) desc.take(100) else "结合${meta.platform}常规叙事推进核心卖点")
             beats.add("- `${fmtSec((effectiveDur * 2) / 3)}` **情绪/干货峰值**：通过节奏切换、字幕/B-roll 或对比强化停留")
             beats.add("- `${fmtSec(effectiveDur)}` **结尾留存**：引导点赞、收藏或评论区讨论（注：原平台未暴露公开字幕轨，以上骨架基于公开标题/简介推导）")
+        } else {
+            beats.add("- `00:00` **Opening Hook (metadata-derived)**: Set expectations around '${hookLine.take(64)}'")
+            beats.add("- `${fmtSec(effectiveDur / 3)}` **Value Setup**: " + if (desc.isNotBlank()) desc.take(100) else "Develop core selling point following ${meta.platform} pacing")
+            beats.add("- `${fmtSec((effectiveDur * 2) / 3)}` **Peak / Payoff**: Use pacing shifts, captions/B-roll, or contrast to hold retention")
+            beats.add("- `${fmtSec(effectiveDur)}` **Retention CTA**: Prompt likes, saves, or comments (note: no public caption track was exposed)")
         }
 
         val rhythmNote = if (hasTranscript) {
             val charCount = transcript.length
             val wpm = if (durSec > 0) (charCount * 60.0 / durSec).toInt() else 0
             val avgSent = if (sentences.isNotEmpty()) charCount / sentences.size else charCount
-            if (wpm > 0) "信息密度约 $wpm 字/分钟，平均句长 $avgSent 字，共切分 ${sentences.size} 个意群句。"
-            else "共提取 ${sentences.size} 个字幕句（$charCount 字），句式密度清晰。"
-        } else {
+            if (zh) {
+                if (wpm > 0) "信息密度约 $wpm 字/分钟，平均句长 $avgSent 字，共切分 ${sentences.size} 个意群句。"
+                else "共提取 ${sentences.size} 个字幕句（$charCount 字），句式密度清晰。"
+            } else {
+                if (wpm > 0) "Density ~${wpm} chars/min, avg sentence ${avgSent} chars across ${sentences.size} segments."
+                else "Extracted ${sentences.size} caption segments ($charCount chars)."
+            }
+        } else if (zh) {
             "平台暂未返回公开字幕/口播轨（${meta.platform}），节奏与段落基于标题、简介及互动数据诚实推演，未编造口播原话。"
+        } else {
+            "No public caption track returned by ${meta.platform}; structure is inferred honestly from title, description, and engagement metadata."
         }
 
         val pros = meta.pros.toMutableList()
         if (hasTranscript && pros.size < 3) {
-            pros.add("字幕完整" to "已提取 ${transcript.length} 字原声/字幕文本用于精准拆解")
+            pros.add(if (zh) ("字幕完整" to "已提取 ${transcript.length} 字原声/字幕文本用于精准拆解") else ("Captions available" to "Extracted ${transcript.length} chars of transcript"))
         }
         val cons = meta.cons.toMutableList()
-        if (!hasTranscript && cons.none { it.first.contains("字幕") }) {
-            cons.add("缺少公开字幕" to "${meta.platform} 未暴露公开 VTT/XML 字幕轨，口播逐字分析受限")
+        if (!hasTranscript && cons.none { it.first.contains("字幕") || it.first.contains("caption", true) }) {
+            cons.add(if (zh) ("缺少公开字幕" to "${meta.platform} 未暴露公开 VTT/XML 字幕轨，口播逐字分析受限") else ("No public captions" to "${meta.platform} did not expose a public VTT/XML caption track"))
         }
 
         val missing = meta.missing.toMutableList()
-        if (!hasTranscript && "原声字幕轨" !in missing) missing.add("原声字幕轨")
+        val missingCapLabel = if (zh) "原声字幕轨" else "caption track"
+        if (!hasTranscript && missingCapLabel !in missing) missing.add(missingCapLabel)
 
         val reportMd = buildString {
             append("## ").append(meta.title).append('\n')
-            append("- **平台**：").append(meta.platform)
-            if (meta.channel.isNotBlank()) append(" · **作者**：").append(meta.channel)
-            if (meta.durationText.isNotBlank()) append(" · **时长**：").append(meta.durationText)
-            append(" · **采集链路**：`").append(meta.source).append("+local-decon`\n")
-            if (meta.views > 0 || meta.likes > 0) {
-                append("- **公开互动**：").append(meta.views).append(" 播放 / ").append(meta.likes)
-                    .append(" 赞 / ").append(meta.comments).append(" 评论\n")
+            if (zh) {
+                append("- **平台**：").append(meta.platform)
+                if (meta.channel.isNotBlank()) append(" · **作者**：").append(meta.channel)
+                if (meta.durationText.isNotBlank()) append(" · **时长**：").append(meta.durationText)
+                append(" · **采集链路**：`").append(meta.source).append("+local-decon`\n")
+                if (meta.views > 0 || meta.likes > 0) {
+                    append("- **公开互动**：").append(meta.views).append(" 播放 / ").append(meta.likes)
+                        .append(" 赞 / ").append(meta.comments).append(" 评论\n")
+                }
+                if (musicInfo.isNotBlank()) append("- **BGM / 原声**：").append(musicInfo).append('\n')
+                if (tags.isNotEmpty()) append("- **标签/话题**：").append(tags.joinToString(" ")).append('\n')
+                append("\n### 1. 赛道与 Hook 拆解\n")
+                append("- **所属赛道**：").append(track).append('\n')
+                append("- **目标受众**：").append(audience).append('\n')
+                append("- **前 3 秒钩子**：【").append(hookType).append("】").append(hookLine).append('\n')
+                append("- **节奏统计**：").append(rhythmNote).append('\n')
+                append("\n### 2. 结构时间线（${beats.size} 幕）\n")
+                beats.forEach { append(it).append('\n') }
+                if (pros.isNotEmpty() || cons.isNotEmpty()) {
+                    append("\n### 3. 爆款要素与优化空间\n")
+                    pros.forEach { append("- **优势 · ${it.first}**：${it.second}\n") }
+                    cons.forEach { append("- **待优化 · ${it.first}**：${it.second}\n") }
+                }
+                append("\n### 4. 同款复刻清单\n")
+                append("- 前 3 秒直接采用「$hookType」句式抛出核心反差或收益；\n")
+                append("- 控制单句长度，每 15-20 秒设置一次视觉切换或观点转折；\n")
+                append("- 评论区提前预埋 1 个高讨论度问题，撬动评播比与二次完播。\n")
+            } else {
+                append("- **Platform**: ").append(meta.platform)
+                if (meta.channel.isNotBlank()) append(" · **Creator**: ").append(meta.channel)
+                if (meta.durationText.isNotBlank()) append(" · **Duration**: ").append(meta.durationText)
+                append(" · **Pipeline**: `").append(meta.source).append("+local-decon`\n")
+                if (meta.views > 0 || meta.likes > 0) {
+                    append("- **Engagement**: ").append(meta.views).append(" views / ").append(meta.likes)
+                        .append(" likes / ").append(meta.comments).append(" comments\n")
+                }
+                if (musicInfo.isNotBlank()) append("- **Audio / BGM**: ").append(musicInfo).append('\n')
+                if (tags.isNotEmpty()) append("- **Tags**: ").append(tags.joinToString(" ")).append('\n')
+                append("\n### 1. Niche & Hook Breakdown\n")
+                append("- **Niche**: ").append(track).append('\n')
+                append("- **Audience**: ").append(audience).append('\n')
+                append("- **First 3s Hook**: [").append(hookType).append("] ").append(hookLine).append('\n')
+                append("- **Pacing**: ").append(rhythmNote).append('\n')
+                append("\n### 2. Structure Timeline (${beats.size} beats)\n")
+                beats.forEach { append(it).append('\n') }
+                if (pros.isNotEmpty() || cons.isNotEmpty()) {
+                    append("\n### 3. Strengths & Opportunities\n")
+                    pros.forEach { append("- **Strength · ${it.first}**: ${it.second}\n") }
+                    cons.forEach { append("- **Improve · ${it.first}**: ${it.second}\n") }
+                }
+                append("\n### 4. Remake Checklist\n")
+                append("- Open the first 3s with a '$hookType' contrast or payoff statement;\n")
+                append("- Keep sentences tight and introduce a visual cut or pivot every 15-20s;\n")
+                append("- Seed one discussion question in the comments to lift replay and comment ratio.\n")
             }
-            if (musicInfo.isNotBlank()) append("- **BGM / 原声**：").append(musicInfo).append('\n')
-            if (tags.isNotEmpty()) append("- **标签/话题**：").append(tags.joinToString(" ")).append('\n')
-            append("\n### 1. 赛道与 Hook 拆解\n")
-            append("- **所属赛道**：").append(track).append('\n')
-            append("- **目标受众**：").append(audience).append('\n')
-            append("- **前 3 秒钩子**：【").append(hookType).append("】").append(hookLine).append('\n')
-            append("- **节奏统计**：").append(rhythmNote).append('\n')
-            append("\n### 2. 结构时间线（${beats.size} 幕）\n")
-            beats.forEach { append(it).append('\n') }
-            if (pros.isNotEmpty() || cons.isNotEmpty()) {
-                append("\n### 3. 爆款要素与优化空间\n")
-                pros.forEach { append("- **优势 · ${it.first}**：${it.second}\n") }
-                cons.forEach { append("- **待优化 · ${it.first}**：${it.second}\n") }
-            }
-            append("\n### 4. 同款复刻清单\n")
-            append("- 前 3 秒直接采用「$hookType」句式抛出核心反差或收益；\n")
-            append("- 控制单句长度，每 15-20 秒设置一次视觉切换或观点转折；\n")
-            append("- 评论区提前预埋 1 个高讨论度问题，撬动评播比与二次完播。\n")
         }
 
         val ms = (System.currentTimeMillis() - t0).coerceAtLeast(1L) + meta.ms
-        val engRatio = if (meta.views > 0) "%.1f%% 点赞率".format(meta.likes * 100.0 / meta.views) else "公开预览"
+        val engRatio = if (meta.views > 0) {
+            val fmt = "%.1f%%".format(java.util.Locale.US, meta.likes * 100.0 / meta.views)
+            if (zh) "$fmt 点赞率" else "$fmt like ratio"
+        } else {
+            if (zh) "公开预览" else "public preview"
+        }
         return meta.copy(
             hookType = hookType,
             hookLine = hookLine,

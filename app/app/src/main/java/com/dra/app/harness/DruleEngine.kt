@@ -122,7 +122,8 @@ sealed class DruleCard {
         val createdAt: Long = System.currentTimeMillis(),
         val actionTool: String = "",
         val actionArgsJson: String = "",
-        val resultNote: String = ""
+        val resultNote: String = "",
+        val workspaceId: String = ""
     ) : DruleCard()
 
     /** Free-form assistant-authored SVG or HTML/Canvas mini-card (never locked to rigid templates). */
@@ -205,6 +206,7 @@ data class DruleRoutine(
     val minute: Int = 0,
     val intervalMinutes: Int = 0, // 0 = daily/oneShot at hour:minute; >0 = repeating interval
     val oneShot: Boolean = false,
+    val triggerAtMs: Long = 0L, // epoch ms for oneShot / first interval fire (avoids cross-midnight premature trigger)
     val enabled: Boolean = true,
     val lastRunAt: Long = 0L,
     val lastRunDayKey: String = "",
@@ -230,12 +232,16 @@ data class DruleConfig(
     val wakesUsedToday: Int = 0,
     val budgetDayKey: String = "",
     val patrolBackendId: String = "drawork",
+    val patrolProviderId: String = "",
     val patrolModelId: String = "",
+    val assistantBackendId: String = "",
+    val assistantProviderId: String = "",
+    val assistantModelId: String = "",
     val sourceScheduleEnabled: Boolean = true,
     val sourceWatchEnabled: Boolean = true,
     val sourceShareEnabled: Boolean = true,
     val sourceCalendarEnabled: Boolean = false,
-    val sourceNotifEnabled: Boolean = true,
+    val sourceNotifEnabled: Boolean = false,
     val notifUrgentPushEnabled: Boolean = true,
     val notifSummaryEnabled: Boolean = true,
     val notifSummaryHour: Int = 21,
@@ -251,6 +257,8 @@ data class DruleConfig(
     val eveningReviewMinute: Int = 0,
     val lastPatrolAt: Long = 0L,
     val lastBriefSlotKey: String = "",
+    val lastMorningBriefDayKey: String = "",
+    val lastEveningBriefDayKey: String = "",
     val lastCalendarAlertKey: String = "",
     val introShown: Boolean = false
 )
@@ -315,8 +323,8 @@ object DruleDiffEngine {
                 return PrecheckDecision(
                     shouldWake = false,
                     reason = "delta_below_threshold",
-                    newHash = newHash,
-                    extractedNumeric = num,
+                    newHash = watcher.lastHash,
+                    extractedNumeric = watcher.lastNumericValue,
                     deltaNumeric = delta
                 )
             }
@@ -360,13 +368,39 @@ object DruleInboxHelper {
         "com.android.providers.downloads",
         "com.google.android.gms"
     )
-    private val OTP_RX = Regex("""验证码|verification\s*code|one[-\s]*time|otp|校验码|动态密码""", RegexOption.IGNORE_CASE)
+    private val SENSITIVE_PKG_RX = Regex(
+        """(bank|wallet|alipay|unionpay|cmb|icbc|ccb|abc|boc|paypal|venmo|chase|authenticator|authy|bitwarden|1password|keepass|lastpass|keychain|vault|token)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val OTP_RX = Regex("""验证码|verification\s*code|one[-\s]*time|\botp\b|校验码|动态密码|passcode|2fa|security\s*code""", RegexOption.IGNORE_CASE)
     private val URGENT_RX = Regex("""支付成功|扣款|入账|转账|退款|航班|延误|登机|火车|高铁|改签|会议.*(取消|变更|开始)|面试|紧急|快递已(送达|放)|取件码|外卖.*(送达|即将)|账单|到期""", RegexOption.IGNORE_CASE)
 
-    fun shouldIgnoreNotification(pkg: String, selfPkg: String, title: String, text: String, isOngoing: Boolean = false): Boolean {
+    fun redactSensitiveText(text: String): String {
+        if (text.isBlank()) return text
+        return MemoryStore.redactSecrets(text)
+    }
+
+    fun shouldIgnoreNotification(
+        pkg: String,
+        selfPkg: String,
+        title: String,
+        text: String,
+        isOngoing: Boolean = false,
+        whitelist: Set<String> = emptySet(),
+        visibility: Int = 1, // Notification.VISIBILITY_PUBLIC = 1, PRIVATE = 0, SECRET = -1
+        isGroupSummary: Boolean = false,
+        category: String = ""
+    ): Boolean {
         if (pkg.isBlank() || pkg == selfPkg) return true
-        if (pkg in IGNORED_PKGS && isOngoing) return true
-        if (isOngoing && !URGENT_RX.containsMatchIn("$title $text")) return true
+        if (whitelist.isNotEmpty() && pkg !in whitelist) return true
+        if (visibility == -1 || visibility == 0) return true // Never capture VISIBILITY_SECRET or VISIBILITY_PRIVATE
+        if (isGroupSummary) return true
+        if (category == "progress" || category == "transport" || category == "service") return true
+        if (pkg in IGNORED_PKGS) return true
+        if (SENSITIVE_PKG_RX.containsMatchIn(pkg)) return true
+        val combined = "$title $text"
+        if (OTP_RX.containsMatchIn(combined)) return true
+        if (isOngoing && !URGENT_RX.containsMatchIn(combined)) return true
         if (title.isBlank() && text.isBlank()) return true
         return false
     }
@@ -435,14 +469,15 @@ object DruleSchedulePlanner {
         val morningMin = config.morningBriefHour.coerceIn(0, 23) * 60 + config.morningBriefMinute.coerceIn(0, 59)
         val eveningMin = config.eveningReviewHour.coerceIn(0, 23) * 60 + config.eveningReviewMinute.coerceIn(0, 59)
 
-        if (config.eveningReviewEnabled && curMin >= eveningMin) {
-            val evKey = slotKeyFor(dayKey, "evening")
-            if (config.lastBriefSlotKey != evKey) return "evening" to evKey
+        val amDone = config.lastMorningBriefDayKey == dayKey || config.lastBriefSlotKey == slotKeyFor(dayKey, "morning")
+        val pmDone = config.lastEveningBriefDayKey == dayKey || config.lastBriefSlotKey == slotKeyFor(dayKey, "evening")
+
+        if (config.eveningReviewEnabled && curMin >= eveningMin && !pmDone) {
+            return "evening" to slotKeyFor(dayKey, "evening")
         }
         // Catch-up window: fire morning brief any time after morningBriefHour:Minute (up to 18:00) if not sent today
-        if (curMin in morningMin until 18 * 60) {
-            val amKey = slotKeyFor(dayKey, "morning")
-            if (config.lastBriefSlotKey != amKey) return "morning" to amKey
+        if (curMin in morningMin until 18 * 60 && !amDone) {
+            return "morning" to slotKeyFor(dayKey, "morning")
         }
         return null
     }
@@ -459,8 +494,13 @@ object DruleSchedulePlanner {
 
     fun isRoutineDue(r: DruleRoutine, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (!r.enabled) return false
+        if (r.triggerAtMs > 0L) {
+            if (r.oneShot) return nowMs >= r.triggerAtMs
+            if (r.intervalMinutes > 0 && r.lastRunAt <= 0L) return nowMs >= r.triggerAtMs
+        }
         if (r.intervalMinutes > 0) {
-            return r.lastRunAt > 0L && (nowMs - r.lastRunAt) >= r.intervalMinutes.coerceAtLeast(1) * 60_000L
+            if (r.lastRunAt <= 0L) return true
+            return (nowMs - r.lastRunAt) >= r.intervalMinutes.coerceAtLeast(1) * 60_000L
         }
         val dayKey = DruleBudgetGuard.todayKey(nowMs)
         if (r.lastRunDayKey == dayKey) return false
@@ -495,9 +535,17 @@ object DruleSchedulePlanner {
             addSlot(config.notifSummaryHour, config.notifSummaryMinute)
         }
         routines.filter { it.enabled }.forEach { r ->
-            if (r.intervalMinutes > 0) {
-                val base = if (r.lastRunAt > 0L) r.lastRunAt else nowMs
-                candidates.add((base + r.intervalMinutes.coerceAtLeast(1) * 60_000L).coerceAtLeast(nowMs + 5_000L))
+            if (r.oneShot && r.triggerAtMs > 0L) {
+                candidates.add(r.triggerAtMs.coerceAtLeast(nowMs + 5_000L))
+            } else if (r.intervalMinutes > 0) {
+                val target = if (r.lastRunAt > 0L) {
+                    r.lastRunAt + r.intervalMinutes.coerceAtLeast(1) * 60_000L
+                } else if (r.triggerAtMs > 0L) {
+                    r.triggerAtMs
+                } else {
+                    nowMs + 5_000L
+                }
+                candidates.add(target.coerceAtLeast(nowMs + 5_000L))
             } else {
                 addSlot(r.hour, r.minute)
             }
@@ -584,7 +632,8 @@ object DruleSentinelGate {
         toolName: String,
         targetSummary: String,
         actionTool: String = "",
-        actionArgsJson: String = ""
+        actionArgsJson: String = "",
+        workspaceId: String = ""
     ): DruleCard.SentinelGateCard =
         DruleCard.SentinelGateCard(
             id = "sent_${System.currentTimeMillis().toString(36)}_${(Math.random() * 999).toInt()}",
@@ -593,7 +642,8 @@ object DruleSentinelGate {
             targetSummary = targetSummary.take(240),
             status = "pending",
             actionTool = actionTool,
-            actionArgsJson = actionArgsJson
+            actionArgsJson = actionArgsJson,
+            workspaceId = workspaceId
         )
 }
 
@@ -657,27 +707,32 @@ object DruleCardCodec {
     }
 
     fun extractActions(raw: String): Pair<String, List<DruleActionCall>> {
-        val m = ACTION_FENCE_RX.find(raw) ?: return raw.trim() to emptyList()
-        val body = m.groupValues[1].trim()
-        val cleaned = raw.removeRange(m.range).trim()
-        val parsed = runCatching {
-            val arr = JsonCodec.parseList(body)
-            arr.mapNotNull { item ->
-                val mm = item as? Map<*, *> ?: return@mapNotNull null
-                val tool = HarnessCore.mapStr(mm, "tool").ifBlank { HarnessCore.mapStr(mm, "name") }
-                if (tool.isBlank()) return@mapNotNull null
-                val argsMap = linkedMapOf<String, Any?>()
-                val rawArgs = mm["args"] as? Map<*, *> ?: mm
-                val toolIsFromName = HarnessCore.mapStr(mm, "tool").isBlank()
-                for ((k, v) in rawArgs) {
-                    val ks = k?.toString() ?: continue
-                    if (ks == "tool" || ks == "args" || (ks == "name" && rawArgs === mm && toolIsFromName)) continue
-                    argsMap[ks] = v
+        val matches = ACTION_FENCE_RX.findAll(raw).toList()
+        if (matches.isEmpty()) return raw.trim() to emptyList()
+        val cleaned = raw.replace(ACTION_FENCE_RX, "").trim()
+        val allCalls = ArrayList<DruleActionCall>()
+        for (m in matches) {
+            val body = m.groupValues[1].trim()
+            val parsed = runCatching {
+                val arr = JsonCodec.parseList(body)
+                arr.mapNotNull { item ->
+                    val mm = item as? Map<*, *> ?: return@mapNotNull null
+                    val tool = HarnessCore.mapStr(mm, "tool").ifBlank { HarnessCore.mapStr(mm, "name") }
+                    if (tool.isBlank()) return@mapNotNull null
+                    val argsMap = linkedMapOf<String, Any?>()
+                    val rawArgs = mm["args"] as? Map<*, *> ?: mm
+                    val toolIsFromName = HarnessCore.mapStr(mm, "tool").isBlank()
+                    for ((k, v) in rawArgs) {
+                        val ks = k?.toString() ?: continue
+                        if (ks == "tool" || ks == "args" || (ks == "name" && rawArgs === mm && toolIsFromName)) continue
+                        argsMap[ks] = v
+                    }
+                    DruleActionCall(tool.trim().lowercase(), argsMap)
                 }
-                DruleActionCall(tool.trim().lowercase(), argsMap)
-            }
-        }.getOrDefault(emptyList())
-        return cleaned to parsed
+            }.getOrDefault(emptyList())
+            allCalls.addAll(parsed)
+        }
+        return cleaned to allCalls
     }
 
     fun extractFromAssistantText(raw: String): Pair<String, List<DruleCard>> {
@@ -711,14 +766,14 @@ object DruleCardCodec {
             ""
         }
 
-        // 2. Structured cards (` ```drule-cards ` — supports multiple blocks and tolerates trailing unclosed fences)
+        // 2. Structured cards (` ```drule-cards ` — supports multiple blocks; NEVER trust LLM-emitted executable sentinel cards)
         work = FENCE_RX.replace(work) { m ->
             val jsonBody = m.groupValues[1].trim()
             runCatching {
                 val parsed = JsonCodec.parseOrNull(jsonBody)
                 when (parsed) {
-                    is List<*> -> parsed.mapNotNull { fromMap(it as? Map<*, *>) }.forEach { parsedCards.add(it) }
-                    is Map<*, *> -> fromMap(parsed)?.let { parsedCards.add(it) }
+                    is List<*> -> parsed.mapNotNull { fromMap(it as? Map<*, *>, allowSentinelAction = false) }.forEach { parsedCards.add(it) }
+                    is Map<*, *> -> fromMap(parsed, allowSentinelAction = false)?.let { parsedCards.add(it) }
                 }
             }
             ""
@@ -765,7 +820,7 @@ object DruleCardCodec {
             "toolName" to card.toolName, "targetSummary" to card.targetSummary,
             "status" to card.status, "createdAt" to card.createdAt,
             "actionTool" to card.actionTool, "actionArgsJson" to card.actionArgsJson,
-            "resultNote" to card.resultNote
+            "resultNote" to card.resultNote, "workspaceId" to card.workspaceId
         )
         is DruleCard.CustomViewCard -> linkedMapOf(
             "type" to "custom_view", "id" to card.id, "title" to card.title,
@@ -773,7 +828,7 @@ object DruleCardCodec {
         )
     }
 
-    fun fromMap(m: Map<*, *>?): DruleCard? {
+    fun fromMap(m: Map<*, *>?, allowSentinelAction: Boolean = false): DruleCard? {
         if (m == null) return null
         val id = HarnessCore.mapStr(m, "id", "dc_${System.nanoTime()}")
         return when (HarnessCore.mapStr(m, "type").lowercase()) {
@@ -863,17 +918,21 @@ object DruleCardCodec {
                     footnote = HarnessCore.mapStr(m, "footnote")
                 )
             }
-            "sentinel" -> DruleCard.SentinelGateCard(
-                id = id,
-                taskTitle = HarnessCore.mapStr(m, "taskTitle"),
-                toolName = HarnessCore.mapStr(m, "toolName"),
-                targetSummary = HarnessCore.mapStr(m, "targetSummary"),
-                status = HarnessCore.mapStr(m, "status", "pending"),
-                createdAt = (m["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
-                actionTool = HarnessCore.mapStr(m, "actionTool"),
-                actionArgsJson = HarnessCore.mapStr(m, "actionArgsJson"),
-                resultNote = HarnessCore.mapStr(m, "resultNote")
-            )
+            "sentinel" -> {
+                if (!allowSentinelAction) null
+                else DruleCard.SentinelGateCard(
+                    id = id,
+                    taskTitle = HarnessCore.mapStr(m, "taskTitle"),
+                    toolName = HarnessCore.mapStr(m, "toolName"),
+                    targetSummary = HarnessCore.mapStr(m, "targetSummary"),
+                    status = HarnessCore.mapStr(m, "status", "pending"),
+                    createdAt = (m["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                    actionTool = HarnessCore.mapStr(m, "actionTool"),
+                    actionArgsJson = HarnessCore.mapStr(m, "actionArgsJson"),
+                    resultNote = HarnessCore.mapStr(m, "resultNote"),
+                    workspaceId = HarnessCore.mapStr(m, "workspaceId")
+                )
+            }
             "custom_view" -> DruleCard.CustomViewCard(
                 id = id,
                 title = HarnessCore.mapStr(m, "title"),
@@ -900,13 +959,11 @@ class DruleStore internal constructor(private val file: File) {
 
     fun snapshot(): DruleState = synchronized(lock) { state }
 
-    fun update(transform: (DruleState) -> DruleState): DruleState {
-        val next = synchronized(lock) {
-            state = transform(state)
-            state
-        }
+    fun update(transform: (DruleState) -> DruleState): DruleState = synchronized(lock) {
+        val next = transform(state)
+        state = next
         save(next)
-        return next
+        next
     }
 
     fun toggleTodo(feedId: String, cardId: String, todoId: String): DruleState = update { cur ->
@@ -965,24 +1022,92 @@ class DruleStore internal constructor(private val file: File) {
         )
     }
 
-    fun exportJson(): String = synchronized(lock) { JsonCodec.write(serialize(state)) }
+    fun exportJson(): String = synchronized(lock) {
+        val raw = serialize(state).toMutableMap()
+        val cfg = (raw["config"] as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to v }?.toMutableMap()
+        if (cfg != null) {
+            if ((cfg["remoteNodeToken"] as? String).orEmpty().isNotBlank()) cfg["remoteNodeToken"] = "[REDACTED]"
+            raw["config"] = cfg
+        }
+        JsonCodec.write(raw)
+    }
+
+    private fun enforceOwnerOnly(target: File) {
+        runCatching {
+            target.setReadable(false, false)
+            target.setWritable(false, false)
+            target.setReadable(true, true)
+            target.setWritable(true, true)
+        }
+    }
 
     private fun save(s: DruleState) {
         synchronized(lock) {
             file.parentFile?.mkdirs()
+            val payload = JsonCodec.write(serialize(s)).toByteArray(Charsets.UTF_8)
             val tmp = File(file.parentFile, "${file.name}.${System.nanoTime()}.tmp")
+            val bak = File(file.parentFile, "${file.name}.bak")
             try {
-                tmp.writeText(JsonCodec.write(serialize(s)), Charsets.UTF_8)
-                if (!tmp.renameTo(file)) file.writeText(JsonCodec.write(serialize(s)), Charsets.UTF_8)
+                java.io.FileOutputStream(tmp).use { fos ->
+                    fos.write(payload)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                enforceOwnerOnly(tmp)
+                if (file.isFile) {
+                    runCatching {
+                        java.io.FileInputStream(file).use { inp ->
+                            java.io.FileOutputStream(bak).use { out ->
+                                inp.copyTo(out)
+                                out.flush()
+                                runCatching { out.fd.sync() }
+                            }
+                        }
+                        enforceOwnerOnly(bak)
+                    }
+                }
+                if (!tmp.renameTo(file)) {
+                    // Preserve atomicity via copy-replace fallback on rare filesystems without clobbering .bak
+                    val destErr = !tmp.exists()
+                    if (destErr) throw java.io.IOException("Temp file vanished before rename")
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        file.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    )
+                }
+                enforceOwnerOnly(file)
+            } catch (_: Throwable) {
+                if (tmp.exists() && !file.isFile) runCatching { tmp.renameTo(file) }
             } finally {
                 if (tmp.exists()) runCatching { tmp.delete() }
             }
         }
     }
 
-    private fun load() {
-        if (!file.isFile) return
-        val m = runCatching { JsonCodec.parseMap(file.readText(Charsets.UTF_8)) }.getOrNull() ?: return
+    private fun load() = synchronized(lock) {
+        val bak = File(file.parentFile, "${file.name}.bak")
+        val target = when {
+            file.isFile -> file
+            bak.isFile -> bak
+            else -> return@synchronized
+        }
+        val m = runCatching {
+            val raw = target.readText(Charsets.UTF_8)
+            JsonCodec.parseOrNull(raw) as? Map<*, *>
+        }.getOrNull() ?: run {
+            if (target === file) {
+                runCatching {
+                    val bad = File(file.parentFile, "${file.name}.corrupt.${System.currentTimeMillis()}")
+                    file.copyTo(bad, overwrite = true)
+                    enforceOwnerOnly(bad)
+                }
+                if (bak.isFile) {
+                    runCatching { JsonCodec.parseOrNull(bak.readText(Charsets.UTF_8)) as? Map<*, *> }.getOrNull()
+                } else null
+            } else null
+        } ?: return@synchronized
         val cm = m["config"] as? Map<*, *>
         val cfg = if (cm != null) {
             DruleConfig(
@@ -999,12 +1124,16 @@ class DruleStore internal constructor(private val file: File) {
                 wakesUsedToday = HarnessCore.mapInt(cm, "wakesUsedToday", 0),
                 budgetDayKey = HarnessCore.mapStr(cm, "budgetDayKey"),
                 patrolBackendId = HarnessCore.mapStr(cm, "patrolBackendId", "drawork"),
+                patrolProviderId = HarnessCore.mapStr(cm, "patrolProviderId"),
                 patrolModelId = HarnessCore.mapStr(cm, "patrolModelId"),
+                assistantBackendId = HarnessCore.mapStr(cm, "assistantBackendId"),
+                assistantProviderId = HarnessCore.mapStr(cm, "assistantProviderId"),
+                assistantModelId = HarnessCore.mapStr(cm, "assistantModelId"),
                 sourceScheduleEnabled = HarnessCore.mapBool(cm, "sourceScheduleEnabled", true),
                 sourceWatchEnabled = HarnessCore.mapBool(cm, "sourceWatchEnabled", true),
                 sourceShareEnabled = HarnessCore.mapBool(cm, "sourceShareEnabled", true),
                 sourceCalendarEnabled = HarnessCore.mapBool(cm, "sourceCalendarEnabled", false),
-                sourceNotifEnabled = HarnessCore.mapBool(cm, "sourceNotifEnabled", true),
+                sourceNotifEnabled = HarnessCore.mapBool(cm, "sourceNotifEnabled", false),
                 notifUrgentPushEnabled = HarnessCore.mapBool(cm, "notifUrgentPushEnabled", true),
                 notifSummaryEnabled = HarnessCore.mapBool(cm, "notifSummaryEnabled", true),
                 notifSummaryHour = HarnessCore.mapInt(cm, "notifSummaryHour", 21).coerceIn(0, 23),
@@ -1020,6 +1149,8 @@ class DruleStore internal constructor(private val file: File) {
                 eveningReviewMinute = HarnessCore.mapInt(cm, "eveningReviewMinute", 0).coerceIn(0, 59),
                 lastPatrolAt = (cm["lastPatrolAt"] as? Number)?.toLong() ?: 0L,
                 lastBriefSlotKey = HarnessCore.mapStr(cm, "lastBriefSlotKey"),
+                lastMorningBriefDayKey = HarnessCore.mapStr(cm, "lastMorningBriefDayKey"),
+                lastEveningBriefDayKey = HarnessCore.mapStr(cm, "lastEveningBriefDayKey"),
                 lastCalendarAlertKey = HarnessCore.mapStr(cm, "lastCalendarAlertKey"),
                 introShown = HarnessCore.mapBool(cm, "introShown", false)
             )
@@ -1046,7 +1177,7 @@ class DruleStore internal constructor(private val file: File) {
                 source = DruleSourceType.fromWireId(HarnessCore.mapStr(fm, "source")),
                 leadText = HarnessCore.mapStr(fm, "leadText"),
                 tokensUsed = HarnessCore.mapInt(fm, "tokensUsed", 0),
-                cards = (fm["cards"] as? List<*>)?.mapNotNull { DruleCardCodec.fromMap(it as? Map<*, *>) }.orEmpty(),
+                cards = (fm["cards"] as? List<*>)?.mapNotNull { DruleCardCodec.fromMap(it as? Map<*, *>, allowSentinelAction = true) }.orEmpty(),
                 attachments = (fm["attachments"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.orEmpty(),
                 fileChanges = fcs,
                 read = HarnessCore.mapBool(fm, "read", false)
@@ -1131,6 +1262,7 @@ class DruleStore internal constructor(private val file: File) {
                 minute = HarnessCore.mapInt(rm, "minute", 0).coerceIn(0, 59),
                 intervalMinutes = HarnessCore.mapInt(rm, "intervalMinutes", 0).coerceAtLeast(0),
                 oneShot = HarnessCore.mapBool(rm, "oneShot", false),
+                triggerAtMs = (rm["triggerAtMs"] as? Number)?.toLong() ?: 0L,
                 enabled = HarnessCore.mapBool(rm, "enabled", true),
                 lastRunAt = (rm["lastRunAt"] as? Number)?.toLong() ?: 0L,
                 lastRunDayKey = HarnessCore.mapStr(rm, "lastRunDayKey"),
@@ -1181,7 +1313,11 @@ class DruleStore internal constructor(private val file: File) {
             "wakesUsedToday" to s.config.wakesUsedToday,
             "budgetDayKey" to s.config.budgetDayKey,
             "patrolBackendId" to s.config.patrolBackendId,
+            "patrolProviderId" to s.config.patrolProviderId,
             "patrolModelId" to s.config.patrolModelId,
+            "assistantBackendId" to s.config.assistantBackendId,
+            "assistantProviderId" to s.config.assistantProviderId,
+            "assistantModelId" to s.config.assistantModelId,
             "sourceScheduleEnabled" to s.config.sourceScheduleEnabled,
             "sourceWatchEnabled" to s.config.sourceWatchEnabled,
             "sourceShareEnabled" to s.config.sourceShareEnabled,
@@ -1202,6 +1338,8 @@ class DruleStore internal constructor(private val file: File) {
             "eveningReviewMinute" to s.config.eveningReviewMinute,
             "lastPatrolAt" to s.config.lastPatrolAt,
             "lastBriefSlotKey" to s.config.lastBriefSlotKey,
+            "lastMorningBriefDayKey" to s.config.lastMorningBriefDayKey,
+            "lastEveningBriefDayKey" to s.config.lastEveningBriefDayKey,
             "lastCalendarAlertKey" to s.config.lastCalendarAlertKey,
             "introShown" to s.config.introShown
         ),
@@ -1236,7 +1374,7 @@ class DruleStore internal constructor(private val file: File) {
             linkedMapOf(
                 "id" to r.id, "title" to r.title.take(120), "prompt" to r.prompt.take(1600),
                 "hour" to r.hour, "minute" to r.minute, "intervalMinutes" to r.intervalMinutes,
-                "oneShot" to r.oneShot, "enabled" to r.enabled, "lastRunAt" to r.lastRunAt,
+                "oneShot" to r.oneShot, "triggerAtMs" to r.triggerAtMs, "enabled" to r.enabled, "lastRunAt" to r.lastRunAt,
                 "lastRunDayKey" to r.lastRunDayKey, "lastSummary" to r.lastSummary.take(360)
             )
         },

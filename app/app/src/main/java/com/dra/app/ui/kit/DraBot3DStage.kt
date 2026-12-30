@@ -143,10 +143,28 @@ fun DraBot3DWebStage(
         )
     }
 
-    // Pause/resume WebGL animation when overlaid or hidden so GPU/battery stay cool.
-    LaunchedEffect(active, webViewRef) {
+    // Pause/resume WebGL animation when overlaid, hidden, or app is backgrounded so GPU/battery stay cool.
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var lifecycleResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            lifecycleResumed = when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> true
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP,
+                androidx.lifecycle.Lifecycle.Event.ON_DESTROY -> false
+                else -> lifecycleResumed
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val effectivelyActive = active && lifecycleResumed
+    LaunchedEffect(effectivelyActive, webViewRef) {
         val wv = webViewRef ?: return@LaunchedEffect
-        if (active) {
+        if (effectivelyActive) {
             runCatching { wv.onResume() }
             runCatching { wv.resumeTimers() }
         } else {
@@ -155,7 +173,7 @@ fun DraBot3DWebStage(
     }
 
     // Device tilt gyroscope/gravity parallax (~20Hz throttle).
-    DisposableEffect(active, pageLoaded, webViewRef) {
+    DisposableEffect(effectivelyActive, pageLoaded, webViewRef) {
         val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val sensor = sm?.getDefaultSensor(Sensor.TYPE_GRAVITY)
             ?: sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -167,7 +185,7 @@ fun DraBot3DWebStage(
                 if (now - lastEmitAt < 50L) return
                 lastEmitAt = now
                 val wv = webViewRef ?: return
-                if (!pageLoaded || !active) return
+                if (!pageLoaded || !effectivelyActive) return
                 // Map lateral/vertical gravity (-9.8..9.8) gently into (-1..1) gaze/head tilt
                 val gx = (-e.values[0] / 6.5f).coerceIn(-1f, 1f)
                 val gy = ((e.values[1] - 6.0f) / 6.5f).coerceIn(-1f, 1f)
@@ -176,7 +194,7 @@ fun DraBot3DWebStage(
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
-        if (active && sensor != null) {
+        if (effectivelyActive && sensor != null) {
             runCatching { sm?.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME) }
         }
         onDispose {
@@ -235,22 +253,25 @@ fun DraBot3DWebStage(
                             fun onFrame(dataUrl: String?) {
                                 if (dataUrl.isNullOrBlank() || !dataUrl.startsWith("data:image/")) return
                                 if (!decoding.compareAndSet(false, true)) return
-                                decodeExec.execute {
-                                    try {
-                                        val comma = dataUrl.indexOf(',')
-                                        if (comma > 0) {
-                                            val raw = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
-                                            val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                                            if (bmp != null) {
-                                                val img = bmp.asImageBitmap()
-                                                post { liveBitmap = img }
+                                val submitted = runCatching {
+                                    decodeExec.execute {
+                                        try {
+                                            val comma = dataUrl.indexOf(',')
+                                            if (comma > 0) {
+                                                val raw = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT)
+                                                val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                                                if (bmp != null) {
+                                                    val img = bmp.asImageBitmap()
+                                                    post { liveBitmap = img }
+                                                }
                                             }
+                                        } catch (_: Throwable) {
+                                        } finally {
+                                            decoding.set(false)
                                         }
-                                    } catch (_: Throwable) {
-                                    } finally {
-                                        decoding.set(false)
                                     }
-                                }
+                                }.isSuccess
+                                if (!submitted) decoding.set(false)
                             }
                         }, "DraBotBridge")
                         webChromeClient = object : WebChromeClient() {
@@ -264,6 +285,10 @@ fun DraBot3DWebStage(
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                                webFailed = true
+                                return true
+                            }
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 pageLoaded = true
                                 view?.postDelayed({

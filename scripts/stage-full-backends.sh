@@ -9,6 +9,7 @@ OUT_DIR="$ROOT_DIR/app/app/src/full/jniLibs/arm64-v8a"
 ASSET_DIR="$ROOT_DIR/app/app/src/full/assets/linux"
 TMP_DIR="${TMPDIR:-/tmp}/drawork_stage_full"
 rm -rf "$TMP_DIR"
+trap 'rm -rf "$TMP_DIR"' EXIT
 mkdir -p "$OUT_DIR" "$ASSET_DIR" "$TMP_DIR"
 
 test -f "$LOCK_FILE"

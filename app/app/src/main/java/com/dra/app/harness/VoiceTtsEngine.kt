@@ -311,7 +311,8 @@ class VoiceTtsEngine(private val ctx: Context) {
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location").orEmpty()
                     if (loc.isBlank()) return Result.failure(IllegalStateException("HTTP $code"))
-                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    val nextUrl = URL(URL(currentUrl), loc).toString()
+                    currentUrl = HarnessCore.safeUrl(nextUrl) ?: return Result.failure(IllegalStateException("不安全的重定向地址"))
                     redirects++
                     continue
                 }
@@ -324,7 +325,8 @@ class VoiceTtsEngine(private val ctx: Context) {
                 if (code != 200 && code != 206) {
                     return Result.failure(IllegalStateException("HTTP $code"))
                 }
-                val isPartial = (code == 206 && resumeOffset > 0L)
+                val contentRange = c.getHeaderField("Content-Range").orEmpty().trim()
+                val isPartial = code == 206 && resumeOffset > 0L && contentRange.startsWith("bytes $resumeOffset-")
                 if (!isPartial) resumeOffset = 0L
                 val cLen = c.contentLengthLong
                 val totalExpected = if (cLen > 0L) resumeOffset + cLen else -1L
@@ -373,9 +375,10 @@ class VoiceTtsEngine(private val ctx: Context) {
                 if (totalExpected > 0L && abs(partFile.length() - totalExpected) > 64L) {
                     return Result.failure(IllegalStateException("连接中断，请重试断点续传"))
                 }
-                if (partFile.length() < minBytes) {
+                val actualLen = partFile.length()
+                if (actualLen < minBytes) {
                     partFile.delete()
-                    return Result.failure(IllegalStateException("文件不完整 (${partFile.length()} bytes)"))
+                    return Result.failure(IllegalStateException("文件不完整 ($actualLen bytes)"))
                 }
                 if (dstFile.exists()) dstFile.delete()
                 if (!partFile.renameTo(dstFile)) {

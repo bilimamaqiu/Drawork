@@ -374,8 +374,8 @@ class V034CoreReliabilityAndSecurityTest {
         assertEquals(listOf("Item", "", "Amount"), rows[0])
         assertEquals(listOf("Widget", "", "42"), rows[1])
 
-        // 4. MiniBrowser bridge origin allowlist & bare domain auto-HTTPS (U-15 / U-16)
-        assertTrue(isTrustedMiniBrowserBridgeOrigin("file:///data/user/0/com.dra.app.open/files/index.html"))
+        // 4. MiniBrowser bridge origin allowlist & bare domain auto-HTTPS (U-15 / U-16; file:// blocked for P0 security)
+        assertFalse(isTrustedMiniBrowserBridgeOrigin("file:///data/user/0/com.dra.app.open/files/index.html"))
         assertTrue(isTrustedMiniBrowserBridgeOrigin("http://127.0.0.1:17391/?token=abc"))
         assertTrue(isTrustedMiniBrowserBridgeOrigin("https://auth.openai.com/oauth/authorize"))
         assertFalse(isTrustedMiniBrowserBridgeOrigin("https://untrusted-phishing.example.org/page"))

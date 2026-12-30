@@ -359,6 +359,7 @@ class LlmGateway {
         return try {
             conn = PhoneHttp.openConnection(safeEndpoint)
             val activeConn = conn
+            activeConn.instanceFollowRedirects = false
             activeConns[cKey] = activeConn
             if (manuallyCancelledKeys.contains(cKey)) {
                 runCatching { activeConn.disconnect() }
@@ -600,8 +601,10 @@ class LlmGateway {
                     argumentsJson = rawArgs
                 )
             }
-            if ((hadTruncatedToolCall || (finishReason == "tool_calls" && parsedCalls.isEmpty())) && streamErr.isBlank()) {
-                streamErr = "Tool call arguments truncated mid-stream"
+            if (hadTruncatedToolCall || (finishReason == "tool_calls" && parsedCalls.isEmpty())) {
+                if (streamErr.isBlank()) streamErr = "Tool call arguments truncated mid-stream"
+                // Never execute partial sibling tool calls when another tool call in the same turn was truncated
+                return LlmTurnResponse(contentSb.toString(), reasonSb.toString(), emptyList(), streamErr, finalUsage)
             }
             if (streamErr.isNotBlank() && contentSb.isEmpty() && parsedCalls.isEmpty()) {
                 return LlmTurnResponse("", reasonSb.toString(), emptyList(), streamErr, finalUsage)
@@ -704,6 +707,7 @@ class LlmGateway {
             ) ?: return LlmTurnResponse("", "", emptyList(), "Blocked insecure or invalid Responses endpoint URL.")
             conn = PhoneHttp.openConnection(safeUrl)
             val activeConn = conn
+            activeConn.instanceFollowRedirects = false
             activeConns[cKey] = activeConn
             if (manuallyCancelledKeys.contains(cKey)) {
                 runCatching { activeConn.disconnect() }
@@ -889,11 +893,20 @@ class LlmGateway {
                 val doc = JsonCodec.parseOrNull(rawNonSse.toString().trim()) as? Map<*, *>
                 if (doc != null) parseFinalResponseDoc(doc)
             }
+            var hadBadRespTool = false
             if (callIdByItemId.isNotEmpty() && tcs.isEmpty()) {
                 for ((cid, name, argsSb) in callIdByItemId.values) {
                     val rawArgs = argsSb.toString().ifBlank { "{}" }
-                    if (name.isNotBlank()) tcs.add(ToolCallPart(cid, name, rawArgs))
+                    if (name.isBlank() || JsonCodec.parseOrNull(rawArgs) !is Map<*, *>) {
+                        hadBadRespTool = true
+                    } else {
+                        tcs.add(ToolCallPart(cid, name, rawArgs))
+                    }
                 }
+            }
+            if (hadBadRespTool) {
+                tcs.clear()
+                if (streamErr.isBlank()) streamErr = "Responses tool call arguments truncated mid-stream"
             }
             if (stalledByWatchdog.get() && streamErr.isBlank()) {
                 streamErr = if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
@@ -906,7 +919,7 @@ class LlmGateway {
                 outSb.toString(),
                 reasonSb.toString(),
                 tcs,
-                error = if (outSb.isEmpty() && tcs.isEmpty()) streamErr else "",
+                error = streamErr,
                 usage = LlmUsage(pt, ct, cached, pt + ct, ttft, elapsed, genMs, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
             )
         } catch (e: Exception) {
@@ -1023,6 +1036,7 @@ class LlmGateway {
             ) ?: return LlmTurnResponse("", "", emptyList(), "Blocked insecure or invalid Messages endpoint URL.")
             conn = PhoneHttp.openConnection(safeUrl)
             val activeConn = conn
+            activeConn.instanceFollowRedirects = false
             activeConns[cKey] = activeConn
             if (manuallyCancelledKeys.contains(cKey)) {
                 runCatching { activeConn.disconnect() }
@@ -1167,35 +1181,49 @@ class LlmGateway {
                 }
             }
             if (!sawSse && rawNonSse.isNotEmpty()) {
-                val doc = JsonCodec.parseMap(rawNonSse.toString().trim())
-                val blocks = doc["content"] as? List<*> ?: emptyList<Any>()
-                for (b in blocks) {
-                    val bm = b as? Map<*, *> ?: continue
-                    when (HarnessCore.mapStr(bm, "type")) {
-                        "thinking" -> {
-                            val t = HarnessCore.mapStr(bm, "thinking")
-                            reasonSb.append(t); onReasoningDelta(t)
+                val doc = JsonCodec.parseOrNull(rawNonSse.toString().trim()) as? Map<*, *>
+                if (doc != null) {
+                    val blocks = doc["content"] as? List<*> ?: emptyList<Any>()
+                    for (b in blocks) {
+                        val bm = b as? Map<*, *> ?: continue
+                        when (HarnessCore.mapStr(bm, "type")) {
+                            "thinking" -> {
+                                val t = HarnessCore.mapStr(bm, "thinking")
+                                reasonSb.append(t); onReasoningDelta(t)
+                            }
+                            "text" -> {
+                                val t = HarnessCore.mapStr(bm, "text")
+                                contentSb.append(t); onTextDelta(t)
+                            }
+                            "tool_use" -> tcs.add(ToolCallPart(
+                                id = HarnessCore.mapStr(bm, "id", "call_${tcs.size}"),
+                                name = HarnessCore.mapStr(bm, "name"),
+                                argumentsJson = JsonCodec.write(bm["input"] ?: emptyMap<String, Any>())
+                            ))
                         }
-                        "text" -> {
-                            val t = HarnessCore.mapStr(bm, "text")
-                            contentSb.append(t); onTextDelta(t)
-                        }
-                        "tool_use" -> tcs.add(ToolCallPart(
-                            id = HarnessCore.mapStr(bm, "id", "call_${tcs.size}"),
-                            name = HarnessCore.mapStr(bm, "name"),
-                            argumentsJson = JsonCodec.write(bm["input"] ?: emptyMap<String, Any>())
-                        ))
                     }
+                    val u = doc["usage"] as? Map<*, *>
+                    pt = HarnessCore.mapInt(u, "input_tokens", pt)
+                    ct = HarnessCore.mapInt(u, "output_tokens", ct)
+                    cached = HarnessCore.mapInt(u, "cache_read_input_tokens", cached)
+                } else if (streamErr.isBlank()) {
+                    streamErr = "Invalid non-SSE Messages JSON response"
                 }
-                val u = doc["usage"] as? Map<*, *>
-                pt = HarnessCore.mapInt(u, "input_tokens", pt)
-                ct = HarnessCore.mapInt(u, "output_tokens", ct)
-                cached = HarnessCore.mapInt(u, "cache_read_input_tokens", cached)
             }
+            var hadBadAnthTool = false
             if (toolBlocks.isNotEmpty() && tcs.isEmpty()) {
                 for ((id, name, argsSb) in toolBlocks.values) {
-                    if (name.isNotBlank()) tcs.add(ToolCallPart(id, name, argsSb.toString().ifBlank { "{}" }))
+                    val rawArgs = argsSb.toString().ifBlank { "{}" }
+                    if (name.isBlank() || JsonCodec.parseOrNull(rawArgs) !is Map<*, *>) {
+                        hadBadAnthTool = true
+                    } else {
+                        tcs.add(ToolCallPart(id, name, rawArgs))
+                    }
                 }
+            }
+            if (hadBadAnthTool) {
+                tcs.clear()
+                if (streamErr.isBlank()) streamErr = "Messages tool call arguments truncated mid-stream"
             }
             if (stalledByWatchdog.get() && streamErr.isBlank()) {
                 streamErr = if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
@@ -1208,7 +1236,7 @@ class LlmGateway {
                 contentSb.toString(),
                 reasonSb.toString(),
                 tcs,
-                error = if (contentSb.isEmpty() && tcs.isEmpty()) streamErr else "",
+                error = streamErr,
                 usage = LlmUsage(pt, ct, cached, pt + ct, ttft, elapsed, genMs, contextPromptTokens = pt, usageReported = (pt > 0 || ct > 0))
             )
         } catch (e: Exception) {

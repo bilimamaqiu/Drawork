@@ -956,6 +956,12 @@ class OfficialBackendEngine internal constructor(
         val after = snapshotWorkspaceFiles(wsDir)
         for ((rel, pair) in after) {
             val prev = before[rel]
+            // Skip checkpointing files that existed before (>128KB / past pre-read cap) with null snapshot
+            // so TurnCheckpointStore never mistakes them for newly created files and deletes them on rollback.
+            if (prev != null && prev.second == null) {
+                ws.publicRelativePathFor(rel)?.let { changedOut += it }
+                continue
+            }
             if (prev == null || pair.first >= t0 - 1_000L || prev.second != pair.second) {
                 ws.recordChange(ws.nodeFor(rel)?.label ?: rel, prev?.second, pair.second)
                 ws.publicRelativePathFor(rel)?.let { changedOut += it }
@@ -1383,7 +1389,15 @@ class OfficialBackendEngine internal constructor(
             (rawOut.contains("unknown flag", true) || rawOut.contains("invalid flag", true)) &&
             rawOut.contains("effort", true)
         ) {
-            errBox.value = ""
+            synchronized(parseLock) {
+                errBox.value = ""
+                textSb.setLength(0)
+                reasonSb.setLength(0)
+                steps.clear()
+                emittedSteps.clear()
+                prevReasonLen = 0
+                agyState.resetForRetry()
+            }
             val retryPair = runCommandAcrossRunners(
                 cmd = buildAgyCmd(includeEffort = false),
                 cwd = wsDir.absolutePath,

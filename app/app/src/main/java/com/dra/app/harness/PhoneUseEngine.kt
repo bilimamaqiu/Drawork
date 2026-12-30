@@ -380,7 +380,8 @@ class PhoneUseEngine(
                 if (obs.screenshot.isBlank()) return ToolOutput(false, "zoom unavailable", "Current observation has no screenshot (Tier 1 foreground_assist).")
                 val rawBounds = args["bounds"] as? List<*> ?: return ToolOutput(false, "zoom missing bounds", "Provide bounds=[l,t,r,b].")
                 val coords = rawBounds.mapNotNull { (it as? Number)?.toInt() }
-                val dest = File(File(traceRoot, taskId), "zoom_${obs.observationId}.png")
+                val safeTaskId = taskId.replace(Regex("""[^A-Za-z0-9._-]"""), "_").ifBlank { "default" }
+                val dest = File(File(traceRoot, safeTaskId), "zoom_${obs.observationId.replace(Regex("""[^A-Za-z0-9._-]"""), "_")}.png")
                 val cropped = PhoneUseBitmapCropper.cropRegionPng(File(obs.screenshot), coords, dest)
                     ?: return ToolOutput(false, "zoom crop failed", "Unable to crop region $coords.")
                 ToolOutput(true, "zoomed ${coords.joinToString(",")}", cropped.absolutePath, mapOf("vision_images" to listOf(cropped.absolutePath)))

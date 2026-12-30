@@ -176,8 +176,13 @@ internal fun formatLatexToUnicode(raw: String): String {
         }
     }
     s = LATEX_SQRT_RE.replace(s) { "√(${it.groupValues[1].trim()})" }
-    for ((k, v) in LATEX_SYMBOLS) {
-        s = s.replace(k, v)
+    for ((k, v) in LATEX_SYMBOLS.sortedByDescending { it.first.length }) {
+        val esc = Regex.escape(k)
+        s = if (k.startsWith("\\") && k.drop(1).all { it.isLetter() }) {
+            Regex("$esc(?![A-Za-z])").replace(s) { v }
+        } else {
+            s.replace(k, v)
+        }
     }
     s = LATEX_SUP_RE.replace(s) { m ->
         val body = m.groupValues[1].ifEmpty { m.groupValues[2] }
@@ -225,18 +230,26 @@ private fun parseMarkdownBlocks(raw: String): List<MdBlock> {
         val line = lines[i]
         val trim = line.trim()
 
-        if (trim.startsWith("```")) {
+        if (trim.startsWith("```") || trim.startsWith("~~~")) {
             flushPara()
-            val lang = trim.removePrefix("```").trim().substringBefore(' ')
-            val codeSb = StringBuilder()
-            i++
-            while (i < lines.size && !lines[i].trim().startsWith("```")) {
-                codeSb.append(lines[i]).append('\n')
+            val fenceChar = trim[0]
+            var fenceLen = 0
+            while (fenceLen < trim.length && trim[fenceLen] == fenceChar) fenceLen++
+            if (fenceLen >= 3) {
+                val closePrefix = fenceChar.toString().repeat(fenceLen)
+                val lang = trim.substring(fenceLen).trim().substringBefore(' ')
+                val codeSb = StringBuilder()
                 i++
+                while (i < lines.size) {
+                    val lt = lines[i].trim()
+                    if (lt.startsWith(closePrefix) && lt.drop(fenceLen).all { it == fenceChar || it == ' ' || it == '\t' }) break
+                    codeSb.append(lines[i]).append('\n')
+                    i++
+                }
+                blocks.add(MdBlock.CodeBlock(lang, codeSb.toString().trimEnd()))
+                i++
+                continue
             }
-            blocks.add(MdBlock.CodeBlock(lang, codeSb.toString().trimEnd()))
-            i++
-            continue
         }
 
         // Display LaTeX math block `$$ ... $$`
@@ -440,11 +453,18 @@ private fun buildAnnotatedInline(
                         i += 2
                     }
                 }
-                // Inline LaTeX math `$...$` (ignore currency like `$100` followed by space)
+                // Escaped dollar `\$` renders as literal `$` instead of opening math
+                text[i] == '\\' && i + 1 < text.length && text[i + 1] == '$' -> {
+                    append('$')
+                    i += 2
+                }
+                // Inline LaTeX math `$...$` (ignore currency like `$100` or `$5 - $10`)
                 text[i] == '$' && !text.startsWith("$$", i) && (i == 0 || text[i - 1] != '\\') -> {
                     val end = text.indexOf('$', i + 1)
                     val inner = if (end > i + 1) text.substring(i + 1, end) else ""
+                    val looksCurrencyRange = Regex("""^\d+(?:[.,]\d+)?\s*[-–—~to]+\s*$""").matches(inner)
                     val looksLikeMath = inner.isNotBlank() &&
+                        !looksCurrencyRange &&
                         !inner.startsWith(' ') && !inner.endsWith(' ') &&
                         !inner.all { it.isDigit() || it == '.' || it == ',' }
                     if (end > i + 1 && looksLikeMath) {
@@ -465,10 +485,17 @@ private fun buildAnnotatedInline(
                         i++
                     }
                 }
-                // Inline code `code`
+                // Inline code (supports single and multi-backtick spans like `` `code` ``)
                 text[i] == '`' -> {
-                    val end = text.indexOf('`', i + 1)
-                    if (end > i + 1) {
+                    var tickCount = 0
+                    while (i + tickCount < text.length && text[i + tickCount] == '`') tickCount++
+                    val fence = "`".repeat(tickCount)
+                    val end = text.indexOf(fence, i + tickCount)
+                    if (end > i + tickCount) {
+                        var inner = text.substring(i + tickCount, end)
+                        if (inner.length >= 2 && inner.startsWith(' ') && inner.endsWith(' ') && inner.any { it != ' ' }) {
+                            inner = inner.substring(1, inner.length - 1)
+                        }
                         withStyle(
                             SpanStyle(
                                 fontFamily = FontFamily.Monospace,
@@ -477,12 +504,12 @@ private fun buildAnnotatedInline(
                                 color = skinAccent
                             )
                         ) {
-                            append(" ${text.substring(i + 1, end)} ")
+                            append(" $inner ")
                         }
-                        i = end + 1
+                        i = end + tickCount
                     } else {
-                        append('`')
-                        i++
+                        append(fence)
+                        i += tickCount
                     }
                 }
                 // Italic *text*

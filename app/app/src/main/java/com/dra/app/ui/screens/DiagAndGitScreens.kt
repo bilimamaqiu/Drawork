@@ -329,19 +329,20 @@ fun DiagScreen(st: AppState) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 64.dp, max = 180.dp)
+                                    .heightIn(min = 64.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(skin.card2)
                                     .border(0.7.dp, skin.hair, RoundedCornerShape(10.dp))
-                                    .verticalScroll(rememberScrollState())
                                     .padding(8.dp)
                             ) {
+                                val shownLines = activeLogLines.takeLast(40)
                                 Txt(
-                                    value = if (activeLogLines.isEmpty()) {
+                                    value = if (shownLines.isEmpty()) {
                                         if (zh) "暂无后台运行日志（该后端处于静默/未启动状态）" else "No background logs yet."
-                                    } else activeLogLines.joinToString("\n"),
+                                    } else shownLines.joinToString("\n"),
                                     style = T.mono,
-                                    color = skin.ink2
+                                    color = skin.ink2,
+                                    maxLines = 40
                                 )
                             }
                             Spacer(Modifier.height(6.dp))

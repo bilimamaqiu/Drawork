@@ -187,9 +187,14 @@ object LocalWorkspaceHttpServer {
                 return
             }
             val rawTarget = parts[1].substringBefore('?').substringBefore('#')
-            val decoded = runCatching { URLDecoder.decode(rawTarget, "UTF-8") }.getOrDefault(rawTarget)
+            val decoded = runCatching { URLDecoder.decode(rawTarget.replace("+", "%2B"), "UTF-8") }.getOrDefault(rawTarget)
             val prefix = "/$token/"
-            if (!decoded.startsWith(prefix)) {
+            val candPrefix = if (decoded.length >= prefix.length) decoded.substring(0, prefix.length) else ""
+            val tokenMatch = candPrefix.length == prefix.length && java.security.MessageDigest.isEqual(
+                candPrefix.toByteArray(Charsets.UTF_8),
+                prefix.toByteArray(Charsets.UTF_8)
+            )
+            if (!tokenMatch) {
                 sendSimple(out, 403, "Forbidden", "Forbidden")
                 return
             }
@@ -228,6 +233,11 @@ object LocalWorkspaceHttpServer {
             val mime = mimeTypeFor(rel)
             val hdr = buildString {
                 append("HTTP/1.1 200 OK\r\n")
+                append("X-Content-Type-Options: nosniff\r\n")
+                append("Referrer-Policy: no-referrer\r\n")
+                if (rel.startsWith(".dra_preview/") && (mime.startsWith("text/html") || mime.startsWith("image/svg"))) {
+                    append("Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:;\r\n")
+                }
                 append("Content-Type: ").append(mime).append("\r\n")
                 append("Content-Length: ").append(data.size).append("\r\n")
                 append("Cache-Control: no-store\r\n")

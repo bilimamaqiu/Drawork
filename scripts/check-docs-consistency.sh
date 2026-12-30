@@ -66,7 +66,7 @@ else
       fail "$doc does not reference current versionName '$APP_VER'"
     fi
   done
-  for lic_doc in README.md README_ZH.md CONTRIBUTING.md SECURITY.md app/app/src/main/java/com/dra/app/ui/Strings.kt; do
+  for lic_doc in README.md README_ZH.md CONTRIBUTING.md SECURITY.md ROADMAP.md app/app/src/main/java/com/dra/app/ui/Strings.kt app/app/src/main/java/com/dra/app/harness/AppUpdateEngine.kt; do
     if grep -qE "Section 10|第 10 条" "$ROOT_DIR/$lic_doc"; then
       fail "$lic_doc still references nonexistent 'Section 10' instead of LICENSE-NO-CLAUDE / NOTICE"
     fi

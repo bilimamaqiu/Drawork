@@ -156,12 +156,31 @@ fun AppState.addDruleRoutine(
     hour: Int,
     minute: Int,
     intervalMinutes: Int = 0,
-    oneShot: Boolean = false
+    oneShot: Boolean = false,
+    triggerAtMs: Long = 0L
 ) {
     val cleanTitle = title.trim().ifBlank { if (isZh()) "自定义例程" else "Custom routine" }
     val cleanPrompt = prompt.trim().ifBlank { cleanTitle }
     val now = System.currentTimeMillis()
-    val inferredOneShot = oneShot || (intervalMinutes <= 0 && Regex("""(\d+\s*分钟后|\d+\s*小时后|in\s+\d+\s*(min|hour))""", RegexOption.IGNORE_CASE).containsMatchIn("$cleanTitle $cleanPrompt"))
+    val hasPeriodicPhrase = Regex("""(每|daily|every|每天|每周|hourly)""", RegexOption.IGNORE_CASE).containsMatchIn("$cleanTitle $cleanPrompt")
+    val inferredOneShot = oneShot || (intervalMinutes <= 0 && !hasPeriodicPhrase &&
+        Regex("""(\d+\s*分钟后|\d+\s*小时后|in\s+\d+\s*(min|hour))""", RegexOption.IGNORE_CASE).containsMatchIn("$cleanTitle $cleanPrompt"))
+    val computedTriggerAt = when {
+        triggerAtMs > 0L -> triggerAtMs
+        inferredOneShot -> {
+            val c = java.util.Calendar.getInstance().apply {
+                timeInMillis = now
+                set(java.util.Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+                set(java.util.Calendar.MINUTE, minute.coerceIn(0, 59))
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+                if (timeInMillis <= now + 5_000L) add(java.util.Calendar.DAY_OF_YEAR, 1)
+            }
+            c.timeInMillis
+        }
+        intervalMinutes > 0 -> now + intervalMinutes.coerceAtLeast(1) * 60_000L
+        else -> 0L
+    }
     val rt = DruleRoutine(
         id = "rt_${now.toString(36)}",
         title = cleanTitle,
@@ -170,6 +189,7 @@ fun AppState.addDruleRoutine(
         minute = minute.coerceIn(0, 59),
         intervalMinutes = intervalMinutes.coerceAtLeast(0),
         oneShot = inferredOneShot,
+        triggerAtMs = computedTriggerAt,
         enabled = true,
         lastRunAt = if (intervalMinutes > 0) now else 0L
     )
@@ -208,19 +228,22 @@ fun AppState.runDruleRoutineNow(id: String) {
     }
 }
 
-private fun safeWorkspaceTarget(root: File, relPath: String): File? {
+private fun safeWorkspaceTarget(root: File, relPath: String, allowRoot: Boolean = false): File? {
     val clean = relPath.trim().removePrefix("/workspace/").removePrefix("workspace/").trimStart('/', '\\')
-    if (clean.isBlank()) return null
+    if (clean.isBlank()) return if (allowRoot) root.canonicalFile else null
+    if (clean == "." || clean == "./") return if (allowRoot) root.canonicalFile else null
     val f = File(root, clean).canonicalFile
     val rootCan = root.canonicalFile
-    return if (f.path == rootCan.path || f.path.startsWith(rootCan.path + File.separator)) f else null
+    if (f.path == rootCan.path) return if (allowRoot) f else null
+    return if (f.path.startsWith(rootCan.path + File.separator)) f else null
 }
 
-private fun AppState.freezeAndNotifySentinel(
+internal fun AppState.freezeAndNotifySentinel(
     taskTitle: String,
     toolName: String,
     targetSummary: String,
     args: Map<String, Any?>,
+    workspaceId: String,
     cardsOut: MutableList<DruleCard>
 ): DruleCard.SentinelGateCard {
     val card = DruleSentinelGate.freezeAction(
@@ -228,7 +251,8 @@ private fun AppState.freezeAndNotifySentinel(
         toolName = toolName,
         targetSummary = targetSummary,
         actionTool = toolName,
-        actionArgsJson = JsonCodec.write(args)
+        actionArgsJson = JsonCodec.write(args),
+        workspaceId = workspaceId
     )
     cardsOut.add(card)
     // Also immediately surface on OS Dynamic Island / Live notification so approval works from anywhere
@@ -251,6 +275,7 @@ private fun AppState.freezeAndNotifySentinel(
 
 /**
  * Executes a previously frozen Sentinel action once the user explicitly approves it (`允许一次`).
+ * Strictly uses the `workspaceId` captured at freeze time (never today's switched workspace).
  */
 internal fun AppState.executeApprovedDruleSentinel(card: DruleCard.SentinelGateCard): String {
     val zh = isZh()
@@ -258,12 +283,17 @@ internal fun AppState.executeApprovedDruleSentinel(card: DruleCard.SentinelGateC
     val parsedArgs = runCatching {
         if (card.actionArgsJson.isNotBlank()) JsonCodec.parseMap(card.actionArgsJson) else emptyMap<String, Any?>()
     }.getOrDefault(emptyMap())
-    val wsRoot = app.workspaces.dirForWorkspace(activeWorkspace.id)
+    val targetWsId = card.workspaceId.ifBlank { activeWorkspace.id }
+    val wsRoot = app.workspaces.dirForWorkspace(targetWsId)
     val out = when (tool) {
+        "noop_simulate" -> {
+            if (zh) "演示审批已通过（未修改或删除任何真实文件）" else "Demo approval passed (no real files touched)"
+        }
         "delete_workspace_file", "delete_file" -> {
             val p = parsedArgs["path"]?.toString()?.trim().orEmpty().ifBlank { card.targetSummary.trim() }
-            val f = safeWorkspaceTarget(wsRoot, p) ?: return if (zh) "路径越界，已中止" else "Path outside workspace"
+            val f = safeWorkspaceTarget(wsRoot, p, allowRoot = false) ?: return if (zh) "路径越界或指向根目录，已中止" else "Path outside workspace or root"
             if (!f.exists()) return if (zh) "文件已不存在：$p" else "File not found: $p"
+            if (f.isDirectory) return if (zh) "拒绝删除目录：$p" else "Refused to delete directory: $p"
             val ok = f.delete()
             if (ok) {
                 if (zh) "已按单次授权删除：$p" else "Deleted once: $p"
@@ -274,7 +304,7 @@ internal fun AppState.executeApprovedDruleSentinel(card: DruleCard.SentinelGateC
         "write_workspace_file" -> {
             val p = parsedArgs["path"]?.toString()?.trim().orEmpty()
             val content = parsedArgs["content"]?.toString().orEmpty()
-            val f = safeWorkspaceTarget(wsRoot, p) ?: return if (zh) "路径越界，已中止" else "Path outside workspace"
+            val f = safeWorkspaceTarget(wsRoot, p, allowRoot = false) ?: return if (zh) "路径越界，已中止" else "Path outside workspace"
             runCatching {
                 f.parentFile?.mkdirs()
                 f.writeText(content, Charsets.UTF_8)
@@ -285,12 +315,27 @@ internal fun AppState.executeApprovedDruleSentinel(card: DruleCard.SentinelGateC
             val p = parsedArgs["path"]?.toString()?.trim().orEmpty()
             val target = parsedArgs["target"]?.toString().orEmpty()
             val repl = parsedArgs["replacement"]?.toString().orEmpty()
-            val f = safeWorkspaceTarget(wsRoot, p) ?: return if (zh) "路径越界，已中止" else "Path outside workspace"
+            if (target.isEmpty()) return if (zh) "原文片段为空，已中止" else "Empty target snippet"
+            val f = safeWorkspaceTarget(wsRoot, p, allowRoot = false) ?: return if (zh) "路径越界，已中止" else "Path outside workspace"
             if (!f.isFile) return if (zh) "文件不存在：$p" else "File not found: $p"
-            val raw = f.readText(Charsets.UTF_8)
-            if (!raw.contains(target)) return if (zh) "未找到原文片段：$p" else "Target snippet not found"
-            f.writeText(raw.replace(target, repl), Charsets.UTF_8)
-            if (zh) "已按单次授权编辑：$p" else "Edited once: $p"
+            runCatching {
+                val raw = f.readText(Charsets.UTF_8)
+                val idx = raw.indexOf(target)
+                if (idx < 0) return@runCatching if (zh) "未找到原文片段：$p" else "Target snippet not found"
+                val updated = raw.substring(0, idx) + repl + raw.substring(idx + target.length)
+                f.writeText(updated, Charsets.UTF_8)
+                if (zh) "已按单次授权编辑：$p" else "Edited once: $p"
+            }.getOrElse { if (zh) "编辑失败：${it.message}" else "Edit failed: ${it.message}" }
+        }
+        "rename_self" -> {
+            val newName = parsedArgs["name"]?.toString()?.trim().orEmpty().ifBlank { druleState.config.assistantName }
+            updateDruleIdentity(
+                assistantName = newName,
+                userCallName = parsedArgs["callName"]?.toString(),
+                toneStyle = parsedArgs["tone"]?.toString()?.takeIf { it in setOf("calm", "crisp", "warm") },
+                customPersona = parsedArgs["persona"]?.toString()
+            )
+            if (zh) "已按单次授权更新名称：$newName" else "Updated identity once: $newName"
         }
         "add_routine" -> {
             val title = parsedArgs["title"]?.toString().orEmpty().ifBlank { card.taskTitle }
@@ -299,13 +344,42 @@ internal fun AppState.executeApprovedDruleSentinel(card: DruleCard.SentinelGateC
             val m = (parsedArgs["minute"] as? Number)?.toInt() ?: 0
             val iv = (parsedArgs["intervalMinutes"] as? Number)?.toInt() ?: 0
             val once = (parsedArgs["oneShot"] as? Boolean) ?: false
-            addDruleRoutine(title, prompt, h, m, iv, once)
+            val trig = (parsedArgs["triggerAtMs"] as? Number)?.toLong() ?: 0L
+            addDruleRoutine(title, prompt, h, m, iv, once, trig)
             if (zh) "已按单次授权创建例程：$title" else "Created routine once: $title"
+        }
+        "toggle_routine" -> {
+            val id = parsedArgs["id"]?.toString().orEmpty()
+            val en = (parsedArgs["enabled"] as? Boolean) ?: true
+            toggleDruleRoutine(id, en)
+            if (zh) "已按单次授权更新例程状态" else "Toggled routine once"
         }
         "delete_routine" -> {
             val id = parsedArgs["id"]?.toString().orEmpty()
             deleteDruleRoutine(id)
             if (zh) "已按单次授权删除例程" else "Deleted routine once"
+        }
+        "save_memory" -> {
+            val kind = parsedArgs["kind"]?.toString().orEmpty().ifBlank { "fact" }
+            val title = parsedArgs["title"]?.toString().orEmpty()
+            val detail = parsedArgs["detail"]?.toString().orEmpty().ifBlank { title }
+            addOrUpdateDruleMemory(DruleMemoryItem("dm_${System.currentTimeMillis().toString(36)}", kind, title.ifBlank { detail.take(24) }, detail))
+            if (zh) "已按单次授权保存记忆" else "Saved memory once"
+        }
+        "delete_memory" -> {
+            deleteDruleMemory(parsedArgs["id"]?.toString().orEmpty())
+            if (zh) "已按单次授权删除记忆" else "Deleted memory once"
+        }
+        "delegate_to_group" -> {
+            val t = parsedArgs["title"]?.toString().orEmpty()
+            val msg = parsedArgs["message"]?.toString().orEmpty()
+            scope.launch(Dispatchers.Main) { delegateDruleCardToGroup(t, msg) }
+            if (zh) "已按单次授权转发群聊：$t" else "Forwarded to group once: $t"
+        }
+        "summarize_notifications" -> {
+            val ok = DruleProactiveScheduler.summarizeNotificationsSync(ctx, force = true)
+            if (ok) (if (zh) "已按单次授权汇总通知" else "Summarized notifications once")
+            else (if (zh) "暂无可汇总通知" else "Inbox empty")
         }
         else -> if (zh) "已记录单次授权（无附加可执行参数）" else "Approved once"
     }
@@ -336,7 +410,9 @@ internal fun AppState.executeDruleAction(
         "delete_workspace_file" -> "sentinel"
         "web_fetch" -> "web"
         "check_quotas" -> "quota"
-        "add_routine", "toggle_routine", "delete_routine" -> "routine"
+        "add_routine", "toggle_routine", "delete_routine", "list_routines" -> "routine"
+        "save_memory", "delete_memory" -> "memory"
+        "delegate_to_group" -> "group"
         "rename_self" -> "persona"
         else -> "thinking"
     }
@@ -346,6 +422,17 @@ internal fun AppState.executeDruleAction(
     return when (act.tool) {
         "rename_self" -> {
             val newName = argStr("name").ifBlank { cfg.assistantName }
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "修改助手设定" else "Update identity",
+                    toolName = "rename_self",
+                    targetSummary = "${cfg.assistantName} → $newName",
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused renaming assistant to '$newName'."
+            }
             val newCall = args["callName"]?.toString()
             val newTone = args["tone"]?.toString()?.takeIf { it in setOf("calm", "crisp", "warm") }
             val newPersona = args["persona"]?.toString()
@@ -374,6 +461,17 @@ internal fun AppState.executeDruleAction(
             }
         }
         "summarize_notifications" -> {
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "汇总分类通知" else "Classify notifications",
+                    toolName = "summarize_notifications",
+                    targetSummary = if (zh) "将未汇总通知发送至模型分类" else "Send inbox notifications to model for digest",
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused summarizing notifications."
+            }
             val actId = recordDruleActivity(if (zh) "汇总分类通知" else "Classify notifications", if (zh) "静默整理中" else "Classifying", "running", "notif")
             DruleNotificationListenerService.pullActiveNotificationsNow(ctx)
             val ok = DruleProactiveScheduler.summarizeNotificationsSync(ctx, force = true)
@@ -382,7 +480,7 @@ internal fun AppState.executeDruleAction(
         }
         "list_workspace_files" -> {
             val sub = argStr("subpath")
-            val dir = if (sub.isBlank()) wsRoot else safeWorkspaceTarget(wsRoot, sub) ?: return "ERROR: path outside workspace"
+            val dir = if (sub.isBlank()) wsRoot else safeWorkspaceTarget(wsRoot, sub, allowRoot = true) ?: return "ERROR: path outside workspace"
             val actId = recordDruleActivity(if (zh) "查看工作区文件" else "List workspace", sub.ifBlank { "/" }, "running", "file")
             val files = dir.listFiles()?.sortedBy { it.name }?.take(120)?.joinToString("\n") { f ->
                 "${if (f.isDirectory) "[DIR]" else "[FILE]"} ${f.name} (${f.length()}B)"
@@ -392,12 +490,19 @@ internal fun AppState.executeDruleAction(
         }
         "read_workspace_file" -> {
             val p = argStr("path")
-            val f = safeWorkspaceTarget(wsRoot, p) ?: return "ERROR: invalid path $p"
+            val f = safeWorkspaceTarget(wsRoot, p, allowRoot = false) ?: return "ERROR: invalid path $p"
             if (!f.isFile) return "ERROR: file not found: $p"
             val actId = recordDruleActivity(if (zh) "读取文件" else "Read file", p, "running", "file")
-            val txt = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
+            val maxBytes = 256_000L
+            val txt = runCatching {
+                f.inputStream().use { inp ->
+                    val buf = ByteArray(maxBytes.toInt())
+                    val n = inp.read(buf)
+                    if (n <= 0) "" else String(buf, 0, n, Charsets.UTF_8)
+                }
+            }.getOrDefault("")
             finishDruleActivity(actId, "$p (${f.length()}B)", true)
-            txt
+            if (f.length() > maxBytes) "$txt\n\n[Truncated at 256KB]" else txt
         }
         "write_workspace_file" -> {
             val p = argStr("path")
@@ -407,12 +512,13 @@ internal fun AppState.executeDruleAction(
                     toolName = "write_workspace_file",
                     targetSummary = p,
                     args = args,
+                    workspaceId = wsId,
                     cardsOut = cardsOut
                 )
                 return "PAUSED_SENTINEL: Drule is in READ_ONLY mode. Created Sentinel approval card + Dynamic Island alert for writing $p."
             }
             val content = args["content"]?.toString().orEmpty()
-            val f = safeWorkspaceTarget(wsRoot, p) ?: return "ERROR: invalid path $p"
+            val f = safeWorkspaceTarget(wsRoot, p, allowRoot = false) ?: return "ERROR: invalid path $p"
             val existed = f.isFile
             val actId = recordDruleActivity(if (existed) (if (zh) "更新文件" else "Update file") else (if (zh) "创建文件" else "Create file"), p, "running", "file")
             runCatching {
@@ -435,48 +541,47 @@ internal fun AppState.executeDruleAction(
                     toolName = "edit_workspace_file",
                     targetSummary = p,
                     args = args,
+                    workspaceId = wsId,
                     cardsOut = cardsOut
                 )
                 return "PAUSED_SENTINEL: Drule is in READ_ONLY mode. Created Sentinel approval card + Dynamic Island alert for editing $p."
             }
             val target = args["target"]?.toString().orEmpty()
             val repl = args["replacement"]?.toString().orEmpty()
-            val f = safeWorkspaceTarget(wsRoot, p) ?: return "ERROR: invalid path $p"
+            if (target.isEmpty()) return "ERROR: target snippet cannot be empty"
+            val f = safeWorkspaceTarget(wsRoot, p, allowRoot = false) ?: return "ERROR: invalid path $p"
             if (!f.isFile) return "ERROR: file not found: $p"
             val actId = recordDruleActivity(if (zh) "编辑文件" else "Edit file", p, "running", "file")
             val raw = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
-            if (!raw.contains(target)) {
+            val idx = raw.indexOf(target)
+            if (idx < 0) {
                 finishDruleActivity(actId, "target not found", false)
                 return "ERROR: target snippet not found in $p"
             }
-            val updated = raw.replace(target, repl)
+            val updated = raw.substring(0, idx) + repl + raw.substring(idx + target.length)
             f.writeText(updated, Charsets.UTF_8)
             val rel = f.relativeTo(wsRoot).path.replace('\\', '/')
             fileChangesOut.add(TurnFileChange(path = rel, op = "modify", adds = repl.lines().size, dels = target.lines().size))
             finishDruleActivity(actId, "$rel 已更新", true)
             "OK: edited $rel"
         }
-        "delete_workspace_file" -> {
+        "delete_workspace_file", "delete_file" -> {
             val p = argStr("path")
-            if (cfg.sandboxMode != SandboxMode.FULL_ACCESS.wireId) {
-                freezeAndNotifySentinel(
-                    taskTitle = if (zh) "删除工作区文件" else "Delete file",
-                    toolName = "delete_workspace_file",
-                    targetSummary = p,
-                    args = args,
-                    cardsOut = cardsOut
-                )
-                return "PAUSED_SENTINEL: Created Sentinel confirmation card + Dynamic Island notification for deleting $p. Wait for user Deny or Allow once."
-            }
-            val f = safeWorkspaceTarget(wsRoot, p) ?: return "ERROR: invalid path $p"
-            val ok = f.exists() && f.delete()
-            recordDruleActivity(if (zh) "删除文件" else "Deleted file", p, if (ok) "done" else "error", "file")
-            if (ok) "OK: deleted $p" else "ERROR: could not delete $p"
+            // Always require Sentinel approval for irreversible file deletion across all tiers
+            freezeAndNotifySentinel(
+                taskTitle = if (zh) "删除工作区文件" else "Delete file",
+                toolName = "delete_workspace_file",
+                targetSummary = p,
+                args = args,
+                workspaceId = wsId,
+                cardsOut = cardsOut
+            )
+            "PAUSED_SENTINEL: Created Sentinel confirmation card + Dynamic Island notification for deleting $p. Wait for user Deny or Allow once."
         }
         "web_fetch" -> {
             val url = argStr("url")
             val actId = recordDruleActivity(if (zh) "联网查询" else "Fetch URL", url.take(64), "running", "web")
-            val resp = PhoneHttp.call(url, method = "GET", maxBytes = 1_000_000L, connectTimeoutMs = 10_000, readTimeoutMs = 15_000, cancelTag = "drule_fetch")
+            val resp = PhoneHttp.call(url, method = "GET", maxBytes = 256_000L, connectTimeoutMs = 10_000, readTimeoutMs = 15_000, cancelTag = "drule_fetch")
             finishDruleActivity(actId, if (resp.ok) "HTTP ${resp.code} (${resp.text.length}B)" else "HTTP ${resp.code} ${resp.err}", resp.ok)
             if (resp.ok) resp.text else "ERROR: HTTP ${resp.code} ${resp.err}"
         }
@@ -488,6 +593,7 @@ internal fun AppState.executeDruleAction(
                     toolName = "add_routine",
                     targetSummary = title,
                     args = args,
+                    workspaceId = wsId,
                     cardsOut = cardsOut
                 )
                 return "PAUSED_SENTINEL: Read-only mode paused creating routine '$title'. Waiting for user Allow once."
@@ -497,7 +603,8 @@ internal fun AppState.executeDruleAction(
             val m = argInt("minute", 0)
             val iv = argInt("intervalMinutes", 0)
             val once = (args["oneShot"] as? Boolean) ?: false
-            addDruleRoutine(title, prompt, h, m, iv, once)
+            val trig = (args["triggerAtMs"] as? Number)?.toLong() ?: 0L
+            addDruleRoutine(title, prompt, h, m, iv, once, trig)
             "OK: added routine '$title' (${if (iv > 0) "every ${iv}m" else DruleSchedulePlanner.formatHm(h, m)}${if (once) " once" else ""})"
         }
         "list_routines" -> {
@@ -508,6 +615,17 @@ internal fun AppState.executeDruleAction(
         "toggle_routine" -> {
             val id = argStr("id")
             val en = (args["enabled"] as? Boolean) ?: true
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "开关定时例程" else "Toggle routine",
+                    toolName = "toggle_routine",
+                    targetSummary = "$id -> $en",
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused toggling routine '$id'."
+            }
             toggleDruleRoutine(id, en)
             "OK: routine $id enabled=$en"
         }
@@ -519,6 +637,7 @@ internal fun AppState.executeDruleAction(
                     toolName = "delete_routine",
                     targetSummary = id,
                     args = args,
+                    workspaceId = wsId,
                     cardsOut = cardsOut
                 )
                 return "PAUSED_SENTINEL: Read-only mode paused deleting routine '$id'."
@@ -530,12 +649,35 @@ internal fun AppState.executeDruleAction(
             val kind = argStr("kind").ifBlank { "fact" }
             val title = argStr("title")
             val detail = argStr("detail").ifBlank { title }
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "保存个人记忆" else "Save memory",
+                    toolName = "save_memory",
+                    targetSummary = title.ifBlank { detail.take(48) },
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused saving memory."
+            }
             addOrUpdateDruleMemory(DruleMemoryItem("dm_${System.currentTimeMillis().toString(36)}", kind, title.ifBlank { detail.take(24) }, detail))
             recordDruleActivity(if (zh) "记住新信息" else "Saved memory", title.ifBlank { detail.take(30) }, "done", "memory")
             "OK: saved memory '$title'"
         }
         "delete_memory" -> {
-            deleteDruleMemory(argStr("id"))
+            val id = argStr("id")
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "删除个人记忆" else "Delete memory",
+                    toolName = "delete_memory",
+                    targetSummary = id,
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused deleting memory."
+            }
+            deleteDruleMemory(id)
             "OK: deleted memory"
         }
         "check_quotas" -> {
@@ -547,6 +689,17 @@ internal fun AppState.executeDruleAction(
         "delegate_to_group" -> {
             val t = argStr("title")
             val msg = argStr("message")
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "转发到群聊" else "Delegate to group",
+                    toolName = "delegate_to_group",
+                    targetSummary = t.ifBlank { msg.take(60) },
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused forwarding to group chat."
+            }
             scope.launch(Dispatchers.Main) { delegateDruleCardToGroup(t, msg) }
             recordDruleActivity(if (zh) "转发到群聊" else "Sent to group", t, "done", "group")
             "OK: forwarded to group chat '$t'"

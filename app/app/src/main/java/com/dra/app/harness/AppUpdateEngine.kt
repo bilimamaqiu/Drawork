@@ -47,6 +47,50 @@ object AppUpdateEngine {
      */
     fun bundledFallbackReleases(): List<ReleaseLogEntry> = listOf(
         ReleaseLogEntry(
+            tagName = "v1.2.0",
+            version = "1.2.0",
+            name = "Drawork v1.2.0",
+            publishedAt = "2026-12-28",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v1.2.0",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **Full Security, Privacy & Reliability Audit Closure (P0 / P1 / P2)**:
+                  - Hardened `SkillSdkEngine` (fail-closed `_state.json`, strict `declaredPerms`), `Drule` (opt-in notification sync default OFF, stripped LLM-emitted `sentinel` cards, atomic `0600` `.bak` persistence, workspace-pinned Sentinel execution, OTP/visibility/secret redaction), `SandboxPolicy` (canonical path normalization, missing sensitive paths), `ByokStore` (decrypt-failure write guard), `CrashGuard` (pre-write redaction), `PhoneUseVirtualDisplay` (UID pinning, zero shell-injection chars), `FileProvider` (scoped paths), and every embedded `WebView` (strict CSP, deny-all interception, `onRenderProcessGone`).
+                  - Refactored `Drule` onto the main **`AgentHarness`** (native tool-calling + 11 `drule_*` tools + multimodal images + relevance-ranked memory + full multi-turn history) and added a dedicated **Drule Backend & Model Switcher** strictly inside `Atelier -> Compute`.
+                  - Upgraded to **`compileSdk = 36`** (keeping `targetSdk = 35`) with genuine Android 16+ **Live Updates** (`Notification.ProgressStyle`, `setRequestPromotedOngoing`, `shortCriticalText`, `ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`, `IMPORTANCE_DEFAULT` channel `dra_local_run_v2`, real `ongoing=true` test action), removed fabricated OEM Bundle keys, and honored the Dynamic Island master toggle.
+                  - Fixed Group Chat `Group [Beta]` header clipping, `druleBridgeAuthorized` opt-in switch, draft preservation, double status bar padding, `MarkdownView` multi-backtick & `~~~` fences, `Thread` per-session keys, `VideoDeconEngine` EN parity, `DocParserEngine` self-closing XLSX cells, and `VoiceTts`/`OfflineAsr` redirect & `Content-Range` guards.
+
+                ### 中文更新日志
+                - **全量 P0 / P1 / P2 审计加固与架构升级**：
+                  - 安全与数据层：`SkillSdkEngine` fail-closed 默认禁用未审技能；`Drule` 通知抓取改为默认关闭、`fromMap` 剥离 LLM 伪造 `sentinel` 审批卡、`0600` 原子 `.bak` 落盘、审批锁定冻结时工作区与敏感脱敏；补齐 `SandboxPolicy` 规范化路径与敏感目录拦截、`ByokStore` 解密失败防覆盖、`CrashGuard` 落盘前脱敏、`PhoneUseVirtualDisplay` UID 绑定与防注入、收缩 `FileProvider` 根目录并全面加固内嵌 `WebView`。
+                  - **`Drule` 接入主 `AgentHarness` 与专属模型切换**：BYOK 对话升级为原生工具调用 + 11 个 `drule_*` 工具 + 多模态识图 + 相关性记忆召回与多轮历史；在「**手账 → 算力**」内新增 Drule 专属后端与模型切换器（不污染主聊天默认模型）。
+                  - **原生 Android 16+ 实况通知 / 灵动岛升级**：升级 **`compileSdk = 36`**（保留 `targetSdk = 35`），接入原生 `Notification.ProgressStyle`、`setRequestPromotedOngoing`、`shortCriticalText` 与系统推广通知权限跳转；迁移至 `dra_local_run_v2` 通道，移除虚构厂商 Bundle 键，设置页提供真实 `ongoing=true` 实况测试。
+                  - **UI 与核心体验修复**：修复群聊 `群聊 [Beta]` 裁切、双重状态栏留白、草稿丢失与 `druleBridgeAuthorized` 默认关闭开关；修复 `MarkdownView` 多反引号与 `~~~` 代码块、视频拆解英文汉化遗漏、XLSX 自闭合单元格与离线语音/TTS 重定向及 `Content-Range` 校验。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
+            tagName = "v1.1.0",
+            version = "1.1.0",
+            name = "Drawork v1.1.0",
+            publishedAt = "2026-12-27",
+            prerelease = false,
+            htmlUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/tag/v1.1.0",
+            assets = emptyList(),
+            body = """
+                ### English Changelog
+                - **Drule Proactive Personal Assistant (`Beta`)** with centered true-alpha 3D matte ceramic Lantern-Bot, 5-tab Atelier Workbench, quiet notification inbox, Sentinel approvals & exact reminders.
+                - **Multi-Backend Group Chat (`Beta`)** unifying Codex, DSH, Antigravity & Drule on a shared `#seq` timeline with diff-only output cards.
+                - **Live Quota Windows & Global IME Auto-Scroll** across Codex monthly and Antigravity 5h / weekly meters.
+
+                ### 中文更新日志
+                - **Drule 个人主动助理（Beta）**：居中悬浮真透明 3D 哑光陶瓷小灯灵、五栏手账工作台、静默收件箱、Sentinel 审批与准点提醒。
+                - **多模型协同群聊（Beta）**：打通 Codex / DSH / Antigravity / Drule 统一 `#seq` 记忆与真实 diff 折叠汇总。
+                - **官方实时额度窗口与全局键盘自动贴底**：上线 Codex 月额度与 Antigravity 5h / 周额度窗口。
+            """.trimIndent()
+        ),
+        ReleaseLogEntry(
             tagName = "v1.0.3",
             version = "1.0.3",
             name = "Drawork v1.0.3",
@@ -150,7 +194,7 @@ object AppUpdateEngine {
                   - When triggered, automatically performs a single **tool-less wrap-up turn** so the assistant summarizes completed progress, explains the concrete tool error, and proposes next steps instead of dumping a raw English interruption banner; non-network errors no longer misreport `"网络波动"`.
                 - **Streamlined Verification, Fast CI & Core On-Device Smoke (`DraworkSmokeAndroidTest.kt`, `DraworkBenchmarkAndroidTest.kt`, `.github/workflows/{ci,release-apk}.yml`)**:
                   - Separated the 3 fast core on-device smoke checks (UI launch + bilingual switch, hardware `AndroidKeyStore`, `AccessTier` gates) from opt-in 20/30-benchmark suites (`DraworkBenchmarkAndroidTest`), keeping manual benchmark triggers in-app while accelerating routine verification.
-                  - `Release APK` skips duplicate unit tests/Lint by default (`run_tests=false`, optional override) since `Android CI` verifies them on push, and `Android CI` runs JaCoCo threshold checks on PRs and manual dispatches.
+                  - `Release APK` defaults `run_tests=true` with a fail-closed target-SHA `Android CI` check before packaging, and `Android CI` runs JaCoCo threshold checks on PRs and manual dispatches.
 
                 ### 中文更新日志 — 1.0.0 正式版里程碑
                 - **Drawork `1.0.0` 正式版发布**：标志着 Drawork 迈入首个生产级 **`1.0.0` 正式版**——集原生端侧执行内核（CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX 离线语音 + 52 项本地工具 + 双擎 Phone-use）与 **3 路常驻热进程池官方 CLI 后端**（`OpenAI Codex`、`DeepSeek DSH`、`Google Antigravity agy`）于一体，全原生 Jetpack Compose 零终端黑框交互，提供 **`Lite` 轻量版**与 **`Full` 全离线内置版**正式签名包（`Apache-2.0` + `NO CLAUDE` 附加条款）。
@@ -159,7 +203,7 @@ object AppUpdateEngine {
                   - 触发保护后自动发起一次**无工具收尾总结**，让模型直接清晰汇报已完成进展、具体失败工具与原因及下一步建议，彻底告别突兀的英文硬中断弹窗；同步修正非网络错误不再误报「网络波动」。
                 - **研发提速、精简重复跑分与保留核心真机冒烟（`DraworkSmokeAndroidTest.kt`、`DraworkBenchmarkAndroidTest.kt`、`.github/workflows/{ci,release-apk}.yml`）**：
                   - 将 20/30 项基准跑分拆至按需运行的 `DraworkBenchmarkAndroidTest`，`DraworkSmokeAndroidTest` 专注高频必跑的 3 项真机核心冒烟（UI 双语热切、硬件 KeyStore、权限闸门），App 自检页手动入口完整保留。
-                  - `Release APK` 流水线默认跳过与 `Android CI` 重复的单测/Lint（保留 `run_tests` 可选开关），`Android CI` 将 JaCoCo 覆盖率门禁调整为 PR 与手动触发执行，大幅缩短发版等待时间。
+                  - `Release APK` 流水线默认开启 `run_tests=true` 并在打包前强制核验目标 SHA 的 `Android CI` 通过；`Android CI` 在 PR 与手动触发时执行 JaCoCo 覆盖率门禁。
             """.trimIndent()
         ),
         ReleaseLogEntry(
@@ -202,12 +246,12 @@ object AppUpdateEngine {
             assets = emptyList(),
             body = """
                 ### English Changelog
-                - **License Upgrade (`Apache-2.0-NC-1.0`) & 4-Engine Scope**: Upgraded LICENSE with Section 10 NO CLAUDE Exclusion and removed Claude Code backend & Anthropic/Claude branding (retaining Drawork Kernel + 3 isolated official CLI backends: Codex, DSH, agy).
+                - **License Upgrade (`Apache-2.0-NC-1.0`) & 4-Engine Scope**: Adopted `LICENSE-NO-CLAUDE` / `NOTICE` addendum alongside `Apache-2.0` and removed Claude Code backend & Anthropic/Claude branding (retaining Drawork Kernel + 3 isolated official CLI backends: Codex, DSH, agy).
                 - **Genuine DSH CLI & PRoot Overhaul**: Real `dsh --profile headless --json` execution with per-turn provider/model overlay (`deepseek-account` vs `deepseek-official`), accurate permission presets (`read-only` / `workspace-write` / `danger-full-access` + `--approval-policy never`), real reported token usage, fail-closed PRoot atomic staging swap, `/workspace` path mapper, and unbound host `/Download`.
                 - **Reliability, Security, UI & CI Gates**: Stop text preservation + process-tree cancellation, `SessionStore` auto-rebuild, 3-tier `MemoryStore` isolation + redaction, `UsageFact` transparency, opt-in LAN HTTP & Downloads mirror toggles, `WirelessAdbEngine` RSA fix, `DraTheme -> MaterialTheme` bridge, WCAG AA contrast fixes, `154 / 154` tests, enforced JaCoCo gates (`harness >= 60%`, `data/local >= 65%`), and `0`-error Android Lint.
 
                 ### 中文更新日志
-                - **协议升级（`Apache-2.0-NC-1.0`）与 4 引擎聚焦**：协议新增第 10 条 NO CLAUDE 条款并移除 Claude Code 后端与 Anthropic/Claude 预设（保留 Drawork 原生核 + Codex / DSH / agy 三路官方 CLI 后端）。
+                - **协议升级（`Apache-2.0-NC-1.0`）与 4 引擎聚焦**：基于 `Apache-2.0` 附加 `LICENSE-NO-CLAUDE` / `NOTICE` 声明并移除 Claude Code 后端与 Anthropic/Claude 预设（保留 Drawork 原生核 + Codex / DSH / agy 三路官方 CLI 后端）。
                 - **真实 DSH CLI 发消息闭环与 PRoot 加固**：升级真实 `dsh --profile headless --json` 执行与按轮 `deepseek-account` / `deepseek-official` 补丁路由、准确权限预设与真实 Token 回采，容器改为原子切换、`/workspace` 映射并移除宿主 `/Download` 挂载。
                 - **可靠性、安全、UI 与 CI 门禁全量闭环**：停止保留正文与进程树级联终止、`SessionStore` 索引自愈、三层记忆隔离与脱敏、`UsageFact` 透明统计、局域网明文 HTTP 与公开下载镜像开关、无线 ADB RSA 溢出修复、`MaterialTheme` 桥接与 WCAG 对比度修复、`154 / 154` 单测全绿、JaCoCo 强制门槛与零错误 Android Lint。
             """.trimIndent()

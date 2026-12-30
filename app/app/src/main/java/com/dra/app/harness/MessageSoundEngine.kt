@@ -45,6 +45,7 @@ object MessageSoundEngine {
     }
     private val lastPlayAtMs = AtomicLong(0L)
     private val activePlayer = AtomicReference<MediaPlayer?>(null)
+    private val activeRingtone = AtomicReference<android.media.Ringtone?>(null)
 
     fun normalizeStyle(raw: String?): String = when (raw?.trim()?.lowercase()) {
         STYLE_SOFT -> STYLE_SOFT
@@ -165,6 +166,7 @@ object MessageSoundEngine {
                 val playedSystem = runCatching {
                     val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return@runCatching false
                     val ringtone = RingtoneManager.getRingtone(appCtx, uri) ?: return@runCatching false
+                    activeRingtone.getAndSet(ringtone)?.let { prev -> runCatching { prev.stop() } }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         ringtone.audioAttributes = buildAudioAttributes(useMediaForPreview = false)
                     }

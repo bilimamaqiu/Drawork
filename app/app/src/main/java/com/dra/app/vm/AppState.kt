@@ -270,10 +270,10 @@ class AppState(context: Context) {
     var showUpdateDialog by mutableStateOf(false)
     var autoCheckUpdates by mutableStateOf(uiPrefs.getBoolean("auto_check_updates", true))
     var allowLanCleartextModels by mutableStateOf(
-        uiPrefs.getBoolean("allow_lan_cleartext_models", true).also { PhoneHttp.allowLanCleartextModels = it }
+        uiPrefs.getBoolean("allow_lan_cleartext_models", false).also { PhoneHttp.allowLanCleartextModels = it }
     )
     var publicMirrorEnabled by mutableStateOf(
-        uiPrefs.getBoolean("public_mirror_enabled", true).also { app.workspaces.publicMirrorEnabled = it }
+        uiPrefs.getBoolean("public_mirror_enabled", false).also { app.workspaces.publicMirrorEnabled = it }
     )
 
     fun setAutoCheckUpdatesEnabled(enabled: Boolean) {
@@ -480,7 +480,7 @@ class AppState(context: Context) {
     var agentTone by mutableStateOf(app.avatarStore.agentTone())
     var agentCustomPersona by mutableStateOf(app.avatarStore.agentCustomPersona())
     var unreadBadgeCount by mutableIntStateOf(0)
-    var appInForeground by mutableStateOf(true)
+    var appInForeground by mutableStateOf(false)
     var diagReport by mutableStateOf<EngineRuntimes.DiagReport?>(null)
     var connHealthReport by mutableStateOf<ConnectionHealthReport?>(null)
     var connHealthBusy by mutableStateOf(false)
@@ -571,8 +571,13 @@ class AppState(context: Context) {
         uiPrefs.edit().putBoolean("developer_details_enabled", enabled).apply()
     }
 
-    internal fun initialRoute(): Route =
-        if (!hasAnyReadyAi() && !onboardingSkipped) Route.Onboarding else Route.Home(0)
+    internal fun initialRoute(): Route {
+        if (!hasAnyReadyAi() && !onboardingSkipped) return Route.Onboarding
+        if (app.drule.snapshot().config.launchHome == "drule") return Route.Drule
+        val landingId = resolveLandingSessionId()
+        val s = sessions.firstOrNull { it.id == landingId }
+        return if (s?.mode == "group" && s.groupState != null) Route.GroupChat(landingId) else Route.Home(0)
+    }
 
     init {
         val landingId = resolveLandingSessionId()

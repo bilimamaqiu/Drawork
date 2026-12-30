@@ -615,8 +615,10 @@ class V034HarnessWave5Test {
                 if (m == "mystery-9b") assertFalse(rate.known) else assertTrue(rate.known)
             }
             ledger.setBudgets(perTaskUsd = 0.0001, monthlyUsd = 0.0001)
+            val bypassedOnce = ledger.checkBeforeRound("t_b1", "gpt-5.4", 50_000)
+            assertFalse("clearTaskCapOnce must allow exactly one round", bypassedOnce.exceeded)
             val over = ledger.checkBeforeRound("t_b1", "gpt-5.4", 50_000)
-            assertTrue("Exceeding per-task/monthly budget must be flagged", over.exceeded)
+            assertTrue("Exceeding per-task/monthly budget must be flagged after one-shot bypass", over.exceeded)
             assertTrue(over.messageEn.isNotBlank() && over.messageZh.isNotBlank())
             val reloadedLedger = BudgetLedgerStore(ctx)
             assertTrue(reloadedLedger.monthlySpentUsd() > 0.0)

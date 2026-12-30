@@ -120,10 +120,11 @@ object DesktopVoice {
                 else -> NIGHT_EN
             }
         }
-        var hash = 0
-        for (ch in salt) hash = hash * 31 + ch.code
-        val daySeed = daySeedOverride ?: (cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH))
-        val idx = abs(daySeed * 100 + h + abs(hash)) % pool.size
+        var hash = 0L
+        for (ch in salt) hash = hash * 31L + ch.code.toLong()
+        val daySeed = (daySeedOverride ?: (cal.get(Calendar.YEAR) * 10000 + (cal.get(Calendar.MONTH) + 1) * 100 + cal.get(Calendar.DAY_OF_MONTH))).toLong()
+        val raw = daySeed * 100L + h.toLong() + kotlin.math.abs(hash % 100_000L)
+        val idx = ((raw % pool.size.toLong()) + pool.size.toLong()).toInt() % pool.size
         return pool[idx]
     }
 }

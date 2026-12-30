@@ -718,7 +718,7 @@ class V034LinuxAndBackendsTest {
             lx.ensureDshHeadlessAuthPatch(dshHome)
             val sdkPatchText = File(dshHome, ".dsh/profiles/sdk/cordis.patch.yml").readText(Charsets.UTF_8)
             assertTrue("DSH sdk patch must enable deepseek-account", sdkPatchText.contains("llm-deepseek-account"))
-            assertTrue("DSH sdk patch must configure sandbox-policy for Android PRoot", sdkPatchText.contains("sandbox-policy") && sdkPatchText.contains("danger-full-access"))
+            assertTrue("DSH sdk patch must configure sandbox-policy default workspace-write", sdkPatchText.contains("sandbox-policy") && sdkPatchText.contains("workspace-write"))
             assertTrue("DSH sdk patch must lower startupWaitMs to cut cold-start latency", sdkPatchText.contains("startupWaitMs: 600"))
 
             assertFalse("codex-code-mode-host must report false before extraction", lx.isCodexCodeModeHostReady(lx.rootfsDir))

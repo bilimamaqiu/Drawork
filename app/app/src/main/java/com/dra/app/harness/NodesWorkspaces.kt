@@ -792,7 +792,7 @@ class WorkspaceManager internal constructor(
         return if (folder.isDirectory) folder else dl.takeIf { it.isDirectory }
     }
 
-    @Volatile var publicMirrorEnabled: Boolean = true
+    @Volatile var publicMirrorEnabled: Boolean = false
 
     internal fun containsSensitiveMirrorContent(fileName: String, bytes: ByteArray): Boolean {
         val ext = fileName.substringAfterLast('.', "").lowercase()

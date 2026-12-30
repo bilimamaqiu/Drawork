@@ -58,7 +58,7 @@ import kotlinx.coroutines.withContext
  * - Drule speaks actively using a real LLM backed by Memory Vault, Notification Inbox, Calendar & shared `#seq` timeline
  */
 @Composable
-fun GroupChatScreen(st: AppState, sessionId: String) {
+fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false) {
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
     val scope = rememberCoroutineScope()
@@ -146,7 +146,12 @@ fun GroupChatScreen(st: AppState, sessionId: String) {
         }
     }
 
-    Box(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .let { if (!isHomeTab) it.statusBarsPadding() else it }
+            .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+    ) {
         Column(Modifier.fillMaxSize()) {
             // Top bar: Menu | Title+Stack (opens Members/Permissions) | `+` (Member & Permission Manager)
             Row(
@@ -456,11 +461,41 @@ fun GroupChatScreen(st: AppState, sessionId: String) {
                                         Spacer(Modifier.height(8.dp))
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             relayEntries.forEach { re ->
-                                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Top) {
-                                                    GroupMemberLogo(re.speakerId, size = 15.dp, modifier = Modifier.padding(top = 2.dp))
-                                                    Column(Modifier.weight(1f)) {
-                                                        Txt("#${re.seq} · ${re.speakerLabel} (R${re.roundIndex})", style = T.nano, color = skin.sub)
-                                                        MarkdownBody(re.content)
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Top) {
+                                                        GroupMemberLogo(re.speakerId, size = 15.dp, modifier = Modifier.padding(top = 2.dp))
+                                                        Column(Modifier.weight(1f)) {
+                                                            Txt(
+                                                                value = "#${re.seq} · ${re.speakerLabel} (R${re.roundIndex})${if (re.modelLabel.isNotBlank()) " · ${re.modelLabel}" else ""}",
+                                                                style = T.nano,
+                                                                color = skin.sub
+                                                            )
+                                                            if (re.status == "error") {
+                                                                Txt(re.error.ifBlank { re.content }, style = T.micro, color = skin.bad)
+                                                                Txt(
+                                                                    value = if (zh) "重试" else "Retry",
+                                                                    style = T.microBold,
+                                                                    color = skin.ink,
+                                                                    modifier = Modifier.clickable { st.retryGroupMember(sessionId, re.speakerId) }.padding(vertical = 2.dp)
+                                                                )
+                                                            } else {
+                                                                MarkdownBody(re.content)
+                                                            }
+                                                        }
+                                                    }
+                                                    if (re.fileChanges.isNotEmpty()) {
+                                                        TurnFileChangesCard(
+                                                            st = st,
+                                                            changes = re.fileChanges,
+                                                            zh = zh,
+                                                            defaultExpanded = false,
+                                                            canRollback = false,
+                                                            rolledBack = false,
+                                                            onRollback = {},
+                                                            onPreview = { fc -> st.openMiniBrowser(fc.path, fc.path.substringAfterLast('/')) },
+                                                            onOpenAppFolder = { fc -> st.openFolderInApp(fc.path) },
+                                                            onOpenSystemFolder = { fc -> st.openFolderInSystem(fc.path) }
+                                                        )
                                                     }
                                                 }
                                             }
@@ -540,9 +575,12 @@ fun GroupChatScreen(st: AppState, sessionId: String) {
                 InputDock(
                     text = input,
                     onTextChange = { next ->
-                        val triggeredAt = next.length > input.length && next.endsWith("@")
+                        val prevLen = input.length
+                        val safeCur = inputCursor.coerceIn(0, prevLen)
+                        val insertedAt = (safeCur + (next.length - prevLen)).coerceIn(0, next.length)
+                        val triggeredAt = next.length > prevLen && insertedAt > 0 && (next[insertedAt - 1] == '@' || next[insertedAt - 1] == '＠')
                         input = next
-                        inputCursor = next.length
+                        inputCursor = if (next.length > prevLen) insertedAt else safeCur.coerceAtMost(next.length)
                         if (triggeredAt) showAtSheet = true
                     },
                     placeholder = if (zh) "发消息，键入 @ 点名，点 + 传图片/文件" else "Message, @mention, or + attach",
@@ -559,10 +597,11 @@ fun GroupChatScreen(st: AppState, sessionId: String) {
                             st.pauseGroupRelay(sessionId)
                         } else if (input.isNotBlank() || pendingAttaches.isNotEmpty()) {
                             val txt = input
-                            input = ""
-                            inputCursor = 0
-                            sendTrigger++
-                            st.sendGroupMessage(sessionId, txt)
+                            if (st.sendGroupMessage(sessionId, txt)) {
+                                input = ""
+                                inputCursor = 0
+                                sendTrigger++
+                            }
                         }
                     }
                 )
@@ -582,16 +621,25 @@ fun GroupChatScreen(st: AppState, sessionId: String) {
                     color = skin.sheetBg,
                     shadowElevation = 24.dp
                 ) {
-                    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp).navigationBarsPadding()) {
+                    Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp).navigationBarsPadding().imePadding()) {
                         Box(Modifier.align(Alignment.CenterHorizontally).width(34.dp).height(4.dp).clip(RoundedCornerShape(99.dp)).background(skin.hair2))
                         Spacer(Modifier.height(12.dp))
                         Txt(if (zh) "点名成员" else "Mention member", style = T.h2, color = skin.ink)
                         Spacer(Modifier.height(8.dp))
+                        fun insertMentionAtCursor(tag: String) {
+                            val pos = inputCursor.coerceIn(0, input.length)
+                            val before = input.substring(0, pos).let { b ->
+                                if (b.endsWith("@") || b.endsWith("＠")) b.dropLast(1) else b
+                            }
+                            val after = input.substring(pos)
+                            val ins = "@$tag "
+                            input = (before + ins + after).replace(Regex(""" {2,}"""), " ")
+                            inputCursor = (before + ins).length.coerceAtMost(input.length)
+                            showAtSheet = false
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable {
-                                input = (input.trimEnd().removeSuffix("@") + " @all ").trimStart()
-                                inputCursor = input.length
-                                showAtSheet = false
+                                insertMentionAtCursor("all")
                             }.padding(vertical = 11.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -604,9 +652,7 @@ fun GroupChatScreen(st: AppState, sessionId: String) {
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     if (m.warmState == GroupWarmState.SLEEPING) st.wakeGroupMember(sessionId, m.backendId)
                                     val tag = if (m.backendId == "drule") "Drule" else m.shortTag()
-                                    input = (input.trimEnd().removeSuffix("@") + " @$tag ").trimStart()
-                                    inputCursor = input.length
-                                    showAtSheet = false
+                                    insertMentionAtCursor(tag)
                                 }.padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -641,7 +687,7 @@ fun GroupChatScreen(st: AppState, sessionId: String) {
                     color = skin.sheetBg,
                     shadowElevation = 24.dp
                 ) {
-                    Column(Modifier.padding(18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(18.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Txt(if (zh) "群聊默认权限档位" else "Group default access tier", style = T.h2, color = skin.ink)
                         Txt(if (zh) "所有未单独设置的成员默认跟随此档位；多位可写成员会自动串行防覆盖。" else "Members on 'Follow group' inherit this tier. Writable turns serialize to avoid file conflicts.", style = T.micro, color = skin.sub)
                         SandboxMode.entries.forEach { mode ->
@@ -834,6 +880,7 @@ private fun GroupMembersPermissionsSheet(
                             }
                         }
                         if (m.backendId != "drule") {
+                            var pendingMemberFullAccess by remember { mutableStateOf(false) }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(
                                     "" to (if (zh) "跟随群" else "Inherit"),
@@ -843,7 +890,13 @@ private fun GroupMembersPermissionsSheet(
                                 ).forEach { (key, lbl) ->
                                     val on = m.accessTier == key
                                     Surface(
-                                        onClick = { st.setGroupMemberAccessTier(sessionId, m.backendId, key) },
+                                        onClick = {
+                                            if (key == SandboxMode.FULL_ACCESS.wireId && m.accessTier != key) {
+                                                pendingMemberFullAccess = true
+                                            } else {
+                                                st.setGroupMemberAccessTier(sessionId, m.backendId, key)
+                                            }
+                                        },
                                         shape = RoundedCornerShape(99.dp),
                                         color = if (on) skin.btn else skin.glassInset
                                     ) {
@@ -851,8 +904,28 @@ private fun GroupMembersPermissionsSheet(
                                     }
                                 }
                             }
+                            if (pendingMemberFullAccess) {
+                                FullAccessRiskDialog(
+                                    onDismiss = { pendingMemberFullAccess = false },
+                                    onConfirm = {
+                                        pendingMemberFullAccess = false
+                                        st.setGroupMemberAccessTier(sessionId, m.backendId, SandboxMode.FULL_ACCESS.wireId)
+                                    }
+                                )
+                            }
                         } else {
-                            Txt(if (zh) "已接入记忆、通知与日历，并行/接力模式均主动发言" else "Active participant with memory, inbox & calendar", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Txt(
+                                    value = if (zh) "授权跨应用隐私桥接（通知/日历/记忆）" else "Allow cross-app context bridge",
+                                    style = T.nano.copy(fontWeight = FontWeight.Normal),
+                                    color = skin.sub,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = gs.druleBridgeAuthorized,
+                                    onCheckedChange = { st.setGroupDruleBridgeAuthorized(sessionId, it) }
+                                )
+                            }
                         }
                     }
                 }
@@ -900,19 +973,19 @@ private fun GroupMembersPermissionsSheet(
 private fun GroupMemorySheet(st: AppState, sessionId: String, zh: Boolean, onDismiss: () -> Unit) {
     val skin = LocalSkin.current
     val gs = st.sessions.firstOrNull { it.id == sessionId }?.groupState ?: return
-    var draft by remember(gs.groupMemory) { mutableStateOf(gs.groupMemory) }
+    var draft by remember(sessionId) { mutableStateOf(gs.groupMemory) }
 
     Box(
         Modifier.fillMaxSize().background(skin.scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+            modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = skin.sheetBg,
             shadowElevation = 24.dp
         ) {
-            Column(Modifier.padding(18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Txt(if (zh) "统一共享群记忆" else "Shared group memory", style = T.h2, color = skin.ink)
                 Txt(if (zh) "每轮发言自动沉淀要点，并强制注入所有成员，确保记忆完全一致、不遗漏。" else "Consolidated after every wave and injected verbatim into every member turn.", style = T.micro, color = skin.sub)
                 WarmInput(value = draft, onValueChange = { draft = it }, placeholder = if (zh) "暂未沉淀要点，也可手动补充关键约定…" else "No shared memory notes yet…", singleLine = false)

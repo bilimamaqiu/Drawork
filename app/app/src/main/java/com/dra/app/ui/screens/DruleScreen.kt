@@ -82,9 +82,11 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
         ds.feed.flatMap { it.cards }.filterIsInstance<DruleCard.SentinelGateCard>().count { it.status == "pending" }
     }
 
+    var expandedCard by remember { mutableStateOf<DruleCard.CustomViewCard?>(null) }
     // Close any active Drule modal/sheet/control center BEFORE Android Back escapes the route!
-    BackHandler(enabled = showImportMemory || showAddMemory || showAddWatcher || confirmFullAccess || showTierSheet || st.showDruleFullStage || st.showDruleControlCenter) {
+    BackHandler(enabled = expandedCard != null || showImportMemory || showAddMemory || showAddWatcher || confirmFullAccess || showTierSheet || st.showDruleFullStage || st.showDruleControlCenter) {
         when {
+            expandedCard != null -> expandedCard = null
             showImportMemory -> showImportMemory = false
             showAddMemory -> showAddMemory = false
             showAddWatcher -> showAddWatcher = false
@@ -278,14 +280,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                     is DruleCard.CustomViewCard -> DruleCustomViewCard(
                                         card = card,
                                         zh = zh,
-                                        onOpenFull = {
-                                            val ext = if (card.kind == "svg") "svg" else "html"
-                                            val previewFile = ".dra_preview/drule_view_${System.currentTimeMillis() % 10000}.$ext"
-                                            scope.launch(Dispatchers.IO) {
-                                                st.app.workspaces.nodeFor(previewFile)?.put(card.code, append = false)
-                                                withContext(Dispatchers.Main) { st.openMiniBrowser(previewFile, card.title.ifBlank { "View.$ext" }) }
-                                            }
-                                        }
+                                        onOpenFull = { expandedCard = card }
                                     )
                                     is DruleCard.SparklineCard -> DruleSparklineCard(
                                         card = card,
@@ -341,7 +336,10 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                         border = BorderStroke(0.75.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
                                     ) {
                                         Box(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                                            MarkdownBody(cleanStream + "▌")
+                                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Box(Modifier.weight(1f, fill = false)) { MarkdownBody(cleanStream) }
+                                                DraStreamingCursor()
+                                            }
                                         }
                                     }
                                 }
@@ -399,7 +397,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
 
                 // Dead-center frameless 3D Lantern-Bot (drag 360° in place, tap for full-screen Stage!)
                 Box(
-                    modifier = Modifier.align(Alignment.TopCenter).size(width = 176.dp, height = 148.dp),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 56.dp).height(148.dp),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     DraBot3DWebStage(
@@ -444,7 +442,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                 Modifier
                                     .size(4.dp)
                                     .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(if (pendingSentinelCount > 0) skin.warn else if (st.druleRunning) androidx.compose.ui.graphics.Color(0xFF1A7F8A) else skin.faint)
+                                    .background(if (pendingSentinelCount > 0) skin.warn else if (st.druleRunning) skin.ink else skin.faint)
                             )
                             AnimatedContent(
                                 targetState = statusText,
@@ -457,7 +455,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                     color = skin.sub,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 92.dp)
+                                    modifier = Modifier.widthIn(max = 120.dp)
                                 )
                             }
                         }
@@ -551,9 +549,11 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                 onSendOrStop = {
                     if (st.druleRunning && input.isBlank() && pendingAttaches.isEmpty()) st.stopDruleStream()
                     else if (input.isNotBlank() || pendingAttaches.isNotEmpty()) {
-                        val txt = input; input = ""; inputCursor = 0
-                        sendTrigger++
-                        st.sendDruleChatMessage(txt)
+                        val txt = input
+                        if (st.sendDruleChatMessage(txt)) {
+                            input = ""; inputCursor = 0
+                            sendTrigger++
+                        }
                     }
                 }
             )
@@ -606,6 +606,63 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
         if (showAddWatcher) DruleAddWatcherSheet(st = st, zh = zh, onDismiss = { showAddWatcher = false })
         if (showAddMemory) DruleAddMemorySheet(st = st, zh = zh, onDismiss = { showAddMemory = false })
         if (showImportMemory) DruleImportMemorySheet(st = st, zh = zh, onDismiss = { showImportMemory = false })
+
+        // Sandboxed full-screen modal viewer for `drule-view` cards (never touches 127.0.0.1 + DraBridge!)
+        expandedCard?.let { card ->
+            Box(
+                Modifier.fillMaxSize().background(skin.paper).statusBarsPadding().navigationBarsPadding()
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Txt(card.title.ifBlank { if (zh) "可视化视图" else "Card view" }, style = T.h2, color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Surface(onClick = { expandedCard = null }, shape = RoundedCornerShape(12.dp), color = skin.glassInset) {
+                            Icon(Lu.X, contentDescription = "Close", tint = skin.ink, modifier = Modifier.padding(8.dp).size(18.dp))
+                        }
+                    }
+                    val safeHtml = remember(card.code, card.kind, skin.dark) {
+                        val bg = if (skin.dark) "#141820" else "#FFFFFF"
+                        val fg = if (skin.dark) "#EEF2F7" else "#11151B"
+                        val csp = if (card.kind == "svg") {
+                            """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;">"""
+                        } else {
+                            """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:;">"""
+                        }
+                        val body = if (card.kind == "svg") {
+                            card.code.replace(Regex("""<script[\s\S]*?</script>""", RegexOption.IGNORE_CASE), "")
+                                .replace(Regex("""\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", RegexOption.IGNORE_CASE), "")
+                        } else card.code
+                        """<!doctype html><html><head><meta charset="utf-8">$csp<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;padding:16px;background:$bg;color:$fg;font-family:-apple-system,sans-serif;}svg{max-width:100%;height:auto;}</style></head><body>$body</body></html>"""
+                    }
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        factory = { c ->
+                            android.webkit.WebView(c).apply {
+                                settings.javaScriptEnabled = card.kind != "svg"
+                                settings.domStorageEnabled = false
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.allowFileAccessFromFileURLs = false
+                                settings.allowUniversalAccessFromFileURLs = false
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                                webViewClient = object : android.webkit.WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): Boolean = true
+                                    override fun shouldInterceptRequest(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest?): android.webkit.WebResourceResponse? =
+                                        android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                                    override fun onRenderProcessGone(view: android.webkit.WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean = true
+                                }
+                                loadDataWithBaseURL(null, safeHtml, "text/html", "utf-8", null)
+                            }
+                        },
+                        onRelease = { wv -> runCatching { wv.stopLoading(); wv.loadUrl("about:blank"); wv.destroy() } }
+                    )
+                }
+            }
+        }
     }
 }
 

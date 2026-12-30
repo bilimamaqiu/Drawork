@@ -11,8 +11,9 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import com.dra.app.DraApp
+import com.dra.app.vm.executeApprovedDruleSentinel
 import com.dra.app.vm.refreshDrule
-import com.dra.app.vm.resolveDruleSentinel
+import com.dra.app.vm.resolveDruleSentinelSync
 import com.dra.app.vm.showToast
 
 /**
@@ -31,24 +32,52 @@ class DruleSentinelActionReceiver : BroadcastReceiver() {
         val sid = intent.getStringExtra(EXTRA_SENTINEL_ID).orEmpty()
         val allowOnce = intent.getBooleanExtra(EXTRA_ALLOW_ONCE, false)
         if (sid.isBlank()) return
-        runCatching {
-            val app = DraApp.instance
-            app.appState.resolveDruleSentinel(sid, allowOnce)
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        SENTINEL_EXEC.execute {
+            try {
+                val app = DraApp.instance
+                DynamicIslandBridge.clearDruleSentinelNotification(appCtx, sid)
+                val (resolvedCard, _) = app.appState.resolveDruleSentinelSync(sid, allowOnce)
+                if (resolvedCard != null && allowOnce && (resolvedCard.actionTool.isNotBlank() || resolvedCard.toolName.isNotBlank())) {
+                    val result = app.appState.executeApprovedDruleSentinel(resolvedCard)
+                    app.drule.updateSentinelResult(sid, result)
+                }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching {
+                        app.appState.refreshDrule()
+                        app.appState.showToast(
+                            if (allowOnce) (if (com.dra.app.ui.S.isZh(appCtx)) "已按单次审批执行" else "Executed once")
+                            else (if (com.dra.app.ui.S.isZh(appCtx)) "已拒绝该后台操作" else "Denied")
+                        )
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { pending.finish() }
+            }
         }
     }
 }
 
+private val SENTINEL_EXEC = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    Thread(r, "dra-sentinel-action").apply { isDaemon = true }
+}
+
+private val NOTIF_INGEST_EXEC = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    Thread(r, "dra-notif-ingest").apply { isDaemon = true }
+}
+
 /**
- * All-apps Notification Listener for Drule (NO manual package whitelist required!).
- * Once the user grants OS Notification Access and keeps `sourceNotifEnabled = true`,
- * captures every non-noise notification locally into Drule's inbox for scheduled
- * AI categorization & urgent real-time proactive nudges.
+ * Notification Listener for Drule (opt-in: `sourceNotifEnabled` defaults to `false`).
+ * Honors `notifWhitelistPackages` when configured, drops `VISIBILITY_SECRET/PRIVATE`,
+ * group summaries, OTPs, and sensitive finance/auth packages.
  */
 class DruleNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         liveInstance = java.lang.ref.WeakReference(this)
-        runCatching { pullFromService(this) }
+        NOTIF_INGEST_EXEC.execute { runCatching { pullFromService(this) } }
     }
 
     override fun onListenerDisconnected() {
@@ -58,7 +87,9 @@ class DruleNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val item = sbn ?: return
-        runCatching { ingestSbn(this, item, triggerUrgent = true) }
+        NOTIF_INGEST_EXEC.execute {
+            runCatching { ingestSbn(this, item, triggerUrgent = true) }
+        }
     }
 
     companion object {
@@ -74,24 +105,56 @@ class DruleNotificationListenerService : NotificationListenerService() {
             val extras = notif.extras ?: return false
             val title = extras.getCharSequence("android.title")?.toString().orEmpty().trim()
             val bigText = extras.getCharSequence("android.bigText")?.toString().orEmpty().trim()
-            val text = (if (bigText.isNotBlank()) bigText else extras.getCharSequence("android.text")?.toString().orEmpty()).trim()
+            val lineText = extras.getCharSequenceArray("android.textLines")
+                ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }
+                ?.takeLast(5)?.joinToString(" / ").orEmpty()
+            val msgText = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                runCatching {
+                    extras.getParcelableArray("android.messages")
+                        ?.mapNotNull { it as? android.os.Bundle }
+                        ?.takeLast(3)
+                        ?.mapNotNull { b -> b.getCharSequence("text")?.toString()?.trim()?.takeIf(String::isNotBlank) }
+                        ?.joinToString(" / ").orEmpty()
+                }.getOrDefault("")
+            } else ""
+            val text = when {
+                bigText.isNotBlank() -> bigText
+                msgText.isNotBlank() -> msgText
+                lineText.isNotBlank() -> lineText
+                else -> extras.getCharSequence("android.text")?.toString().orEmpty().trim()
+            }
             val isOngoing = (notif.flags and android.app.Notification.FLAG_ONGOING_EVENT) != 0
-            if (DruleInboxHelper.shouldIgnoreNotification(pkg, ctx.packageName, title, text, isOngoing)) return false
+            val isGroupSummary = (notif.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0
+            val category = notif.category.orEmpty()
+            if (DruleInboxHelper.shouldIgnoreNotification(
+                    pkg = pkg,
+                    selfPkg = ctx.packageName,
+                    title = title,
+                    text = text,
+                    isOngoing = isOngoing,
+                    whitelist = cfg.notifWhitelistPackages,
+                    visibility = notif.visibility,
+                    isGroupSummary = isGroupSummary,
+                    category = category
+                )
+            ) return false
 
             val appLabel = runCatching {
                 val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
                 ctx.packageManager.getApplicationLabel(ai).toString()
             }.getOrDefault(pkg.substringAfterLast('.'))
+            val safeTitle = DruleInboxHelper.redactSensitiveText(title.ifBlank { appLabel })
+            val safeText = DruleInboxHelper.redactSensitiveText(text.take(500))
             val zh = com.dra.app.ui.S.isZh(ctx)
-            val cat = DruleInboxHelper.classifyFallback(appLabel, title, text, zh)
-            val urgent = DruleInboxHelper.isLikelyUrgent(title, text)
+            val cat = DruleInboxHelper.classifyFallback(appLabel, safeTitle, safeText, zh)
+            val urgent = DruleInboxHelper.isLikelyUrgent(safeTitle, safeText)
             val record = DruleNotificationItem(
-                id = "ni_${item.postTime.toString(36)}_${(pkg + title + text).hashCode().toUInt()}",
+                id = "ni_${item.postTime.toString(36)}_${(pkg + safeTitle + safeText).hashCode().toUInt()}",
                 ts = if (item.postTime > 0L) item.postTime else System.currentTimeMillis(),
                 packageName = pkg,
                 appLabel = appLabel,
-                title = title.ifBlank { appLabel },
-                text = text.take(500),
+                title = safeTitle,
+                text = safeText,
                 category = cat,
                 urgent = urgent,
                 summarized = false
@@ -108,7 +171,9 @@ class DruleNotificationListenerService : NotificationListenerService() {
                 }
             }
             if (added) {
-                runCatching { app.appState.refreshDrule() }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching { app.appState.refreshDrule() }
+                }
                 if (triggerUrgent && urgent && cfg.notifUrgentPushEnabled) {
                     DruleProactiveScheduler.onUrgentNotification(ctx, record)
                 }
@@ -128,23 +193,25 @@ class DruleNotificationListenerService : NotificationListenerService() {
         }
 
         /**
-         * Immediately pulls ALL live notifications currently sitting in the Android status bar / shade.
-         * Returns Pair(newlyAdded, totalInboxCount) — triggers binder rebind if service disconnected!
+         * Pulls live notifications currently sitting in the Android shade.
+         * Never blocks the main thread when waiting for OS binder rebind.
          */
         fun pullActiveNotificationsNow(ctx: Context): Pair<Int, Int> {
             val svc = liveInstance?.get()
+            val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
             if (svc == null && isAccessGranted(ctx) && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
                 runCatching {
                     requestRebind(android.content.ComponentName(ctx, DruleNotificationListenerService::class.java))
                 }
-                // Wait briefly for OS binder to reconnect so a direct user command succeeds immediately!
-                val deadline = System.currentTimeMillis() + 1800L
-                while (liveInstance?.get() == null && System.currentTimeMillis() < deadline) {
-                    runCatching { Thread.sleep(100L) }
+                if (!onMain) {
+                    val deadline = System.currentTimeMillis() + 1800L
+                    while (liveInstance?.get() == null && System.currentTimeMillis() < deadline) {
+                        runCatching { Thread.sleep(100L) }
+                    }
                 }
             }
             val live = liveInstance?.get()
-            val added = if (live != null) pullFromService(live) else 0
+            val added = if (live != null && !onMain) pullFromService(live) else 0
             val total = runCatching { DraApp.instance.drule.snapshot().inboxNotifications.size }.getOrDefault(0)
             return added to total
         }
@@ -158,9 +225,10 @@ class DruleNotificationListenerService : NotificationListenerService() {
                 Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners").orEmpty()
             }.getOrDefault("")
             if (flat.isBlank()) return false
+            val targetCn = android.content.ComponentName(ctx, DruleNotificationListenerService::class.java)
             return flat.split(':').any { entry ->
                 val cn = android.content.ComponentName.unflattenFromString(entry.trim())
-                cn?.packageName == ctx.packageName || entry.contains("${ctx.packageName}/")
+                cn != null && (cn == targetCn || cn.packageName == ctx.packageName)
             }
         }
     }

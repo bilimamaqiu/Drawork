@@ -964,7 +964,8 @@ internal object OfficialBackendAuth {
 
     fun probeGeminiModelsLive(apiKey: String): ModelProbeOutcome {
         val resp = PhoneHttp.call(
-            rawUrl = "https://generativelanguage.googleapis.com/v1beta/models?key=${java.net.URLEncoder.encode(apiKey, "UTF-8")}",
+            rawUrl = "https://generativelanguage.googleapis.com/v1beta/models",
+            extraHeaders = mapOf("x-goog-api-key" to apiKey),
             maxBytes = 1_500_000L,
             connectTimeoutMs = 12_000,
             readTimeoutMs = 18_000

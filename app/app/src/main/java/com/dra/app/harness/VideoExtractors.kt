@@ -422,7 +422,7 @@ private fun EngineNet.extractRichVideoImpl(
         }
 
         // 5. X / Twitter: fxtwitter JSON -> publish.twitter.com/oembed
-        if (title.isBlank() && platform.startsWith("X")) {
+        if (title.isBlank() && (platform == "X/Twitter" || platform == "X")) {
             val statusMatch = Regex("""(?:twitter\.com|x\.com)/([^/?#]+)/status/(\d+)""", RegexOption.IGNORE_CASE).find(u)
             if (statusMatch != null) {
                 val user = statusMatch.groupValues[1]

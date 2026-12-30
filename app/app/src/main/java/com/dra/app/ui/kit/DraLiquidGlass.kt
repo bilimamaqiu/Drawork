@@ -224,7 +224,7 @@ fun DraGlidingSegmentedBar(
                 val active = idx == selIdx
                 val fg by animateColorAsState(
                     targetValue = when {
-                        active && useObsidianActive -> Color.White
+                        active && useObsidianActive -> skin.on
                         active -> skin.ink
                         else -> skin.sub
                     },

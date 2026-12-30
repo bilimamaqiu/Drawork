@@ -28,20 +28,26 @@ class Pyx(
 
         fun unpackStdlibDir(zip: File, toDir: File): Boolean {
             val probe = File(toDir, "encodings/__init__.py")
-            if (probe.isFile && probe.length() > 0L) return true
+            val marker = File(toDir, ".unpack_ok_${zip.length()}")
+            if (probe.isFile && probe.length() > 0L && marker.isFile) return true
             return try {
                 if (!toDir.isDirectory) toDir.mkdirs()
+                val baseCanon = toDir.canonicalFile
                 var n = 0
                 java.util.zip.ZipInputStream(zip.inputStream().buffered()).use { zin ->
                     while (true) {
                         val e = zin.nextEntry ?: break
                         if (e.isDirectory) continue
                         val name = e.name
-                        if (name.isEmpty() || name.startsWith("/") || name.contains("..")) {
+                        if (name.isEmpty() || name.startsWith("/") || name.contains('\\') || name.contains('\u0000')) {
                             zin.closeEntry()
                             continue
                         }
-                        val out = File(toDir, name)
+                        val out = File(baseCanon, name).canonicalFile
+                        if (!out.path.startsWith(baseCanon.path + File.separator)) {
+                            zin.closeEntry()
+                            continue
+                        }
                         val parent = out.parentFile
                         if (parent != null && !parent.isDirectory) parent.mkdirs()
                         out.outputStream().use { o -> zin.copyTo(o) }
@@ -49,7 +55,9 @@ class Pyx(
                         zin.closeEntry()
                     }
                 }
-                n > 0 && probe.isFile && probe.length() > 0L
+                val ok = n > 0 && probe.isFile && probe.length() > 0L
+                if (ok) runCatching { marker.writeText("ok") }
+                ok
             } catch (_: Exception) {
                 false
             }

@@ -360,11 +360,15 @@ internal fun isAllowedMiniBrowserPickOrigin(currentUrl: String?): Boolean {
 internal fun isTrustedMiniBrowserBridgeOrigin(currentUrl: String?): Boolean {
     val u = currentUrl?.trim().orEmpty()
     if (u.isEmpty() || u.startsWith("about:", ignoreCase = true) || u.startsWith("file://", ignoreCase = true)) {
-        return true
+        return false
     }
-    val host = runCatching { java.net.URI(u).host?.lowercase().orEmpty() }.getOrDefault("")
+    val uri = runCatching { java.net.URI(u) }.getOrNull() ?: return false
+    val host = uri.host?.lowercase().orEmpty()
     if (host.isBlank()) return false
-    if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
+    if (host == "localhost" || host == "127.0.0.1" || host == "::1") {
+        // Only trust the isolated DSH local UI port — never arbitrary preview servers
+        return uri.port == com.dra.app.harness.LinuxContainerEngine.DSH_LOCAL_PORT
+    }
     val allowedDomains = listOf(
         "deepseek.com",
         "openai.com",

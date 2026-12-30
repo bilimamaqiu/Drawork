@@ -135,6 +135,8 @@ if ((Test-Path $cachedDsh) -and (Test-Path $cachedDshStamp) -and ((Get-Content $
         if ($LASTEXITCODE -ne 0) { throw "npm init failed" }
         & npm install $cachedDshPkg --save-exact --os=linux --cpu=arm64 --libc=glibc --registry=https://registry.npmmirror.com --ignore-scripts --no-audit --no-fund
         if ($LASTEXITCODE -ne 0) { throw "npm install @deepseek-ai/dsh failed" }
+        $installedDshVer = (& node -p "require('./node_modules/@deepseek-ai/dsh/package.json').version").Trim()
+        if ($installedDshVer -ne $Lock.dsh.version) { throw "DSH version mismatch ($installedDshVer != $($Lock.dsh.version))" }
         Get-ChildItem -Path "$dshDir\node_modules" -Recurse -Include '*.map','*.ts' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.d.ts' } | Remove-Item -Force -ErrorAction SilentlyContinue
         Get-ChildItem -Path "$dshDir\node_modules" -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(darwin-|win32-|linux-x64)' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
         @("$dshDir\node_modules\@deepseek-ai\libreoffice-kit-linux-arm64-glibc", "$dshDir\node_modules\sherpa-onnx-linux-arm64") | ForEach-Object { if (Test-Path $_) { Remove-Item -Recurse -Force $_ } }
@@ -148,5 +150,5 @@ if ((Test-Path $cachedDsh) -and (Test-Path $cachedDshStamp) -and ((Get-Content $
 }
 Remove-Item -Force -ErrorAction SilentlyContinue "$AssetDir\node-linux-arm64.tar.gz","$AssetDir\dsh-cli-linux.tar.gz"
 
-Remove-Item -Recurse -Force $TmpDir
+if (Test-Path $TmpDir) { Remove-Item -Recurse -Force $TmpDir -ErrorAction SilentlyContinue }
 Get-ChildItem $OutDir, $AssetDir | Select-Object Name, Length, @{N='MB';E={[math]::Round($_.Length/1MB,2)}}

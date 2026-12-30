@@ -34,7 +34,7 @@ jobs:
 
       - name: Enforce zero alpha/beta production dependencies
         run: |
-          if grep -E "implementation\([^\)]*-(alpha|beta)" app/app/build.gradle.kts; then
+          if grep -E "(implementation|api|compileOnly|runtimeOnly|ksp|kapt)\([^\)]*-(alpha|beta|rc|M[0-9])" app/app/build.gradle.kts; then
             echo "ERROR: Pre-release alpha/beta dependency detected in app/app/build.gradle.kts" >&2
             exit 1
           fi

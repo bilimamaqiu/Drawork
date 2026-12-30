@@ -577,17 +577,18 @@ object HarnessCore {
     }
 
     fun detectVideoPlatform(url: String): String {
-        val u = url.lowercase()
+        val host = runCatching { java.net.URI(url.trim()).host?.lowercase().orEmpty() }.getOrDefault("")
+            .ifBlank { url.trim().lowercase().substringAfter("://").substringBefore('/').substringBefore('?') }
         return when {
-            "youtube.com" in u || "youtu.be" in u -> "YouTube"
-            "bilibili.com" in u || "b23.tv" in u -> "Bilibili"
-            "douyin.com" in u || "iesdouyin" in u -> "Douyin"
-            "xiaohongshu.com" in u || "xhslink" in u -> "Xiaohongshu"
-            "tiktok.com" in u -> "TikTok"
-            "kuaishou.com" in u -> "Kuaishou"
-            "instagram.com" in u || "instagr.am" in u -> "Instagram"
-            "x.com/" in u || "twitter.com/" in u -> "X/Twitter"
-            "weibo.com" in u -> "Weibo"
+            host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "YouTube"
+            host == "bilibili.com" || host.endsWith(".bilibili.com") || host == "b23.tv" -> "Bilibili"
+            host == "douyin.com" || host.endsWith(".douyin.com") || host.endsWith(".iesdouyin.com") || host == "iesdouyin.com" -> "Douyin"
+            host == "xiaohongshu.com" || host.endsWith(".xiaohongshu.com") || host == "xhslink.com" -> "Xiaohongshu"
+            host == "tiktok.com" || host.endsWith(".tiktok.com") -> "TikTok"
+            host == "kuaishou.com" || host.endsWith(".kuaishou.com") -> "Kuaishou"
+            host == "instagram.com" || host.endsWith(".instagram.com") || host == "instagr.am" -> "Instagram"
+            host == "x.com" || host.endsWith(".x.com") || host == "twitter.com" || host.endsWith(".twitter.com") -> "X/Twitter"
+            host == "weibo.com" || host.endsWith(".weibo.com") || host == "weibo.cn" -> "Weibo"
             else -> ""
         }
     }

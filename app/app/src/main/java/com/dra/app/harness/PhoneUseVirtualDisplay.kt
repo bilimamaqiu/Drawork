@@ -74,21 +74,48 @@ class PhoneUseUserService : Binder() {
         fun isCommandSafe(cmd: String): Boolean {
             val clean = cmd.trim()
             if (clean.isBlank() || clean.length > 600) return false
-            if (clean.contains("&&") || clean.contains("||") || clean.contains(";") || clean.contains("`") || clean.contains("$(")) {
-                if (!clean.startsWith("uiautomator dump ")) return false
+            if (clean.contains("&&") || clean.contains("||") || clean.contains(";") ||
+                clean.contains("|") || clean.contains("\n") || clean.contains("\r") ||
+                clean.contains(">") || clean.contains("<") || clean.contains("&") ||
+                clean.contains("`") || clean.contains("$") || clean.contains('\u0000')
+            ) {
+                return false
             }
-            if (clean.contains("/shared_prefs") || clean.contains("dra_byok") || clean.contains("dra_backends_sec") || clean.contains(".credentials.yaml") || clean.contains("rm -")) return false
+            val low = clean.lowercase()
+            if (low.contains("/shared_prefs") || low.contains("dra_byok") || low.contains("dra_backends_sec") ||
+                low.contains("backends_state.json") || low.contains("mcp_servers.json") ||
+                low.contains(".credentials.yaml") || low.contains("/.codex/") || low.contains("/.agy/") ||
+                low.contains("/.dsh/") || low.contains("drule/state.json") || low.contains("dra_adb_rsa") ||
+                low.contains("rm -") || low.contains("unlink ") || low.contains("/bin/rm")
+            ) return false
             return ALLOWED_PREFIXES.any { clean.startsWith(it) }
         }
 
         fun isBackendExecutableAllowed(exePath: String): Boolean {
             val clean = exePath.trim().replace('\\', '/')
-            if (clean.isBlank() || ".." in clean || '\u0000' in clean) return false
-            return ALLOWED_BACKEND_EXEC_PREFIXES.any { clean.startsWith(it) }
+            if (clean.isBlank() || !clean.startsWith("/") || ".." in clean || '\u0000' in clean || "//" in clean) return false
+            if (!ALLOWED_BACKEND_EXEC_PREFIXES.any { clean.startsWith(it) }) return false
+            val f = File(clean)
+            if (f.exists()) {
+                val canon = runCatching { f.canonicalPath.replace('\\', '/') }.getOrDefault("")
+                if (canon.isBlank() || !ALLOWED_BACKEND_EXEC_PREFIXES.any { canon.startsWith(it) }) return false
+            }
+            return true
         }
     }
 
+    @Volatile
+    private var pinnedCallerUid: Int = -1
+
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        val caller = Binder.getCallingUid()
+        if (caller != android.os.Process.myUid() && caller != 0 && caller != 2000) {
+            if (pinnedCallerUid == -1 && code == TX_PING && caller >= 10_000) {
+                pinnedCallerUid = caller
+            } else if (caller != pinnedCallerUid) {
+                return false
+            }
+        }
         when (code) {
             TX_PING -> {
                 data.enforceInterface(DESCRIPTOR)
@@ -174,7 +201,9 @@ class PhoneUseUserService : Binder() {
     private fun readBackendFileScoped(relPath: String): String {
         val cleanRel = relPath.trim().replace('\\', '/').trimStart('/')
         if (cleanRel.isBlank() || ".." in cleanRel || cleanRel.contains('\u0000')) return ""
-        val f = File(BACKEND_ROOT_DIR, cleanRel)
+        val base = runCatching { File(BACKEND_ROOT_DIR).canonicalFile }.getOrNull() ?: return ""
+        val f = runCatching { File(base, cleanRel).canonicalFile }.getOrNull() ?: return ""
+        if (!f.path.startsWith(base.path + File.separator)) return ""
         if (!f.isFile || f.length() > 512_000L) return ""
         return runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
     }
@@ -189,8 +218,10 @@ class PhoneUseUserService : Binder() {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
                     val pb = ProcessBuilder("screencap", "-d", displayId.toString(), "-p")
                     val proc = pb.start()
-                    proc.inputStream.use { inp -> inp.copyTo(out) }
-                    proc.waitFor(6, TimeUnit.SECONDS)
+                    val reader = Thread { runCatching { proc.inputStream.use { inp -> inp.copyTo(out) } } }.apply { isDaemon = true; start() }
+                    val done = proc.waitFor(6, TimeUnit.SECONDS)
+                    if (!done) runCatching { proc.destroyForcibly() }
+                    runCatching { reader.join(500L) }
                 }
             } catch (_: Throwable) {
                 runCatching { writeEnd.close() }
@@ -214,7 +245,13 @@ class PhoneUseUserService : Binder() {
         for (argv in attempts) {
             val ok = runCatching {
                 val p = ProcessBuilder(argv).redirectErrorStream(true).start()
-                p.waitFor(7, TimeUnit.SECONDS) && p.exitValue() == 0 && outFile.isFile && outFile.length() > 32
+                val done = p.waitFor(7, TimeUnit.SECONDS)
+                if (!done) {
+                    runCatching { p.destroyForcibly() }
+                    false
+                } else {
+                    p.exitValue() == 0 && outFile.isFile && outFile.length() > 32
+                }
             }.getOrDefault(false)
             if (ok) {
                 val xml = runCatching { outFile.readText(Charsets.UTF_8).take(512_000) }.getOrDefault("")
@@ -231,13 +268,17 @@ class PhoneUseUserService : Binder() {
         val cmdList = (m["cmd"] as? List<*>)?.mapNotNull { it?.toString() }?.filter { it.isNotEmpty() }.orEmpty()
         val exe = cmdList.firstOrNull().orEmpty()
         if (!isBackendExecutableAllowed(exe)) return null
-        val cwd = HarnessCore.mapStr(m, "cwd").ifBlank { BACKEND_WS_DIR }
+        val rootCanon = runCatching { File(BACKEND_ROOT_DIR).canonicalFile }.getOrNull() ?: return null
+        val rawCwd = HarnessCore.mapStr(m, "cwd").ifBlank { BACKEND_WS_DIR }
+        val wd = runCatching { File(rawCwd).canonicalFile }.getOrNull() ?: return null
+        if (wd.path != rootCanon.path && !wd.path.startsWith(rootCanon.path + File.separator)) return null
         val stdinText = m["stdin"]?.toString()
         val timeoutSec = ((m["timeoutSec"] as? Number)?.toInt() ?: 180).coerceIn(5, 900)
+        val blockedEnvKeys = setOf("LD_PRELOAD", "LD_AUDIT", "LD_CONFIG_PATH")
         val envMap = (m["env"] as? Map<*, *>)?.entries?.mapNotNull { (k, v) ->
             val ks = k?.toString()?.trim().orEmpty()
             val vs = v?.toString().orEmpty()
-            if (ks.isNotBlank()) ks to vs else null
+            if (ks.isNotBlank() && ks.uppercase() !in blockedEnvKeys) ks to vs else null
         }?.toMap().orEmpty()
 
         val pipe = runCatching { ParcelFileDescriptor.createPipe() }.getOrNull() ?: return null
@@ -246,7 +287,7 @@ class PhoneUseUserService : Binder() {
         Thread {
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
-                    val wd = File(cwd).apply { if (!isDirectory) mkdirs() }
+                    if (!wd.isDirectory) wd.mkdirs()
                     val pb = ProcessBuilder(cmdList).apply {
                         directory(wd)
                         redirectErrorStream(true)
@@ -287,7 +328,18 @@ class PhoneUseUserService : Binder() {
             runCatching { inPfd.close() }
             return "ERR:INVALID_REL_PATH"
         }
-        val dest = File(BACKEND_ROOT_DIR, cleanRel)
+        val base = runCatching { File(BACKEND_ROOT_DIR).canonicalFile }.getOrNull() ?: run {
+            runCatching { inPfd.close() }
+            return "ERR:BAD_ROOT"
+        }
+        val dest = runCatching { File(base, cleanRel).canonicalFile }.getOrNull() ?: run {
+            runCatching { inPfd.close() }
+            return "ERR:BAD_PATH"
+        }
+        if (!dest.path.startsWith(base.path + File.separator)) {
+            runCatching { inPfd.close() }
+            return "ERR:PATH_ESCAPE"
+        }
         return try {
             dest.parentFile?.mkdirs()
             ParcelFileDescriptor.AutoCloseInputStream(inPfd).use { inp ->
@@ -305,17 +357,37 @@ class PhoneUseUserService : Binder() {
             return "ERR:BLOCKED_COMMAND"
         }
         return try {
-            val pb = ProcessBuilder("sh", "-c", command)
+            // Tokenize without `sh -c` so shell interpolation/redirection cannot happen even if a validator rule slips.
+            val argv = command.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+            if (argv.isEmpty()) return "ERR:EMPTY"
+            val pb = ProcessBuilder(argv)
             pb.redirectErrorStream(true)
             val proc = pb.start()
+            val sb = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    BufferedReader(InputStreamReader(proc.inputStream)).use { br ->
+                        val buf = CharArray(4096)
+                        var total = 0
+                        while (total < 128_000) {
+                            val n = br.read(buf)
+                            if (n <= 0) break
+                            val take = minOf(n, 128_000 - total)
+                            sb.append(buf, 0, take)
+                            total += take
+                        }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
             val finished = proc.waitFor(8, TimeUnit.SECONDS)
             if (!finished) {
                 proc.destroyForcibly()
+                runCatching { reader.join(300L) }
                 return "ERR:TIMEOUT"
             }
-            val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
+            runCatching { reader.join(500L) }
             val exit = proc.exitValue()
-            "EXIT=$exit\n$out"
+            "EXIT=$exit\n$sb"
         } catch (t: Throwable) {
             "ERR:${t.message ?: t.javaClass.simpleName}"
         }
@@ -607,12 +679,13 @@ class PhoneUseVirtualDisplayEngine(
 
     fun injectText(text: String, displayId: Int = activeDisplayId): Pair<Boolean, String> {
         if (displayId <= 0) return false to "No active VirtualDisplay"
+        // Strip shell-expanding and control characters so `input text` stays safe without `sh -c`.
         val safe = text.trim()
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
+            .replace(Regex("""[`$;|><&()\r\n\u0000]"""), "")
             .replace(" ", "%s")
             .take(200)
-        return execShell("input -d $displayId text \"$safe\"")
+        if (safe.isEmpty()) return false to "Empty or disallowed text"
+        return execShell("input -d $displayId text $safe")
     }
 
     fun injectKeyEvent(keyCode: Int, displayId: Int = activeDisplayId): Pair<Boolean, String> {

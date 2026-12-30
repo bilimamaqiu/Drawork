@@ -550,13 +550,27 @@ fun DruleSentinelCard(
                 style = T.h3.copy(fontWeight = FontWeight.Bold),
                 color = Color(0xFFF5F7FA)
             )
-            Box(
+            val shownTool = card.actionTool.ifBlank { card.toolName }
+            val argsPreview = card.actionArgsJson.takeIf { it.isNotBlank() && it != "{}" }?.take(140)
+            Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color.White.copy(alpha = 0.10f))
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Txt("${card.toolName}(${card.targetSummary})", style = T.mono.copy(fontSize = 11.sp), color = Color.White)
+                Txt("$shownTool(${card.targetSummary})", style = T.mono.copy(fontSize = 11.sp), color = Color.White)
+                if (card.actionTool.isNotBlank() && card.actionTool != card.toolName) {
+                    Txt(
+                        value = if (zh) "展示名：${card.toolName} · 实际执行：${card.actionTool}" else "Label: ${card.toolName} · Executes: ${card.actionTool}",
+                        style = T.nano.copy(fontWeight = FontWeight.Medium),
+                        color = danger
+                    )
+                }
+                if (argsPreview != null) {
+                    Txt(argsPreview, style = T.mono.copy(fontSize = 10.sp), color = Color.White.copy(alpha = 0.72f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
             }
             if (card.status == "pending") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {

@@ -124,14 +124,17 @@ object DruleAvatarStudio {
         )
     }
 
-    private fun openPostConn(rawUrl: String, contentType: String, bearer: String = ""): HttpURLConnection {
-        val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+    private fun openPostConn(rawUrl: String, contentType: String, bearer: String = "", extraHeaders: Map<String, String> = emptyMap()): HttpURLConnection {
+        val safe = HarnessCore.safeUrl(rawUrl) ?: throw SecurityException("Blocked unsafe image-gen URL")
+        val conn = PhoneHttp.openConnection(safe).apply {
+            instanceFollowRedirects = false
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 90_000
             doOutput = true
             setRequestProperty("Content-Type", contentType)
             if (bearer.isNotBlank()) setRequestProperty("Authorization", "Bearer $bearer")
+            extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return conn
     }
@@ -147,7 +150,6 @@ object DruleAvatarStudio {
             .put("model", "gpt-image-1")
             .put("prompt", prompt)
             .put("size", "1024x1024")
-            .put("response_format", "b64_json")
             .toString()
         val conn = openPostConn("https://api.openai.com/v1/images/generations", "application/json; charset=utf-8", apiKey)
         return try {
@@ -205,8 +207,8 @@ object DruleAvatarStudio {
             .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
             .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("IMAGE").put("TEXT")))
             .toString()
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${URLEncoder.encode(apiKey, "UTF-8")}"
-        val conn = openPostConn(url, "application/json; charset=utf-8")
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent"
+        val conn = openPostConn(url, "application/json; charset=utf-8", extraHeaders = mapOf("x-goog-api-key" to apiKey))
         return try {
             conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             val text = readBody(conn) ?: return null
@@ -222,8 +224,18 @@ object DruleAvatarStudio {
         }
     }
 
+    private fun computeInSampleSize(rawW: Int, rawH: Int, maxDim: Int): Int {
+        var sample = 1
+        while (rawW / sample > maxDim * 2 || rawH / sample > maxDim * 2) sample *= 2
+        return sample.coerceAtLeast(1)
+    }
+
     private fun readScaledJpeg(ctx: Context, uri: Uri): ByteArray? = runCatching {
-        val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return@runCatching null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val opts = BitmapFactory.Options().apply { inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, 768) }
+        val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
         val maxSide = 768
         val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
         val scaled = if (scale < 1f) {
@@ -237,7 +249,11 @@ object DruleAvatarStudio {
     }.getOrNull()
 
     private fun sliceAndSaveSheet(ctx: Context, bytes: ByteArray): String? = runCatching {
-        val sheet = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val opts = BitmapFactory.Options().apply { inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, 1024) }
+        val sheet = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@runCatching null
         val dir = File(ctx.filesDir, "drule/mascot_${System.currentTimeMillis()}").apply { mkdirs() }
         dir.parentFile?.listFiles()?.filter { it.isDirectory && it.name.startsWith("mascot_") && it != dir }
             ?.forEach { runCatching { it.deleteRecursively() } }

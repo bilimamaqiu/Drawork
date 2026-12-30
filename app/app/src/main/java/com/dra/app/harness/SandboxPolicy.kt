@@ -49,25 +49,47 @@ object SandboxPolicy {
 
     private val auditRing = ConcurrentLinkedDeque<SandboxAuditEntry>()
 
-    private val SENSITIVE_KEYSTORE_FRAGMENTS = listOf(
-        "/shared_prefs", "/databases/", "mcp_servers.json", "dra_auth_sec",
-        "dra_e2ee_pair", "dra_byok", "dra_backends_sec", "backends_state.json",
-        ".credentials.yaml", "/.dsh/", "codex_home/auth.json"
-    )
+        private val SENSITIVE_KEYSTORE_FRAGMENTS = listOf(
+            "/shared_prefs", "/databases/", "mcp_servers.json", "mcp_memory.json",
+            "dra_auth_sec", "dra_e2ee_pair", "dra_byok", "dra_backends_sec",
+            "backends_state.json", ".credentials.yaml", "/.dsh/", "/.codex/",
+            "/.agy/", "/.claude/", "claude_config", "codex_home/auth.json",
+            "drule/state.json", "phoneuse_config.json", "/skills_sdk/",
+            "/linux_container/", "/checkpoints/", "budget_ledger.json",
+            "dra_net_proxy", "dra_kernel_v1", "dra_mcp_meta", "dra_profile_prefs",
+            "dra_workspaces", "dra_adb_rsa"
+        )
 
     private val DESTRUCTIVE_SHELL_RX = Regex("""(?:^|[;&|\s])(?:rm|unlink|shred|truncate|mv\s+.*>/dev/null|>\s*['"]?/)""", RegexOption.IGNORE_CASE)
 
     private val APP_DATA_PATH_RX = Regex("""(?:/data/data/|/data/user/\d+/)com\.dra\.app[^\s'"`;|&><]*""", RegexOption.IGNORE_CASE)
 
+    private fun normalizePathLexical(raw: String): String {
+        val stripped = raw.trim().removePrefix("file://").replace('\\', '/')
+        val collapsed = stripped.replace(Regex("""/+"""), "/")
+        val isAbs = collapsed.startsWith("/")
+        val out = ArrayDeque<String>()
+        for (seg in collapsed.split('/')) {
+            when (seg) {
+                "", "." -> {}
+                ".." -> if (out.isNotEmpty() && out.last() != "..") out.removeLast() else if (!isAbs) out.addLast("..")
+                else -> out.addLast(seg)
+            }
+        }
+        val joined = out.joinToString("/")
+        return if (isAbs) "/$joined" else joined
+    }
+
     /** True if path/cmd targets an internal keystore or encrypted pref file outside normal workspaces. */
     fun isKeystoreTarget(raw: String, workspaceRoot: File? = null): Boolean {
-        val low = raw.trim().lowercase().replace('\\', '/')
+        val low = raw.trim().lowercase().replace('\\', '/').replace(Regex("""/+"""), "/")
         if (low.isBlank()) return false
         if (SENSITIVE_KEYSTORE_FRAGMENTS.any { it in low }) return true
-        val wsCanon = workspaceRoot?.let { runCatching { it.canonicalPath.lowercase().replace('\\', '/') }.getOrNull() }.orEmpty()
-        // Inspect every matched app-data path independently so appending `/files/workshop` cannot mask a keystore target.
+        val wsCanon = workspaceRoot?.let { runCatching { normalizePathLexical(it.canonicalPath.lowercase()) }.getOrNull() }.orEmpty()
+        // Inspect every matched app-data path independently after lexical normalization so `workshop/../` cannot evade checks.
         for (m in APP_DATA_PATH_RX.findAll(low)) {
-            val seg = m.value.trimEnd('/', '.', ',', ')')
+            val seg = normalizePathLexical(m.value.trimEnd('/', '.', ',', ')')).lowercase()
+            if (SENSITIVE_KEYSTORE_FRAGMENTS.any { it in seg }) return true
             val inWs = (wsCanon.isNotBlank() && (seg == wsCanon || seg.startsWith("$wsCanon/"))) ||
                 seg.contains("/files/workshop/") || seg.endsWith("/files/workshop") ||
                 seg.contains("/files/workspaces/") || seg.endsWith("/files/workspaces")
@@ -77,7 +99,8 @@ object SandboxPolicy {
     }
 
     private val EXTERNAL_SYSTEM_PREFIXES = listOf(
-        "/sdcard", "/storage/emulated", "/storage/self", "/system/", "/vendor/", "/proc/sys", "/etc/"
+        "/sdcard", "/storage/emulated", "/storage/self", "/data/local/tmp",
+        "/data/data", "/data/user", "/system/", "/vendor/", "/proc/", "/sys/", "/dev/", "/etc/"
     )
 
     private val SENSITIVE_ENV_FRAGMENTS = listOf(
@@ -93,7 +116,7 @@ object SandboxPolicy {
     )
 
     private val EXTERNAL_PATH_ESCAPE_SHELL_RX = Regex(
-        """(?:/sdcard|/storage/emulated|/storage/self|/data/local/tmp|(?:\.\./){2,})""",
+        """(?:/sdcard|/storage/emulated|/storage/self|/data/local/tmp|/data/data|/data/user|/etc/|/system/|/vendor/|/proc/|(?:^|[\s'"=])\.\./)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -167,9 +190,16 @@ object SandboxPolicy {
             HarnessCore.mapStr(args, "command"),
             HarnessCore.mapStr(args, "cmd"),
             HarnessCore.mapStr(args, "code"),
+            HarnessCore.mapStr(args, "script"),
+            HarnessCore.mapStr(args, "url"),
+            HarnessCore.mapStr(args, "cwd"),
+            HarnessCore.mapStr(args, "dir"),
+            HarnessCore.mapStr(args, "file"),
             pathArg,
             HarnessCore.mapStr(args, "src"),
             HarnessCore.mapStr(args, "dst"),
+            HarnessCore.mapStr(args, "source"),
+            HarnessCore.mapStr(args, "dest"),
             HarnessCore.mapStr(args, "from"),
             HarnessCore.mapStr(args, "to")
         ).joinToString(" ").lowercase()
@@ -187,14 +217,17 @@ object SandboxPolicy {
             return SandboxDecision(allowed = true, mode = mode)
         }
 
-        // 2. READ_ONLY blocks all mutating, runtime, shell, and UI control tools
+        // 2. READ_ONLY blocks all mutating, runtime, shell, arbitrary skill scripts, and UI control tools
         if (mode == SandboxMode.READ_ONLY) {
             val isRoControl = AccessTier.isReadOnlyControlCall(toolName, args)
-            val isAllowedRo = toolName in AccessTier.ASK_EXEMPT ||
-                (!isRoControl && act == AccessTier.ACT_FS_READ) ||
-                isRoControl ||
-                toolName in setOf("read_file", "read_table", "list_dir", "search_text", "diff", "git_status", "git_diff", "git_log", "memory_get", "memory_list", "list_scheduled_tasks", "now", "calc", "web_search", "web_fetch", "page_recipes", "tech_hot", "video_fastlook", "video_analyze")
-            if (!isAllowedRo && (toolName in WRITE_OR_MUTATE_TOOLS || act != AccessTier.ACT_FS_READ)) {
+            val isSkillExec = toolName.startsWith("skill__")
+            val isAllowedRo = !isSkillExec && (
+                toolName in AccessTier.ASK_EXEMPT ||
+                    (!isRoControl && act == AccessTier.ACT_FS_READ) ||
+                    isRoControl ||
+                    toolName in setOf("read_file", "read_table", "list_dir", "search_text", "diff", "git_status", "git_diff", "git_log", "memory_get", "memory_list", "list_scheduled_tasks", "now", "calc", "web_search", "web_fetch", "page_recipes", "tech_hot", "video_fastlook", "video_analyze")
+                )
+            if (!isAllowedRo && (isSkillExec || toolName in WRITE_OR_MUTATE_TOOLS || act != AccessTier.ACT_FS_READ)) {
                 return SandboxDecision(
                     allowed = false,
                     mode = mode,
@@ -212,13 +245,17 @@ object SandboxPolicy {
                 HarnessCore.mapStr(args, "dst"),
                 HarnessCore.mapStr(args, "source"),
                 HarnessCore.mapStr(args, "dest"),
+                HarnessCore.mapStr(args, "file"),
+                HarnessCore.mapStr(args, "dir"),
+                HarnessCore.mapStr(args, "cwd"),
                 HarnessCore.mapStr(args, "from"),
                 HarnessCore.mapStr(args, "to")
             ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
-            if (toolName in setOf("read_file", "write_file", "edit_file", "delete_file", "move_file", "read_table", "export_file", "list_dir") && pathsToCheck.isNotEmpty()) {
+            if (toolName in setOf("read_file", "write_file", "edit_file", "delete_file", "move_file", "read_table", "export_file", "list_dir", "search_text", "diff", "git_status", "git_diff", "git_log", "run_python", "run_js") && pathsToCheck.isNotEmpty()) {
                 for (p in pathsToCheck) {
-                    val pLow = p.lowercase()
-                    if (!isSafWorkspace && EXTERNAL_SYSTEM_PREFIXES.any { pLow.startsWith(it) }) {
+                    val pNorm = normalizePathLexical(p).lowercase()
+                    val isSysBlocked = EXTERNAL_SYSTEM_PREFIXES.any { pNorm == it.trimEnd('/') || pNorm.startsWith(it) }
+                    if (isSysBlocked) {
                         return SandboxDecision(
                             allowed = false,
                             mode = mode,
@@ -226,8 +263,9 @@ object SandboxPolicy {
                             reasonEn = "Workspace-Write sandbox blocks paths outside active workspace ($p). Switch to Full Access if needed."
                         )
                     }
-                    if (p.contains("..") && workspaceRoot != null && !isSafWorkspace) {
-                        val resolved = runCatching { File(workspaceRoot, p).canonicalPath }.getOrNull().orEmpty()
+                    if (workspaceRoot != null && !isSafWorkspace) {
+                        val candidate = if (pNorm.startsWith("/")) File(pNorm) else File(workspaceRoot, p)
+                        val resolved = runCatching { candidate.canonicalPath }.getOrNull().orEmpty()
                         val rootCanon = runCatching { workspaceRoot.canonicalPath }.getOrNull().orEmpty()
                         if (resolved.isNotBlank() && rootCanon.isNotBlank() &&
                             resolved != rootCanon && !resolved.startsWith(rootCanon + File.separator)
@@ -244,7 +282,11 @@ object SandboxPolicy {
             }
             if (toolName == "shell" || toolName == "job_start") {
                 val rawCmd = HarnessCore.mapStr(args, "command").ifBlank { HarnessCore.mapStr(args, "cmd") }
-                if (EXTERNAL_PATH_ESCAPE_SHELL_RX.containsMatchIn(rawCmd)) {
+                val wsPath = workspaceRoot?.path?.replace('\\', '/')?.trimEnd('/').orEmpty()
+                val cmdForEscapeCheck = if (wsPath.isNotBlank() && !rawCmd.contains("..")) {
+                    rawCmd.replace('\\', '/').replace(wsPath, ".")
+                } else rawCmd
+                if (EXTERNAL_PATH_ESCAPE_SHELL_RX.containsMatchIn(cmdForEscapeCheck)) {
                     return SandboxDecision(
                         allowed = false,
                         mode = mode,

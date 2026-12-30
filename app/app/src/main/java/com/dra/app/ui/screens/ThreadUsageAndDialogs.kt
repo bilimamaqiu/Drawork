@@ -175,15 +175,6 @@ internal fun UsageBarStrip(
     val zh = LocalLang.current != "en"
     val effCtx = st.effectiveContextWindow()
     val viewUsageText = tr("view_usage")
-    var liveNowMs by remember(live.running, live.streamFirstTokAt) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(live.running, live.streamFirstTokAt) {
-        if (live.running && live.streamFirstTokAt > 0L) {
-            while (live.running) {
-                liveNowMs = System.currentTimeMillis()
-                delay(400)
-            }
-        }
-    }
     val liveTps = if (live.running && live.streamEstTokens > 0 && live.streamGenMs >= 120L) {
         ModelCap.computeGenTps(live.streamEstTokens, live.streamGenMs).toInt()
     } else 0
@@ -414,11 +405,8 @@ internal fun ThreadDialogsHost(
         val isOfficialAccountBackend = activeUsageBackend == com.dra.app.harness.OfficialBackendId.CODEX ||
             activeUsageBackend == com.dra.app.harness.OfficialBackendId.DSH ||
             activeUsageBackend == com.dra.app.harness.OfficialBackendId.ANTIGRAVITY
-        val displayUsageModel = if (sess.stats.lastModelLabel.isNotBlank() && sess.stats.lastBackendId == activeUsageBackend.wireId) {
-            activeUsageLabel
-        } else {
-            activeUsageLabel
-        }
+        val displayUsageModel = activeUsageLabel
+        val rawPricingModelId = sess.backendModelId.ifBlank { st.app.byok.activeSelection().second }.ifBlank { activeUsageLabel }
         AlertDialog(
             onDismissRequest = { onDismissUsageSheet() },
             containerColor = skin.sheetBg,
@@ -498,7 +486,7 @@ internal fun ThreadDialogsHost(
                         }
                     }
                     val estSessionCost = com.dra.app.harness.ModelPricingCatalog.estimateUsageCostUsd(
-                        displayUsageModel,
+                        rawPricingModelId,
                         com.dra.app.harness.LlmUsage(
                             promptTokens = sess.stats.totalPromptTokens,
                             completionTokens = sess.stats.completionTokens,

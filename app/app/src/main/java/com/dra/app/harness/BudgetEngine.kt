@@ -255,9 +255,11 @@ class BudgetLedgerStore internal constructor(private val ledgerFile: File) {
         LinkedHashMap(customRateMap)
     }
 
+    private fun finiteNonNeg(v: Double): Double = if (v.isFinite() && v > 0.0) v else 0.0
+
     fun setBudgets(perTaskUsd: Double, monthlyUsd: Double) = synchronized(lock) {
-        perTaskBudgetUsd = perTaskUsd.coerceAtLeast(0.0)
-        monthlyBudgetUsd = monthlyUsd.coerceAtLeast(0.0)
+        perTaskBudgetUsd = finiteNonNeg(perTaskUsd)
+        monthlyBudgetUsd = finiteNonNeg(monthlyUsd)
         saveLocked()
     }
 
@@ -265,24 +267,25 @@ class BudgetLedgerStore internal constructor(private val ledgerFile: File) {
         val k = modelId.trim().lowercase()
         if (k.isNotBlank()) {
             customRateMap[k] = ModelPricingRate(
-                rate.inputUsdPer1M.coerceAtLeast(0.0),
-                rate.outputUsdPer1M.coerceAtLeast(0.0),
-                rate.cachedInputUsdPer1M.coerceAtLeast(0.0)
+                finiteNonNeg(rate.inputUsdPer1M),
+                finiteNonNeg(rate.outputUsdPer1M),
+                finiteNonNeg(rate.cachedInputUsdPer1M)
             )
             saveLocked()
         }
     }
 
+    private val oneShotBypassTaskIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     fun grantTaskBonus(taskId: String, bonusUsd: Double) = synchronized(lock) {
-        if (taskId.isBlank() || bonusUsd <= 0.0) return@synchronized
-        taskBonusMap[taskId] = (taskBonusMap[taskId] ?: 0.0) + bonusUsd
+        if (taskId.isBlank() || !bonusUsd.isFinite() || bonusUsd <= 0.0) return@synchronized
+        taskBonusMap[taskId] = finiteNonNeg(taskBonusMap[taskId] ?: 0.0) + bonusUsd
         saveLocked()
     }
 
     fun clearTaskCapOnce(taskId: String) = synchronized(lock) {
         if (taskId.isBlank()) return@synchronized
-        taskBonusMap[taskId] = 1_000_000.0
-        saveLocked()
+        oneShotBypassTaskIds.add(taskId)
     }
 
     fun recordRoundSpend(
@@ -312,13 +315,29 @@ class BudgetLedgerStore internal constructor(private val ledgerFile: File) {
         roundNumber: Int = 1
     ): BudgetDecision = synchronized(lock) {
         rollMonthIfNeededLocked()
-        val spentTask = taskSpentMap[taskId] ?: 0.0
-        val bonus = taskBonusMap[taskId] ?: 0.0
-        val effectiveTaskCap = if (perTaskBudgetUsd > 0.0) perTaskBudgetUsd + bonus else 0.0
-        val projectedDelta = if (roundNumber <= 1) 0.0 else ModelPricingCatalog.estimateNextRoundUsd(modelId, estContextTokens, 900, customRateMap)
+        if (taskId.isNotBlank() && oneShotBypassTaskIds.remove(taskId)) {
+            return@synchronized BudgetDecision(
+                exceeded = false,
+                reason = "",
+                taskSpentUsd = finiteNonNeg(taskSpentMap[taskId] ?: 0.0),
+                taskLimitUsd = finiteNonNeg(perTaskBudgetUsd),
+                monthlySpentUsd = finiteNonNeg(monthlySpentUsd),
+                monthlyLimitUsd = finiteNonNeg(monthlyBudgetUsd),
+                projectedNextRoundUsd = 0.0,
+                messageEn = "",
+                messageZh = ""
+            )
+        }
+        val spentTask = finiteNonNeg(taskSpentMap[taskId] ?: 0.0)
+        val bonus = finiteNonNeg(taskBonusMap[taskId] ?: 0.0)
+        val safeTaskCap = finiteNonNeg(perTaskBudgetUsd)
+        val safeMonthCap = finiteNonNeg(monthlyBudgetUsd)
+        val safeMonthlySpent = finiteNonNeg(monthlySpentUsd)
+        val effectiveTaskCap = if (safeTaskCap > 0.0) safeTaskCap + bonus else 0.0
+        val projectedDelta = if (roundNumber <= 1) 0.0 else finiteNonNeg(ModelPricingCatalog.estimateNextRoundUsd(modelId, estContextTokens, 900, customRateMap))
 
         val hitTaskCap = effectiveTaskCap > 0.0 && (spentTask > effectiveTaskCap || (roundNumber > 1 && spentTask + projectedDelta > effectiveTaskCap))
-        val hitMonthCap = monthlyBudgetUsd > 0.0 && (monthlySpentUsd > monthlyBudgetUsd || (roundNumber > 1 && monthlySpentUsd + projectedDelta > monthlyBudgetUsd))
+        val hitMonthCap = safeMonthCap > 0.0 && (safeMonthlySpent > safeMonthCap || (roundNumber > 1 && safeMonthlySpent + projectedDelta > safeMonthCap))
 
         val reason = when {
             hitTaskCap -> "TASK_CAP"

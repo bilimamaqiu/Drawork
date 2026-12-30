@@ -1,5 +1,6 @@
 package com.dra.app.ui.kit
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -48,6 +49,7 @@ fun SubagentSideDrawer(st: AppState) {
         if (targetId == null) null else st.subagents.firstOrNull { it.id == targetId } ?: st.app.harness.getSubagent(targetId)
     }
     val visible = targetId != null && sub != null
+    BackHandler(enabled = visible) { st.closeInspectorDrawers() }
 
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
@@ -495,6 +497,7 @@ fun BgJobSideDrawer(st: AppState) {
         if (targetId == null) null else st.jobs.firstOrNull { it.id == targetId }
     }
     val visible = targetId != null && job != null
+    BackHandler(enabled = visible) { st.closeInspectorDrawers() }
 
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
