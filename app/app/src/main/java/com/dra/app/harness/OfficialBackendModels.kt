@@ -950,7 +950,11 @@ object OfficialBackendModels {
                     }
                 }
 
-                val inlineDelta = HarnessCore.mapStr(su, "text_delta")
+                val inlineDelta = when (val raw = su["text_delta"] ?: su["response_delta"] ?: su["delta"]) {
+                    is String -> raw
+                    is Map<*, *> -> HarnessCore.mapStr(raw, "text").ifEmpty { HarnessCore.mapStr(raw, "delta") }
+                    else -> ""
+                }
                 if (inlineDelta.isNotEmpty()) {
                     agyState?.sawTextDelta = true
                     textOut.append(inlineDelta)
@@ -1089,11 +1093,15 @@ object OfficialBackendModels {
                     }
                 }
             }
-            "content_block_delta", "delta" -> {
+            "content_block_delta", "delta", "message_delta", "response_delta", "content_delta" -> {
                 val dObj = (doc["delta"] as? Map<*, *>) ?: doc
                 val deltaType = HarnessCore.mapStr(dObj, "type").lowercase()
-                val txt = if (deltaType == "input_json_delta") "" else HarnessCore.mapStr(dObj, "text")
-                val thought = HarnessCore.mapStr(dObj, "thinking")
+                val txt = if (deltaType == "input_json_delta") "" else when (val raw = dObj["text"] ?: dObj["text_delta"] ?: dObj["delta"]) {
+                    is String -> raw
+                    is Map<*, *> -> HarnessCore.mapStr(raw, "text").ifEmpty { HarnessCore.mapStr(raw, "delta") }
+                    else -> ""
+                }
+                val thought = HarnessCore.mapStr(dObj, "thinking").ifEmpty { HarnessCore.mapStr(dObj, "thinking_delta") }
                 if (thought.isNotEmpty()) reasoningOut.append(thought)
                 if (txt.isNotEmpty()) {
                     agyState?.sawTextDelta = true

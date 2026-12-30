@@ -159,7 +159,11 @@ internal object OfficialBackendAuth {
         )
         if (started.isFailure) return Result.failure(started.exceptionOrNull()!!)
 
-        val waitSec = if (id == OfficialBackendId.DSH) 55L else 20L
+        val waitSec = when (id) {
+            OfficialBackendId.DSH -> 55L
+            OfficialBackendId.ANTIGRAVITY -> 35L
+            else -> 30L
+        }
         val deadline = System.currentTimeMillis() + waitSec * 1000L
         while (System.currentTimeMillis() < deadline) {
             if (foundLatch.await(450, java.util.concurrent.TimeUnit.MILLISECONDS)) break
@@ -781,7 +785,7 @@ internal object OfficialBackendAuth {
         if (lx != null && lx.isRootfsReady()) {
             val slot = lx.getBackgroundSlot(OfficialBackendId.ANTIGRAVITY)
             if (slot != null && slot.sendLine(clean)) {
-                val waitUntil = System.currentTimeMillis() + 15_000L
+                val waitUntil = System.currentTimeMillis() + 30_000L
                 while (System.currentTimeMillis() < waitUntil) {
                     Thread.sleep(500L)
                     if (!slot.isAlive) break
@@ -789,7 +793,18 @@ internal object OfficialBackendAuth {
                 engine.shutdownWarmBackend(OfficialBackendId.ANTIGRAVITY)
                 val st = engine.refreshAntigravityAccountAndModels(preferAccount = true)
                 return if (st.signedIn) Result.success(st)
-                else Result.failure(IllegalStateException("Antigravity OAuth verification failed; please retry sign-in."))
+                else {
+                    val tailErr = lx.snapshotBackendLogs(OfficialBackendId.ANTIGRAVITY)
+                        .lastOrNull { it.isNotBlank() && !it.startsWith("[AgyStream]") }
+                        ?.take(160).orEmpty()
+                    val reason = st.lastError.ifBlank { tailErr }
+                    Result.failure(
+                        IllegalStateException(
+                            if (reason.isNotBlank()) "Antigravity 校验失败：$reason"
+                            else "Antigravity OAuth verification failed; please retry sign-in."
+                        )
+                    )
+                }
             }
             return Result.failure(IllegalStateException("Antigravity 登录会话已过期（PKCE 状态失效），请重新点击登录获取新链接。"))
         }
@@ -856,16 +871,16 @@ internal object OfficialBackendAuth {
             val (rc, stOut) = engine.runCommandAcrossRunners(
                 cmd = listOf(bin, "login", "--status"),
                 env = engine.agyEnv(includeApiKey = false),
-                timeoutSec = 15,
+                timeoutSec = 30,
                 backendId = OfficialBackendId.ANTIGRAVITY
             )
             val cleanSt = OfficialBackendModels.stripAnsi(stOut).trim()
             val statusLooksSignedIn = isAgyLoginStatusSignedIn(rc, cleanSt)
             val hasNegAuth = NEGATIVE_AUTH_RX.containsMatchIn(cleanSt)
             var usageProbedSnap: BackendQuotaSnapshot? = null
-            if (!statusLooksSignedIn && rc == 0 && !hasNegAuth) {
-                // Fallback for newer `agy` CLI builds whose `--status` omits "signed in" wording
-                val (ujRc, ujOut) = engine.runCommandAcrossRunners(listOf(bin, "usage", "--json"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 18, backendId = OfficialBackendId.ANTIGRAVITY)
+            if (!statusLooksSignedIn && !hasNegAuth) {
+                // Fallback for newer `agy` CLI builds or ambiguous `--status` output
+                val (ujRc, ujOut) = engine.runCommandAcrossRunners(listOf(bin, "usage", "--json"), env = engine.agyEnv(includeApiKey = false), timeoutSec = 22, backendId = OfficialBackendId.ANTIGRAVITY)
                 if (ujRc == 0) {
                     val snap = OfficialBackendModels.parseAgyUsageOutput(ujOut)
                     if (snap != null && snap.hasWindows) usageProbedSnap = snap
@@ -897,6 +912,13 @@ internal object OfficialBackendAuth {
                 if (qSnap != null) {
                     agyQuotaSnap = qSnap
                     quota = qSnap.formattedSummary()
+                }
+            } else if (!hasNegAuth && prevState.signedIn && prevState.authMode == "account") {
+                // Never silently log out an active account session on ambiguous output, timeouts,
+                // lock contention with a warm agy worker, or transient PRoot/network failures.
+                transientFailure = true
+                if (rc != 0) {
+                    modelSyncErr = cleanSt.lines().lastOrNull { it.isNotBlank() }?.take(120) ?: "agy status check rc=$rc"
                 }
             } else if (rc == -2 || rc == -3) {
                 transientFailure = true

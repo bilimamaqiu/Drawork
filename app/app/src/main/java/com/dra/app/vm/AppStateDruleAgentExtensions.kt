@@ -585,6 +585,138 @@ internal fun AppState.executeDruleAction(
             finishDruleActivity(actId, if (resp.ok) "HTTP ${resp.code} (${resp.text.length}B)" else "HTTP ${resp.code} ${resp.err}", resp.ok)
             if (resp.ok) resp.text else "ERROR: HTTP ${resp.code} ${resp.err}"
         }
+        "web_search" -> {
+            val q = argStr("query")
+            if (q.isBlank()) return "ERROR: empty query"
+            val actId = recordDruleActivity(if (zh) "联网搜索" else "Web search", q.take(64), "running", "web")
+            val out = runCatching {
+                val res = app.harness.net.webSearch(mapOf("query" to q, "max_results" to argInt("limit", 6)))
+                if (res.ok) res.body else "ERROR: ${res.body}"
+            }.getOrElse { "ERROR: ${it.message}" }
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else (if (zh) "搜索完成" else "Search done"), !out.startsWith("ERROR:"))
+            out
+        }
+        "tech_hot" -> {
+            val actId = recordDruleActivity(if (zh) "科技热点" else "Tech trends", "HN / GitHub", "running", "web")
+            val out = runCatching {
+                val res = app.harness.net.techHot(mapOf("source" to argStr("source").ifBlank { "all" }, "limit" to argInt("limit", 10)))
+                if (res.ok) res.body else "ERROR: ${res.body}"
+            }.getOrElse { "ERROR: ${it.message}" }
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else (if (zh) "热点已拉取" else "Loaded"), !out.startsWith("ERROR:"))
+            out
+        }
+        "git_status" -> runCatching {
+            app.workspaces.withScope(wsId) { app.harness.runtimes.runGit("git_status", emptyMap()).body }
+        }.getOrElse { "ERROR: ${it.message}" }
+        "git_log" -> runCatching {
+            app.workspaces.withScope(wsId) { app.harness.runtimes.runGit("git_log", mapOf("limit" to argInt("limit", 10))).body }
+        }.getOrElse { "ERROR: ${it.message}" }
+        "github_repo" -> {
+            val repo = argStr("repo")
+            val actId = recordDruleActivity("GitHub Repo", repo.ifBlank { GitHubConnectorEngine.defaultRepo(ctx) }, "running", "web")
+            val out = GitHubConnectorEngine.repoInfo(ctx, repo)
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else (if (zh) "仓库信息已读取" else "Repo fetched"), !out.startsWith("ERROR:"))
+            out
+        }
+        "github_issues" -> {
+            val repo = argStr("repo")
+            val actId = recordDruleActivity("GitHub Issues", repo.ifBlank { GitHubConnectorEngine.defaultRepo(ctx) }, "running", "web")
+            val out = GitHubConnectorEngine.listIssues(ctx, repo, argStr("state").ifBlank { "open" }, argInt("limit", 10))
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else "Issues loaded", !out.startsWith("ERROR:"))
+            out
+        }
+        "github_prs" -> {
+            val repo = argStr("repo")
+            val actId = recordDruleActivity("GitHub PRs", repo.ifBlank { GitHubConnectorEngine.defaultRepo(ctx) }, "running", "web")
+            val out = GitHubConnectorEngine.listPrs(ctx, repo, argStr("state").ifBlank { "open" }, argInt("limit", 10))
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else "PRs loaded", !out.startsWith("ERROR:"))
+            out
+        }
+        "github_releases" -> {
+            val repo = argStr("repo")
+            val actId = recordDruleActivity("GitHub Releases", repo.ifBlank { GitHubConnectorEngine.defaultRepo(ctx) }, "running", "web")
+            val out = GitHubConnectorEngine.listReleases(ctx, repo, argInt("limit", 6))
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else "Releases loaded", !out.startsWith("ERROR:"))
+            out
+        }
+        "github_ci" -> {
+            val repo = argStr("repo")
+            val actId = recordDruleActivity("GitHub Actions", repo.ifBlank { GitHubConnectorEngine.defaultRepo(ctx) }, "running", "web")
+            val out = GitHubConnectorEngine.listCiRuns(ctx, repo, argInt("limit", 8))
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else "CI runs loaded", !out.startsWith("ERROR:"))
+            out
+        }
+        "github_read_file" -> {
+            val repo = argStr("repo")
+            val path = argStr("path")
+            val actId = recordDruleActivity("GitHub File", "$repo:$path".take(64), "running", "file")
+            val out = GitHubConnectorEngine.readFile(ctx, repo, path, argStr("ref"))
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else "File read", !out.startsWith("ERROR:"))
+            out
+        }
+        "github_search" -> {
+            val q = argStr("query")
+            val actId = recordDruleActivity("GitHub Search", q.take(64), "running", "web")
+            val out = GitHubConnectorEngine.search(ctx, q, argStr("type").ifBlank { "repositories" }, argInt("limit", 8))
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else "Search done", !out.startsWith("ERROR:"))
+            out
+        }
+        "github_notifications" -> {
+            val actId = recordDruleActivity("GitHub Notifs", if (zh) "未读通知" else "Unread", "running", "notif")
+            val out = GitHubConnectorEngine.notifications(ctx, argInt("limit", 10))
+            finishDruleActivity(actId, if (out.startsWith("ERROR:")) out.take(80) else "Loaded", !out.startsWith("ERROR:"))
+            out
+        }
+        "add_watcher" -> {
+            val title = argStr("title").ifBlank { argStr("url").take(36) }
+            val url = argStr("url")
+            val kind = argStr("kind").ifBlank { if (url.startsWith("github://", true) || url.contains("github.com/", true)) "github" else "web" }
+            if (url.isBlank()) return "ERROR: watcher url is required (e.g. github://owner/repo/releases or https://...)"
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "新增盯防项" else "Add watcher",
+                    toolName = "add_watcher",
+                    targetSummary = "$title ($url)",
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused adding watcher '$title'."
+            }
+            val w = DruleWatcher(
+                id = "dw_${System.currentTimeMillis().toString(36)}",
+                title = title,
+                kind = kind,
+                url = url,
+                keyword = argStr("keyword"),
+                intervalMinutes = argInt("intervalMinutes", 60).coerceIn(15, 1440),
+                enabled = true
+            )
+            addOrUpdateDruleWatcher(w)
+            recordDruleActivity(if (zh) "新增盯防" else "Added watcher", title, "done", "routine")
+            "OK: added watcher id=${w.id} title='$title' url=$url kind=$kind"
+        }
+        "list_watchers" -> {
+            val list = app.drule.snapshot().watchers
+            if (list.isEmpty()) "No watchers configured yet."
+            else list.joinToString("\n") { "- id=${it.id} title=${it.title} kind=${it.kind} url=${it.url} enabled=${it.enabled} last=${it.lastSummary}" }
+        }
+        "delete_watcher" -> {
+            val id = argStr("id")
+            if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {
+                freezeAndNotifySentinel(
+                    taskTitle = if (zh) "删除盯防项" else "Delete watcher",
+                    toolName = "delete_watcher",
+                    targetSummary = id,
+                    args = args,
+                    workspaceId = wsId,
+                    cardsOut = cardsOut
+                )
+                return "PAUSED_SENTINEL: Read-only mode paused deleting watcher '$id'."
+            }
+            deleteDruleWatcher(id)
+            "OK: deleted watcher $id"
+        }
         "add_routine" -> {
             val title = argStr("title")
             if (cfg.sandboxMode == SandboxMode.READ_ONLY.wireId) {

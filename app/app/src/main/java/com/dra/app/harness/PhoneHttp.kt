@@ -217,7 +217,9 @@ object PhoneHttp {
             "HTTPS_PROXY" to url,
             "http_proxy" to url,
             "https_proxy" to url,
-            "ALL_PROXY" to url
+            "ALL_PROXY" to url,
+            "NO_PROXY" to "127.0.0.1,localhost,::1",
+            "no_proxy" to "127.0.0.1,localhost,::1"
         )
     }
 

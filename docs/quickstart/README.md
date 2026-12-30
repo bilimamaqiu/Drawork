@@ -1,57 +1,43 @@
-# 5-Minute Quickstart (`v1.0.2`)
+# 5-Minute Quickstart (`v1.2.0`)
 
-> **Drawork** — Get from zero to your first verified local Python/Node.js task or warm official multi-backend session (`Codex` / `DSH` / `agy`) on Android in under 5 minutes. Licensed under `Apache-2.0` + `LICENSE-NO-CLAUDE (Apache-2.0-NC-1.0)`.
+Get from zero to a local Python/Node.js run, warm official CLI session (`Codex` / `DSH` / `Antigravity`) with loopback MCP, or live GitHub lookup in Drule on Android (`arm64-v8a` / `x86_64`, `Android 8.0–17`).
 
-## Step 1: Pick Your Edition & Verify Checksum (1 min)
+## 1. Choose an Edition & Verify Checksum
 
-1. Download from [GitHub Releases (`v1.0.2`)](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.0.2):
-   - **`Drawork-1.0.2-lite-arm64-stable.apk`** (Recommended for most phones — bundles CPython 3.13 + Node 26 + JGit + PRoot; installs Debian 12 & official backends on demand with China/Global mirrors).
-   - **`Drawork-1.0.2-full-arm64-stable.apk`** (100% Offline All-in-One — pre-bundles Debian 12 + Node 26.15 + official `DSH` + `Codex` (`code-mode-host` + `rg`) + `agy` with automatic first-boot initialization).
-   - **`Drawork-1.0.2-lite-x86_64-stable.apk`** (for PC Android emulators / WSA).
-2. Verify file SHA-256 against [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.0.2/SHA256SUMS):
-   ```bash
-   sha256sum -c SHA256SUMS --ignore-missing
-   ```
-3. Verify APK signature certificate (`RSA 4096-bit`):
-   ```bash
-   apksigner verify --print-certs Drawork-1.0.2-lite-arm64-stable.apk
-   # Expected SHA-256 digest:
-   # 837f61e2c02ca21a429992218339859a9f7858934fc42a2fcde4b538d2c34124
-   ```
-4. Launch Drawork — only **Notifications** permission is prompted at startup.
+Download from [GitHub Releases (`v1.2.0`)](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.2.0):
+- **`Drawork-1.2.0-lite-arm64-stable.apk`** (recommended): bundles CPython 3.13 + Node 26 + JGit + PRoot; installs Debian 12 and official CLIs on demand with mirror switching (`Auto` / `China` / `Global`).
+- **`Drawork-1.2.0-full-arm64-stable.apk`**: offline all-in-one bundling Debian 12 + Node `26.15.0` + `Codex` + `DSH` + `Antigravity`.
+- **`Drawork-1.2.0-lite-x86_64-stable.apk`**: PC emulators / WSA.
 
-## Step 2: Connect Either a BYOK Key or an Official Backend (1 min)
+Verify SHA-256 and certificate fingerprint (`83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`):
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+apksigner verify --print-certs Drawork-1.2.0-lite-arm64-stable.apk
+```
 
-Choose either (or both — you can hot-switch between all 4 engines inside any chat!):
+## 2. Connect a Backend
 
-### Option A — Drawork Native Kernel (Pure BYOK)
-1. Open **Me → Models & API Keys** (or tap `+ DeepSeek` / `+ OpenAI` / `+ Gemini` / `+ Ollama` directly on the **Me** screen).
-2. Paste your API key (encrypted locally in `AndroidKeyStore AES-256-GCM v1:`) and tap **Fetch Models** / **Save**. For local LAN Ollama/vLLM `http://192.168.x.x` endpoints, enable **Settings → Allow LAN Cleartext HTTP Models**.
-3. *(Optional)* Configure per-task / monthly spend caps under **Me → Settings → Cost Budget & Model Pricing** (`$0.00` for local Ollama).
+### Option A — BYOK Native Kernel
+1. Open **Settings → Models & Engines → + Add API Key or Local Model**.
+2. Save your key (encrypted in `AndroidKeyStore AES-256-GCM v1:`). For local LAN Ollama/vLLM HTTP endpoints, enable **Allow LAN Cleartext HTTP Models**.
 
-### Option B — Official Multi-Backends (`Codex`, `DSH`, `agy`)
-1. Open **Me → Official Backends** (or tap the bottom engine capsule inside any chat).
-2. On **Lite**, pick your mirror (`Auto` / `China` / `Global`) and tap any backend icon — Drawork silently installs the isolated Debian 12 + official client with a live progress bar (zero terminal UI; **Full** edition skips downloads completely).
-3. Tap **Sign in** (opens Floating Mini-Browser or System Browser for official account OAuth) or connect via a live-verified official API key. Your real account models sync automatically.
+### Option B — Official CLI Backends (`Codex`, `DSH`, `Antigravity`)
+1. Open **Settings → Official Accounts & Runtime** (or tap the composer engine capsule).
+2. On **Lite**, install the desired backend via the progress bar.
+3. Tap **Sign in** — Drawork shows an immediate opaque loading sheet and opens the official OAuth URL (system browser with chooser/Mini-Browser fallback). Once signed in, `DraworkKernelMcpServer` automatically attaches Drawork's native tools to the CLI over `127.0.0.1` (`NO_PROXY` configured).
 
-## Step 3: Run Verifiable On-Device Tasks (3 min)
+### Optional — GitHub Connector for Drule & MCP
+Public repositories work with zero config. To unlock private repos, code search, unread notifications, and `5,000 req/hr`, open **Drule → Atelier → Compute → GitHub Connector**, save an optional PAT (encrypted in `AndroidKeyStore`), and tap **Test**.
 
-Try these four copy-paste prompts inside a new local session:
+## 3. Quick Smoke Prompts
 
-1. **Local Python Runtime (`run_python`)**:
-   > *"Run Python to calculate compounding growth on 10,000 at 8% over 5 years, print the table, and export `growth.xlsx` into the workspace."*
-   *(When the Downloads Mirror toggle is enabled, non-secret deliverables auto-mirror to `/sdcard/Download/Drawork/<workspace>/` so your phone file manager sees them immediately.)*
-2. **Local Node.js V8 Runtime (`run_js`)**:
-   > *"Use `run_js` to compute exact BigInt Fibonacci F(80) and print `process.version`."*
-3. **JGit Diff & One-Tap Rollback (`TurnCheckpointStore`)**:
-   > *"Write a summary section into `notes.md`, show the unified diff, and test reverting the change."*
-4. **Mid-Chat 4-Engine Hot-Switch or `/multi` Parallel Subagents**:
-   > Tap the left engine capsule in the composer to switch between **Drawork**, **DSH**, **Codex**, and **agy** mid-conversation — or run `"/multi Compare Python and Node.js runtimes on this phone."`
+1. **Local Python**: `"Use Python to calculate 10,000 compounding at 8% for 5 years and export growth.xlsx."`
+2. **Local Node.js**: `"Use run_js to compute BigInt Fibonacci F(80) and print process.version."`
+3. **Loopback MCP from Codex / Antigravity**: `"Call Drawork MCP github_repo for bilimamaqiu/Drawork."`
+4. **Drule Watchers**: `"Watch github://bilimamaqiu/Drawork/releases and notify me when a new tag ships."`
 
 ## Next Docs
 
-- [Architecture & Rootless Multi-Backend Internals](../ARCHITECTURE.md)
-- [Verified Runtime & Benchmark Evidence](../evidence/README.md)
-- [Tested Device & Android Matrix](../device-matrix/README.md)
-- [Known Limitations & Troubleshooting](../known-limitations/README.md)
-- [Security & Threat Model](../../SECURITY.md)
+- [Architecture (EN)](../ARCHITECTURE.md) · [Architecture (ZH)](../ARCHITECTURE_ZH.md)
+- [Verified Evidence](../evidence/README.md) · [Device Matrix](../device-matrix/README.md)
+- [Known Limitations](../known-limitations/README.md) · [Security Policy](../../SECURITY.md)

@@ -162,6 +162,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
     }
     val statusText = when {
         pendingSentinelCount > 0 -> DrulePlayfulCopy.pickWorkingPhrase(zh, "sentinel", statusTick)
+        st.druleRunning && st.druleLiveStepLabel.isNotBlank() -> st.druleLiveStepLabel
         st.druleRunning -> DrulePlayfulCopy.pickWorkingPhrase(zh, liveMood, statusTick)
         else -> DrulePlayfulCopy.pickIdlePhrase(zh, statusTick)
     }
@@ -256,7 +257,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                                 text = safeLead,
                                                 stylePreset = st.replyStylePreset,
                                                 onCopied = { st.showToast(if (zh) "已复制" else "Copied") },
-                                                onOpenUrl = { url -> st.openMiniBrowser(url) },
+                                                onOpenUrl = { url -> st.openMiniBrowser(url, workspaceId = st.activeWorkspace.id) },
                                                 onOpenCodePreview = { lang, code ->
                                                     val ext = if (lang == "svg") "svg" else "html"
                                                     val previewFile = ".dra_preview/drule_${System.currentTimeMillis() % 10000}.$ext"

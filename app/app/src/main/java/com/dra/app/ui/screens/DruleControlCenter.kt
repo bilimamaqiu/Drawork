@@ -33,9 +33,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -746,6 +751,114 @@ private fun AtelierComputeTab(
             }
         }
 
+        val ghCtx = LocalContext.current
+        val ghScope = rememberCoroutineScope()
+        var ghDefaultRepo by remember { mutableStateOf(GitHubConnectorEngine.defaultRepo(ghCtx)) }
+        var ghPatInput by remember { mutableStateOf("") }
+        var ghHasPat by remember { mutableStateOf(GitHubConnectorEngine.hasToken(ghCtx)) }
+        var ghPatHint by remember { mutableStateOf(GitHubConnectorEngine.maskedTokenHint(ghCtx)) }
+        var ghTesting by remember { mutableStateOf(false) }
+        var ghStatus by remember { mutableStateOf("") }
+        var ghStatusOk by remember { mutableStateOf(true) }
+
+        Txt(if (zh) "GitHub 连接器（${dcfg.assistantName} & 盯防）" else "GitHub connector (${dcfg.assistantName} & Watchers)", style = T.h2, color = skin.ink)
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(18.dp)).padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Txt(
+                value = if (zh) "公开仓库免配置可直接查 Star / Issue / PR / Release / Actions。可选填 PAT（KeyStore 加密）解锁私有仓库、代码搜索、未读通知与 5,000 次/小时额度。" else "Public repos work zero-config (stars, issues, PRs, releases, CI). Optional encrypted PAT unlocks private repos, code search, notifications & 5,000 req/hr.",
+                style = T.nano.copy(fontWeight = FontWeight.Normal),
+                color = skin.sub
+            )
+            OutlinedTextField(
+                value = ghDefaultRepo,
+                onValueChange = { ghDefaultRepo = it },
+                singleLine = true,
+                label = { Txt(if (zh) "默认仓库（如 owner/repo）" else "Default repo (owner/repo)", style = T.nano, color = skin.sub) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = ghPatInput,
+                onValueChange = { ghPatInput = it },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                label = {
+                    Txt(
+                        value = if (ghHasPat) (if (zh) "更新 PAT（已存：$ghPatHint）" else "Replace PAT (saved: $ghPatHint)") else (if (zh) "可选 GitHub PAT（ghp_...）" else "Optional GitHub PAT (ghp_...)"),
+                        style = T.nano,
+                        color = skin.sub
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    onClick = {
+                        GitHubConnectorEngine.saveDefaultRepo(ghCtx, ghDefaultRepo)
+                        if (ghPatInput.isNotBlank()) {
+                            val ok = GitHubConnectorEngine.saveToken(ghCtx, ghPatInput)
+                            if (!ok) {
+                                ghStatusOk = false
+                                ghStatus = if (zh) "KeyStore 加密失败，未保存 Token" else "KeyStore encryption failed"
+                                return@Surface
+                            }
+                            ghPatInput = ""
+                        }
+                        ghHasPat = GitHubConnectorEngine.hasToken(ghCtx)
+                        ghPatHint = GitHubConnectorEngine.maskedTokenHint(ghCtx)
+                        ghStatusOk = true
+                        ghStatus = if (zh) "已加密保存" else "Saved securely"
+                    },
+                    modifier = Modifier.weight(1f).height(34.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = skin.btn
+                ) {
+                    Box(contentAlignment = Alignment.Center) { Txt(if (zh) "保存" else "Save", style = T.microBold, color = skin.on) }
+                }
+                Surface(
+                    onClick = {
+                        if (ghTesting) return@Surface
+                        ghTesting = true
+                        ghScope.launch {
+                            val (ok, msg) = withContext(Dispatchers.IO) { GitHubConnectorEngine.testConnection(ghCtx) }
+                            ghTesting = false
+                            ghStatusOk = ok
+                            ghStatus = msg
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(34.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = skin.glassInset
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Txt(if (ghTesting) (if (zh) "探测中…" else "Testing…") else (if (zh) "测试连接" else "Test"), style = T.microBold, color = skin.ink)
+                    }
+                }
+                if (ghHasPat) {
+                    Surface(
+                        onClick = {
+                            GitHubConnectorEngine.clearToken(ghCtx)
+                            ghHasPat = false
+                            ghPatHint = ""
+                            ghStatusOk = true
+                            ghStatus = if (zh) "已清除 PAT" else "PAT cleared"
+                        },
+                        modifier = Modifier.height(34.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = skin.bad.copy(0.10f)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                            Txt(if (zh) "清除" else "Clear", style = T.microBold, color = skin.bad)
+                        }
+                    }
+                }
+            }
+            if (ghStatus.isNotBlank()) {
+                Txt(ghStatus, style = T.nano, color = if (ghStatusOk) skin.sub else skin.bad)
+            }
+        }
+
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(18.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Txt(if (zh) "普通会话 / 群聊" else "Chats / Groups", style = T.cap, color = skin.ink)
@@ -845,7 +958,7 @@ private fun AtelierRhythmTab(
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Txt(if (zh) "网页与价格盯防（${ds.watchers.size}）" else "Watchers (${ds.watchers.size})", style = T.h2, color = skin.ink)
+            Txt(if (zh) "GitHub、网页与价格盯防（${ds.watchers.size}）" else "GitHub, Web & Price Watchers (${ds.watchers.size})", style = T.h2, color = skin.ink)
             Surface(onClick = onAddWatcher, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
                 Row(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Icon(Lu.Plus, contentDescription = null, tint = skin.ink, modifier = Modifier.size(12.dp))

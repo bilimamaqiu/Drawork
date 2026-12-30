@@ -786,4 +786,82 @@ class V120AuditRegressionTest {
             runCatching { srvThread.join(1000) }
         }
     }
+
+    @Test
+    fun v120GitHubConnectorFileLinksConcurrencyAndAgyDeltas() {
+        // 1. GitHubConnectorEngine slug / watcher / atom fallback parsing
+        assertEquals("bilimamaqiu/Drawork", GitHubConnectorEngine.parseRepoSlug("bilimamaqiu/Drawork"))
+        assertEquals("bilimamaqiu/Drawork", GitHubConnectorEngine.parseRepoSlug("https://github.com/bilimamaqiu/Drawork/releases"))
+        assertEquals("bilimamaqiu/Drawork", GitHubConnectorEngine.parseRepoSlug("github://bilimamaqiu/Drawork/ci"))
+        assertNull(GitHubConnectorEngine.parseRepoSlug("../evil/repo"))
+        assertEquals("bilimamaqiu/Drawork" to "releases", GitHubConnectorEngine.parseWatcherTarget("github://bilimamaqiu/Drawork/releases"))
+        assertEquals("bilimamaqiu/Drawork" to "ci", GitHubConnectorEngine.parseWatcherTarget("https://github.com/bilimamaqiu/Drawork/actions"))
+        val atomXml = """<feed><entry><title>v1.2.0</title><updated>2026-12-30T10:00:00Z</updated><link href="https://github.com/a/b/releases/tag/v1.2.0"/></entry></feed>"""
+        val atomOut = GitHubConnectorEngine.parseReleasesAtomSummary("a/b", atomXml, 3)
+        assertTrue(atomOut.contains("v1.2.0"))
+        assertTrue(atomOut.contains("2026-12-30"))
+
+        // 2. MiniBrowser local file:///workspace/... path resolution
+        assertEquals("codex-pelican-bike.html", com.dra.app.ui.kit.resolveLocalWorkspacePreviewPath("file:///workspace/codex-pelican-bike.html"))
+        assertEquals("dir/my report.html", com.dra.app.ui.kit.resolveLocalWorkspacePreviewPath("file://localhost/workspace/dir/my%20report.html#L12?v=1"))
+        assertEquals("src/app.py", com.dra.app.ui.kit.resolveLocalWorkspacePreviewPath("/data/user/0/com.dra.app.open/files/ws/src/app.py", "/data/user/0/com.dra.app.open/files/ws"))
+        assertNull(com.dra.app.ui.kit.resolveLocalWorkspacePreviewPath("file:///workspace/../../etc/passwd"))
+        assertNull(com.dra.app.ui.kit.resolveLocalWorkspacePreviewPath("https://example.com/a.html"))
+
+        // 3. GroupChat concurrent vs write-intent detection
+        assertFalse(GroupContextSynchronizer.promptLikelyMutatesFiles("Compare Kotlin vs Go concurrency models"))
+        assertFalse(GroupContextSynchronizer.promptLikelyMutatesFiles("请帮我分析一下这两个架构方案的优缺点"))
+        assertTrue(GroupContextSynchronizer.promptLikelyMutatesFiles("Please write hello.py and run_python it"))
+        assertTrue(GroupContextSynchronizer.promptLikelyMutatesFiles("帮我修改 README.md 并新建测试文件"))
+
+        // 4. AGY stream-json broadened delta variants
+        val agyTxt = StringBuilder()
+        val agyRsn = StringBuilder()
+        val agySteps = mutableListOf<ProcessStep>()
+        val agyState = OfficialBackendModels.AgyStreamState()
+        val c1 = OfficialBackendModels.parseUnifiedStreamJsonLine(
+            """{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","delta":"Part1 "}}""",
+            agyTxt, agyRsn, agySteps, "t_a", "agy", agyState = agyState
+        )
+        val c2 = OfficialBackendModels.parseUnifiedStreamJsonLine(
+            """{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","text_delta":{"text":"Part2 "}}}""",
+            agyTxt, agyRsn, agySteps, "t_a", "agy", agyState = agyState
+        )
+        val c3 = OfficialBackendModels.parseUnifiedStreamJsonLine(
+            """{"event":"response_delta","delta":{"text":"Part3"}}""",
+            agyTxt, agyRsn, agySteps, "t_a", "agy", agyState = agyState
+        )
+        assertEquals("Part1 ", c1)
+        assertEquals("Part2 ", c2)
+        assertEquals("Part3", c3)
+        assertEquals("Part1 Part2 Part3", agyTxt.toString())
+
+        // 5. DraworkKernelMcpServer token check, config block upsert & JSON-RPC contract
+        assertTrue(DraworkKernelMcpServer.isTokenAuthorized("Bearer abc123", "abc123"))
+        assertFalse(DraworkKernelMcpServer.isTokenAuthorized("Bearer abc124", "abc123"))
+        assertFalse(DraworkKernelMcpServer.isTokenAuthorized("", "abc123"))
+        val updatedToml = DraworkKernelMcpServer.upsertMarkedBlock(
+            existing = "model = \"gpt-6\"\n",
+            begin = "# drawork-kernel-mcp-begin",
+            end = "# drawork-kernel-mcp-end",
+            block = "# drawork-kernel-mcp-begin\n[mcp_servers.drawork]\nurl = \"http://127.0.0.1:1234/mcp\"\n# drawork-kernel-mcp-end"
+        )
+        assertTrue(updatedToml.contains("model = \"gpt-6\""))
+        assertTrue(updatedToml.contains("[mcp_servers.drawork]"))
+        val replacedToml = DraworkKernelMcpServer.upsertMarkedBlock(
+            existing = updatedToml,
+            begin = "# drawork-kernel-mcp-begin",
+            end = "# drawork-kernel-mcp-end",
+            block = "# drawork-kernel-mcp-begin\n[mcp_servers.drawork]\nurl = \"http://127.0.0.1:5678/mcp\"\n# drawork-kernel-mcp-end"
+        )
+        assertFalse(replacedToml.contains("1234"))
+        assertTrue(replacedToml.contains("5678"))
+        val initResp = DraworkKernelMcpServer.handleRpcRequest("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""")
+        assertTrue(initResp.orEmpty().contains("drawork-kernel"))
+        val listResp = DraworkKernelMcpServer.handleRpcRequest("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""")
+        assertTrue(listResp.orEmpty().contains("github_repo"))
+        assertTrue(listResp.orEmpty().contains("memory_save"))
+        assertTrue(listResp.orEmpty().contains("run_python"))
+        assertTrue(listResp.orEmpty().contains("drule_add_watcher"))
+    }
 }

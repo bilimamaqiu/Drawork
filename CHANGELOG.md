@@ -2,7 +2,21 @@
 
 All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.2.0`, `v1.1.0`, `v1.0.6`).
 
-## [1.2.0] - 2026-12-28
+## [1.2.0] - 2026-12-30
+
+### Multi-Backend Loopback MCP Bridge, GitHub Connector & Reliability Closure
+- **Loopback Kernel MCP Bridge (`DraworkKernelMcpServer.kt`, `OfficialBackendEngine.kt`, `OfficialBackendWarmPool.kt`, `PhoneHttp.kt`)**:
+  - Added an authenticated `127.0.0.1:<ephemeral>/mcp` Streamable HTTP MCP server (128-bit random bearer token, constant-time `MessageDigest.isEqual`, chunked body & `Mcp-Session-Id` support, `initialize`/`ping`/`resources/list`/`prompts/list`/`tools/list`/`tools/call`).
+  - Auto-mounts into **Codex** (`config.toml` + `DRAWORK_MCP_TOKEN` + `enabled = true`), **Antigravity** (`0600` `~/.gemini/config/mcp_config.json`), and **DSH** (`cordis.patch.yml` when `@deepseek-ai/dsh-mcp-client` is present). Exposes 29 built-in tools (`github_*`, BM25 memory, `read_table`/`export_file`, web/video, `run_python`/`run_js`, `phone_use`/`browser_control`, `drule_*`, `mcp_call`) plus enabled Skill SDK tools under active `SandboxMode` and approval gates.
+  - Added `NO_PROXY=127.0.0.1,localhost,::1` and `no_proxy=127.0.0.1,localhost,::1` in `PhoneHttp.resolveProxyEnvMap()` and warm spawns so loopback MCP/auth traffic bypasses system proxies; included `mcpKey` in warm worker `configKey` so workers restart once when the MCP endpoint/token changes.
+- **Full-Toolset Drule & Built-in GitHub Connector (`GitHubConnectorEngine.kt`, `AppStateDruleAgentExtensions.kt`, `AppStateGroupAndDruleExtensions.kt`, `DruleProactiveScheduler.kt`, `DruleControlCenter.kt`)**:
+  - Opened all 52 built-in tools + MCP + 8 `drule_github_*` + 3 watcher tools to Drule (risky ops remain Sentinel-gated), raised CLI Drule action loop to 8 rounds with live step status labels, and attached live GitHub snapshots to relevant scheduled routines and `github://owner/repo/{releases,ci,issues,prs}` watchers.
+  - Added `GitHubConnectorEngine` (public zero-config with `.atom` fallback on HTTP 403 + optional `AndroidKeyStore`-encrypted PAT unlocking private repos, code search, unread notifications, and `5,000 req/hr`) and its configuration card inside `Atelier → Compute`.
+- **Workspace File Links, Group Chat Concurrency & Login Flow Fixes (`FloatingMiniBrowserBridge.kt`, `MarkdownView.kt`, `GroupChatEngine.kt`, `OfficialBackendAuth.kt`, `BackendsScreen.kt`, `AppState.kt`, `AndroidManifest.xml`)**:
+  - Added `resolveLocalWorkspacePreviewPath` handling `file:///workspace/...`, `file://localhost/`, `sandbox://`, `%XX` decoding, `#L12` fragments, `?query`, session workspace scoping, and `.xlsx`/`.docx` HTML rendering via `DocParserEngine`; auto-linked bare `file://` URLs in `MarkdownView`.
+  - Pre-warms cold Group Chat backends in parallel before waves, raised LRU warm limit to `3`, and bypassed the write mutex on non-mutating `PARALLEL` prompts via `promptLikelyMutatesFiles`.
+  - Fixed `agy` login drops (`30s` status timeout, `DBUS_SESSION_BUS_ADDRESS=""`, `120s` passive refresh throttle, never wiping active sessions without explicit negative auth wording), added `AgyStream` timing diagnostics and broadened `step_update` delta parsing, redesigned `HeadlessBackendAuthOverlay` & `InlineBackendAuthCard` with opaque `skin.surfaceSolid` and immediate loading card (working cancel), declared `http`/`https` `BROWSABLE` `<queries>`, added `direct -> chooser -> Mini-Browser` launch fallback, and slowed auth polling (`AGY=10s`, `Codex=5s`, `DSH=3.5s`).
+  - Verified **`215 / 215` unit tests**, **`0`-error Lint**, **`140 / 140` audited binaries**, and live `OnePlus 15` (`Android 17`) hardware checks (including `Codex -> DraworkKernelMcpServer -> github_repo` in `297ms`, `agy -> DraworkKernelMcpServer` + `AgyStream` `3.17s` warm timing, Drule live GitHub fetch, and Group Chat loopback HTML preview).
 
 ### Security, Privacy & Reliability Overhaul (`P0 / P1 / P2` Full Audit Closure)
 - **Drule Refactored onto `AgentHarness` + Dedicated Compute Model Switcher (`AppStateGroupAndDruleExtensions.kt`, `DruleControlCenter.kt`, `DruleScreen.kt`, `DruleEngine.kt`, `DruleProactiveScheduler.kt`, `DruleSystemHooks.kt`, `AppStateDruleAgentExtensions.kt`)**:

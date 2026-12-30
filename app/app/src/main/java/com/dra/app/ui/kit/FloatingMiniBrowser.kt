@@ -542,10 +542,10 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                 update = { wv ->
                                     webViewRef = wv
                                     FloatingBrowserBridge.register(wv)
-                                    val key = "$activeTarget#$reloadNonce#${st.miniBrowserNonce}"
+                                    val key = "$activeTarget#$reloadNonce#${st.miniBrowserNonce}#${st.miniBrowserWorkspaceId}"
                                     if (wv.tag != key) {
                                         wv.tag = key
-                                        loadPreviewTargetIntoWebView(wv, activeTarget, st.app)
+                                        loadPreviewTargetIntoWebView(wv, activeTarget, st.app, st.miniBrowserWorkspaceId)
                                     }
                                 },
                                 onRelease = { wv ->

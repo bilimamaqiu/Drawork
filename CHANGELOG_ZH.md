@@ -2,7 +2,21 @@
 
 本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.2.0`、`v1.1.0`、`v1.0.6`）。
 
-## [1.2.0] - 2026-12-28
+## [1.2.0] - 2026-12-30
+
+### 多后端 Loopback MCP 桥接、GitHub 连接器与可靠性闭环
+- **Loopback 内核 MCP 桥接（`DraworkKernelMcpServer.kt`、`OfficialBackendEngine.kt`、`OfficialBackendWarmPool.kt`、`PhoneHttp.kt`）**：
+  - 新增仅绑定 `127.0.0.1:<随机端口>/mcp` 的 Streamable HTTP MCP 服务端（128 位随机 Bearer 令牌、常量时间 `MessageDigest.isEqual`、支持 `chunked`、`Mcp-Session-Id`、`initialize`/`ping`/`resources/list`/`prompts/list`/`tools/list`/`tools/call`）。
+  - 自动挂载至 **Codex**（`config.toml` + `DRAWORK_MCP_TOKEN` + `enabled = true`）、**Antigravity**（`0600` `~/.gemini/config/mcp_config.json`）及 **DSH**（存在 `@deepseek-ai/dsh-mcp-client` 时写入 `cordis.patch.yml`）；暴露 29 项内核工具（`github_*`、BM25 记忆、`read_table`/`export_file`、联网/视频、`run_python`/`run_js`、`phone_use`/`browser_control`、`drule_*`、`mcp_call`）与已审核启用的 Skill SDK 工具，全程受 `SandboxMode` 与审批硬闸约束。
+  - 在 `PhoneHttp.resolveProxyEnvMap()` 与热进程环境中注入 `NO_PROXY=127.0.0.1,localhost,::1` 及 `no_proxy`，杜绝本地 MCP/登录回环流量被系统代理拦走；三后端 `configKey` 纳入 `mcpKey` 确保端口/令牌变化自动重启热进程。
+- **Drule 全量工具与内置 GitHub 连接器（`GitHubConnectorEngine.kt`、`AppStateDruleAgentExtensions.kt`、`AppStateGroupAndDruleExtensions.kt`、`DruleProactiveScheduler.kt`、`DruleControlCenter.kt`）**：
+  - 向 Drule 开放全部 52 项本地工具 + MCP + 8 项 `drule_github_*` + 3 项盯防工具（风险操作继续走 Sentinel 确认）；CLI 路径升至 8 轮并回显实时步骤；定时例程与 `github://owner/repo/{releases,ci,issues,prs}` 盯防自动拉取实时 GitHub 快照。
+  - 新增 `GitHubConnectorEngine`（公开仓库免配置，HTTP 403 自动回退 `.atom`；可选 `AndroidKeyStore` 加密 PAT 解锁私有仓库、代码搜索、未读通知与 `5,000 次/小时` 额度），并在「手账 → 算力」提供配置与探测卡片。
+- **文件链接预览、群聊真并发与登录体验修复（`FloatingMiniBrowserBridge.kt`、`MarkdownView.kt`、`GroupChatEngine.kt`、`OfficialBackendAuth.kt`、`BackendsScreen.kt`、`AppState.kt`、`AndroidManifest.xml`）**：
+  - 新增 `resolveLocalWorkspacePreviewPath` 安全解析 `file:///workspace/...`、`file://localhost/`、`sandbox://`、`%XX` 编码、`#L12` 锚点、`?query` 与会话工作区，并支持 `.xlsx`/`.docx` 表格 HTML 预览及 `MarkdownView` 裸 `file://` 自动加链。
+  - 群聊并行预热冷后端、LRU 常驻上限提至 `3`，非写文件类问答跳过写互斥锁实现真并发。
+  - 修复 `agy` 掉登录根因（`login --status` 超时 `30s`、`DBUS_SESSION_BUS_ADDRESS=""`、静默刷新节流 `120s`、无明确登出文案不再抹账号），补齐 `AgyStream` 逐帧时序日志与扩展 `step_update` delta 解析；将登录浮层与聊天内登录卡重做为不透明 `skin.surfaceSolid` + 即时加载卡（修复取消按钮），补齐 `<queries>` `http`/`https` `BROWSABLE` 声明，`openExternalUrl` 增设「直拉 → 选择器 → 内置小窗」三级兜底并放宽轮询频率（`AGY=10s`、`Codex=5s`、`DSH=3.5s`）。
+  - 真机与自动化验证：**`215 / 215` 单测通过**、**`0` 错误 Lint**、**`140 / 140` 二进制精确审计**，一加 15（`Android 17`）实测跑通 `Codex → DraworkKernelMcpServer → github_repo`（`297ms` 握手）、`agy → DraworkKernelMcpServer` + `AgyStream`（`3.17s` 热响应）、Drule 实查 GitHub 与群聊直开 HTML 产物。
 
 ### 安全、隐私与可靠性全量加固（`P0 / P1 / P2` 审计闭环）
 - **`Drule` 接入主 `AgentHarness` 与专属模型切换（`AppStateGroupAndDruleExtensions.kt`、`DruleControlCenter.kt`、`DruleScreen.kt`、`DruleEngine.kt`、`DruleProactiveScheduler.kt`、`DruleSystemHooks.kt`、`AppStateDruleAgentExtensions.kt`）**：

@@ -379,6 +379,62 @@ internal fun isTrustedMiniBrowserBridgeOrigin(currentUrl: String?): Boolean {
     return allowedDomains.any { host == it || host.endsWith(".$it") }
 }
 
+/**
+ * Safely resolves local workspace paths — including PRoot `file:///workspace/...`,
+ * `file://localhost/workspace/...`, `sandbox:///workspace/...`, percent-encoded UTF-8/spaces,
+ * `#L12` fragments, `?query` params, and host active-workspace absolute prefixes — into a
+ * normalized relative workspace path. Returns `null` for remote URLs, dangerous schemes, or `..`.
+ */
+internal fun resolveLocalWorkspacePreviewPath(rawTarget: String, activeWsAbsPath: String = ""): String? {
+    var s = rawTarget.trim()
+    if (s.isBlank()) return null
+    val low = s.lowercase()
+    if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("about:") ||
+        low.startsWith("javascript:") || low.startsWith("data:") || low.startsWith("content:") || low.startsWith("intent:")
+    ) {
+        return null
+    }
+    var hadFileScheme = false
+    when {
+        low.startsWith("file://localhost/") -> {
+            hadFileScheme = true
+            s = "/" + s.substring("file://localhost/".length)
+        }
+        low.startsWith("file:///") -> {
+            hadFileScheme = true
+            s = "/" + s.substring("file:///".length)
+        }
+        low.startsWith("file://") -> {
+            hadFileScheme = true
+            s = s.substring("file://".length)
+        }
+        low.startsWith("sandbox:///") -> {
+            hadFileScheme = true
+            s = "/" + s.substring("sandbox:///".length)
+        }
+    }
+    s = s.substringBefore('#').substringBefore('?')
+    if (s.contains('%')) {
+        s = runCatching {
+            java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8")
+        }.getOrDefault(s)
+    }
+    s = s.replace('\\', '/').trim()
+    val normWs = activeWsAbsPath.replace('\\', '/').trimEnd('/')
+    if (normWs.isNotBlank() && s.startsWith("$normWs/")) {
+        s = s.removePrefix("$normWs/")
+    }
+    val rel = when {
+        s.startsWith("/workspace/") -> s.removePrefix("/workspace/")
+        s == "/workspace" -> ""
+        s.startsWith("workspace/") -> s.removePrefix("workspace/")
+        hadFileScheme -> s.trimStart('/')
+        else -> s.trimStart('/')
+    }
+    if (rel.isBlank() || rel.split('/').any { it == ".." }) return null
+    return rel
+}
+
 internal fun normalizeMiniBrowserUrlOrLocal(rawTarget: String, hasLocalWorkspaceNode: Boolean): String {
     val clean = rawTarget.trim()
     if (clean.isBlank()) return "about:blank"
@@ -389,14 +445,16 @@ internal fun normalizeMiniBrowserUrlOrLocal(rawTarget: String, hasLocalWorkspace
     if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("about:")) {
         return clean
     }
-    if (hasLocalWorkspaceNode) return clean
+    if (hasLocalWorkspaceNode || low.startsWith("file://") || low.startsWith("sandbox://")) {
+        return clean
+    }
     // Bare domain / localhost auto-upgrade (U-16)
     val bareHost = clean.substringBefore('/').substringBefore('?').substringBefore('#')
     if (bareHost.equals("localhost", true) || bareHost.startsWith("localhost:", true) || bareHost.startsWith("127.0.0.1")) {
         return "http://$clean"
     }
     val looksLikeDomain = Regex("""^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d+)?(?:/.*)?$""").matches(clean)
-    val knownLocalExt = setOf("html", "htm", "md", "txt", "json", "js", "ts", "kt", "py", "css", "svg", "png", "jpg", "jpeg", "webp", "gif", "csv", "xml", "yml", "yaml")
+    val knownLocalExt = setOf("html", "htm", "md", "txt", "json", "js", "ts", "kt", "py", "css", "svg", "png", "jpg", "jpeg", "webp", "gif", "csv", "xml", "yml", "yaml", "xlsx", "docx", "pdf")
     val lastDotExt = clean.substringAfterLast('.', "").lowercase()
     if (looksLikeDomain && (!clean.contains('/') && lastDotExt in knownLocalExt).not()) {
         return "https://$clean"
@@ -404,16 +462,49 @@ internal fun normalizeMiniBrowserUrlOrLocal(rawTarget: String, hasLocalWorkspace
     return clean
 }
 
+private fun resolveWorkspaceNodeForPreview(
+    app: DraApp,
+    rawClean: String,
+    preferredWorkspaceId: String
+): Pair<com.dra.app.harness.FsNode, String>? {
+    val activeWsPath = runCatching { app.workspaces.activeDir().absolutePath }.getOrDefault("")
+    val rel = resolveLocalWorkspacePreviewPath(rawClean, activeWsPath) ?: rawClean
+    val candidates = LinkedHashSet<String>()
+    if (preferredWorkspaceId.isNotBlank()) {
+        candidates.add("ws/$preferredWorkspaceId/$rel")
+    }
+    candidates.add(rel)
+    if (rawClean != rel) candidates.add(rawClean)
+    for (c in candidates) {
+        val n = app.workspaces.nodeFor(c)
+        if (n != null && n.exists() && !n.isDir()) return n to c
+    }
+    // Safe read-only fallback across user workspaces (never escapes workspaces container)
+    runCatching {
+        for (ws in app.workspaces.listWorkspaces()) {
+            if (ws.id == preferredWorkspaceId) continue
+            val scoped = "ws/${ws.id}/$rel"
+            val n = app.workspaces.nodeFor(scoped)
+            if (n != null && n.exists() && !n.isDir()) return n to scoped
+        }
+    }
+    return null
+}
+
 /**
  * Shared smart content loader for Drawork's built-in debugging browser:
- * supports remote URLs, localhost dev servers, workspace HTML, images, Markdown, and source files.
+ * supports remote URLs, localhost dev servers, workspace HTML, images, Markdown, Office docs, and source files.
  */
-fun loadPreviewTargetIntoWebView(wv: WebView, rawTarget: String, app: DraApp) {
+fun loadPreviewTargetIntoWebView(
+    wv: WebView,
+    rawTarget: String,
+    app: DraApp,
+    preferredWorkspaceId: String = ""
+) {
     val rawClean = rawTarget.trim()
-    val probeNode = if (!rawClean.startsWith("http://", true) && !rawClean.startsWith("https://", true) && !rawClean.startsWith("about:", true)) {
-        app.workspaces.nodeFor(rawClean)
-    } else null
-    val clean = normalizeMiniBrowserUrlOrLocal(rawClean, probeNode?.exists() == true)
+    val isExplicitRemote = rawClean.startsWith("http://", true) || rawClean.startsWith("https://", true) || rawClean.startsWith("about:", true)
+    val resolvedHit = if (!isExplicitRemote) resolveWorkspaceNodeForPreview(app, rawClean, preferredWorkspaceId) else null
+    val clean = normalizeMiniBrowserUrlOrLocal(resolvedHit?.second ?: rawClean, resolvedHit != null)
     val isRemoteOrAbout = clean.startsWith("http://", true) || clean.startsWith("https://", true) || clean.startsWith("about:", true)
     wv.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
     wv.settings.allowFileAccess = !isRemoteOrAbout
@@ -423,16 +514,21 @@ fun loadPreviewTargetIntoWebView(wv: WebView, rawTarget: String, app: DraApp) {
         wv.loadUrl(clean)
         return
     }
-    val node = probeNode ?: app.workspaces.nodeFor(clean)
+    val node = resolvedHit?.first ?: app.workspaces.nodeFor(clean)
     val baseDir = app.workspaces.activeDir()
     val base = "file://${baseDir.absolutePath}/"
-    val ext = clean.substringAfterLast('.', "").lowercase()
+    val ext = clean.substringBefore('#').substringBefore('?').substringAfterLast('.', "").lowercase()
     if (node == null || !node.exists()) {
         val esc = escapeHtml(clean)
         val notFoundMsg = if (com.dra.app.ui.S.lang(app) != "en") "文件不存在" else "File not found"
+        val hintMsg = if (com.dra.app.ui.S.lang(app) != "en") {
+            "请确认该文件已生成于当前工作区，或从本轮「产出文件」卡片直接打开。"
+        } else {
+            "Verify the file exists in this workspace, or open it from the Turn outputs card."
+        }
         wv.loadDataWithBaseURL(
             base,
-            "<html><body style='font-family:sans-serif;padding:24px;color:#333'><h3>$notFoundMsg</h3><p><code>$esc</code></p></body></html>",
+            "<html><body style='font-family:sans-serif;padding:24px;color:#333'><h3>$notFoundMsg</h3><p><code>$esc</code></p><p style='color:#666;font-size:13px'>$hintMsg</p></body></html>",
             "text/html",
             "utf-8",
             null
@@ -465,6 +561,27 @@ fun loadPreviewTargetIntoWebView(wv: WebView, rawTarget: String, app: DraApp) {
                     null
                 )
             }
+        }
+        "xlsx", "docx" -> {
+            val bytes = node.bytes() ?: ByteArray(0)
+            val parsed = runCatching {
+                if (ext == "xlsx") com.dra.app.harness.DocParserEngine.parseXlsxStructured(bytes)
+                else com.dra.app.harness.DocParserEngine.parseDocxStructured(bytes)
+            }.getOrElse { "(unable to parse .$ext: ${it.message})" }
+            val html = """
+                <!doctype html>
+                <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>
+                  body{margin:0;padding:14px 16px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#111;font-size:13px;line-height:1.55;}
+                  .hdr{font-size:12px;color:#666;border-bottom:1px solid #eee;padding-bottom:8px;margin-bottom:10px;word-break:break-all;}
+                  pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#f7f8fa;padding:12px;border-radius:10px;border:1px solid #eceef2;}
+                </style></head>
+                <body>
+                  <div class="hdr">${escapeHtml(node.label)} · ${node.size()} B · ${ext.uppercase()}</div>
+                  <pre>${escapeHtml(parsed)}</pre>
+                </body></html>
+            """.trimIndent()
+            wv.loadDataWithBaseURL(base, html, "text/html", "utf-8", null)
         }
         else -> {
             val txt = node.text() ?: "(binary ${node.size()} bytes)"

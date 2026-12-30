@@ -97,7 +97,9 @@ fun AppState.refreshAllBackendQuotas(manual: Boolean = false) {
                     },
                     async {
                         val aSt = app.backends.stateOf(OfficialBackendId.ANTIGRAVITY)
-                        if (aSt.signedIn || manual || aSt.installed) {
+                        val staleMs = System.currentTimeMillis() - aSt.lastSyncedAt
+                        val shouldProbe = manual || (aSt.signedIn && staleMs > 120_000L && !app.backends.warmPool.isWarmReady(OfficialBackendId.ANTIGRAVITY)) || (!aSt.signedIn && aSt.installed && staleMs > 120_000L)
+                        if (shouldProbe) {
                             runCatching { app.backends.refreshAntigravityAccountAndModels() }
                         }
                     }

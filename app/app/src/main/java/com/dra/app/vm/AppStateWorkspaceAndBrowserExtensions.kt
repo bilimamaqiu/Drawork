@@ -97,15 +97,16 @@ fun AppState.selectWorkspace(id: String) {
 }
 
 // ── Floating Mini Browser / Small Window / Folder Open / Market Import ────
-fun AppState.openMiniBrowser(target: String, title: String = "") {
+fun AppState.openMiniBrowser(target: String, title: String = "", workspaceId: String = "") {
     val clean = target.trim()
     if (clean.isBlank()) return
     miniBrowserTarget = clean
+    miniBrowserWorkspaceId = workspaceId.trim()
     miniBrowserTitle = title.ifBlank {
         if (clean.startsWith("http://") || clean.startsWith("https://")) {
             runCatching { java.net.URI(clean).host.orEmpty() }.getOrDefault("").ifBlank { clean }
         } else {
-            clean.substringAfterLast('/')
+            clean.substringBefore('#').substringBefore('?').substringAfterLast('/')
         }
     }
     miniBrowserMinimized = false
@@ -117,6 +118,7 @@ fun AppState.closeMiniBrowser() {
     miniBrowserOpen = false
     miniBrowserMinimized = false
     miniBrowserInspectMode = false
+    miniBrowserWorkspaceId = ""
 }
 
 fun AppState.updateMiniBrowserSize(widthFrac: Float, heightDp: Float, preset: String = "custom") {

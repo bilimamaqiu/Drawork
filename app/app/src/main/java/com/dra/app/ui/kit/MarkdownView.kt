@@ -400,6 +400,31 @@ private fun buildAnnotatedInline(
         var i = 0
         while (i < text.length) {
             when {
+                // Bare file:/// URL auto-link (e.g. file:///workspace/report.html)
+                text.startsWith("file://", i, ignoreCase = true) -> {
+                    var end = i + 7
+                    while (end < text.length && !text[end].isWhitespace() && text[end] !in charArrayOf(')', ']', '>', ',', ';', '。', '，', '；', '）', '`', '"', '\'')) {
+                        end++
+                    }
+                    val url = text.substring(i, end)
+                    if (url.length > 8) {
+                        pushStringAnnotation(tag = "URL", annotation = url)
+                        withStyle(
+                            SpanStyle(
+                                color = skinAccent,
+                                fontWeight = FontWeight.Medium,
+                                textDecoration = TextDecoration.Underline
+                            )
+                        ) {
+                            append(url)
+                        }
+                        pop()
+                        i = end
+                        continue
+                    }
+                    append("file://")
+                    i += 7
+                }
                 // Markdown link [label](https://...)
                 text[i] == '[' -> {
                     val closeBracket = text.indexOf(']', i + 1)

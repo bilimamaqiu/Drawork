@@ -1,232 +1,264 @@
 <div align="center">
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
-  <img src="docs/media/hero_banner.png" width="880" alt="Drawork v1.1.0 — 3D Lantern-Bot Drule Beta, Multi-Model Group Chat Beta & 4 Engines" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/en/hero_v120_dark_en.png" />
+    <img src="docs/media/en/hero_v120_light_en.png" width="880" alt="Drawork v1.2.0 — Local AI execution kernel for Android" />
+  </picture>
 </a>
 
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Official_Release-v1.2.0-12161C?style=for-the-badge&logo=android&logoColor=white&labelColor=0C0E12" alt="Download Drawork v1.2.0 Official APK" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="Star on GitHub" /></a>
-  <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-334155?style=for-the-badge" alt="切换到简体中文" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="Download Drawork v1.2.0" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="GitHub Stars" /></a>
+  <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-334155?style=for-the-badge" alt="简体中文" /></a>
 </p>
 
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Total Downloads" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Tests-214%2F214%20Passing-12161C?style=flat-square" alt="214/214 Passing Tests" /></a>
-  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/Binaries-140%20Audited-475569?style=flat-square" alt="140 Audited Binaries" /></a>
-  <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/License-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0 + NO CLAUDE" /></a>
-  <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat%20Model-64748b?style=flat-square" alt="Security Policy" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Downloads" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Unit_Tests-215%2F215-0f172a?style=flat-square" alt="215/215 Unit Tests" /></a>
+  <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/Binaries-140_Audited-475569?style=flat-square" alt="140 Audited Binaries" /></a>
+  <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/License-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0-NC" /></a>
+  <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat_Model-64748b?style=flat-square" alt="Security Policy" /></a>
 </p>
-
-<h3>True-alpha 3D Lantern-Bot <b>Drule</b> (Beta) · Multi-Model Group Chat (Beta) · 4 Engines &amp; Live Quotas.</h3>
-<p><sub>Source-available Android workspace by <b>Drawork</b> (<a href="LICENSE"><code>Apache-2.0</code></a> + <a href="LICENSE-NO-CLAUDE"><code>NO CLAUDE Addendum (Apache-2.0-NC-1.0)</code></a> · <a href="NOTICE"><code>NOTICE</code></a> · Bring your own API Key or official accounts · Sole official releases at <code>bilimamaqiu/Drawork</code>).</sub></p>
 
 <p>
-  <a href="#download--signature-verification-v120-official-release"><b>Download v1.2.0 Lite / Full APK</b></a> &nbsp;·&nbsp;
-  <a href="#v110-promo-showcase-inline--zero-download"><b>Watch Promo Inline</b></a> &nbsp;·&nbsp;
-  <a href="#drule-beta--group-chat-beta-on-device-zero-status-bar"><b>On-Device Screens</b></a> &nbsp;·&nbsp;
-  <a href="#four-engines-one-native-workspace"><b>4-Engine Matrix</b></a> &nbsp;·&nbsp;
-  <a href="#architecture--verified-evidence"><b>Architecture &amp; Evidence</b></a>
+  <a href="#download--verification-v120"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#why-drawork"><b>Why Drawork</b></a> &nbsp;·&nbsp;
+  <a href="#kernel--runtimes"><b>Kernel &amp; Runtimes</b></a> &nbsp;·&nbsp;
+  <a href="#four-engines--loopback-mcp-bridge"><b>Multi-Backend &amp; MCP</b></a> &nbsp;·&nbsp;
+  <a href="#performance--evidence"><b>Performance</b></a> &nbsp;·&nbsp;
+  <a href="#drule--multi-model-group-chat"><b>Drule &amp; Group Chat</b></a> &nbsp;·&nbsp;
+  <a href="#architecture"><b>Architecture</b></a>
 </p>
 
 </div>
 
 ---
 
-> [!IMPORTANT]
-> **Drawork `v1.2.0` Official Release is Live!** Full **P0 / P1 / P2 security, privacy & reliability audit closure**: **`Drule` refactored onto `AgentHarness`** with a dedicated **Backend & Model switcher inside `Atelier -> Compute`**, native **Android 16+ Live Updates** (`compileSdk = 36`, `ProgressStyle`, `android.requestPromotedOngoing`, `shortCriticalText`, opt-in promoted notification check), fail-closed `SkillSdkEngine` / `ByokStore` / `Drule` / `WebView` sandboxing, and refreshed status-bar-free `v1.2.0` `zh`/`en` captures from `OnePlus 15` (`Android 17`).
+## What Is Drawork?
 
-## `v1.1.0` Promo Showcase (Inline · Zero Download)
+**Drawork** is an Android-native, local-first **AI execution kernel and multi-backend hub** for 64-bit devices (`arm64-v8a` / `x86_64`, `Android 8.0–17`).
 
-<div align="center">
-  <img src="docs/media/en/drawork_promo_v110_en.gif" width="760" alt="Drawork v1.1.0 Promo Showcase: 3D Lantern-Bot Drule Beta, Multi-Model Group Chat Beta, Live Quotas & Status-Bar-Free On-Device Captures" />
-  <br />
-  <sub>Real status-bar-free captures from <code>OnePlus 15</code> (<code>Android 17</code>) · Plays automatically inline on GitHub, no download required</sub>
-</div>
+Most mobile AI apps wrap a cloud chat box. Drawork runs real execution engines directly inside the phone: **CPython 3.13 (JNI)**, **Node.js 26 (Javet V8)**, **Eclipse JGit**, **Sherpa-ONNX offline speech**, **52 built-in tools**, and a **rootless Debian 12 ARM64 PRoot container** hosting isolated official CLI backends (**OpenAI Codex**, **DeepSeek DSH**, **Google Antigravity**). A loopback **Streamable HTTP MCP bridge** (`DraworkKernelMcpServer`) lets those official CLI backends call Drawork's own tools, GitHub connector, BM25 memory, and skills directly under the same access-tier guardrails.
+
+No terminal window required. No built-in cloud proxy or telemetry. Bring your own API keys or official accounts.
 
 ---
 
-## `Drule Beta` & `Group Chat Beta` On-Device (Zero Status Bar)
+## Why Drawork
 
-> **Zero clutter, zero terminal windows, zero fake self-hosted models.** Drawork pairs a native Android execution kernel (**CPython 3.13 + Node.js 26 + JGit + 52 tools + Dual Phone-use**) with a rootless **Debian 12 ARM64** container inside one calm **Porcelain & Obsidian Liquid Glass v3** interface.
-
-<div align="center">
-<table>
-  <tr>
-    <td align="center" width="25%"><img src="docs/media/en/v110_drule_en.png" width="205" alt="Drule Beta Centered 3D Lantern-Bot" /><br /><sub><b>Drule <code>Beta</code> Home</b><br />Centered 3D bot, renaming &amp; frosted scrim</sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v110_stage_en.png" width="205" alt="Full-Screen 3D Stage Front" /><br /><sub><b>3D Stage (Front)</b><br />360° drag-to-orbit, pinch-zoom &amp; 8 poses</sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v110_group_en.png" width="205" alt="Multi-Backend Group Chat Beta" /><br /><sub><b>Group Chat <code>Beta</code></b><br />Unified <code>#seq</code> memory &amp; diff-only cards</sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v110_compute_en.png" width="205" alt="Live 5h Weekly Monthly Quota Windows" /><br /><sub><b>Live Quota Windows</b><br />Codex monthly · Antigravity 5h / weekly</sub></td>
-  </tr>
-</table>
-<p><sub>Note: All <code>v110_*_en.png</code> captures are real English UI screenshots from <code>OnePlus 15</code> (zero status bar; existing sample chat turns remain in the maintainer's original language).</sub></p>
-</div>
-
-<details>
-<summary><strong>Explore More Real On-Device Screens (3D Back View, Atelier Workbench, Beta Drawer, Launch Screen &amp; Core EN Views)</strong></summary>
-
-<div align="center">
-<table>
-  <tr>
-    <td align="center" width="25%"><img src="docs/media/en/v110_stage_back_en.png" width="200" alt="3D Lantern-Bot Back View" /><br /><sub><b>3D Stage (Back Glow &amp; Laptop)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v110_workbench_en.png" width="200" alt="Atelier Workbench 5 Tabs" /><br /><sub><b>Atelier Workbench (5 Tabs)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v110_drawer_en.png" width="200" alt="Floating Drawer with Beta Badges" /><br /><sub><b>Drawer with Beta Badges</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v110_settings_en.png" width="200" alt="Settings Launch Screen Toggle" /><br /><sub><b>Launch Screen &amp; Island</b></sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="25%"><img src="docs/media/en/v110_home_en.png" width="200" alt="English Chat Home with Rollback" /><br /><sub><b>Chat &amp; Warm Engine (EN)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v3_onboarding_en.png" width="200" alt="Connect your AI Setup Wizard" /><br /><sub><b>Connect your AI (EN)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v3_home_night_en.png" width="200" alt="Obsidian Night Home EN" /><br /><sub><b>Obsidian Night Home (EN)</b></sub></td>
-    <td align="center" width="25%"><img src="docs/media/en/v3_model_picker_en.png" width="200" alt="Model & Thinking Picker Sheet EN" /><br /><sub><b>Model &amp; Effort Sheet (EN)</b></sub></td>
-  </tr>
-</table>
-</div>
-
-</details>
-
----
-
-## `v1.1.0` Core Highlights
-
-- **True-Alpha 3D Matte Ceramic Lantern-Bot `Drule` (`Beta`)**:
-  - Offline Three.js `lantern_bot_3d.html` renders via an **offscreen WebGL → 2D transparent WebP frame bridge** directly into native Compose `Image`, eliminating WebView/AdrenoVK compositor drops and white boxes.
-  - **Centered Frameless Header**: Left `Menu`, centered `3D Lantern-Bot + Drule [Beta]` pill (rename freely in chat; tap to open the 5-tab `Journal / Guard / Compute / Rhythm / Memory` Atelier Workbench), right `Settings`. Strengthened top gradient scrim keeps scrolled messages clean behind the pill; left reply bubbles use the porcelain bot avatar and airy glass chrome.
-  - **Interactive & Real Background Execution**: 360° drag-to-orbit with inertia, gravity eye-tracking parallax, 8 poses/props (wave, think, code, mail, browse, guard, happy, rest), tap-to-open full-screen 3D Stage & AI Avatar Studio; quiet notification inbox sync (zero whitelist/toast spam), auto-sizing Liquid-Glass `drule-view` HTML/SVG cards, 3-tier Sentinel approvals with Dynamic Island actions, exact in-process `Handler` timers + 15s foreground catch-up + `oneShot` reminders, ProGuard keeps, and zero raw `[tool] -> OK:` debug leaks.
-- **Multi-Backend Group Chat (`Beta`)**:
-  - Bring **OpenAI Codex, DeepSeek DSH, Antigravity, and Drule** into one shared `#seq` timeline with unified memory, add/remove members, per-member models & access tiers, `@mentions`, parallel/relay turns, attachments, and true live streaming.
-  - Strictly uses real workspace snapshot diffs for `Turn outputs` (eliminating false mentioned-file lists), collapsed by default to one summary bar; fixed recursive inline parsing inside `**bold**` spans so nested backticks never leak verbatim.
-- **Live Quota Windows & Global UX Polish**:
-  - Fixed **Antigravity** login detection and surfaced live **OpenAI Codex (monthly)** and **Antigravity (5h / weekly)** quota meters with reset countdowns.
-  - Unified `bottom_anchor`, keyboard-open auto-scroll, send-to-bottom, and anti-yank history reading (pure-SVG `↓ Latest` pill) across `Thread`, `GroupChatScreen`, and `DruleScreen`; inline `WebView` cards pass vertical drags through to `LazyColumn`, with root-stack `BackHandler` fixes and SVG `Lu` icons app-wide.
-- **True Streaming, Native Kernel & Fail-Closed Security**:
-  - **True token-by-token streaming across ALL backends** (`dsh --profile sdk` `agent/assistant-stream` patch, Codex / Antigravity warm pools, OpenAI Chat/Responses & Anthropic Messages SSE), **Default thinking effort**, and **Context window size** (up to `1.5M` chars).
-  - Bundles **CPython 3.13.9 (JNI)**, **Node.js 26.10 (Javet V8)**, **Eclipse JGit**, **Sherpa-ONNX offline ASR/TTS**, **52 local tools + MCP**, `/multi`, `@Subagents`, and 1-tap `TurnCheckpointStore` rollback.
-  - Zero telemetry and zero fake self-hosted models. Secrets stay in `ByokVaultCrypto` (**AndroidKeyStore AES-256-GCM `v1:`**, `0600` state files), verified by **`214 / 214`** unit tests, **0-error** Android Lint, and **`140`** audited binaries.
-
----
-
-## Four Engines, One Native Workspace
-
-Switch freely mid-conversation with per-session isolation, authentic brand icons, and automatic cross-backend context bridging:
-
-| Engine | Official Runtime / Package (`full-backends-lock.json`) | Isolation Slot | Authentication | Best For |
-| :--- | :--- | :--- | :--- | :--- |
-| **API Key (BYOK)** | Native Kotlin + CPython 3.13 + Node 26 + JGit + 52 Tools | Android App Sandbox | Configure your own API Key (`DeepSeek / OpenAI / Gemini / Ollama / LM Studio`) | Full local tools, Excel/PDF synthesis, `/multi`, `@Subagents`, Phone-use, Rollback |
-| **OpenAI Codex** | `@openai/codex@0.178.0-linux-arm64` (official `aarch64` binary) | `/var/drawork/backends/codex/home` | Official Browser OAuth or live-verified `OPENAI_API_KEY` | Official OpenAI agentic coding & live monthly quota tracking |
-| **DeepSeek DSH** | `@deepseek-ai/dsh@0.3.0-rc.4` (warm `dsh --profile sdk` + live stream patch) | `/var/drawork/backends/dsh/home` | Official Mini-Browser Sign-In (`deepseek-account`) or live-verified `DEEPSEEK_API_KEY` | Fast warm DeepSeek Harness CLI & live-streaming account models |
-| **Antigravity** | `agy@1.6.0` (`linux_arm64`) | `/var/drawork/backends/agy/home` | Official Browser OAuth + PKCE code or live-verified `GEMINI_API_KEY` | Official Antigravity CLI, live 5h / weekly quotas & auto-folded effort variants |
-
-> [!NOTE]
-> **License Notice (`Apache-2.0-NC-1.0`)**: Drawork is distributed under standard [Apache License 2.0](LICENSE) together with the [NO CLAUDE Addendum](LICENSE-NO-CLAUDE) and [NOTICE](NOTICE) (source-available). Anthropic/Claude official backends, presets, and branding are removed and excluded from license grants; the generic `anthropic-messages` HTTP/SSE protocol parser remains solely for user-configured compatible third-party endpoints.
-
----
-
-## Live Core Demos
-
-> **Compatibility Scope**: **Verified** on `Xiaomi M2012K11AC` (Android 13, `arm64-v8a`) and `OnePlus 15` (Android 17, full `v1.1.0` run), **CI-Built** for `x86_64` emulators, **Theoretical Baseline** for `Android 8.0–15 (API 26+, targetSdk 35)`. See [Device Matrix](docs/device-matrix/README.md) & [Known Limitations](docs/known-limitations/README.md).
-
-<div align="center">
-<table>
-  <tr>
-    <th width="25%">1. Live DSH Streaming Turn</th>
-    <th width="25%">2. Diff Audit &amp; 1-Tap Rollback</th>
-    <th width="25%">3. Parallel Node + Python Subagents</th>
-    <th width="25%">4. Irreversible Action Hard Gate</th>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/media/en/demo_dsh_streaming_en.gif" width="190" alt="Live DeepSeek DSH Streaming Turn" /></td>
-    <td align="center"><img src="docs/media/en/demo_python_rollback_en.gif" width="190" alt="Diff Audit and Rollback Demo" /></td>
-    <td align="center"><img src="docs/media/en/demo_subagents_en.gif" width="190" alt="Parallel Subagents Demo" /></td>
-    <td align="center"><img src="docs/media/en/demo_safety_gate_en.gif" width="190" alt="Irreversible Hard Gate Demo" /></td>
-  </tr>
-  <tr>
-    <td>Warm <b>DeepSeek DSH</b> streams live reasoning &amp; code tokens with zero duplication and exact step tracking.</td>
-    <td><b>CPython 3.13</b> builds a verified <code>.xlsx</code> workbook, renders Unified Diff, and reverts cleanly via <code>TurnCheckpointStore</code>.</td>
-    <td>Dispatches concurrent <b>Node.js 26</b> (<code>BigInt</code>) and <b>CPython 3.13</b> subagents in ~2s with isolated drawers.</td>
-    <td>Destructive actions (<code>delete_file</code> / pay / send / uninstall) strip auto-allow and force <b>Allow once</b> or <b>Deny</b>.</td>
-  </tr>
-</table>
-</div>
-
----
-
-## Download & Signature Verification (`v1.2.0` Official Release)
-
-> [!IMPORTANT]
-> **Choose Your Edition (`Lite` vs `Full`)**:
-> - **`Lite` (Recommended for most phones)**: Bundles **CPython 3.13 + Node.js 26 + JGit + Sherpa-ONNX + Dual Phone-use + PRoot engine + offline Three.js 3D Lantern-Bot**; installs Debian 12 and official backends on demand with progress bars & 1-tap `Auto / Mirror / Official` line selection.
-> - **`Full All-in-One` (`arm64-v8a`)**: Pre-bundles **Debian 12 ARM64 + Node.js `v26.15.0` + official DSH + Codex (+ GPT-6 `codex-code-mode-host` & `rg`) + Antigravity** completely offline inside the APK and auto-initializes on first launch.
-
-Official signed builds are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (retaining the latest 3 signed releases: `v1.2.0`, `v1.1.0`, `v1.0.6`; in-app **Settings → Check for Updates** auto-matches your installed `Lite` or `Full` edition; install directly over existing builds to keep logins and memory):
-
-| Artifact | Edition & Built-in Stack | Target Devices | Direct Download |
+| Capability | Typical Cloud Chat App | Raw Termux + CLI Scripts | **Drawork (`v1.2.0`)** |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-1.2.0-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand backends) | Physical Android 8.0–17 phones (`arm64-v8a`) | [**Download Lite (Recommended)**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-arm64-stable.apk) |
-| **`Drawork-1.2.0-full-arm64-stable.apk`** | **Full Offline All-in-One** — Lite + **Debian 12 + Node 26 + DSH + Codex (`code-mode-host`) + Antigravity** | Physical ARM64 phones wanting 100% offline zero-install | [**Download Full All-in-One**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-full-arm64-stable.apk) |
-| **`Drawork-1.2.0-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC Android Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-x86_64-stable.apk) |
-| **`Drawork-1.2.0-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-universal-stable.apk) |
-
-> [!NOTE]
-> Verify [`v1.2.0 SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/SHA256SUMS) and signing cert SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`. All **140** bundled binaries are audited in [BINARY_PROVENANCE.md](BINARY_PROVENANCE.md).
+| **On-device code execution** | Cloud sandbox or none | Manual pkg setup | Bundled **CPython 3.13**, **Node.js 26**, **JGit**, **toybox** — works offline |
+| **Multi-backend isolation** | Locked to one vendor | Manual config & conflicts | **4 engines** (`BYOK`, `Codex`, `DSH`, `Antigravity`) with separated `HOME` slots |
+| **CLI access to mobile tools** | None | None | Authenticated **`127.0.0.1` MCP bridge** exposing GitHub, memory, Office export, Python/Node & Skill SDK |
+| **Safety & reversibility** | Blind execution or chat-only | Manual `git` / no gate | **3 access tiers**, irreversible hard-gates, taint flags, **Unified Diff + 1-tap rollback** |
+| **Setup & everyday UX** | Easy, shallow | Terminal-heavy | Zero terminal UI, live progress bars, floating preview browser, **Android 16+ Live Updates** |
+| **Multi-agent collaboration** | Single thread | Manual panes | Shared-memory **Group Chat**, `/multi`, `@Subagents`, and proactive **Drule** assistant |
+| **Supply-chain transparency** | Closed binary | Ad-hoc downloads | **`140 / 140` SHA-256 audited binaries**, `215 / 215` unit tests, `0`-error Lint, pinned lockfile |
 
 ---
 
-## Architecture & Verified Evidence
+## Live Proof (On-Device Recordings)
 
-> Reproducible ADB commands, instrumentation logs & JaCoCo coverage: **[docs/evidence/README.md](docs/evidence/README.md)** · Deep architecture teardown: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**
+> **Device scope**: Verified on `OnePlus 15` (`Android 17`, `arm64-v8a`) and `Xiaomi M2012K11AC` (`Android 13`, `arm64-v8a`); CI-built for `x86_64`. Full table: [Device Matrix](docs/device-matrix/README.md) · [Known Limitations](docs/known-limitations/README.md).
 
-```mermaid
-flowchart TB
-    UI["Jetpack Compose Native UI (Porcelain & Obsidian Liquid Glass v3)\nDrule Beta (True-Alpha 3D Lantern-Bot + Workbench) · Group Chat Beta (#seq Memory) · 4-Group Settings"]
-    KERNEL["Dra Kernel & Orchestration\nAgentLoop · GroupChatEngine · DruleEngine · DruleProactiveScheduler · ContextCompactor (1.5M) · TurnCheckpointStore"]
-    GATE["Fail-Closed Security & Vault\nByokVaultCrypto (AndroidKeyStore AES-256-GCM v1:) · Sentinel Approvals · External Taint · Hard Gates · 5h/Weekly Quotas"]
-    RT["Embedded 64-bit Native Runtimes\nCPython 3.13.9 (JNI) · Node.js 26.10 (Javet) · Eclipse JGit · Sherpa-ONNX · Offline Three.js · Dual Phone-use"]
-    PROOT["Rootless Debian 12 ARM64 PRoot Container (Host /Download Unbound)\nNode v26.15.0 + Isolated Homes: /var/drawork/backends/{codex, dsh, agy} + live session.stream"]
-    UI <--> KERNEL
-    KERNEL <--> GATE
-    GATE <--> RT
-    GATE <--> PROOT
-    RT -->|Direct SSE BYOK API| LLM(("DeepSeek / OpenAI / Gemini\nOllama / LM Studio / Custom"))
-    PROOT -->|Warm JSON-RPC & Live Streaming| CLI(("Official Codex / DSH\nAntigravity Accounts"))
-```
+<div align="center">
+<table>
+  <tr>
+    <th width="25%">Live DSH Streaming</th>
+    <th width="25%">Diff &amp; 1-Tap Rollback</th>
+    <th width="25%">Parallel Subagents</th>
+    <th width="25%">Irreversible Hard-Gate</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/en/demo_dsh_streaming_en.gif" width="190" alt="Live DeepSeek DSH streaming" /></td>
+    <td align="center"><img src="docs/media/en/demo_python_rollback_en.gif" width="190" alt="Unified Diff and rollback" /></td>
+    <td align="center"><img src="docs/media/en/demo_subagents_en.gif" width="190" alt="Parallel Node and Python subagents" /></td>
+    <td align="center"><img src="docs/media/en/demo_safety_gate_en.gif" width="190" alt="Irreversible action approval gate" /></td>
+  </tr>
+  <tr>
+    <td>Warm <code>dsh --profile sdk</code> streams reasoning &amp; text deltas with deduplicated final output.</td>
+    <td><b>CPython 3.13</b> writes an <code>.xlsx</code> sheet, shows Unified Diff, and reverts cleanly via <code>TurnCheckpointStore</code>.</td>
+    <td>Concurrent <b>Node.js 26</b> (<code>BigInt</code>) and <b>CPython 3.13</b> subagents finish in ~2 s.</td>
+    <td><code>delete_file</code>, payment, send, or uninstall strip auto-allow and require single-shot approval.</td>
+  </tr>
+</table>
+</div>
 
-| Verification Item (`OnePlus 15 · Android 17` & `Xiaomi M2012K11AC · Android 13`) | Directly Observed Result |
-| :--- | :--- |
-| **Unit Tests (`:app:testLiteDebugUnitTest`)** | **`214 / 214` passing** across 28 suites (including `V120AuditRegressionTest`: Drule Sentinel stripping & privacy filters, `AgentHarness`/gateway SSE streaming & truncated tool-call rejection, `SandboxPolicy` path normalization, `MemoryStore` title/tag secret redaction, `VideoDeconEngine` EN parity, XLSX self-closing cells, and `SkillSdkEngine` fail-closed state) |
-| **Android Lint (`:app:lintLiteDebug`)** | **`0` errors** (`abortOnError = true`) |
-| **Binary Audit & Consistency Gate** | **`140 / 140` exact-set verified** ([BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)) + `check-docs-consistency` green |
-| **On-Device `v1.1.0` Validation (`OnePlus 15`)** | **Verified live**: true-alpha 24 FPS 3D Lantern-Bot & 360° orbit, exact `17:20` one-shot reminder delivery, quiet notification inbox, live `Codex 99% monthly` / `Antigravity 5h 99% · weekly 92%` quotas, `Beta` badges & global IME auto-scroll |
-| **Android Instrumentation (`androidTest`)** | **`5` instrumentation tests** covering cold launch, live `zh`/`en` Settings toggle, hardware KeyStore, & `AccessTier` hard gates |
+---
+
+## Kernel & Runtimes
+
+Drawork's native kernel (`com.dra.app.harness`) runs on-device without root:
+
+- **Embedded 64-bit Runtimes**: **CPython 3.13.9** (JNI, GIL-pinned single thread, on-demand pure-Python wheels in `pylibs/`), **Node.js 26.10.0** (Javet V8 with `await()` microtask loop and SHA-512 verified `npm` installs), **Eclipse JGit** (`git_status` / `git_diff` / `git_log`), **toybox 0.8.6**, and **Sherpa-ONNX** offline ASR/TTS.
+- **Orchestration & Memory**: Streaming multi-round `AgentLoop` with mid-turn steering, `ContextCompactor` (up to `1.5M` char window aligned to user boundaries), concurrent tool pool (`<= 4`), `TurnCheckpointStore` per-turn snapshots, and three-tier **BM25 + `[[wikilink]]`** memory with automatic secret redaction.
+- **Documents, Media & Device Control**: Native `.xlsx` / `.docx` / `.pdf` parsing and export (`DocParserEngine`), structured video breakdown + keyframe extraction, 42 zero-permission Intent/DeepLink shortcuts, optional Accessibility/Shizuku `VirtualDisplay` execution, and a floating preview browser resolving `file:///workspace/...`, `%XX` paths, `#L12` fragments, HTML/SVG/images, and Office files over a tokenized loopback server.
+- **Security & Storage**: `ByokVaultCrypto` (**AndroidKeyStore AES-256-GCM `v1:`**, fail-closed on decrypt error), `0600` atomic stores with `.bak` recovery, `SandboxPolicy` canonical path normalization, `untrustedSourceTag` taint tracking, `NO_PROXY=127.0.0.1,localhost,::1` isolation, and zero telemetry.
+- **Android 16+ Native Live Updates**: Uses `Notification.ProgressStyle`, `android.requestPromotedOngoing`, `shortCriticalText`, and system promotion permission checks on `compileSdk = 36` (no fabricated OEM Bundle keys).
 
 <details>
-<summary><strong>Explore All 52 Built-in Local Tools Across 8 Domains (+ Dynamic MCP)</strong></summary>
+<summary><strong>All 52 Built-in Local Tools (8 Domains + Dynamic MCP &amp; Skill SDK)</strong></summary>
 
 | Domain | Count | Tools |
 | :--- | :---: | :--- |
 | **Files &amp; Git** | 11 | `read_file`, `write_file`, `edit_file`, `delete_file`, `move_file`, `list_dir`, `search_text`, `diff`, `git_status`, `git_diff`, `git_log` (`JGit`) |
-| **Web &amp; Video Breakdown** | 7 | `web_search`, `web_fetch`, `page_recipes`, `tech_hot` (HN &amp; GitHub), `download_job`, `video_analyze`, `video_fastlook` |
-| **Native Runtimes &amp; Frames** | 6 | `run_python` (CPython 3.13), `run_js` (Node.js v26), `shell`, `calc`, `now`, `video_extract_frames` |
-| **Docs &amp; Spreadsheets** | 2 | `read_table` (CSV/TSV/XLSX) &amp; `export_file` (`CSV`, `XLSX`, `DOCX`, `PDF`, `MD`) |
-| **Memory &amp; Clarification** | 5 | `memory_save`, `memory_get` (BM25), `memory_list` (`[[wikilink]]` graph), `memory_delete`, `ask_user` |
-| **Planning &amp; Decision** | 3 | `todo_write`, `score_options`, `expert_panel` |
-| **Subagents &amp; Schedules** | 9 | `subagent_start`, `subagent_send`, `subagent_list`, `job_start`, `job_list`, `job_output`, `job_kill`, `schedule_task`, `list_scheduled_tasks` |
-| **UI Control, Browser &amp; MCP** | 9 | `quick_app_action`, `computer_control`, `phone_use`, `browser_control`, `desktop_ground`, `desktop_recover`, `install_tool`, `remove_tool`, `mcp_call` |
+| **Web &amp; Video** | 7 | `web_search`, `web_fetch`, `page_recipes`, `tech_hot` (HN / GitHub), `download_job`, `video_analyze`, `video_fastlook` |
+| **Runtimes &amp; Frames** | 6 | `run_python` (CPython 3.13), `run_js` (Node.js 26), `shell`, `calc`, `now`, `video_extract_frames` |
+| **Docs &amp; Tables** | 2 | `read_table` (CSV/TSV/XLSX), `export_file` (`CSV`, `XLSX`, `DOCX`, `PDF`, `MD`) |
+| **Memory &amp; Input** | 5 | `memory_save`, `memory_get` (BM25), `memory_list` (`[[wikilink]]`), `memory_delete`, `ask_user` |
+| **Planning &amp; Analysis** | 3 | `todo_write`, `score_options`, `expert_panel` |
+| **Subagents &amp; Tasks** | 9 | `subagent_start`, `subagent_send`, `subagent_list`, `job_start`, `job_list`, `job_output`, `job_kill`, `schedule_task`, `list_scheduled_tasks` |
+| **UI, Browser &amp; MCP** | 9 | `quick_app_action`, `computer_control`, `phone_use`, `browser_control`, `desktop_ground`, `desktop_recover`, `install_tool`, `remove_tool`, `mcp_call` |
 
 </details>
 
 ---
 
-## Documentation, Security & Community
+## Four Engines & Loopback MCP Bridge
 
-- **Getting Started**: [5-Minute Quickstart](docs/quickstart/README.md) · [Device Matrix](docs/device-matrix/README.md) · [Known Limitations](docs/known-limitations/README.md)
-- **Trust & Architecture**: [Architecture Guide](docs/ARCHITECTURE.md) · [Verified Evidence](docs/evidence/README.md) · [License (`Apache-2.0`)](LICENSE) · [NO CLAUDE Addendum (`Apache-2.0-NC-1.0`)](LICENSE-NO-CLAUDE) · [NOTICE](NOTICE) · [Security & Threat Model](SECURITY.md) · [Dependencies](DEPENDENCIES.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md)
-- **Community & Build**: [Support & FAQ](SUPPORT.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+Switch mid-conversation between four engines with per-session isolation, real account model sync, and live quota tracking:
+
+| Engine | Runtime / Pinned Lock (`full-backends-lock.json`) | Isolated Home | Auth Method | Quota Tracking |
+| :--- | :--- | :--- | :--- | :--- |
+| **API Key (BYOK)** | Native Kotlin + CPython 3.13 + Node 26 + JGit + 52 tools | Android app sandbox | Own key (`DeepSeek / OpenAI / Gemini / Ollama / LM Studio`) | Provider balance probe & spend caps |
+| **OpenAI Codex** | `@openai/codex@0.178.0-linux-arm64` (`codex app-server`) | `/var/drawork/backends/codex/home` | OAuth browser / device code or `OPENAI_API_KEY` | Live monthly window |
+| **DeepSeek DSH** | `@deepseek-ai/dsh@0.3.0-rc.4` (`dsh --profile sdk` stream patch) | `/var/drawork/backends/dsh/home` | Mini-Browser sign-in or `DEEPSEEK_API_KEY` | Account balance |
+| **Antigravity** | `agy@1.6.0` (`linux_arm64`, warm `stream-json`) | `/var/drawork/backends/agy/home` | Google OAuth + PKCE code or `GEMINI_API_KEY` | Live 5h &amp; weekly windows |
+
+**`DraworkKernelMcpServer` (Loopback MCP Bridge)**
+
+Official CLI backends previously saw only `/workspace` and text history. In `v1.2.0`, Drawork starts a **`127.0.0.1:<ephemeral>/mcp`** Streamable HTTP server protected by a 128-bit random bearer token (constant-time `MessageDigest.isEqual`) and automatically attaches it to:
+
+- **Codex** (`config.toml` + `DRAWORK_MCP_TOKEN` env var, `enabled = true`, `NO_PROXY=127.0.0.1,localhost,::1`)
+- **Antigravity** (`0600` `~/.gemini/config/mcp_config.json`)
+- **DeepSeek DSH** (`cordis.patch.yml` when `@deepseek-ai/dsh-mcp-client` is present)
+
+Exposed tools (**29 built-in + enabled Skill SDK tools**): GitHub connector (`github_*`), BM25 memory, `read_table` / `export_file`, `web_search` / `web_fetch` / `tech_hot` / `video_analyze`, `run_python` / `run_js`, `phone_use` / `browser_control`, `drule_*` inbox/quotas/watchers, and external `mcp_call`. All calls obey the caller's `SandboxMode` (`READ_ONLY` blocks mutations; `phone_use` and `memory_delete` require interactive approval outside `FULL_ACCESS`).
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/media/en/v3_models_en.png" width="220" alt="Models and Engines" /><br /><sub><b>Models &amp; Engines</b><br />4 backends, live sync &amp; effort tiers</sub></td>
+    <td align="center" width="33%"><img src="docs/media/en/v110_home_en.png" width="220" alt="Single chat Codex turn" /><br /><sub><b>Single Chat &amp; Hot-Switch</b><br />Warm Codex turn &amp; session isolation</sub></td>
+    <td align="center" width="33%"><img src="docs/media/en/v3_home_night_en.png" width="220" alt="Dark mode workspace" /><br /><sub><b>Light &amp; Dark Modes</b><br />Full-screen focus, zero terminal chrome</sub></td>
+  </tr>
+</table>
+</div>
+
+> [!NOTE]
+> **License (`Apache-2.0-NC-1.0`)**: Distributed under [Apache License 2.0](LICENSE) + [NO CLAUDE Addendum](LICENSE-NO-CLAUDE) + [NOTICE](NOTICE) (source-available). Anthropic/Claude official backends, presets, and branding are removed and excluded from license grants; the generic `anthropic-messages` HTTP/SSE parser remains solely for user-configured compatible third-party endpoints.
+
+---
+
+## Performance & Evidence
+
+All numbers below are directly measured on real hardware or verified CI gates (no estimates):
+
+| Metric | Device / Gate | Measured Result |
+| :--- | :--- | :--- |
+| **Cold launch (`LaunchState: COLD`)** | `Xiaomi M2012K11AC` (SD870, Android 13) | **`292 ms`** (`v0.2.7` baseline; `94.2 MB` TOTAL PSS) |
+| **Warm `dsh --profile sdk` turn** | `Xiaomi M2012K11AC` | **`1.05 s`** (down from `8.7–10.1 s` cold CLI) |
+| **Warm `codex app-server` boot** | `OnePlus 15` (Android 17) | **`0.3 s`** warm ready; **`297 ms`** MCP `sync -> initialize -> tools/list` |
+| **Warm `agy 1.6.0` turn (`gemini-4-hydrogen`)** | `OnePlus 15` (Android 17) | **`2.57 s` TTFT / `3.17 s` total** (`7.11 s` cold first turn; CLI emits `34–370 B` `text_delta` chunks) |
+| **Unit tests (`:app:testLiteDebugUnitTest`)** | JVM (28 suites) | **`215 / 215` passing** (`0` failures) |
+| **Android Lint (`:app:lintLiteDebug`)** | Gradle (`abortOnError = true`) | **`0` errors** |
+| **Binary provenance (`verify-binaries`)** | SHA-256 exact set | **`140 / 140` verified** ([BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)) |
+| **Instrumentation tests (`androidTest`)** | On-device smoke &amp; gates | **`5` tests** (cold start, `zh`/`en` toggle, KeyStore, `AccessTier` gates) |
+
+Full logs and commands: **[docs/evidence/README.md](docs/evidence/README.md)**.
+
+---
+
+## Drule & Multi-Model Group Chat
+
+Alongside single-agent execution, Drawork ships two optional workspace modules (both marked **`Beta`**):
+
+### Drule (Proactive Assistant + GitHub Connector)
+- Full **52-tool + MCP** access in BYOK mode (guarded by Sentinel confirmation for destructive/mutating ops) and **8-round** tool-action execution on `Codex / DSH / Antigravity` with live step status in the header pill.
+- **Built-in `GitHubConnectorEngine`**: Zero-config public repo inspection (`stars`, `forks`, `issues`, `PRs`, `releases` with `.atom` fallback, `Actions` CI runs, file reads, search) plus an optional **KeyStore-encrypted PAT** inside `Atelier → Compute` unlocking private repos, code search, unread notifications, and `5,000 req/hr`.
+- **Proactive Rhythm & Watchers**: Exact timers, 15 s foreground catch-up, quiet notification inbox sync, and `github://owner/repo/{releases,ci,issues,prs}` or HTTPS watchers that diff before waking the model.
+- **3D Interactive Companion**: Offline Three.js bot rendered via offscreen WebGL → transparent WebP bridge directly into Compose (360° drag-to-orbit, 8 poses, full-screen stage).
+
+### Multi-Model Group Chat
+- Put **`Codex`**, **`DSH`**, **`Antigravity`**, **`BYOK`**, and **`Drule`** in one shared `#seq` timeline with unified memory, `@mentions`, parallel or relay rounds, and per-member models/access tiers.
+- **True Concurrent Parallel Mode**: Pre-warms cold backends in parallel, raises LRU warm limit to `3` (so all 3 official CLIs stay warm together), and skips the write mutex for non-mutating Q&amp;A/review prompts.
+- **Reliable Workspace Links**: Clicking `file:///workspace/...`, `%20`-encoded paths, `#L12` anchors, or `.xlsx`/`.docx`/`.html`/`.svg` artifacts opens them directly in the tokenized loopback preview browser across workspaces.
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/media/en/v110_drule_en.png" width="200" alt="Drule assistant" /><br /><sub><b>Drule Assistant (EN)</b><br />Sentinel checkpoint before deletes</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v120_github_connector_zh.png" width="200" alt="GitHub Connector card" /><br /><sub><b>GitHub Connector</b><br />Zero-config public + encrypted PAT</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v120_drule_github_zh.png" width="200" alt="Drule live GitHub query" /><br /><sub><b>Live GitHub Lookup</b><br />Real stars, release &amp; download count</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v120_group_file_preview_zh.png" width="200" alt="Group chat HTML preview" /><br /><sub><b>Loopback File Preview</b><br />Open workspace HTML straight from chat</sub></td>
+  </tr>
+</table>
+</div>
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    UI["Jetpack Compose UI\nSingle Chat · Multi-Model Group Chat (Beta) · Drule (Beta) · Settings"]
+    KERNEL["Dra Kernel\nAgentLoop · GroupChatEngine · DruleEngine · ContextCompactor (1.5M) · TurnCheckpointStore"]
+    GATE["Security & Control Layer\nByokVaultCrypto (AES-256-GCM) · AccessTier Hard-Gates · Taint Flags · Sentinel"]
+    RT["Embedded 64-bit Runtimes\nCPython 3.13 · Node.js 26 · JGit · Sherpa-ONNX · DocParser · Dual Phone-use"]
+    MCP["DraworkKernelMcpServer\n127.0.0.1 Streamable HTTP · 128-bit Bearer Token · NO_PROXY"]
+    PROOT["Rootless Debian 12 ARM64 PRoot\nIsolated Homes: /var/drawork/backends/{codex, dsh, agy}"]
+    UI <--> KERNEL
+    KERNEL <--> GATE
+    GATE <--> RT
+    GATE <--> MCP
+    MCP <--> PROOT
+    RT -->|Direct SSE| API(("BYOK / Ollama\nLM Studio"))
+    PROOT -->|Warm stdio / stream-json| CLI(("Codex / DSH\nAntigravity"))
+```
+
+Deep dive: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (English) · **[docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md)** (中文).
+
+---
+
+## Download & Verification (`v1.2.0`)
+
+Official signed APKs are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (latest 3 releases retained: `v1.2.0`, `v1.1.0`, `v1.0.6`). Overwrite-install to keep existing logins, chats, and memories.
+
+| Artifact | Edition | Target Devices | Link |
+| :--- | :--- | :--- | :--- |
+| **`Drawork-1.2.0-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand CLI install with mirror switch) | Physical `arm64-v8a` phones (recommended) | [**Download Lite**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-arm64-stable.apk) |
+| **`Drawork-1.2.0-full-arm64-stable.apk`** | **Full Offline** — Lite + Debian 12 + Node `26.15.0` + Codex + DSH + Antigravity | Physical `arm64-v8a` phones, zero download | [**Download Full**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-full-arm64-stable.apk) |
+| **`Drawork-1.2.0-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-x86_64-stable.apk) |
+| **`Drawork-1.2.0-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-universal-stable.apk) |
+
+Verify [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/SHA256SUMS) and signing certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`.
+
+---
+
+## Repository Layout & Documentation
+
+```text
+Drawork/
+├── app/app/src/main/java/com/dra/app/
+│   ├── harness/   # AgentLoop, runtimes, PRoot, official backends, DraworkKernelMcpServer, GitHubConnectorEngine
+│   ├── data/      # Local stores, checkpoints, encrypted vault, schemas
+│   ├── vm/        # AppState extensions for chat, backends, Drule, Group Chat & preview browser
+│   └── ui/        # Jetpack Compose screens, MarkdownView, FloatingMiniBrowser, icons
+├── scripts/       # verify-binaries, check-docs-consistency, stage-full-backends, lockfile
+└── docs/          # ARCHITECTURE*.md, quickstart/, evidence/, device-matrix/, known-limitations/, media/
+```
+
+- **Start & Support**: [5-Minute Quickstart](docs/quickstart/README.md) · [Device Matrix](docs/device-matrix/README.md) · [Known Limitations](docs/known-limitations/README.md) · [Support](SUPPORT.md)
+- **Trust & Governance**: [Security Policy](SECURITY.md) · [Binary Provenance](BINARY_PROVENANCE.md) · [Dependencies](DEPENDENCIES.md) · [Third-Party Notices](THIRD_PARTY_NOTICES.md) · [License (`Apache-2.0`)](LICENSE) · [NO CLAUDE Addendum](LICENSE-NO-CLAUDE)
+- **Project**: [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md)
 
 <details>
-<summary><strong>Build from Source Commands (<code>Lite</code> &amp; <code>Full</code> Flavors)</strong></summary>
+<summary><strong>Build from Source</strong></summary>
 
 ```bash
 git clone https://github.com/bilimamaqiu/Drawork.git
@@ -234,11 +266,11 @@ cd Drawork
 bash scripts/verify-binaries.sh
 bash scripts/check-docs-consistency.sh
 
-# Build & verify Lite edition (default lightweight APK)
+# Lite edition (tests + lint + debug APK)
 cd app
 ./gradlew :app:testLiteDebugUnitTest :app:lintLiteDebug :app:assembleLiteDebug --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
-# Optional: stage pinned offline Debian 12 + 3 official CLI backends and build Full edition (arm64-v8a)
+# Full offline edition (arm64-v8a)
 cd ..
 bash scripts/stage-full-backends.sh
 cd app

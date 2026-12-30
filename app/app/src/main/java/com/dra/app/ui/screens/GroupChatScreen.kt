@@ -279,7 +279,7 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                                     entry.attachments.forEach { att ->
                                         Surface(
-                                            onClick = { st.openMiniBrowser(att, att.substringAfterLast('/')) },
+                                            onClick = { st.openMiniBrowser(att, att.substringAfterLast('/'), workspaceId = sess.workspaceId) },
                                             shape = RoundedCornerShape(10.dp),
                                             color = skin.glassInset
                                         ) {
@@ -352,7 +352,7 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
                                     text = entry.content,
                                     stylePreset = st.replyStylePreset,
                                     onCopied = { st.showToast(if (zh) "已复制" else "Copied") },
-                                    onOpenUrl = { url -> st.openMiniBrowser(url) },
+                                    onOpenUrl = { url -> st.openMiniBrowser(url, workspaceId = sess.workspaceId) },
                                     onOpenCodePreview = { lang, code ->
                                         val ext = if (lang == "svg") "svg" else "html"
                                         val previewFile = ".dra_preview/grp_${System.currentTimeMillis() % 10000}.$ext"
@@ -364,7 +364,7 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
                                             }
                                             st.app.workspaces.nodeFor(previewFile)?.put(content, append = false)
                                             withContext(Dispatchers.Main) {
-                                                st.openMiniBrowser(previewFile, if (zh) "代码预览.$ext" else "Preview.$ext")
+                                                st.openMiniBrowser(previewFile, if (zh) "代码预览.$ext" else "Preview.$ext", workspaceId = sess.workspaceId)
                                             }
                                         }
                                     }
@@ -381,7 +381,7 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
                                     canRollback = false,
                                     rolledBack = false,
                                     onRollback = {},
-                                    onPreview = { fc -> st.openMiniBrowser(fc.path, fc.path.substringAfterLast('/')) },
+                                    onPreview = { fc -> st.openMiniBrowser(fc.path, fc.path.substringAfterLast('/'), workspaceId = sess.workspaceId) },
                                     onOpenAppFolder = { fc -> st.openFolderInApp(fc.path) },
                                     onOpenSystemFolder = { fc -> st.openFolderInSystem(fc.path) }
                                 )
@@ -492,7 +492,7 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
                                                             canRollback = false,
                                                             rolledBack = false,
                                                             onRollback = {},
-                                                            onPreview = { fc -> st.openMiniBrowser(fc.path, fc.path.substringAfterLast('/')) },
+                                                            onPreview = { fc -> st.openMiniBrowser(fc.path, fc.path.substringAfterLast('/'), workspaceId = sess.workspaceId) },
                                                             onOpenAppFolder = { fc -> st.openFolderInApp(fc.path) },
                                                             onOpenSystemFolder = { fc -> st.openFolderInSystem(fc.path) }
                                                         )

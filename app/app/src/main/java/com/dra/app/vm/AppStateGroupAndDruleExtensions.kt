@@ -377,7 +377,7 @@ fun AppState.wakeGroupMember(sessionId: String, backendId: String) {
                 val bumped = gs.members.map { m ->
                     if (m.backendId == backendId) m.copy(warmState = targetWarm, lastActiveAt = System.currentTimeMillis()) else m
                 }
-                val lru = GroupContextSynchronizer.applyLruSleep(bumped, maxActiveWarm = 2, protectedBackendIds = setOf(backendId))
+                val lru = GroupContextSynchronizer.applyLruSleep(bumped, maxActiveWarm = 3, protectedBackendIds = setOf(backendId))
                 cur.copy(groupState = gs.copy(members = lru))
             }
             refreshSessions()
@@ -608,6 +608,31 @@ private suspend fun AppState.runGroupWave(
     }
 
     try {
+        // Pre-warm all cold official backends concurrently BEFORE executing turns so PRoot boots overlap!
+        coroutineScope {
+            targets.mapNotNull { backendId ->
+                if (backendId == "drule" || backendId == "drawork") null
+                else {
+                    val m = gsSnapshot.member(backendId)
+                    val bid = OfficialBackendId.fromWireId(backendId)
+                    val ext = app.backends.stateOf(bid)
+                    if (m != null && ext.signedIn && !app.backends.warmPool.isWarmReady(bid)) {
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                app.backends.warmPool.prewarm(
+                                    backendId = bid,
+                                    modelId = m.modelId.ifBlank { ext.selectedModelId },
+                                    effortLevel = effortLevel,
+                                    sandboxMode = SandboxMode.fromRaw(gsSnapshot.effectiveAccessTier(m)),
+                                    wsDir = app.backends.activeWorkspaceDir()
+                                )
+                            }
+                        }
+                    } else null
+                }
+            }.awaitAll()
+        }
+        val promptMutates = GroupContextSynchronizer.promptLikelyMutatesFiles(userPrompt)
         coroutineScope {
             targets.map { backendId ->
                 async(Dispatchers.IO) {
@@ -828,9 +853,10 @@ $promptBase
                         }
                     }
 
-                    // Writable members serialize through a per-group Mutex to prevent overlapping file corruption!
+                    // Only serialize writable members when the turn is likely to mutate workspace files.
+                    // Pure discussion/review/Q&A runs genuinely in parallel across all backends!
                     var detectedChanges: List<TurnFileChange> = emptyList()
-                    val outcome = if (isWritable) {
+                    val outcome = if (isWritable && (targets.size <= 1 || promptMutates)) {
                         writeMutex.withLock {
                             val before = snapshotWorkspaceFileMap(wsId)
                             val r = executeMember()
@@ -962,7 +988,7 @@ private suspend fun AppState.commitGroupMemberResult(
             )
             val lruMembers = GroupContextSynchronizer.applyLruSleep(
                 gsNext.members,
-                maxActiveWarm = 2,
+                maxActiveWarm = 3,
                 protectedBackendIds = setOf(member.backendId)
             )
             val chatMirror = if (roundIndex == 0) {
@@ -1315,7 +1341,11 @@ fun AppState.runDruleWatcherPrecheck(watcherId: String) {
     val zh = isZh()
     scope.launch(Dispatchers.IO) {
         val body = if (watcher.url.isNotBlank()) {
-            runCatching { PhoneHttp.call(rawUrl = watcher.url, method = "GET", maxBytes = 512_000L, cancelTag = "drule_watch_${watcher.id}").text }.getOrDefault("")
+            if (GitHubConnectorEngine.parseWatcherTarget(watcher.url) != null) {
+                GitHubConnectorEngine.fetchWatcherSnapshot(ctx, watcher.url)
+            } else {
+                runCatching { PhoneHttp.call(rawUrl = watcher.url, method = "GET", maxBytes = 512_000L, cancelTag = "drule_watch_${watcher.id}").text }.getOrDefault("")
+            }
         } else ""
         val decision = DruleDiffEngine.evaluate(watcher, body)
         val now = System.currentTimeMillis()
@@ -1528,7 +1558,18 @@ private fun buildDruleCustomToolSchemas(): List<Map<String, Any>> = listOf(
     mapOf("type" to "function", "function" to mapOf("name" to "drule_save_memory", "description" to "Save a user goal, preference, or fact to Drule's local memory.", "parameters" to mapOf("type" to "object", "properties" to mapOf("kind" to mapOf("type" to "string"), "title" to mapOf("type" to "string"), "detail" to mapOf("type" to "string")), "required" to listOf("detail")))),
     mapOf("type" to "function", "function" to mapOf("name" to "drule_delete_memory", "description" to "Delete a Drule memory item by id.", "parameters" to mapOf("type" to "object", "properties" to mapOf("id" to mapOf("type" to "string")), "required" to listOf("id")))),
     mapOf("type" to "function", "function" to mapOf("name" to "drule_check_quotas", "description" to "Check live quota windows and balances across Codex, DSH, Antigravity, and BYOK providers.", "parameters" to mapOf("type" to "object", "properties" to emptyMap<String, Any>()))),
-    mapOf("type" to "function", "function" to mapOf("name" to "drule_delegate_to_group", "description" to "Forward a topic or summary card to the authorized group chat.", "parameters" to mapOf("type" to "object", "properties" to mapOf("title" to mapOf("type" to "string"), "message" to mapOf("type" to "string")), "required" to listOf("title", "message"))))
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_delegate_to_group", "description" to "Forward a topic or summary card to the authorized group chat.", "parameters" to mapOf("type" to "object", "properties" to mapOf("title" to mapOf("type" to "string"), "message" to mapOf("type" to "string")), "required" to listOf("title", "message")))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_repo", "description" to "Fetch live GitHub repository metadata (stars, forks, open issues+PRs, license, default branch, last push, description, topics). Works zero-config on public repos and with optional PAT for private repos.", "parameters" to mapOf("type" to "object", "properties" to mapOf("repo" to mapOf("type" to "string", "description" to "owner/repo or GitHub URL; blank uses default pinned repo"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_issues", "description" to "List real GitHub issues (excluding PRs) for a repository.", "parameters" to mapOf("type" to "object", "properties" to mapOf("repo" to mapOf("type" to "string"), "state" to mapOf("type" to "string", "enum" to listOf("open", "closed", "all")), "limit" to mapOf("type" to "integer"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_prs", "description" to "List real GitHub pull requests for a repository.", "parameters" to mapOf("type" to "object", "properties" to mapOf("repo" to mapOf("type" to "string"), "state" to mapOf("type" to "string", "enum" to listOf("open", "closed", "all")), "limit" to mapOf("type" to "integer"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_releases", "description" to "List GitHub releases with tags, dates, asset counts, and download counts (falls back to atom feed if rate-limited).", "parameters" to mapOf("type" to "object", "properties" to mapOf("repo" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_ci", "description" to "List recent GitHub Actions workflow runs with status, conclusion, branch, commit sha, and URL.", "parameters" to mapOf("type" to "object", "properties" to mapOf("repo" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_read_file", "description" to "Read a text file from a GitHub repository (UTF-8, capped at 32KB).", "parameters" to mapOf("type" to "object", "properties" to mapOf("repo" to mapOf("type" to "string"), "path" to mapOf("type" to "string"), "ref" to mapOf("type" to "string")), "required" to listOf("path")))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_search", "description" to "Search GitHub repositories, issues, or code (code requires optional PAT).", "parameters" to mapOf("type" to "object", "properties" to mapOf("query" to mapOf("type" to "string"), "type" to mapOf("type" to "string", "enum" to listOf("repositories", "issues", "code")), "limit" to mapOf("type" to "integer")), "required" to listOf("query")))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_github_notifications", "description" to "List unread GitHub notifications (requires optional PAT in Atelier -> Compute).", "parameters" to mapOf("type" to "object", "properties" to mapOf("limit" to mapOf("type" to "integer"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_add_watcher", "description" to "Add a proactive watcher for a GitHub repo (github://owner/repo/releases|ci|issues|prs) or HTTPS webpage/RSS feed.", "parameters" to mapOf("type" to "object", "properties" to mapOf("title" to mapOf("type" to "string"), "url" to mapOf("type" to "string"), "kind" to mapOf("type" to "string"), "keyword" to mapOf("type" to "string"), "intervalMinutes" to mapOf("type" to "integer")), "required" to listOf("url")))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_list_watchers", "description" to "List all configured Drule watchers.", "parameters" to mapOf("type" to "object", "properties" to emptyMap<String, Any>()))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_delete_watcher", "description" to "Delete a Drule watcher by id.", "parameters" to mapOf("type" to "object", "properties" to mapOf("id" to mapOf("type" to "string")), "required" to listOf("id"))))
 )
 
 fun AppState.sendDruleChatMessage(rawText: String): Boolean {
@@ -1614,23 +1655,23 @@ fun AppState.sendDruleChatMessage(rawText: String): Boolean {
             }
             val isByok = backendKey == "drawork"
             val toolInstructions = if (isByok) {
-                "Use your native tools directly (`web_search`, `web_fetch`, `read_file`, `write_file`, `edit_file`, `search_text`, `run_python`, `run_js`, `calc`, `now`, `video_analyze`, and `drule_*` tools). Do NOT emit ```drule-actions blocks when native tools are available."
+                "You have FULL native tool access: ALL 52 built-in Drawork tools (`web_search`, `web_fetch`, `page_recipes`, `tech_hot`, `read_file`, `write_file`, `edit_file`, `delete_file`, `move_file`, `list_dir`, `search_text`, `diff`, `git_status`, `git_diff`, `git_log`, `run_python`, `run_js`, `shell`, `calc`, `now`, `read_table`, `export_file`, `video_analyze`, `video_fastlook`, `video_extract_frames`, `browser_control`, `phone_use`, `quick_app_action`, `mcp_call`, `subagent_*`, `job_*`, `memory_*`, `todo_write`, `score_options`, `expert_panel`, etc.) PLUS all `drule_*` tools including live GitHub tools (`drule_github_repo`, `drule_github_issues`, `drule_github_prs`, `drule_github_releases`, `drule_github_ci`, `drule_github_read_file`, `drule_github_search`, `drule_github_notifications`) and proactive watchers (`drule_add_watcher`, `drule_list_watchers`, `drule_delete_watcher`). ALWAYS call the appropriate live tool BEFORE saying you cannot access GitHub, the web, files, or real-time data! Do NOT emit ```drule-actions blocks when native tools are available."
             } else {
-                """Whenever the user asks you to perform a local action, output ONE ```drule-actions JSON array first:
+                """You have real local + GitHub + web action capabilities! Whenever the user asks about live GitHub data, web info, files, notifications, quotas, watchers, or routines, output ONE ```drule-actions JSON array first:
+- {"tool":"github_repo","repo":"owner/repo"} | {"tool":"github_issues","repo":"owner/repo","state":"open","limit":10} | {"tool":"github_prs","repo":"owner/repo","state":"open","limit":10}
+- {"tool":"github_releases","repo":"owner/repo","limit":6} | {"tool":"github_ci","repo":"owner/repo","limit":8} | {"tool":"github_read_file","repo":"owner/repo","path":"README.md","ref":""}
+- {"tool":"github_search","query":"...","type":"repositories|issues|code","limit":8} | {"tool":"github_notifications","limit":10}
+- {"tool":"web_search","query":"...","limit":6} | {"tool":"web_fetch","url":"https://..."} | {"tool":"tech_hot","source":"all","limit":10}
+- {"tool":"git_status"} | {"tool":"git_log","limit":10}
+- {"tool":"add_watcher","title":"...","url":"github://owner/repo/releases","intervalMinutes":60} | {"tool":"list_watchers"} | {"tool":"delete_watcher","id":"..."}
 - {"tool":"rename_self","name":"...","callName":"...","tone":"calm|crisp|warm","persona":"..."}
-- {"tool":"read_notifications","limit":40,"includeSummarized":true}
-- {"tool":"summarize_notifications"}
-- {"tool":"list_workspace_files","subpath":""}
-- {"tool":"read_workspace_file","path":"..."}
-- {"tool":"write_workspace_file","path":"...","content":"..."}
-- {"tool":"edit_workspace_file","path":"...","target":"...","replacement":"..."}
-- {"tool":"delete_workspace_file","path":"..."}
-- {"tool":"web_fetch","url":"https://..."}
+- {"tool":"read_notifications","limit":40,"includeSummarized":true} | {"tool":"summarize_notifications"}
+- {"tool":"list_workspace_files","subpath":""} | {"tool":"read_workspace_file","path":"..."} | {"tool":"write_workspace_file","path":"...","content":"..."} | {"tool":"edit_workspace_file","path":"...","target":"...","replacement":"..."} | {"tool":"delete_workspace_file","path":"..."}
 - {"tool":"add_routine","title":"...","hour":23,"minute":0,"intervalMinutes":0,"oneShot":false,"prompt":"..."}
 - {"tool":"list_routines"} | {"tool":"toggle_routine","id":"...","enabled":true} | {"tool":"delete_routine","id":"..."}
 - {"tool":"save_memory","kind":"goal|preference|fact","title":"...","detail":"..."} | {"tool":"delete_memory","id":"..."}
 - {"tool":"check_quotas"} | {"tool":"delegate_to_group","title":"...","message":"..."}
-If a tool returns ERROR:, inspect the error honestly and self-correct or explain the limitation clearly."""
+NEVER claim you cannot check GitHub or live data without calling the matching drule-action first! If a tool returns ERROR:, inspect it honestly and self-correct or explain the exact cause (e.g. rate limit or missing optional PAT)."""
             }
 
             val sys = """
@@ -1705,13 +1746,8 @@ $attachCtx
                     val fullHistory = ArrayList<Map<String, Any?>>(priorHistory.size + 1)
                     fullHistory.addAll(priorHistory)
                     fullHistory.add(mapOf("role" to "user", "content" to userMsgContent))
-                    val druleAllowedBuiltins = setOf(
-                        "read_file", "write_file", "edit_file", "delete_file", "list_dir", "search_text", "diff",
-                        "web_search", "web_fetch", "page_recipes", "tech_hot",
-                        "video_analyze", "video_fastlook", "video_extract_frames",
-                        "run_python", "run_js", "calc", "now", "read_table", "export_file",
-                        "memory_get", "memory_list", "memory_save", "memory_delete", "score_options", "expert_panel"
-                    )
+                    // Grant Drule FULL built-in toolset (52 tools + MCP) plus all drule_* / github_* / watcher tools.
+                    // Risky/mutating/irreversible calls stay strictly guarded by Sentinel approval in druleCb.
                     val druleSchemas = buildDruleCustomToolSchemas()
                     val druleToolNames = druleSchemas.mapNotNull { (it["function"] as? Map<*, *>)?.get("name")?.toString() }.toSet()
                     val druleCb = object : HarnessCallbacks {
@@ -1740,15 +1776,21 @@ $attachCtx
                         override fun onTodosUpdated(todos: List<SessionTodo>) {}
                         override fun onSubagentUpdated(records: List<SubagentRecord>) {}
                         override fun onProcessStep(step: ProcessStep) {
+                            val tn = step.toolName.lowercase()
                             val kind = when {
-                                step.toolName.contains("notif") -> "notif"
-                                step.toolName.contains("web") -> "web"
-                                step.toolName.contains("file") || step.toolName == "search_text" -> "file"
-                                step.toolName.contains("quota") -> "quota"
-                                step.toolName.contains("routine") -> "routine"
+                                tn.contains("notif") -> "notif"
+                                tn.contains("github") || tn.contains("git") -> "code"
+                                tn.contains("web") || tn.contains("tech_hot") -> "web"
+                                tn.contains("file") || tn == "search_text" -> "file"
+                                tn.contains("quota") -> "quota"
+                                tn.contains("routine") || tn.contains("watcher") -> "routine"
                                 else -> "thinking"
                             }
-                            scope.launch(Dispatchers.Main.immediate) { druleLiveToolKind = kind }
+                            val label = step.title.ifBlank { step.toolName.removePrefix("drule_") }.take(28)
+                            scope.launch(Dispatchers.Main.immediate) {
+                                druleLiveToolKind = kind
+                                druleLiveStepLabel = if (step.done) "" else label
+                            }
                         }
                         override fun onStreamDelta(textChunk: String) = pushText(textChunk)
                         override fun onReasoningDelta(reasonChunk: String) = pushReason(reasonChunk)
@@ -1758,7 +1800,7 @@ $attachCtx
                     }
                     val opts = HarnessTurnOptions(
                         systemPromptOverride = sys,
-                        toolSchemaFilter = { tName -> tName in druleAllowedBuiltins },
+                        toolSchemaFilter = null,
                         extraToolSchemas = druleSchemas,
                         extraToolHandler = { name, args ->
                             if (name in druleToolNames) {
@@ -1767,10 +1809,10 @@ $attachCtx
                                 ToolOutput(ok = !out.startsWith("ERROR:"), step = rawAct, body = out)
                             } else null
                         },
-                        allowedToolNamesOverride = druleAllowedBuiltins + druleToolNames,
+                        allowedToolNamesOverride = null,
                         disableMainLedgerAndTasks = true,
                         disableOverlay = true,
-                        maxRoundsOverride = 8
+                        maxRoundsOverride = 12
                     )
                     val res = app.harness.runTurn(
                         endpoint = ep,
@@ -1818,7 +1860,7 @@ $attachCtx
                     val approveBridge: (PendingApproval) -> ApprovalOutcome = { req ->
                         runBlocking { requestApprovalSync("drule_chat", req) }
                     }
-                    for (round in 0..3) {
+                    for (round in 0..7) {
                         if (cancel.get()) break
                         val res = app.backends.runTurn(
                             backendId = oid,
@@ -1830,7 +1872,14 @@ $attachCtx
                             turnId = "dr_${startedAt}_$round",
                             onTextDelta = { d -> pushText(d) },
                             onReasoningDelta = { r -> pushReason(r) },
-                            onStep = {},
+                            onStep = { step ->
+                                val label = step.title.ifBlank { step.toolName }.take(28)
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    if (druleRunning && !cancel.get()) {
+                                        druleLiveStepLabel = if (step.done) "" else label
+                                    }
+                                }
+                            },
                             workspaceId = wsId,
                             effortLevel = effectiveCloudEffort(),
                             onAskUserQuestion = askBridge,
@@ -1880,7 +1929,7 @@ $attachCtx
                             "Actions finished. Summarize the real results clearly for the user without repeating '[tool] ->' debug strings."
                         }
                         cliPromptAcc = "$hint\n" + actionResults.joinToString("\n")
-                        if (round == 3) {
+                        if (round == 7) {
                             finalLead = DruleCardCodec.stripPartialCardFence(leadPart).trim().ifBlank {
                                 humanizeDruleActions(executedActions, zh)
                             }
@@ -1915,6 +1964,7 @@ $attachCtx
                 refreshDrule()
                 druleRunning = false
                 druleLiveToolKind = ""
+                druleLiveStepLabel = ""
                 druleStreamingText = ""
                 druleStreamingReasoning = ""
             }

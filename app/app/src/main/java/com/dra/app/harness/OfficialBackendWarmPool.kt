@@ -694,6 +694,13 @@ internal class OfficialBackendWarmPool(
         reapIdleWorkers()
         val st = engine.stateOf(backendId)
         if (!st.signedIn || st.authMode == "desktop_host") return
+        val draApp = engine.ctxRef() as? com.dra.app.DraApp
+        val lxRef = engine.linuxRef
+        if (draApp != null && lxRef != null) {
+            DraworkKernelMcpServer.ensureStarted(draApp)?.let { (mcpUrl, mcpTok) ->
+                DraworkKernelMcpServer.syncConfigsForBackend(lxRef, backendId, mcpUrl, mcpTok)
+            }
+        }
         val lock = lockFor(backendId)
         if (!lock.tryLock()) return
         try {
@@ -731,6 +738,11 @@ internal class OfficialBackendWarmPool(
                 if (k != "HOME" && k != "CODEX_HOME" && k != "TERM" && k != "PATH" && k != "LD_LIBRARY_PATH") {
                     guestEnv[k] = v
                 }
+            }
+            DraworkKernelMcpServer.currentToken().takeIf { it.isNotBlank() }?.let {
+                guestEnv["DRAWORK_MCP_TOKEN"] = it
+                guestEnv["NO_PROXY"] = "127.0.0.1,localhost,::1"
+                guestEnv["no_proxy"] = "127.0.0.1,localhost,::1"
             }
             return lx.spawnBackendProcess(
                 id = id,
@@ -825,7 +837,8 @@ internal class OfficialBackendWarmPool(
             SandboxMode.WORKSPACE_WRITE, SandboxMode.FULL_ACCESS -> "danger-full-access"
         }
         val credFp = engine.credentialFingerprint(OfficialBackendId.DSH)
-        val key = "$dshProvider|$effectiveModel|$dshEffort|${wsDir.absolutePath}|$dshPermMode|$credFp"
+        val mcpKey = "${DraworkKernelMcpServer.currentUrl().orEmpty()}|${DraworkKernelMcpServer.currentToken().take(6)}"
+        val key = "$dshProvider|$effectiveModel|$dshEffort|${wsDir.absolutePath}|$dshPermMode|$credFp|$mcpKey"
         val existing = workers[OfficialBackendId.DSH]
         if (existing != null && existing.isAlive() && existing.configKey == key) {
             existing.lastUsedAt = System.currentTimeMillis()
@@ -1364,7 +1377,8 @@ internal class OfficialBackendWarmPool(
         val bin = if (processSpawnerForTest != null) "linux:/usr/local/bin/codex" else engine.detectCodexBinPath(false)
         if (bin.isBlank()) return null
         val credFp = engine.credentialFingerprint(OfficialBackendId.CODEX)
-        val key = "$bin|${wsDir.absolutePath}|$credFp"
+        val mcpKey = "${DraworkKernelMcpServer.currentUrl().orEmpty()}|${DraworkKernelMcpServer.currentToken().take(6)}"
+        val key = "$bin|${wsDir.absolutePath}|$credFp|$mcpKey"
         val existing = workers[OfficialBackendId.CODEX]
         if (existing != null && existing.isAlive() && existing.configKey == key) {
             existing.lastUsedAt = System.currentTimeMillis()
@@ -1974,7 +1988,8 @@ internal class OfficialBackendWarmPool(
         val runsInLinux = engine.linuxRef?.isRootfsReady() == true && (bin.startsWith("linux:") || bin.endsWith(".so"))
         val visibleWsPath = if (runsInLinux) BackendPathMapper.GUEST_WORKSPACE else wsDir.absolutePath
         val credFp = engine.credentialFingerprint(OfficialBackendId.ANTIGRAVITY)
-        val baseKey = "$bin|$effectiveModel|$effort|${sandboxMode.wireId}|${wsDir.absolutePath}|$credFp"
+        val mcpKey = "${DraworkKernelMcpServer.currentUrl().orEmpty()}|${DraworkKernelMcpServer.currentToken().take(6)}"
+        val baseKey = "$bin|$effectiveModel|$effort|${sandboxMode.wireId}|${wsDir.absolutePath}|$credFp|$mcpKey"
         val existing = workers[OfficialBackendId.ANTIGRAVITY]
         if (existing != null && existing.isAlive()) {
             // Reuse if pre-warmed (no session bound yet) or bound to the same Drawork session
@@ -2133,6 +2148,7 @@ internal class OfficialBackendWarmPool(
             var prevReasonLen = 0
             val emittedSteps = HashMap<String, ProcessStep>()
             var turnDone = false
+            var diagEventsLogged = 0
 
             var deadline = System.currentTimeMillis() + 240_000L
             while (!turnDone && System.currentTimeMillis() < deadline) {
@@ -2171,6 +2187,16 @@ internal class OfficialBackendWarmPool(
                     val chunk = OfficialBackendModels.parseUnifiedStreamJsonLine(
                         ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
                     )
+                    if (diagEventsLogged < 16) {
+                        diagEventsLogged++
+                        val keyList = doc?.keys?.joinToString(",")?.take(80).orEmpty()
+                        val suKeys = (doc?.get("step_update") as? Map<*, *>)?.keys?.joinToString(",")?.take(80).orEmpty()
+                        val dtMs = System.currentTimeMillis() - t0
+                        val cLen = chunk?.length ?: 0
+                        val msg = "warm=true ev=$ev dt=${dtMs}ms cLen=$cLen keys=[$keyList]" + if (suKeys.isNotBlank()) " su=[$suKeys]" else ""
+                        runCatching { android.util.Log.i("AgyStream", msg) }
+                        engine.linuxRef?.appendBackendLog(OfficialBackendId.ANTIGRAVITY, "[AgyStream] $msg")
+                    }
                     for (stItem in steps) {
                         if (emittedSteps[stItem.id] != stItem) {
                             emittedSteps[stItem.id] = stItem

@@ -320,11 +320,25 @@ class AppState(context: Context) {
     fun openExternalUrl(url: String) {
         val target = url.trim()
         if (target.isBlank()) return
-        runCatching {
-            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure {
-            showToast(if (isZh()) "未能拉起系统浏览器" else "Unable to open browser")
+        val baseIntent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        val directOk = runCatching {
+            ctx.startActivity(baseIntent)
+            true
+        }.getOrDefault(false)
+        if (directOk) return
+        val chooserOk = runCatching {
+            val chooser = Intent.createChooser(baseIntent, if (isZh()) "选择浏览器打开登录" else "Open in browser")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+        if (chooserOk) return
+        // Guarantee login always opens somewhere on OEMs with background launch restrictions (e.g. ColorOS)
+        openMiniBrowser(target, if (isZh()) "账号登录" else "Sign In")
+        showToast(if (isZh()) "系统浏览器未能拉起，已切至内置小窗" else "Browser launch blocked — opened in Mini-Browser")
     }
 
     fun copyUpdateChecksum(sha256: String) {
@@ -531,6 +545,7 @@ class AppState(context: Context) {
     var miniBrowserMinimized by mutableStateOf(false)
     var miniBrowserTarget by mutableStateOf("")
     var miniBrowserTitle by mutableStateOf("")
+    var miniBrowserWorkspaceId by mutableStateOf("")
     var miniBrowserNonce by mutableIntStateOf(0)
     var miniBrowserWidthFrac by mutableStateOf(uiPrefs.getFloat("mini_w_frac", 0.94f).coerceIn(0.55f, 1.0f))
     var miniBrowserHeightDp by mutableStateOf(uiPrefs.getFloat("mini_h_dp", 440f).coerceIn(240f, 820f))
@@ -688,6 +703,7 @@ class AppState(context: Context) {
     var druleStreamingReasoning by mutableStateOf("")
     var druleCurrentMood by mutableStateOf("idle")
     var druleLiveToolKind by mutableStateOf("")
+    var druleLiveStepLabel by mutableStateOf("")
     var druleAvatarGenerating by mutableStateOf(false)
     var showDruleAvatarStudio by mutableStateOf(false)
     var druleMascotRefUri by mutableStateOf<android.net.Uri?>(null)

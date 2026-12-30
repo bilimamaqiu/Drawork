@@ -811,6 +811,8 @@ class OfficialBackendEngine internal constructor(
 
     internal fun codexHomeDirPath(): String = backendHomeDir(CODEX_HOME_REL, "libcodex_cli.so").absolutePath
 
+    internal fun ctxRef(): Context? = ctx
+
     internal fun codexEnv(apiKeyOverride: String = "", includeApiKey: Boolean = true): Map<String, String> {
         val env = LinkedHashMap<String, String>()
         env["HOME"] = codexHomeDirPath()
@@ -822,6 +824,7 @@ class OfficialBackendEngine internal constructor(
             if (key.isNotBlank()) env["OPENAI_API_KEY"] = key
         }
         env.putAll(PhoneHttp.resolveProxyEnvMap())
+        DraworkKernelMcpServer.currentToken().takeIf { it.isNotBlank() }?.let { env["DRAWORK_MCP_TOKEN"] = it }
         return env
     }
 
@@ -835,6 +838,7 @@ class OfficialBackendEngine internal constructor(
             if (key.isNotBlank()) env["GEMINI_API_KEY"] = key
         }
         env.putAll(PhoneHttp.resolveProxyEnvMap())
+        DraworkKernelMcpServer.currentToken().takeIf { it.isNotBlank() }?.let { env["DRAWORK_MCP_TOKEN"] = it }
         return env
     }
 
@@ -900,6 +904,15 @@ class OfficialBackendEngine internal constructor(
             target = modelId.ifBlank { stateOf(backendId).selectedModelId },
             reason = "Official backend dispatch (${sandboxMode.wireId}, ws=$targetWsId)"
         )
+        // Expose Drawork's native kernel tools to Codex / DSH / Antigravity over loopback MCP
+        val draApp = ctx as? com.dra.app.DraApp
+        val lxRef = linux
+        if (draApp != null && lxRef != null && backendId != OfficialBackendId.DRAWORK) {
+            DraworkKernelMcpServer.setTurnContext(targetWsId, sandboxMode, onApprovalRequest)
+            DraworkKernelMcpServer.ensureStarted(draApp)?.let { (mcpUrl, mcpTok) ->
+                DraworkKernelMcpServer.syncConfigsForBackend(lxRef, backendId, mcpUrl, mcpTok)
+            }
+        }
         return try {
             ws.withScope(targetWsId, sessionId) {
                 when (backendId) {
@@ -1165,6 +1178,7 @@ class OfficialBackendEngine internal constructor(
             extraEnv["DEEPSEEK_API_KEY"] = apiKey
         }
         if (effectiveModel.isNotBlank()) extraEnv["DSH_MODEL"] = effectiveModel
+        DraworkKernelMcpServer.currentToken().takeIf { it.isNotBlank() }?.let { extraEnv["DRAWORK_MCP_TOKEN"] = it }
 
         onStep(ProcessStep("dsh_cli_$turnId", "DeepSeek DSH CLI ($effectiveModel)", "dsh --profile headless --json ($dshProvider)", "backend:dsh", false, true, turnId = turnId))
 
@@ -1348,6 +1362,7 @@ class OfficialBackendEngine internal constructor(
         var prevReasonLen = 0
         val emittedSteps = HashMap<String, ProcessStep>()
         val parseLock = Any()
+        var diagEventsLogged = 0
         var (rc, rawOut) = runCommandAcrossRunners(
             cmd = cmd,
             cwd = wsDir.absolutePath,
@@ -1362,6 +1377,18 @@ class OfficialBackendEngine internal constructor(
                     val c = parseUnifiedStreamJsonLine(
                         ln, textSb, reasonSb, steps, turnId, "agy", sidBox, errBox, usageAcc, agyState
                     )
+                    if (diagEventsLogged < 16 && ln.trim().startsWith("{")) {
+                        diagEventsLogged++
+                        val doc = JsonCodec.parseOrNull(ln.trim()) as? Map<*, *>
+                        val ev = HarnessCore.mapStr(doc, "event").ifBlank { HarnessCore.mapStr(doc, "type") }.lowercase()
+                        val keyList = doc?.keys?.joinToString(",")?.take(80).orEmpty()
+                        val suKeys = (doc?.get("step_update") as? Map<*, *>)?.keys?.joinToString(",")?.take(80).orEmpty()
+                        val dtMs = System.currentTimeMillis() - t0
+                        val cLen = c?.length ?: 0
+                        val msg = "warm=false ev=$ev dt=${dtMs}ms cLen=$cLen keys=[$keyList]" + if (suKeys.isNotBlank()) " su=[$suKeys]" else ""
+                        runCatching { android.util.Log.i("AgyStream", msg) }
+                        linux?.appendBackendLog(OfficialBackendId.ANTIGRAVITY, "[AgyStream] $msg")
+                    }
                     val changed = ArrayList<ProcessStep>()
                     for (stItem in steps) {
                         if (emittedSteps[stItem.id] != stItem) {

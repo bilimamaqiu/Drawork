@@ -450,6 +450,18 @@ object GroupContextSynchronizer {
         return hits.toList()
     }
 
+    /**
+     * Heuristic deciding whether a parallel multi-backend prompt is likely to mutate workspace files.
+     * Pure Q&A, code review, explanations, and brainstorming run truly concurrently with zero write lock;
+     * editing/building prompts serialize safely through the per-group write Mutex.
+     */
+    fun promptLikelyMutatesFiles(prompt: String): Boolean {
+        val low = prompt.lowercase()
+        val enWrite = Regex("""\b(write|edit|create|modify|update|delete|remove|rename|move|patch|fix|refactor|implement|generate|build|compile|install|commit|push|reset|format|overwrite|append|save|export|run_python|run_js|shell)\b""")
+        val zhWrite = Regex("""(修改|改动|写入|新建|创建|删除|移除|重命名|移动|修复|重构|实现|生成|编写|覆盖|追加|保存|导出|构建|编译|安装|提交|运行脚本|改代码|写文件|改文件)""")
+        return enWrite.containsMatchIn(low) || zhWrite.containsMatchIn(low)
+    }
+
     /** Selects who responds to a message given the group mode and optional `@mentions`. */
     fun resolveTargets(
         state: GroupChatState,

@@ -516,8 +516,13 @@ internal fun AppState.startHeadlessAuthPolling(id: OfficialBackendId, targetSid:
     headlessAuthPollJob?.cancel()
     headlessAuthPollJob = scope.launch(Dispatchers.IO) {
         val deadline = System.currentTimeMillis() + 5L * 60_000L
+        val pollMs = when (id) {
+            OfficialBackendId.ANTIGRAVITY -> 10_000L
+            OfficialBackendId.CODEX -> 5_000L
+            else -> 3_500L
+        }
         while (isActive && System.currentTimeMillis() < deadline) {
-            delay(2_600L)
+            delay(pollMs)
             val curAuth = activeHeadlessAuth
             if (curAuth == null || curAuth.backendId != id) break
             val refreshed = runCatching { app.backends.refreshBackendById(id, preferAccount = true) }.getOrNull()
@@ -605,9 +610,24 @@ fun AppState.recheckHeadlessAuthNow() {
 }
 
 fun AppState.cancelHeadlessBackendAuth() {
-    val auth = activeHeadlessAuth ?: return
+    val auth = activeHeadlessAuth
+    val busyId = backendBusyId
     headlessAuthPollJob?.cancel()
     activeHeadlessAuth = null
+    if (auth == null) {
+        if (busyId != null && busyId in setOf("codex", "dsh", "agy")) {
+            val bid = OfficialBackendId.fromWireId(busyId)
+            backendBusyId = null
+            backendProgressFraction = 0f
+            backendProgressText = ""
+            scope.launch(Dispatchers.IO) {
+                app.backends.cancelHeadlessAuth(bid)
+                val snap = app.backends.snapshotAll()
+                withContext(Dispatchers.Main) { backendStates = snap }
+            }
+        }
+        return
+    }
     if (miniBrowserOpen && miniBrowserTarget == auth.authUrl) closeMiniBrowser()
     scope.launch(Dispatchers.IO) {
         app.backends.cancelHeadlessAuth(auth.backendId)

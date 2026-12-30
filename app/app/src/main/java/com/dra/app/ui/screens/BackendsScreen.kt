@@ -20,7 +20,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -626,10 +628,10 @@ fun InlineBackendAuthCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = skin.card,
+        color = skin.surfaceSolid,
         border = BorderStroke(
             width = 1.1.dp,
-            color = if (signedIn) skin.ok.copy(alpha = 0.55f) else skin.accent.copy(alpha = 0.45f)
+            color = if (signedIn) skin.ok.copy(alpha = 0.55f) else skin.hair2
         )
     ) {
         Column(
@@ -918,7 +920,70 @@ private fun AuthStepRow(
  */
 @Composable
 fun HeadlessBackendAuthOverlay(st: AppState) {
-    val auth = st.activeHeadlessAuth ?: return
+    val auth = st.activeHeadlessAuth
+    val busyId = st.backendBusyId
+    val busyBackend = if (auth == null && busyId != null && busyId in setOf("codex", "dsh", "agy")) {
+        OfficialBackendId.fromWireId(busyId)
+    } else null
+    if (auth == null && busyBackend == null) return
+
+    val skin = LocalSkin.current
+    val zh = LocalLang.current != "en"
+
+    // Immediate opaque feedback while preparing PRoot / fetching the official OAuth URL (never silent blank wait!)
+    if (auth == null && busyBackend != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.24f))
+                .navigationBarsPadding()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+        ) {
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = skin.surfaceSolid,
+                border = BorderStroke(1.dp, skin.hair2),
+                shadowElevation = 20.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    BackendBrandLogo(id = busyBackend, size = 34.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Txt(
+                            value = if (zh) "正在拉起 ${busyBackend.titleZh} 登录…" else "Starting ${busyBackend.titleEn} sign-in…",
+                            style = T.capBold,
+                            color = skin.ink
+                        )
+                        Txt(
+                            value = st.backendProgressText.ifBlank {
+                                if (zh) "正在准备运行环境并获取官方授权链接，请稍候" else "Preparing runtime & fetching official OAuth URL…"
+                            },
+                            style = T.micro,
+                            color = skin.sub,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    DraSpinRing(size = 18.dp, color = skin.ink, strokeWidth = 2.dp)
+                    Surface(
+                        onClick = { st.cancelHeadlessBackendAuth() },
+                        shape = RoundedCornerShape(99.dp),
+                        color = skin.bad.copy(alpha = 0.10f)
+                    ) {
+                        Txt(if (zh) "取消" else "Cancel", style = T.nano, color = skin.bad, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+            }
+        }
+        return
+    }
+    if (auth == null) return
+
     val inActiveChat = st.currentRoute is Route.Home || st.currentRoute is Route.Thread
     val miniBrowserVisible = st.miniBrowserOpen && !st.miniBrowserMinimized
     if (inActiveChat && !miniBrowserVisible &&
@@ -926,8 +991,6 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
     ) {
         return
     }
-    val skin = LocalSkin.current
-    val zh = LocalLang.current != "en"
     val clipboard = LocalClipboardManager.current
     var pasteCode by remember(auth.backendId, auth.authUrl) { mutableStateOf("") }
     var collapsedPill by remember(auth.backendId, auth.authUrl) { mutableStateOf(miniBrowserVisible) }
@@ -938,32 +1001,33 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(if (!collapsedPill) Color.Black.copy(alpha = 0.28f) else Color.Transparent)
             .navigationBarsPadding()
             .statusBarsPadding()
             .imePadding()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         if (collapsedPill) {
             Surface(
                 onClick = { collapsedPill = false },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 42.dp),
+                    .padding(top = 44.dp),
                 shape = RoundedCornerShape(99.dp),
-                color = skin.card,
-                border = BorderStroke(1.dp, skin.accent.copy(alpha = 0.5f)),
-                shadowElevation = 8.dp
+                color = skin.surfaceSolid,
+                border = BorderStroke(1.dp, skin.hair2),
+                shadowElevation = 10.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    DraSpinRing(size = 12.dp, color = skin.accent, strokeWidth = 1.6.dp)
+                    DraSpinRing(size = 12.dp, color = skin.ink, strokeWidth = 1.6.dp)
                     Txt(
                         value = if (zh) "${auth.backendId.titleZh} 登录中" else "${auth.backendId.titleEn} Login",
                         style = T.microBold,
-                        color = skin.accent
+                        color = skin.ink
                     )
                 }
             }
@@ -972,79 +1036,123 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (miniBrowserVisible) 6.dp else 72.dp)
+                .padding(bottom = if (miniBrowserVisible) 6.dp else 12.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = skin.card,
-            border = BorderStroke(1.2.dp, skin.accent.copy(alpha = 0.45f)),
-            shadowElevation = 10.dp
+            shape = RoundedCornerShape(24.dp),
+            color = skin.surfaceSolid,
+            border = BorderStroke(1.dp, skin.hair2),
+            shadowElevation = 22.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    BackendBrandLogo(id = auth.backendId, size = 30.dp)
-                    Column(Modifier.weight(1f)) {
+                    BackendBrandLogo(id = auth.backendId, size = 34.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Txt(
-                            value = if (zh) "正在后台登录 ${auth.backendId.titleZh}" else "Signing in ${auth.backendId.titleEn}",
+                            value = if (zh) "登录 ${auth.backendId.titleZh}" else "Sign in to ${auth.backendId.titleEn}",
                             style = T.capBold,
                             color = skin.ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-                    Pill(
-                        text = if (zh) "收起" else "Hide",
-                        bg = skin.card2,
-                        fg = skin.sub
-                    ) { collapsedPill = true }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
                         Txt(
-                            value = auth.statusText.ifBlank { if (zh) "完成网页授权后将自动同步账号模型" else "Models sync automatically after sign-in" },
-                            style = T.micro,
+                            value = auth.statusText.ifBlank {
+                                if (zh) "完成网页授权后自动同步账号模型" else "Models sync automatically after sign-in"
+                            },
+                            style = T.nano.copy(fontWeight = FontWeight.Normal),
                             color = skin.sub,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Pill(
-                        text = if (zh) "取消" else "Cancel",
-                        bg = skin.card2,
-                        fg = skin.sub
-                    ) { st.cancelHeadlessBackendAuth() }
+                    Surface(
+                        onClick = { collapsedPill = true },
+                        shape = RoundedCornerShape(99.dp),
+                        color = skin.glassInset
+                    ) {
+                        Txt(if (zh) "收起" else "Hide", style = T.nano, color = skin.sub, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                    Surface(
+                        onClick = { st.cancelHeadlessBackendAuth() },
+                        shape = RoundedCornerShape(99.dp),
+                        color = skin.bad.copy(alpha = 0.10f)
+                    ) {
+                        Txt(if (zh) "取消" else "Cancel", style = T.nano, color = skin.bad, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
                 }
 
                 if (auth.deviceCode.isNotBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(skin.accentSoft)
-                            .clickable {
-                                clipboard.setText(AnnotatedString(auth.deviceCode))
-                                st.showToast(if (zh) "已复制设备码 ${auth.deviceCode}" else "Copied ${auth.deviceCode}")
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(auth.deviceCode))
+                            st.showToast(if (zh) "已复制设备码 ${auth.deviceCode}" else "Copied ${auth.deviceCode}")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = skin.glassInset,
+                        border = BorderStroke(0.75.dp, skin.hair),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Txt(
-                            value = if (zh) "设备码：${auth.deviceCode}" else "Device Code: ${auth.deviceCode}",
-                            style = T.bodyBold,
-                            color = skin.accent,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Txt(value = if (zh) "点此复制" else "Copy", style = T.microBold, color = skin.accent)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Txt(
+                                value = if (zh) "设备码：${auth.deviceCode}" else "Device Code: ${auth.deviceCode}",
+                                style = T.bodyBold.copy(fontFeatureSettings = "tnum"),
+                                color = skin.ink,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Txt(value = if (zh) "复制" else "Copy", style = T.microBold, color = skin.sub)
+                        }
+                    }
+                }
+
+                // Primary + secondary action row (clean, balanced, zero clutter!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val openPrimary: () -> Unit = {
+                        if (auth.preferMiniBrowser) st.openMiniBrowser(auth.authUrl, "${auth.backendId.titleEn} Login")
+                        else st.openExternalUrl(auth.authUrl)
+                    }
+                    Surface(
+                        onClick = openPrimary,
+                        modifier = Modifier.weight(1.3f).height(42.dp),
+                        shape = RoundedCornerShape(13.dp),
+                        color = skin.btn
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Txt(
+                                value = if (auth.preferMiniBrowser) (if (zh) "小窗打开登录" else "Open Mini-Browser") else (if (zh) "在浏览器打开登录" else "Open Browser"),
+                                style = T.microBold,
+                                color = skin.on
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            if (auth.preferMiniBrowser) st.openExternalUrl(auth.authUrl)
+                            else st.openMiniBrowser(auth.authUrl, "${auth.backendId.titleEn} Login")
+                        },
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(13.dp),
+                        color = skin.glassInset,
+                        border = BorderStroke(0.75.dp, skin.hair)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Txt(
+                                value = if (auth.preferMiniBrowser) (if (zh) "系统浏览器" else "Browser") else (if (zh) "内置小窗" else "Mini-Browser"),
+                                style = T.microBold,
+                                color = skin.ink
+                            )
+                        }
                     }
                 }
 
@@ -1052,28 +1160,28 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Pill(
-                        text = if (zh) "小窗打开" else "Mini-Browser",
-                        bg = if (auth.preferMiniBrowser) skin.accent else skin.card2,
-                        fg = if (auth.preferMiniBrowser) skin.on else skin.ink,
-                        border = skin.hair
+                    Surface(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(auth.authUrl))
+                            st.showToast(if (zh) "已复制登录链接" else "Login URL copied")
+                        },
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = skin.glassInset
                     ) {
-                        st.openMiniBrowser(auth.authUrl, "${auth.backendId.titleEn} Login")
+                        Box(contentAlignment = Alignment.Center) {
+                            Txt(if (zh) "复制登录链接" else "Copy URL", style = T.nano, color = skin.sub)
+                        }
                     }
-                    Pill(
-                        text = if (zh) "系统浏览器" else "Browser",
-                        bg = if (!auth.preferMiniBrowser) skin.accent else skin.card2,
-                        fg = if (!auth.preferMiniBrowser) skin.on else skin.ink,
-                        border = skin.hair
+                    Surface(
+                        onClick = { st.recheckHeadlessAuthNow() },
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = skin.ok.copy(alpha = 0.14f)
                     ) {
-                        st.openExternalUrl(auth.authUrl)
-                    }
-                    Pill(
-                        text = if (zh) "刷新登录态" else "Check Now",
-                        bg = skin.ok.copy(alpha = 0.16f),
-                        fg = skin.ok
-                    ) {
-                        st.recheckHeadlessAuthNow()
+                        Box(contentAlignment = Alignment.Center) {
+                            Txt(if (zh) "我已完成，刷新状态" else "Check Status", style = T.nano, color = skin.ok)
+                        }
                     }
                 }
 
@@ -1088,20 +1196,32 @@ fun HeadlessBackendAuthOverlay(st: AppState) {
                             onValueChange = { pasteCode = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
                             label = {
                                 Txt(
-                                    value = if (zh) "如网页返回授权码/回调链接，粘贴于此" else "Paste auth code or callback URL if shown",
-                                    style = T.micro,
+                                    value = if (zh) "粘贴授权码或回调链接" else "Paste auth code or callback URL",
+                                    style = T.nano,
                                     color = skin.sub
                                 )
                             }
                         )
-                        SolidBtn(
-                            text = if (st.headlessAuthSubmitting) "…" else (if (zh) "提交" else "Submit"),
-                            height = 46.dp,
-                            enabled = !st.headlessAuthSubmitting && pasteCode.isNotBlank()
+                        Surface(
+                            onClick = {
+                                if (!st.headlessAuthSubmitting && pasteCode.isNotBlank()) {
+                                    st.submitHeadlessBackendAuthCode(pasteCode)
+                                }
+                            },
+                            modifier = Modifier.height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (!st.headlessAuthSubmitting && pasteCode.isNotBlank()) skin.btn else skin.glassInset
                         ) {
-                            st.submitHeadlessBackendAuthCode(pasteCode)
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+                                Txt(
+                                    value = if (st.headlessAuthSubmitting) "…" else (if (zh) "提交" else "Submit"),
+                                    style = T.microBold,
+                                    color = if (!st.headlessAuthSubmitting && pasteCode.isNotBlank()) skin.on else skin.faint
+                                )
+                            }
                         }
                     }
                 }

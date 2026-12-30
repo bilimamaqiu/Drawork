@@ -390,7 +390,10 @@ class LinuxContainerEngine(
                 env["DSH_HOME"] = "$gHome/.dsh"
                 env["DSH_AGENTS_HOME"] = "$gHome/.agents"
             }
-            OfficialBackendId.ANTIGRAVITY -> env["AGY_HOME"] = "$gHome/.agy"
+            OfficialBackendId.ANTIGRAVITY -> {
+                env["AGY_HOME"] = "$gHome/.agy"
+                env["DBUS_SESSION_BUS_ADDRESS"] = ""
+            }
             OfficialBackendId.DRAWORK -> Unit
         }
         return env
