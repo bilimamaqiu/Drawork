@@ -148,6 +148,13 @@ Exposed tools (**29 built-in + enabled Skill SDK tools**): GitHub connector (`gi
     <td align="center" width="33%"><img src="docs/media/en/v3_home_night_en.png" width="220" alt="Dark mode workspace" /><br /><sub><b>Light &amp; Dark Modes</b><br />Full-screen focus, zero terminal chrome</sub></td>
   </tr>
 </table>
+<br />
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/media/en/v120_quotas_en.png" width="300" alt="Live multi-backend quota windows" /><br /><sub><b>Live Quota Windows</b><br /><code>Codex</code> monthly · <code>Antigravity</code> 5h &amp; weekly · <code>DSH</code> · <code>API Key</code></sub></td>
+    <td align="center" width="50%"><img src="docs/media/en/v120_github_connector_en.png" width="300" alt="GitHub Connector card" /><br /><sub><b>GitHub Connector</b><br />Zero-config public API + KeyStore-encrypted PAT</sub></td>
+  </tr>
+</table>
 </div>
 
 > [!NOTE]
@@ -192,10 +199,8 @@ Alongside single-agent execution, Drawork ships two optional workspace modules (
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/media/en/v110_drule_en.png" width="200" alt="Drule assistant" /><br /><sub><b>Drule Assistant (EN)</b><br />Sentinel checkpoint before deletes</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v120_github_connector_zh.png" width="200" alt="GitHub Connector card" /><br /><sub><b>GitHub Connector</b><br />Zero-config public + encrypted PAT</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v120_drule_github_zh.png" width="200" alt="Drule live GitHub query" /><br /><sub><b>Live GitHub Lookup</b><br />Real stars, release &amp; download count</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v120_group_file_preview_zh.png" width="200" alt="Group chat HTML preview" /><br /><sub><b>Loopback File Preview</b><br />Open workspace HTML straight from chat</sub></td>
+    <td align="center" width="50%"><img src="docs/media/en/v120_group_setup_en.png" width="250" alt="3-engine Group Chat setup" /><br /><sub><b>3-Engine Group Chat Setup</b><br /><code>Codex</code> · <code>Antigravity</code> · <code>API Key</code> (Parallel / @Mention / Relay)</sub></td>
+    <td align="center" width="50%"><img src="docs/media/en/v120_group_en.png" width="250" alt="Live 3-engine parallel Group Chat replies" /><br /><sub><b>Live 3-Engine Parallel Replies</b><br />Shared <code>#seq</code> memory, live <code>TTFT</code> &amp; <code>tok/s</code></sub></td>
   </tr>
 </table>
 </div>
@@ -221,7 +226,7 @@ flowchart TB
     PROOT -->|Warm stdio / stream-json| CLI(("Codex / DSH\nAntigravity"))
 ```
 
-Deep dive: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (English) · **[docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md)** (中文).
+Deep dive: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (English) · **[docs/ARCHITECTURE_ZH.md](docs/ARCHITECTURE_ZH.md)** (Chinese).
 
 ---
 

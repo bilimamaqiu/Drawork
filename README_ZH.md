@@ -144,7 +144,7 @@ Drawork 原生内核（`com.dra.app.harness`）无需 Root 即可在端侧运行
 <table>
   <tr>
     <td align="center" width="33%"><img src="docs/media/v3_models.png" width="220" alt="模型与引擎" /><br /><sub><b>模型与引擎管理</b><br />4 后端、模型同步与思考强度</sub></td>
-    <td align="center" width="33%"><img src="docs/media/en/v110_home_en.png" width="220" alt="单聊引擎热切" /><br /><sub><b>单聊热切</b><br />Codex 常驻热响应与会话隔离</sub></td>
+    <td align="center" width="33%"><img src="docs/media/v110_compute_zh.png" width="220" alt="独立算力与额度窗口" /><br /><sub><b>独立算力与额度</b><br />多后端隔离配额与模型绑定</sub></td>
     <td align="center" width="33%"><img src="docs/media/v3_home_night.png" width="220" alt="深色界面" /><br /><sub><b>浅色 / 深色双模式</b><br />全屏专注交互，无终端黑框</sub></td>
   </tr>
 </table>
@@ -192,10 +192,10 @@ Drawork 原生内核（`com.dra.app.harness`）无需 Root 即可在端侧运行
 <div align="center">
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/media/en/v110_drule_en.png" width="200" alt="Drule 主动助理" /><br /><sub><b>Drule 主动助理（EN）</b><br />删除前触发 Sentinel 确认</sub></td>
+    <td align="center" width="25%"><img src="docs/media/v120_group_setup_zh.png" width="200" alt="三引擎群聊配置" /><br /><sub><b>三引擎群聊配置</b><br /><code>Codex</code> · <code>Antigravity</code> · <code>API Key</code></sub></td>
+    <td align="center" width="25%"><img src="docs/media/v120_group_zh.png" width="200" alt="三引擎并行回复" /><br /><sub><b>三引擎实时并行</b><br />共享 <code>#seq</code>、<code>TTFT</code> 与 <code>tok/s</code></sub></td>
     <td align="center" width="25%"><img src="docs/media/v120_github_connector_zh.png" width="200" alt="GitHub 连接器卡片" /><br /><sub><b>GitHub 连接器</b><br />公开免配置 + 加密 PAT</sub></td>
     <td align="center" width="25%"><img src="docs/media/v120_drule_github_zh.png" width="200" alt="Drule 实查 GitHub 数据" /><br /><sub><b>实时查 GitHub 数据</b><br />真实 Star、Release 与下载数</sub></td>
-    <td align="center" width="25%"><img src="docs/media/v120_group_file_preview_zh.png" width="200" alt="群聊直开 HTML 预览" /><br /><sub><b>群聊文件直开预览</b><br />loopback 渲染 HTML/SVG 产物</sub></td>
   </tr>
 </table>
 </div>
