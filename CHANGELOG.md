@@ -1,6 +1,6 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.2.0`, `v1.1.0`, `v1.0.6` published; `v1.3.0` & `v1.4.0` prepared on `feat/v1.4.0`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.4.0`, `v1.2.0`, `v1.1.0`).
 
 ## [1.4.0] - 2026-12-31
 

@@ -1,13 +1,13 @@
-# 5-Minute Quickstart (`v1.4.0` / latest release `v1.2.0`)
+# 5-Minute Quickstart (`v1.4.0`)
 
 Get from zero to a local Python/Node.js run, warm official CLI session (`Codex` / `DSH` / `Antigravity`) with loopback MCP, or live GitHub lookup in Drule on Android (`arm64-v8a` / `x86_64`, `Android 8.0–17`).
 
 ## 1. Choose an Edition & Verify Checksum
 
-Download from [GitHub Releases (`v1.2.0`)](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.2.0):
-- **`Drawork-1.2.0-lite-arm64-stable.apk`** (recommended): bundles CPython 3.13 + Node 26 + JGit + PRoot; installs Debian 12 and official CLIs on demand with mirror switching (`Auto` / `China` / `Global`).
-- **`Drawork-1.2.0-full-arm64-stable.apk`**: offline all-in-one bundling Debian 12 + Node `26.15.0` + `Codex` + `DSH` + `Antigravity`.
-- **`Drawork-1.2.0-lite-x86_64-stable.apk`**: PC emulators / WSA.
+Download from [GitHub Releases (`v1.4.0`)](https://github.com/bilimamaqiu/Drawork/releases/tag/v1.4.0):
+- **`Drawork-1.4.0-lite-arm64-stable.apk`** (recommended): bundles CPython 3.13 + Node 26 + JGit + PRoot; installs Debian 12 and official CLIs on demand with mirror switching (`Auto` / `China` / `Global`).
+- **`Drawork-1.4.0-full-arm64-stable.apk`**: offline all-in-one bundling Debian 12 + Node `26.15.0` + `Codex` + `DSH` + `Antigravity`.
+- **`Drawork-1.4.0-lite-x86_64-stable.apk`**: PC emulators / WSA.
 
 > **Upgrade Tip (`Full → Lite`)**: Once you have installed **Full** once (without uninstalling or clearing app data), future updates **only require overwrite-installing Lite unless release notes state otherwise**—the extracted offline Debian 12 / Node.js / CLI runtimes and logins remain intact.
 >
@@ -16,7 +16,7 @@ Download from [GitHub Releases (`v1.2.0`)](https://github.com/bilimamaqiu/Drawor
 Verify SHA-256 and certificate fingerprint (`83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`):
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-apksigner verify --print-certs Drawork-1.2.0-lite-arm64-stable.apk
+apksigner verify --print-certs Drawork-1.4.0-lite-arm64-stable.apk
 ```
 
 ## 2. Connect a Backend

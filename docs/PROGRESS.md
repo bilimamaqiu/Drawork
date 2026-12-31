@@ -2,9 +2,9 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `1.4.0` (`feat/v1.4.0` uncommitted pre-release; latest published GitHub Release: `v1.2.0`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`, License: `Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE`)
+- **Current Version**: `1.4.0` (`main` release `v1.4.0`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`, License: `Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE`)
 - **Last Updated**: `2026-12-31`
-- **Maintained Release Window**: Latest **3** signed GitHub Releases (`v0.3.4`, `v0.3.3`, `v0.3.2`)
+- **Maintained Release Window**: Latest **3** signed GitHub Releases (`v1.4.0`, `v1.2.0`, `v1.1.0`)
 
 ---
 

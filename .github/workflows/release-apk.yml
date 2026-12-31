@@ -366,6 +366,7 @@ jobs:
           print(f"| **Full 全内置版 (arm64)** | `{full_apk}` | {fmt_mb('full-arm64-v8a')} | All of Lite **+ bundled Debian 12 ARM64 + Node 26.15 + official `OpenAI Codex CLI` + `DeepSeek DSH` + `Antigravity (agy)`** (offline install; login/chat require network) | Offline-install all-backends `arm64-v8a` phones |")
           print(f"| **Lite 模拟器版 (`x86_64`)** | `{x86}` | {fmt_mb('x86_64')} | Drawork Native Kernel only (`x86_64`; Linux PRoot backends require `arm64-v8a`) | PC Android Emulators / WSA |")
           print(f"| **Lite 通用版 (`universal`)** | `{uni}` | {fmt_mb('universal')} | Dual-ABI (`arm64-v8a` + `x86_64`) | Unknown ABI fallback |\n")
+          print("> **Upgrade Tip (`Full → Lite`) / 升级提示**：Once you have installed **Full** once (without uninstalling or clearing app data), future updates **only require overwrite-installing Lite unless release notes state otherwise**（只要安装过一次 Full 版且未卸载/清数据，后续更新无特殊说明时只需覆盖安装 Lite 版即可，已解压的离线环境与登录态都会原样保留）。\n")
           print("### English Changelog")
           print(notes_en)
           print("\n### 中文更新日志")

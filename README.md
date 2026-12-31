@@ -25,7 +25,7 @@
 </p>
 
 <p>
-  <a href="#download--verification-v120"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="#download--verification-v140"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="#why-drawork"><b>Why Drawork</b></a> &nbsp;·&nbsp;
   <a href="#kernel--runtimes"><b>Kernel &amp; Runtimes</b></a> &nbsp;·&nbsp;
   <a href="#four-engines--loopback-mcp-bridge"><b>Multi-Backend &amp; MCP</b></a> &nbsp;·&nbsp;
@@ -230,21 +230,21 @@ Deep dive: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (English) · **[docs
 
 ---
 
-## Download & Verification (`v1.2.0`)
+## Download & Verification (`v1.4.0`)
 
-Official signed APKs are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (latest 3 releases retained: `v1.2.0`, `v1.1.0`, `v1.0.6`). Overwrite-install to keep existing logins, chats, and memories.
+Official signed APKs are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (latest 3 releases retained: `v1.4.0`, `v1.2.0`, `v1.1.0`). Overwrite-install to keep existing logins, chats, and memories.
 
 > [!TIP]
 > **Updating after installing Full (`Full → Lite`)**: Once you have installed the **Full** edition once (without uninstalling or clearing app data), **subsequent updates only require installing the Lite APK unless release notes state otherwise**—your extracted Debian 12 / Node.js / official CLI runtimes and logins stay intact without re-downloading the large Full package.
 
 | Artifact | Edition | Target Devices | Link |
 | :--- | :--- | :--- | :--- |
-| **`Drawork-1.2.0-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand CLI install with mirror switch) | Physical `arm64-v8a` phones (recommended) | [**Download Lite**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-arm64-stable.apk) |
-| **`Drawork-1.2.0-full-arm64-stable.apk`** | **Full Offline** — Lite + Debian 12 + Node `26.15.0` + Codex + DSH + Antigravity | Physical `arm64-v8a` phones, zero download | [**Download Full**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-full-arm64-stable.apk) |
-| **`Drawork-1.2.0-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-x86_64-stable.apk) |
-| **`Drawork-1.2.0-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/Drawork-1.2.0-lite-universal-stable.apk) |
+| **`Drawork-1.4.0-lite-arm64-stable.apk`** | **Lite** — Python + Node + JGit + PRoot (on-demand CLI install with mirror switch) | Physical `arm64-v8a` phones (recommended) | [**Download Lite**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.0/Drawork-1.4.0-lite-arm64-stable.apk) |
+| **`Drawork-1.4.0-full-arm64-stable.apk`** | **Full Offline** — Lite + Debian 12 + Node `26.15.0` + Codex + DSH + Antigravity | Physical `arm64-v8a` phones, zero download | [**Download Full**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.0/Drawork-1.4.0-full-arm64-stable.apk) |
+| **`Drawork-1.4.0-lite-x86_64-stable.apk`** | **Lite** (`x86_64`) | PC emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.0/Drawork-1.4.0-lite-x86_64-stable.apk) |
+| **`Drawork-1.4.0-lite-universal-stable.apk`** | **Lite Universal** (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.0/Drawork-1.4.0-lite-universal-stable.apk) |
 
-Verify [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.2.0/SHA256SUMS) and signing certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`.
+Verify [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.0/SHA256SUMS) and signing certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`.
 
 ---
 
