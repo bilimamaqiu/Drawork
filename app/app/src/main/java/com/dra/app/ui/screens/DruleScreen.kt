@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,8 +29,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,9 +86,14 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
     }
 
     var expandedCard by remember { mutableStateOf<DruleCard.CustomViewCard?>(null) }
+    var ccTabIdx by remember { mutableIntStateOf(0) }
+    var expandedReceiptId by remember { mutableStateOf<String?>(null) }
+    var sideChatTarget by remember { mutableStateOf<List<String>?>(null) } // [kind, id, title, ctx]
+    val showAnySubSheet = expandedCard != null || sideChatTarget != null || showImportMemory || showAddMemory || showAddWatcher || confirmFullAccess || showTierSheet
     // Close any active Drule modal/sheet/control center BEFORE Android Back escapes the route!
-    BackHandler(enabled = expandedCard != null || showImportMemory || showAddMemory || showAddWatcher || confirmFullAccess || showTierSheet || st.showDruleFullStage || st.showDruleControlCenter) {
+    BackHandler(enabled = showAnySubSheet || st.showDruleFullStage || st.showDruleControlCenter) {
         when {
+            sideChatTarget != null -> sideChatTarget = null
             expandedCard != null -> expandedCard = null
             showImportMemory -> showImportMemory = false
             showAddMemory -> showAddMemory = false
@@ -118,12 +126,11 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
         // Silent background notification sync — ZERO toast spam, ZERO noisy log row!
         if (notifGranted) st.pullDruleNotificationsNow(silent = true)
         DruleProactiveScheduler.checkAndRunDueRoutinesAsync(ctx)
-        var tick = 0
+        val tick = if (st.druleRunning) 6000L else 30_000L
         while (true) {
-            kotlinx.coroutines.delay(9000L)
+            kotlinx.coroutines.delay(tick)
             statusTick++
-            tick++
-            if (tick % 2 == 0) {
+            if (statusTick % 2 == 0) {
                 DruleProactiveScheduler.checkAndRunDueRoutinesAsync(ctx)
             }
         }
@@ -167,25 +174,70 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
         else -> DrulePlayfulCopy.pickIdlePhrase(zh, statusTick)
     }
 
+    val anyAuthGroup = remember(st.sessions) { st.sessions.any { it.mode == "group" && it.groupState?.druleBridgeAuthorized == true } }
+    val showV130PrivacyNotice = cfg.onboardingDone && !cfg.privacyNoticeSeenV130 && (cfg.sourceNotifEnabled || anyAuthGroup)
+
     Box(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))) {
         Column(Modifier.fillMaxSize()) {
-            // Feed spans behind centered floating 3D Lantern-Bot header with soft translucent top scrim!
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            // Feed spans behind centered floating 3D Lantern-Bot header with soft translucent top scrim (restored v1.2.0 layout)
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
                     contentPadding = PaddingValues(top = 178.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                if (showV130PrivacyNotice) {
+                    item("drule_privacy_migration_notice") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = skin.surfaceSolid,
+                            border = BorderStroke(0.85.dp, skin.warn.copy(alpha = 0.45f))
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Txt(if (zh) "v1.3.0 隐私开关核对" else "v1.3.0 Privacy check", style = T.capBold, color = skin.ink)
+                                Txt(
+                                    value = buildString {
+                                        if (cfg.sourceNotifEnabled) append(if (zh) "• 通知收件箱读取当前为「开启」\n" else "• Notification inbox read is currently ON\n")
+                                        if (anyAuthGroup) append(if (zh) "• 存在已开启「跨应用隐私桥接」的群聊\n" else "• Some group chats have privacy bridge ON\n")
+                                        append(if (zh) "新版本已修复静默开启问题；你可保留或一键关闭。" else "Silent opt-ins are now fixed; keep or turn off below.")
+                                    },
+                                    style = T.micro,
+                                    color = skin.sub
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (cfg.sourceNotifEnabled) {
+                                        Surface(
+                                            onClick = { st.updateDruleConfig { it.copy(sourceNotifEnabled = false, notifSummaryEnabled = false) } },
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = skin.glassInset
+                                        ) {
+                                            Txt(if (zh) "关闭通知读取" else "Disable notifs", style = T.nano, color = skin.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { st.updateDruleConfig { it.copy(privacyNoticeSeenV130 = true) } },
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = skin.btn
+                                    ) {
+                                        Txt(if (zh) "知道了" else "Got it", style = T.nano, color = skin.on, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (ds.feed.isEmpty() && !st.druleRunning) {
                     item("drule_empty_atelier") {
                         Column(
-                            Modifier.fillMaxWidth().padding(top = 44.dp),
+                            Modifier.fillMaxWidth().padding(top = 18.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Txt(
-                                value = if (zh) "点上方 ${cfg.assistantName} 名字打开手账工作台，或直接发消息聊聊。" else "Tap ${cfg.assistantName} above for Atelier Workbench, or say hello below.",
+                                value = if (zh) "直接发消息聊聊，或点上方建议开始。" else "Say hello below, or tap an idea above.",
                                 style = T.micro,
                                 color = skin.sub
                             )
@@ -278,11 +330,21 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                             }
                             item.cards.forEach { card ->
                                 when (card) {
-                                    is DruleCard.CustomViewCard -> DruleCustomViewCard(
-                                        card = card,
-                                        zh = zh,
-                                        onOpenFull = { expandedCard = card }
-                                    )
+                                    is DruleCard.CustomViewCard -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        DruleCustomViewCard(
+                                            card = card,
+                                            zh = zh,
+                                            onOpenFull = { expandedCard = card }
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Surface(onClick = { st.pinCardAsSavedBoard(card.title, card.kind, card.code) }, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
+                                                Txt(if (zh) "保存为看板" else "Save board", style = T.nano, color = skin.sub, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                                            }
+                                            Surface(onClick = { sideChatTarget = listOf("board", card.id, card.title.ifBlank { "Card" }, safeLead.take(400)) }, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
+                                                Txt(if (zh) "支线对话" else "Side chat", style = T.nano, color = skin.sub, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                                            }
+                                        }
+                                    }
                                     is DruleCard.SparklineCard -> DruleSparklineCard(
                                         card = card,
                                         onPrimary = { if (card.primaryUrl.isNotBlank()) st.openExternalUrl(card.primaryUrl) },
@@ -292,12 +354,17 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                         DruleCalendarRibbon(card = card, onDismiss = { st.dismissDruleCalendarRibbon(item.id, card.id) })
                                     }
                                     is DruleCard.TodoListCard -> DruleTodoChecklistCard(card = card, onToggle = { tid -> st.toggleDruleTodo(item.id, card.id, tid) })
-                                    is DruleCard.DigestCard -> DruleDigestCard(
-                                        card = card,
-                                        zh = zh,
-                                        onOpenUrl = if (card.sourceUrl.isNotBlank()) { u -> st.openExternalUrl(u) } else null,
-                                        onDelegateGroup = { st.delegateDruleCardToGroup(card.sourceTitle, card.summary) }
-                                    )
+                                    is DruleCard.DigestCard -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        DruleDigestCard(
+                                            card = card,
+                                            zh = zh,
+                                            onOpenUrl = if (card.sourceUrl.isNotBlank()) { u -> st.openExternalUrl(u) } else null,
+                                            onDelegateGroup = { st.delegateDruleCardToGroup(card.sourceTitle, card.summary) }
+                                        )
+                                        Surface(onClick = { sideChatTarget = listOf("card", card.id, card.sourceTitle.ifBlank { "Digest" }, "${card.sourceTitle}\n${card.summary}") }, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
+                                            Txt(if (zh) "支线对话" else "Side chat", style = T.nano, color = skin.sub, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                                        }
+                                    }
                                     is DruleCard.NotifSummaryCard -> DruleNotifSummaryCard(card = card, zh = zh)
                                     is DruleCard.DataTableCard -> DruleDataTableCard(card = card)
                                     is DruleCard.SentinelGateCard -> DruleSentinelCard(
@@ -306,6 +373,58 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                         onDeny = { st.resolveDruleSentinel(card.id, false) },
                                         onAllowOnce = { st.resolveDruleSentinel(card.id, true) }
                                     )
+                                }
+                            }
+                            if (item.receipts.isNotEmpty()) {
+                                Column(Modifier.padding(start = 36.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    item.receipts.forEach { rc ->
+                                        val isExp = expandedReceiptId == rc.id
+                                        Surface(
+                                            onClick = { expandedReceiptId = if (isExp) null else rc.id },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (!rc.ok) skin.bad.copy(0.10f) else skin.glassInset,
+                                            border = BorderStroke(0.6.dp, if (!rc.ok) skin.bad.copy(0.35f) else skin.hair)
+                                        ) {
+                                            Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Icon(
+                                                        if (!rc.ok) Lu.CircleAlert else Lu.Check,
+                                                        contentDescription = null,
+                                                        tint = if (!rc.ok) skin.bad else skin.sub,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                    Txt(
+                                                        value = when {
+                                                            rc.undone -> if (zh) "已撤销：${rc.tool}" else "Undone: ${rc.tool}"
+                                                            !rc.ok -> if (zh) "${rc.tool} 未生效：${rc.error.take(40)}" else "${rc.tool} failed: ${rc.error.take(40)}"
+                                                            rc.before.isNotBlank() && rc.after.isNotBlank() -> "${rc.tool}: ${rc.before} → ${rc.after}"
+                                                            else -> "${rc.tool}: ${rc.after.ifBlank { rc.target }.take(36)}"
+                                                        },
+                                                        style = T.nano,
+                                                        color = if (!rc.ok) skin.bad else skin.sub,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (rc.ok && !rc.undone && rc.undoKind.isNotBlank()) {
+                                                        Txt(
+                                                            value = if (zh) "撤销" else "Undo",
+                                                            style = T.nano.copy(fontWeight = FontWeight.Bold),
+                                                            color = skin.ink,
+                                                            modifier = Modifier.clickable { st.undoDruleReceipt(item.id, rc.id) }.padding(horizontal = 4.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                if (isExp) {
+                                                    Txt(
+                                                        value = "target=${rc.target}  before=${rc.before.ifBlank { "-" }}  after=${rc.after.ifBlank { "-" }}",
+                                                        style = T.nano.copy(fontWeight = FontWeight.Normal),
+                                                        color = skin.faint
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             // Intentionally omitted `TurnFileChangesCard` (`本轮产出文件`) from Drule feed per user spec.
@@ -353,7 +472,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                 }
             }
 
-            // Rich frosted top gradient scrim: cleanly clears text BEFORE the 3D Lantern-Bot & Drule pill!
+            // Rich frosted top gradient scrim: cleanly clears text BEFORE the centered Lantern-Bot & Drule pill!
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -365,13 +484,13 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                 0.0f to skin.paper,
                                 0.72f to skin.paper,
                                 0.88f to skin.paper.copy(alpha = 0.76f),
-                                1.0f to androidx.compose.ui.graphics.Color.Transparent
+                                1.0f to Color.Transparent
                             )
                         )
                     )
             )
 
-            // Image-2-inspired floating header: Menu (left) | Frameless 3D Lantern-Bot + overlapping Name Pill (center) | Settings (right)
+            // Restored v1.2.0 floating header: Menu (left) | Frameless centered Lantern-Bot + overlapping Name Pill (center) | Settings (right)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -392,30 +511,48 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                     border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Lu.Menu, contentDescription = "Menu", tint = skin.ink, modifier = Modifier.size(18.dp))
+                        Icon(Lu.Menu, contentDescription = if (zh) "菜单" else "Menu", tint = skin.ink, modifier = Modifier.size(18.dp))
                     }
                 }
 
-                // Dead-center frameless 3D Lantern-Bot (drag 360° in place, tap for full-screen Stage!)
+                // Dead-center frameless Lantern-Bot (live 3D WebView only when opted in; crisp WebP default)
                 Box(
                     modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 56.dp).height(148.dp),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    DraBot3DWebStage(
-                        mood = liveMood,
-                        size = 122.dp,
-                        mode = "hero",
-                        active = !st.showDruleControlCenter && !st.showDruleFullStage,
-                        customMascotDir = cfg.customMascotDir,
-                        customPhotoPath = cfg.avatarPath,
-                        onTap = { st.showDruleFullStage = true },
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                    // Overlapping frosted pill badge (tap opens Atelier Workbench; fixes overlapping status animation!)
+                    if (cfg.live3dEnabled) {
+                        DraBot3DWebStage(
+                            mood = liveMood,
+                            size = 122.dp,
+                            mode = "hero",
+                            active = !st.showDruleControlCenter && !st.showDruleFullStage,
+                            customMascotDir = cfg.customMascotDir,
+                            customPhotoPath = cfg.avatarPath,
+                            onTap = { st.showDruleFullStage = true },
+                            modifier = Modifier.align(Alignment.TopCenter)
+                        )
+                    } else {
+                        DraworkLanternBot3D(
+                            mood = liveMood,
+                            size = 114.dp,
+                            seed = statusTick,
+                            customMascotDir = cfg.customMascotDir,
+                            customPhotoPath = cfg.avatarPath,
+                            showShadow = false,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { st.showDruleFullStage = true }
+                        )
+                    }
+                    // Overlapping frosted pill badge (tap opens Atelier Workbench)
                     Surface(
                         onClick = {
                             notifGranted = DruleNotificationListenerService.isAccessGranted(ctx)
                             health = DruleProactiveScheduler.probeHealth(ctx)
+                            ccTabIdx = if (pendingSentinelCount > 0) 1 else 0
                             st.showDruleControlCenter = true
                         },
                         modifier = Modifier
@@ -423,7 +560,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                             .pressDetent(targetScale = 0.95f)
                             .shadow(if (skin.dark) 10.dp else 6.dp, RoundedCornerShape(99.dp), ambientColor = skin.shadowTint),
                         shape = RoundedCornerShape(99.dp),
-                        color = skin.surfaceSolid.copy(alpha = 0.90f),
+                        color = skin.surfaceSolid.copy(alpha = 0.92f),
                         border = BorderStroke(0.85.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
                     ) {
                         Row(
@@ -441,9 +578,9 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                             BetaTag()
                             Box(
                                 Modifier
-                                    .size(4.dp)
+                                    .size(5.dp)
                                     .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(if (pendingSentinelCount > 0) skin.warn else if (st.druleRunning) skin.ink else skin.faint)
+                                    .background(if (pendingSentinelCount > 0) skin.warn else if (st.druleRunning) skin.ok else skin.faint)
                             )
                             AnimatedContent(
                                 targetState = statusText,
@@ -452,7 +589,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                             ) { stLabel ->
                                 Txt(
                                     value = stLabel,
-                                    style = T.nano.copy(fontSize = 10.2.sp, fontWeight = FontWeight.Medium),
+                                    style = T.nano.copy(fontWeight = FontWeight.Medium),
                                     color = skin.sub,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -477,7 +614,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                     border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Lu.Settings, contentDescription = "Settings", tint = skin.ink, modifier = Modifier.size(18.dp))
+                        Icon(Lu.Settings, contentDescription = if (zh) "设置" else "Settings", tint = skin.ink, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -490,7 +627,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
             )
             }
 
-            // Minimal bottom quick strip: ONLY Permission Shield + Atelier Workbench pill (`抓通知` chip removed!)
+            // Minimal bottom quick strip (restored v1.2.0 layout): Permission Shield + Atelier Workbench pill
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -505,13 +642,28 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                 ) {
                     Row(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Lu.ShieldCheck, contentDescription = null, tint = shieldTint, modifier = Modifier.size(13.dp))
-                        Txt(if (zh) curTier.labelZh else curTier.labelEn, style = T.nano.copy(fontSize = 11.sp), color = shieldTint)
+                        Txt(if (zh) curTier.labelZh else curTier.labelEn, style = T.nano, color = shieldTint)
                     }
                 }
-                Surface(onClick = { st.showDruleControlCenter = true }, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
+                Surface(
+                    onClick = {
+                        notifGranted = DruleNotificationListenerService.isAccessGranted(ctx)
+                        health = DruleProactiveScheduler.probeHealth(ctx)
+                        ccTabIdx = if (pendingSentinelCount > 0) 1 else 0
+                        st.showDruleControlCenter = true
+                    },
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (pendingSentinelCount > 0) skin.warn.copy(0.14f) else skin.glassInset,
+                    border = if (pendingSentinelCount > 0) BorderStroke(0.75.dp, skin.warn.copy(0.45f)) else null
+                ) {
                     Row(Modifier.padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Lu.Layers, contentDescription = null, tint = skin.sub, modifier = Modifier.size(12.dp))
-                        Txt(if (zh) "手账工作台" else "Workbench", style = T.nano.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium), color = skin.sub)
+                        Icon(Lu.Layers, contentDescription = null, tint = if (pendingSentinelCount > 0) skin.warn else skin.sub, modifier = Modifier.size(12.dp))
+                        val wbLabel = if (zh) {
+                            if (pendingSentinelCount > 0) "手账工作台 · $pendingSentinelCount" else "手账工作台"
+                        } else {
+                            if (pendingSentinelCount > 0) "Workbench · $pendingSentinelCount" else "Workbench"
+                        }
+                        Txt(wbLabel, style = T.nano.copy(fontWeight = FontWeight.Medium), color = if (pendingSentinelCount > 0) skin.warn else skin.sub)
                     }
                 }
             }
@@ -558,7 +710,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                     }
                 }
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(6.dp))
         }
 
         // Permission Shield picker
@@ -601,7 +753,9 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
             onImportMemory = { showImportMemory = true },
             onAddWatcher = { showAddWatcher = true },
             onOpenNotifAccess = { runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-            onDismiss = { st.showDruleControlCenter = false }
+            onDismiss = { st.showDruleControlCenter = false },
+            initialTab = ccTabIdx,
+            subModalOpen = showAnySubSheet
         )
 
         if (showAddWatcher) DruleAddWatcherSheet(st = st, zh = zh, onDismiss = { showAddWatcher = false })
@@ -609,6 +763,17 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
         if (showImportMemory) DruleImportMemorySheet(st = st, zh = zh, onDismiss = { showImportMemory = false })
 
         // Sandboxed full-screen modal viewer for `drule-view` cards (never touches 127.0.0.1 + DraBridge!)
+        sideChatTarget?.let { t ->
+            DruleSideChatSheet(
+                st = st,
+                targetKind = t[0],
+                targetId = t[1],
+                title = t[2],
+                contextText = t[3],
+                zh = zh,
+                onDismiss = { sideChatTarget = null }
+            )
+        }
         expandedCard?.let { card ->
             Box(
                 Modifier.fillMaxSize().background(skin.paper).statusBarsPadding().navigationBarsPadding()
@@ -686,6 +851,8 @@ private fun DruleOnboardingWizard(
     var morningHm by remember { mutableStateOf(8 to 30) }
     var notifSumHm by remember { mutableStateOf(21 to 0) }
     var firstGoal by remember { mutableStateOf("") }
+    var optInNotifs by remember { mutableStateOf(false) }
+    var optInSummary by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
@@ -694,8 +861,8 @@ private fun DruleOnboardingWizard(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Txt("${step + 1} / 4", style = T.microBold.copy(fontFeatureSettings = "tnum"), color = skin.sub)
             Txt(if (zh) "跳过" else "Skip", style = T.microBold, color = skin.sub, modifier = Modifier.clickable {
-                st.completeDruleOnboarding(assistantName, callName, tone, pickedBackend, "", morningHm.first, morningHm.second, notifSumHm.first, notifSumHm.second, firstGoal)
-            }.padding(6.dp))
+                st.completeDruleOnboarding(assistantName, callName, tone, pickedBackend, "", morningHm.first, morningHm.second, notifSumHm.first, notifSumHm.second, firstGoal, enableNotifications = false, enableSummary = false)
+            }.padding(10.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(4) { i ->
@@ -737,9 +904,30 @@ private fun DruleOnboardingWizard(
                     }
                 }
                 2 -> {
-                    Txt(if (zh) "开启权限（无需白名单）" else "Permissions (no whitelist)", style = T.title, color = skin.ink)
+                    Txt(if (zh) "权限与隐私（默认关闭）" else "Permissions & privacy (OFF by default)", style = T.title, color = skin.ink)
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(skin.glassInset).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        DeliveryHealthRow(if (zh) "通知读取（全量收件箱）" else "Notification listener", notifGranted, if (zh) "已授权" else "OK", if (zh) "去开启" else "Allow") { runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        Row(
+                            Modifier.fillMaxWidth().clickable { optInNotifs = !optInNotifs; if (!optInNotifs) optInSummary = false },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Txt(if (zh) "启用通知收件箱读取（可选）" else "Opt in to notification inbox (optional)", style = T.capBold, color = skin.ink)
+                                Txt(if (zh) "开启后本地过滤 OTP/支付/私密通知；仅汇总时发给所选模型" else "Filters OTPs/payments locally; sends redacted text only on digest", style = T.nano, color = skin.sub)
+                            }
+                            androidx.compose.material3.Switch(checked = optInNotifs, onCheckedChange = { optInNotifs = it; if (!it) optInSummary = false })
+                        }
+                        if (optInNotifs) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { optInSummary = !optInSummary },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Txt(if (zh) "启用每日通知分类汇总" else "Enable daily digest", style = T.cap, color = skin.ink, modifier = Modifier.weight(1f))
+                                androidx.compose.material3.Switch(checked = optInSummary, onCheckedChange = { optInSummary = it })
+                            }
+                        }
+                        DeliveryHealthRow(if (zh) "系统通知读取权限" else "Notification listener", notifGranted, if (zh) "已授权" else "OK", if (zh) "去开启" else "Allow") { runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                         DeliveryHealthRow(if (zh) "通知弹窗与灵动岛" else "Post notifications", health.notifAllowed, if (zh) "已开启" else "OK", if (zh) "去开启" else "Allow") { DruleProactiveScheduler.openNotificationSettings(ctx) }
                         DeliveryHealthRow(if (zh) "系统日历冲突提醒" else "Calendar read", DruleCalendarReader.hasPermission(ctx), if (zh) "已授权" else "OK", if (zh) "去授权" else "Allow") { st.onRequestCalendarPerm?.invoke() }
                         DeliveryHealthRow(if (zh) "电池无限制（防杀后台）" else "Battery unrestricted", health.batteryUnrestricted, if (zh) "无限制" else "OK", if (zh) "去放行" else "Allow") { DruleProactiveScheduler.openBatteryOptimizationSettings(ctx) }
@@ -779,7 +967,7 @@ private fun DruleOnboardingWizard(
             }
             Surface(onClick = {
                 if (step < 3) step++
-                else st.completeDruleOnboarding(assistantName, callName, tone, pickedBackend, "", morningHm.first, morningHm.second, notifSumHm.first, notifSumHm.second, firstGoal)
+                else st.completeDruleOnboarding(assistantName, callName, tone, pickedBackend, "", morningHm.first, morningHm.second, notifSumHm.first, notifSumHm.second, firstGoal, enableNotifications = optInNotifs, enableSummary = optInSummary)
             }, modifier = Modifier.weight(2f).height(46.dp), shape = RoundedCornerShape(15.dp), color = skin.btn) {
                 Box(contentAlignment = Alignment.Center) { Txt(if (step < 3) (if (zh) "下一步" else "Next") else (if (zh) "开始使用 ${assistantName.ifBlank { "Drule" }}" else "Start"), style = T.capBold, color = skin.on) }
             }

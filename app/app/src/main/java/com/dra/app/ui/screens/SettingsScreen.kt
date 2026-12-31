@@ -848,6 +848,20 @@ fun SettingsScreen(
                         Switch(checked = st.floatingIslandEnabled, onCheckedChange = { st.toggleFloatingIsland() })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(value = if (zh) "已登录后端后台常驻预热" else "Auto-prewarm signed-in backends", style = T.capBold, color = skin.ink)
+                            Txt(value = if (zh) "启动时错峰预热全部已登录官方 CLI；退后台超 15 分钟或低内存时回收" else "Staggers startup pre-warm for signed-in CLIs; reaps after 15m in background", style = T.nano, color = skin.sub)
+                        }
+                        Switch(checked = st.backgroundPrewarmEnabled, onCheckedChange = { st.setBackgroundPrewarmEnabled(it) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(value = if (zh) "会话落盘加密（AES-256-GCM）" else "Encrypt sessions at rest (AES-256-GCM)", style = T.capBold, color = skin.ink)
+                            Txt(value = if (zh) "使用 AndroidKeyStore 加密本地 s_*.json 与 .bak；切换时自动无损迁移" else "Encrypts local s_*.json & .bak with AndroidKeyStore; migrates automatically", style = T.nano, color = skin.sub)
+                        }
+                        Switch(checked = st.sessionEncryptionEnabled, onCheckedChange = { st.setSessionEncryptionEnabled(it) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "允许局域网 HTTP 模型" else "Allow LAN HTTP models", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
                         Switch(checked = st.allowLanCleartextModels, onCheckedChange = { st.setAllowLanCleartextModelsEnabled(it) })
                     }

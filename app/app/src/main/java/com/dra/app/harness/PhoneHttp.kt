@@ -71,7 +71,7 @@ object PhoneHttp {
     private val AUTO_SOCKS_PORTS = listOf(7891, 1081, 20170)
 
     @Volatile private var appCtx: Context? = null
-    @Volatile var allowLanCleartextModels: Boolean = true
+    @Volatile var allowLanCleartextModels: Boolean = false
     @Volatile var proxyConfigProvider: () -> PhoneProxyConfig = { PhoneProxyConfig() }
     @Volatile var systemProxyResolver: (String) -> Pair<Proxy, String>? = { url -> detectSystemProxyInternal(url) }
     @Volatile var vpnStateResolver: () -> Boolean = { isVpnTransportActiveInternal() }

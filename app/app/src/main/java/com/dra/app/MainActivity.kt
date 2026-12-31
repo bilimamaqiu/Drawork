@@ -110,6 +110,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        com.dra.app.harness.OfficialBackendWarmPool.backgroundSinceMs = 0L
+        DraApp.instance.appState.let { st ->
+            if (st.backgroundPrewarmEnabled) {
+                st.prewarmAllSignedInBackends()
+            }
+        }
+    }
+
+    override fun onStop() {
+        com.dra.app.harness.OfficialBackendWarmPool.backgroundSinceMs = System.currentTimeMillis()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         runCatching { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuPermListener) }
         super.onDestroy()

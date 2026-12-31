@@ -99,68 +99,68 @@ class EngineFs(private val ws: WorkspaceManager) {
         return ToolOutput(true, "read ${path} (${lines.size} lines)", finalBody, meta = extraMeta)
     }
 
-    fun writeFile(args: Map<String, Any?>): ToolOutput {
+    fun writeFile(args: Map<String, Any?>): ToolOutput = synchronized(FILE_WRITE_LOCK) {
         val path = HarnessCore.mapStr(args, "path")
-        if (path.isBlank()) return ToolOutput(false, "write_file: missing path", "Error: 'path' is required.")
+        if (path.isBlank()) return@synchronized ToolOutput(false, "write_file: missing path", "Error: 'path' is required.")
         val content = HarnessCore.mapStr(args, "content")
         val append = HarnessCore.mapBool(args, "append", false)
-        val node = ws.nodeFor(path) ?: return ToolOutput(false, "write_file denied", "Error: access denied or invalid path '$path'.")
+        val node = ws.nodeFor(path) ?: return@synchronized ToolOutput(false, "write_file denied", "Error: access denied or invalid path '$path'.")
         val before = if (node.exists() && !node.isDir()) node.text() else null
         val ok = node.put(content, append = append)
-        if (!ok) return ToolOutput(false, "write_file failed", "Error: failed to write ${node.label}")
+        if (!ok) return@synchronized ToolOutput(false, "write_file failed", "Error: failed to write ${node.label}")
         val after = node.text() ?: ""
         ws.recordChange(node.label, before, after)
         val publicMirror = ws.mirrorNodeToPublicDownloads(path, node)
         val extra = if (publicMirror != null) "\n[公开下载目录已同步: $publicMirror]" else ""
-        return ToolOutput(true, "wrote ${node.label} (${after.length} chars)", "Successfully wrote ${node.label} (${after.toByteArray().size} bytes).$extra")
+        ToolOutput(true, "wrote ${node.label} (${after.length} chars)", "Successfully wrote ${node.label} (${after.toByteArray().size} bytes).$extra")
     }
 
-    fun editFile(args: Map<String, Any?>): ToolOutput {
+    fun editFile(args: Map<String, Any?>): ToolOutput = synchronized(FILE_WRITE_LOCK) {
         val path = HarnessCore.mapStr(args, "path")
         val target = HarnessCore.mapStr(args, "old_str").ifEmpty { HarnessCore.mapStr(args, "target") }
         val replacement = HarnessCore.mapStr(args, "new_str").ifEmpty { HarnessCore.mapStr(args, "replacement") }
         if (path.isBlank() || target.isEmpty()) {
-            return ToolOutput(false, "edit_file invalid args", "Error: 'path' and 'old_str'/'target' are required.")
+            return@synchronized ToolOutput(false, "edit_file invalid args", "Error: 'path' and 'old_str'/'target' are required.")
         }
-        val node = ws.nodeFor(path) ?: return ToolOutput(false, "edit_file denied", "Error: access denied '$path'.")
-        if (!node.exists() || node.isDir()) return ToolOutput(false, "edit_file missing", "Error: file not found: ${node.label}")
-        val before = node.text() ?: return ToolOutput(false, "edit_file unreadable", "Error: unreadable file: ${node.label}")
+        val node = ws.nodeFor(path) ?: return@synchronized ToolOutput(false, "edit_file denied", "Error: access denied '$path'.")
+        if (!node.exists() || node.isDir()) return@synchronized ToolOutput(false, "edit_file missing", "Error: file not found: ${node.label}")
+        val before = node.text() ?: return@synchronized ToolOutput(false, "edit_file unreadable", "Error: unreadable file: ${node.label}")
         val count = Regex.escape(target).toRegex().findAll(before).count()
-        if (count == 0) return ToolOutput(false, "edit_file no match", "Error: target text not found verbatim in ${node.label}.")
+        if (count == 0) return@synchronized ToolOutput(false, "edit_file no match", "Error: target text not found verbatim in ${node.label}.")
         val after = before.replace(target, replacement)
-        if (!node.put(after, append = false)) return ToolOutput(false, "edit_file write failed", "Error: failed saving edits to ${node.label}.")
+        if (!node.put(after, append = false)) return@synchronized ToolOutput(false, "edit_file write failed", "Error: failed saving edits to ${node.label}.")
         ws.recordChange(node.label, before, after)
         val publicMirror = ws.mirrorNodeToPublicDownloads(path, node)
         val extra = if (publicMirror != null) "\n[公开下载目录已同步: $publicMirror]" else ""
-        return ToolOutput(true, "edited ${node.label} ($count replacements)", "Updated ${node.label} ($count occurrence(s) replaced).$extra")
+        ToolOutput(true, "edited ${node.label} ($count replacements)", "Updated ${node.label} ($count occurrence(s) replaced).$extra")
     }
 
-    fun deleteFile(args: Map<String, Any?>): ToolOutput {
+    fun deleteFile(args: Map<String, Any?>): ToolOutput = synchronized(FILE_WRITE_LOCK) {
         val path = HarnessCore.mapStr(args, "path")
-        if (path.isBlank()) return ToolOutput(false, "delete_file: missing path", "Error: 'path' is required.")
-        val node = ws.nodeFor(path) ?: return ToolOutput(false, "delete_file denied", "Error: access denied '$path'.")
-        if (!node.exists()) return ToolOutput(false, "delete_file missing", "Error: path does not exist: ${node.label}")
+        if (path.isBlank()) return@synchronized ToolOutput(false, "delete_file: missing path", "Error: 'path' is required.")
+        val node = ws.nodeFor(path) ?: return@synchronized ToolOutput(false, "delete_file denied", "Error: access denied '$path'.")
+        if (!node.exists()) return@synchronized ToolOutput(false, "delete_file missing", "Error: path does not exist: ${node.label}")
         val before = if (!node.isDir()) node.text() else null
-        if (!node.delete()) return ToolOutput(false, "delete_file failed", "Error: could not delete ${node.label}")
+        if (!node.delete()) return@synchronized ToolOutput(false, "delete_file failed", "Error: could not delete ${node.label}")
         if (before != null) ws.recordChange(node.label, before, null)
-        return ToolOutput(true, "deleted ${node.label}", "Deleted ${node.label}.")
+        ToolOutput(true, "deleted ${node.label}", "Deleted ${node.label}.")
     }
 
-    fun moveFile(args: Map<String, Any?>): ToolOutput {
+    fun moveFile(args: Map<String, Any?>): ToolOutput = synchronized(FILE_WRITE_LOCK) {
         val src = HarnessCore.mapStr(args, "src").ifEmpty { HarnessCore.mapStr(args, "from") }
         val dst = HarnessCore.mapStr(args, "dst").ifEmpty { HarnessCore.mapStr(args, "to") }
         val overwrite = HarnessCore.mapBool(args, "overwrite", false)
-        if (src.isBlank() || dst.isBlank()) return ToolOutput(false, "move_file invalid", "Error: 'src' and 'dst' are required.")
-        val sNode = ws.nodeFor(src) ?: return ToolOutput(false, "move_file src denied", "Error: access denied '$src'.")
-        val dNode = ws.nodeFor(dst) ?: return ToolOutput(false, "move_file dst denied", "Error: access denied '$dst'.")
-        if (!sNode.exists()) return ToolOutput(false, "move_file missing", "Error: source not found: ${sNode.label}")
+        if (src.isBlank() || dst.isBlank()) return@synchronized ToolOutput(false, "move_file invalid", "Error: 'src' and 'dst' are required.")
+        val sNode = ws.nodeFor(src) ?: return@synchronized ToolOutput(false, "move_file src denied", "Error: access denied '$src'.")
+        val dNode = ws.nodeFor(dst) ?: return@synchronized ToolOutput(false, "move_file dst denied", "Error: access denied '$dst'.")
+        if (!sNode.exists()) return@synchronized ToolOutput(false, "move_file missing", "Error: source not found: ${sNode.label}")
         val oldText = if (!sNode.isDir()) sNode.text() else null
-        if (!sNode.moveTo(dNode, overwrite)) return ToolOutput(false, "move_file failed", "Error: failed moving ${sNode.label} -> ${dNode.label} (destination may exist).")
+        if (!sNode.moveTo(dNode, overwrite)) return@synchronized ToolOutput(false, "move_file failed", "Error: failed moving ${sNode.label} -> ${dNode.label} (destination may exist).")
         if (oldText != null) {
             ws.recordChange(sNode.label, oldText, null)
             ws.recordChange(dNode.label, null, dNode.text())
         }
-        return ToolOutput(true, "moved ${sNode.label} -> ${dNode.label}", "Moved ${sNode.label} to ${dNode.label}.")
+        ToolOutput(true, "moved ${sNode.label} -> ${dNode.label}", "Moved ${sNode.label} to ${dNode.label}.")
     }
 
     fun listDir(args: Map<String, Any?>): ToolOutput {
@@ -268,6 +268,8 @@ class EngineFs(private val ws: WorkspaceManager) {
     }
 
     companion object {
+        private val FILE_WRITE_LOCK = Any()
+
         fun parseCsvRows(text: String): List<List<String>> {
             val rows = ArrayList<List<String>>()
             var row = ArrayList<String>()

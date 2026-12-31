@@ -120,9 +120,113 @@ data class SessionEntry(
  */
 class SessionStore internal constructor(
     private val sessionsDir: File,
-    private val debounceMs: Long = 300L
+    private val debounceMs: Long = 300L,
+    private val encryptFn: ((String) -> String?)? = null,
+    private val decryptFn: ((String) -> String?)? = null,
+    private val encryptionEnabledProvider: (() -> Boolean)? = null
 ) {
-    constructor(ctx: Context) : this(File(ctx.filesDir, "sessions"), 300L)
+    constructor(ctx: Context) : this(
+        sessionsDir = File(ctx.filesDir, "sessions"),
+        debounceMs = 300L,
+        encryptFn = Companion::encryptWithKeystore,
+        decryptFn = Companion::decryptWithKeystore,
+        encryptionEnabledProvider = {
+            ctx.getSharedPreferences("dra_ui_prefs", Context.MODE_PRIVATE)
+                .getBoolean("session_enc_enabled", false)
+        }
+    )
+
+    @Volatile var unreadableEncryptedCount: Int = 0
+        private set
+
+    fun isEncryptionEnabled(): Boolean = encryptionEnabledProvider?.invoke() == true && encryptFn != null
+
+    private fun readJsonMapSafe(file: File): Map<String, Any?>? {
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val jsonText = if (raw.startsWith("v1:")) {
+            val dec = decryptFn?.invoke(raw)
+            if (dec.isNullOrBlank()) {
+                unreadableEncryptedCount++
+                com.dra.app.harness.DraLog.w("SessionStore", "Failed decrypting ${file.name}; preserving ciphertext untouched")
+                return null
+            }
+            dec
+        } else raw
+        return runCatching { JsonCodec.parseMap(jsonText) }.getOrNull()
+    }
+
+    private fun encodeForDisk(jsonText: String): String {
+        if (!isEncryptionEnabled()) return jsonText
+        val enc = encryptFn?.invoke(jsonText)
+        return if (!enc.isNullOrBlank() && enc.startsWith("v1:")) enc else jsonText
+    }
+
+    /** Migrates live session files (and .bak) between plaintext JSON and AES-256-GCM `v1:` envelopes. */
+    fun migrateEncryption(enable: Boolean): Pair<Int, Int> {
+        flushNow()
+        var ok = 0
+        var fail = 0
+        synchronized(ioLock) {
+            val targets = sessionsDir.listFiles()?.filter {
+                it.isFile && it.name.startsWith("s_") && (it.name.endsWith(".json") || it.name.endsWith(".json.bak"))
+            }.orEmpty()
+            for (f in targets) {
+                val raw = runCatching { f.readText(Charsets.UTF_8) }.getOrNull()?.trim().orEmpty()
+                if (raw.isEmpty()) continue
+                val alreadyEnc = raw.startsWith("v1:")
+                if (enable && alreadyEnc) { ok++; continue }
+                if (!enable && !alreadyEnc) { ok++; continue }
+                val nextPayload = if (enable) {
+                    encryptFn?.invoke(raw)?.takeIf { it.startsWith("v1:") }
+                } else {
+                    decryptFn?.invoke(raw)?.takeIf { it.trimStart().startsWith("{") }
+                }
+                if (nextPayload == null) {
+                    fail++
+                    continue
+                }
+                val wrote = runCatching { atomicWrite(f, nextPayload); true }.getOrDefault(false)
+                if (wrote) ok++ else fail++
+            }
+        }
+        return ok to fail
+    }
+
+    companion object {
+        private const val SESSION_KEY_ALIAS = "dra_sessions_aes256_v1"
+
+        internal fun encryptWithKeystore(plain: String): String? {
+            val key = getOrCreateSessionAesKey() ?: return null
+            return runCatching { com.dra.app.harness.ByokVaultCrypto.encrypt(key, plain) }.getOrNull()
+        }
+
+        internal fun decryptWithKeystore(enc: String): String? {
+            val key = getOrCreateSessionAesKey() ?: return null
+            return runCatching { com.dra.app.harness.ByokVaultCrypto.decrypt(key, enc) }.getOrNull()
+        }
+
+        private fun getOrCreateSessionAesKey(): javax.crypto.SecretKey? = runCatching {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = (ks.getEntry(SESSION_KEY_ALIAS, null) as? java.security.KeyStore.SecretKeyEntry)?.secretKey
+            if (existing != null) return@runCatching existing
+            val gen = javax.crypto.KeyGenerator.getInstance(
+                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                "AndroidKeyStore"
+            )
+            gen.init(
+                android.security.keystore.KeyGenParameterSpec.Builder(
+                    SESSION_KEY_ALIAS,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            gen.generateKey()
+        }.getOrNull()
+    }
 
     private val legacyFile = File(sessionsDir, "sessions.json")
     private val indexFile = File(sessionsDir, "index.json")
@@ -203,7 +307,7 @@ class SessionStore internal constructor(
                 for (sid in rawIds) {
                     val sf = safeFileFor(sid)
                     if (!sf.isFile) continue
-                    val map = runCatching { JsonCodec.parseMap(sf.readText()) }.getOrNull() ?: continue
+                    val map = readJsonMapSafe(sf) ?: continue
                     parseSession(map)?.let {
                         list.add(it)
                         loadedIds.add(it.id)
@@ -230,7 +334,7 @@ class SessionStore internal constructor(
             // P0-2: ALWAYS scan sessionsDir for s_*.json files even when index.json is missing or corrupted
             sessionsDir.listFiles()?.sortedByDescending { it.lastModified() }?.forEach { f ->
                 if (f.isFile && f.name.startsWith("s_") && f.name.endsWith(".json")) {
-                    val map = runCatching { JsonCodec.parseMap(f.readText()) }.getOrNull() ?: return@forEach
+                    val map = readJsonMapSafe(f) ?: return@forEach
                     val parsed = parseSession(map) ?: return@forEach
                     if (parsed.id.isNotBlank() && parsed.id !in loadedIds) {
                         list.add(parsed)
@@ -576,7 +680,7 @@ class SessionStore internal constructor(
                     if (sid in deletedIds) null else list.firstOrNull { it.id == sid }
                 }
                 if (latest != null) {
-                    runCatching { atomicWrite(safeFileFor(latest.id), JsonCodec.write(serializeSession(latest))) }
+                    runCatching { atomicWrite(safeFileFor(latest.id), encodeForDisk(JsonCodec.write(serializeSession(latest)))) }
                 }
             }
             for (delId in deleteSnap) {
@@ -680,6 +784,12 @@ class SessionStore internal constructor(
             ids.forEach { id ->
                 dirtyIds.remove(id)
                 deletedIds.add(id)
+                runCatching {
+                    val sf = safeFileFor(id)
+                    if (sf.isFile) sf.delete()
+                    val bak = File(sf.parentFile, "${sf.name}.bak")
+                    if (bak.isFile) bak.delete()
+                }
             }
             if (list.isEmpty()) {
                 val w = SessionEntry("sess_welcome", "New Local Session")
@@ -697,6 +807,15 @@ class SessionStore internal constructor(
             list.forEach { deletedIds.add(it.id) }
             dirtyIds.clear()
             list.clear()
+            runCatching {
+                sessionsDir.listFiles()?.forEach { f ->
+                    if (f.isFile && (f.name.startsWith("s_") || f.name.endsWith(".bak") || f.name.contains(".corrupt."))) {
+                        f.delete()
+                    }
+                }
+                if (legacyFile.isFile) legacyFile.delete()
+                File(sessionsDir, "${legacyFile.name}.bak").takeIf { it.isFile }?.delete()
+            }
             val w = SessionEntry("sess_welcome", "New Local Session")
             list.add(w)
             deletedIds.remove(w.id)

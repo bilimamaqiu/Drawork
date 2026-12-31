@@ -629,8 +629,8 @@ class V034HarnessWave3Test {
                 )
                 assertTrue("Turn should finish cleanly: ${res.error}", res.error.isBlank())
                 assertTrue(res.content.contains("Wave 3 tools completed cleanly"))
-                // 9 guarded calls across 8 distinct tools (run_shell called twice) -> ALLOW_TOOL_SESSION caches 2nd run_shell!
-                assertTrue("ALLOW_TOOL_SESSION must cache 2nd run_shell (got ${gatePrompts.get()})", gatePrompts.get() <= 8)
+                // mcp_call is now ACT_SYSTEM (guarded) alongside the other mutating calls, while ALLOW_TOOL_SESSION caches 2nd run_shell.
+                assertTrue("ALLOW_TOOL_SESSION must cache 2nd run_shell (got ${gatePrompts.get()})", gatePrompts.get() <= 9)
             }
 
             // 2. Test maxRounds exhaustion triggers wrap-up synthesis turn

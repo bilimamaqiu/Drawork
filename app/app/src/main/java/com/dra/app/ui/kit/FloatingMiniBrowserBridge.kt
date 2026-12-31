@@ -155,7 +155,12 @@ object FloatingBrowserBridge {
                   var idx = window.__draDomTargets.length;
                   window.__draDomTargets.push(el);
                   var tag = (el.tagName || '').toLowerCase();
-                  var txt = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').replace(/\s+/g,' ').trim().slice(0, 80);
+                  var elType = String(el.type || '').toLowerCase();
+                  var ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+                  var nm = String((el.name || '') + ' ' + (el.id || '')).toLowerCase();
+                  var isSecretField = elType === 'password' || ac.indexOf('one-time') >= 0 || ac.indexOf('cc-') >= 0 || /(password|passwd|otp|verification|cvv|cardnumber|card-number|pin)/.test(nm);
+                  var rawVal = isSecretField ? '' : (el.value || '');
+                  var txt = (isSecretField ? ('[REDACTED len=' + String((el.value || '').length) + ']') : (el.innerText || rawVal || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '')).replace(/\s+/g,' ').trim().slice(0, 80);
                   var sel = el.id ? ('#' + el.id) : (tag + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0,2).join('.') : ''));
                   out.push({
                     idx: idx,
@@ -350,11 +355,10 @@ class DraWebJsBridge(
 
 internal fun isAllowedMiniBrowserPickOrigin(currentUrl: String?): Boolean {
     val u = currentUrl?.trim().orEmpty()
-    return u.isEmpty() ||
-        u.startsWith("http://", ignoreCase = true) ||
-        u.startsWith("https://", ignoreCase = true) ||
-        u.startsWith("about:", ignoreCase = true) ||
-        u.startsWith("file://", ignoreCase = true)
+    if (u.isEmpty() || u.startsWith("about:", ignoreCase = true) || u.startsWith("file://", ignoreCase = true)) {
+        return false
+    }
+    return u.startsWith("https://", ignoreCase = true) || isTrustedMiniBrowserBridgeOrigin(u)
 }
 
 internal fun isTrustedMiniBrowserBridgeOrigin(currentUrl: String?): Boolean {
@@ -812,17 +816,25 @@ internal val DRA_INSPECTOR_JS = """
       const r = el.getBoundingClientRect();
       const vw = Math.max(window.innerWidth || document.documentElement.clientWidth || 1, 1);
       const vh = Math.max(window.innerHeight || document.documentElement.clientHeight || 1, 1);
+      const elType = String(el.type || '').toLowerCase();
+      const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+      const nm = String((el.name || '') + ' ' + (el.id || '')).toLowerCase();
+      const isSecretField = elType === 'password' || ac.indexOf('one-time') >= 0 || ac.indexOf('cc-') >= 0 || /(password|passwd|otp|verification|cvv|cardnumber|card-number|pin)/.test(nm);
+      const safeText = isSecretField
+        ? ('[REDACTED len=' + String((el.value || '').length) + ']')
+        : (el.innerText || el.value || el.alt || '').trim().slice(0, 500);
+      if (isSecretField && clone.removeAttribute) { clone.removeAttribute('value'); }
       return {
         kind: 'element',
         selector: getCssPath(el),
         tag: (el.tagName || '').toLowerCase(),
-        originalText: (el.innerText || el.value || el.alt || '').trim().slice(0, 500),
-        htmlSnippet: (clone.outerHTML || '').slice(0, 600),
+        originalText: safeText,
+        htmlSnippet: isSecretField ? ('<' + (el.tagName || '').toLowerCase() + ' type="' + elType + '" value="[REDACTED]" />') : (clone.outerHTML || '').slice(0, 600),
         color: cs.color || '',
         bgColor: cs.backgroundColor || '',
         fontSizePx: fs,
         hidden: cs.display === 'none' || el.style.display === 'none',
-        summary: '<' + (el.tagName || '').toLowerCase() + '> ' + (el.innerText || el.value || el.alt || '').trim().slice(0, 48),
+        summary: '<' + (el.tagName || '').toLowerCase() + '> ' + safeText.slice(0, 48),
         leftRatio: Math.max(0, Math.min(1, r.left / vw)),
         topRatio: Math.max(0, Math.min(1, r.top / vh)),
         rightRatio: Math.max(0, Math.min(1, r.right / vw)),

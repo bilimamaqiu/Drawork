@@ -907,8 +907,17 @@ class OfficialBackendEngine internal constructor(
         // Expose Drawork's native kernel tools to Codex / DSH / Antigravity over loopback MCP
         val draApp = ctx as? com.dra.app.DraApp
         val lxRef = linux
+        val baseSid = sessionId.substringBefore(':')
+        val isAuthorizedDruleBridge = baseSid == "drule_chat" ||
+            (draApp?.sessions?.get(baseSid)?.groupState?.druleBridgeAuthorized == true)
         if (draApp != null && lxRef != null && backendId != OfficialBackendId.DRAWORK) {
-            DraworkKernelMcpServer.setTurnContext(targetWsId, sandboxMode, onApprovalRequest)
+            DraworkKernelMcpServer.setTurnContext(
+                workspaceId = targetWsId,
+                sandboxMode = sandboxMode,
+                approvalCb = onApprovalRequest,
+                sessionId = sessionId,
+                druleBridgeAuthorized = isAuthorizedDruleBridge
+            )
             DraworkKernelMcpServer.ensureStarted(draApp)?.let { (mcpUrl, mcpTok) ->
                 DraworkKernelMcpServer.syncConfigsForBackend(lxRef, backendId, mcpUrl, mcpTok)
             }
@@ -935,6 +944,9 @@ class OfficialBackendEngine internal constructor(
                 }
             }
         } finally {
+            if (draApp != null && backendId != OfficialBackendId.DRAWORK) {
+                DraworkKernelMcpServer.clearTurnContext(sessionId)
+            }
             activeRunTurnKeys.remove(cancelKey)
             clearExactAbort(cancelKey)
         }

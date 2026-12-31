@@ -314,9 +314,11 @@ class LinuxContainerEngine(
                 - id: deepseek-account
                   disabled: false
             """.trimIndent() + "\n"
-            if (!headlessPatch.isFile || !headlessPatch.readText(Charsets.UTF_8).contains("deepseek-account")) {
-                headlessPatch.writeText(headlessRequired, Charsets.UTF_8)
-            }
+            mergeDshCordisPatchAtomic(
+                file = headlessPatch,
+                markerKeys = listOf("deepseek-account", "credentials"),
+                requiredBlock = headlessRequired
+            )
 
             val sdkDir = File(dshHomeHost, ".dsh/profiles/sdk").apply { mkdirs() }
             val sdkPatch = File(sdkDir, "cordis.patch.yml")
@@ -338,16 +340,41 @@ class LinuxContainerEngine(
                   config:
                     startupWaitMs: 600
             """.trimIndent() + "\n"
-            val curSdkText = if (sdkPatch.isFile) sdkPatch.readText(Charsets.UTF_8) else ""
-            if (
-                !curSdkText.contains("llm-deepseek-account") ||
-                !curSdkText.contains("sandbox-policy") ||
-                !curSdkText.contains("startupWaitMs")
-            ) {
-                sdkPatch.writeText(sdkRequired, Charsets.UTF_8)
-            }
+            mergeDshCordisPatchAtomic(
+                file = sdkPatch,
+                markerKeys = listOf("llm-deepseek-account", "sandbox-policy", "startupWaitMs"),
+                requiredBlock = sdkRequired
+            )
         }
         ensureDshSdkLiveStreamPatch()
+    }
+
+    private fun mergeDshCordisPatchAtomic(file: File, markerKeys: List<String>, requiredBlock: String) {
+        synchronized(prootSetupLock) {
+            val begin = "# >>> drawork-dsh-defaults"
+            val end = "# <<< drawork-dsh-defaults"
+            val cur = if (file.isFile) file.readText(Charsets.UTF_8) else ""
+            if (cur.isNotBlank() && markerKeys.all { cur.contains(it) }) return
+            val marked = "$begin\n${requiredBlock.trimEnd()}\n$end\n"
+            val next = when {
+                cur.isBlank() -> marked
+                cur.contains(begin) && cur.contains(end) -> {
+                    val s = cur.indexOf(begin)
+                    val e = cur.indexOf(end) + end.length
+                    (cur.substring(0, s).trimEnd() + "\n\n" + marked + "\n" + cur.substring(e).trimStart()).trim() + "\n"
+                }
+                else -> cur.trimEnd() + "\n\n" + marked
+            }
+            val tmp = File(file.parentFile, "${file.name}.${System.nanoTime()}.tmp")
+            try {
+                tmp.writeText(next, Charsets.UTF_8)
+                if (!tmp.renameTo(file)) {
+                    java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                if (tmp.exists()) runCatching { tmp.delete() }
+            }
+        }
     }
 
     /**

@@ -375,7 +375,8 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                             DraWebJsBridge(
                                                 onPayloadCb = { jsonStr ->
                                                     mainHandler.post {
-                                                        if (!isAllowedMiniBrowserPickOrigin(url)) return@post
+                                                        val curUrl = this@apply.url.orEmpty().ifBlank { url }
+                                                        if (!isAllowedMiniBrowserPickOrigin(curUrl)) return@post
                                                         if (latestInteractMode == "browse") return@post
                                                         val p = parsePickedPayload(jsonStr.take(64_000)) ?: return@post
                                                         applyPickedPayload(p)
@@ -383,7 +384,8 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                 },
                                                 onElementPickedCb = { info ->
                                                     mainHandler.post {
-                                                        if (!isAllowedMiniBrowserPickOrigin(url)) return@post
+                                                        val curUrl = this@apply.url.orEmpty().ifBlank { url }
+                                                        if (!isAllowedMiniBrowserPickOrigin(curUrl)) return@post
                                                         if (latestInteractMode == "browse") return@post
                                                         st.previewPickedElement = info.take(240)
                                                     }
@@ -392,7 +394,8 @@ fun FloatingMiniBrowserOverlay(st: AppState) {
                                                     val u = rawUrl.trim()
                                                     if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) return@DraWebJsBridge
                                                     mainHandler.post {
-                                                        if (!isTrustedMiniBrowserBridgeOrigin(url)) return@post
+                                                        val curUrl = this@apply.url.orEmpty().ifBlank { url }
+                                                        if (!isTrustedMiniBrowserBridgeOrigin(curUrl)) return@post
                                                         popupUrl = u
                                                         popupCurrentUrl = u
                                                     }

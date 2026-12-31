@@ -595,7 +595,7 @@ class EngineRuntimes(internal val ctx: Context, internal val ws: WorkspaceManage
         }
         job.status = "killed"
         job.finishedAt = System.currentTimeMillis()
-        runCatching { job.proc?.destroyForcibly() }
+        runCatching { job.proc?.let { LinuxContainerArchives.killProcessTree(it) } }
         return ToolOutput(true, "killed $id", "Stopped background job $id.")
     }
 

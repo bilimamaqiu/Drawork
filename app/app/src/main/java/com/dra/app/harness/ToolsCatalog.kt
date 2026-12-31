@@ -262,7 +262,7 @@ object ToolsCatalog {
         ToolSpec("remove_tool", "sys", AccessTier.ACT_SYSTEM, false, "卸载工具", "uninstall plugin",
             "从本机卸载已安装的扩展包。", "Remove an installed npm tool package.",
             objSchema(mapOf("pkg" to sProp("Package name")), listOf("pkg"))),
-        ToolSpec("mcp_call", "sys", AccessTier.ACT_NET, false, "调用扩展服务 (MCP)", "call MCP",
+        ToolSpec("mcp_call", "sys", AccessTier.ACT_SYSTEM, false, "调用扩展服务 (MCP)", "call MCP",
             "列出或调用已接入的 MCP 外部服务工具。", "Inspect or invoke an active MCP server tool.",
             objSchema(mapOf("server_id" to sProp("MCP server id"), "tool" to sProp("Tool name")), listOf("server_id", "tool")))
     )

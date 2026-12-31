@@ -2,15 +2,15 @@
 
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero_v120_dark_zh.png" />
-    <img src="docs/media/hero_v120_light_zh.png" width="880" alt="Drawork v1.2.0 — 运行在手机本地的 AI 执行内核" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero_v140_dark_zh.png" />
+    <img src="docs/media/hero_v140_light_zh.png" width="880" alt="Drawork v1.4.0 — 运行在手机本地的 AI 执行内核" />
   </picture>
 </a>
 
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E6%AD%A3%E5%BC%8F%E7%89%88-v1.2.0-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="下载 Drawork v1.2.0" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E6%AD%A3%E5%BC%8F%E7%89%88-v1.4.0-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="下载 Drawork v1.4.0" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="GitHub Stars" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-334155?style=for-the-badge" alt="English" /></a>
 </p>
@@ -18,7 +18,7 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="总下载量" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%8D%95%E6%B5%8B-215%2F215-0f172a?style=flat-square" alt="215/215 单测通过" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/%E5%8D%95%E6%B5%8B-257%2F257-0f172a?style=flat-square" alt="257/257 单测通过" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/140_%E9%A1%B9%E4%BA%8C%E8%BF%9B%E5%88%B6%E5%AE%A1%E8%AE%A1-475569?style=flat-square" alt="140 项二进制审计" /></a>
   <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0-NC" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/%E5%AE%89%E5%85%A8%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B-64748b?style=flat-square" alt="安全模型" /></a>
@@ -42,7 +42,7 @@
 
 **Drawork** 是面向 64 位 Android 设备（`arm64-v8a` / `x86_64`，`Android 8.0–17`）的**本地 AI 执行内核与多后端协作工作台**。
 
-它不是套在云端接口外的聊天壳，而是把完整执行环境直接装进原生 Android 应用：**CPython 3.13（JNI）**、**Node.js 26（Javet V8）**、**Eclipse JGit**、**Sherpa-ONNX 离线语音**、**52 项本地工具**，以及免 Root 的 **Debian 12 ARM64 PRoot 容器**（隔离运行 **OpenAI Codex**、**DeepSeek DSH**、**Google Antigravity** 官方原版客户端）。`v1.2.0` 新增 **`DraworkKernelMcpServer` 本地 loopback MCP 桥接**，让三家官方 CLI 后端也能在相同权限闸门下原生调用 Drawork 的 GitHub 连接器、BM25 记忆、Office 导出、音视频工具与已启用 Skill SDK。
+它不是套在云端接口外的聊天壳，而是把完整执行环境直接装进原生 Android 应用：**CPython 3.13（JNI）**、**Node.js 26（Javet V8）**、**Eclipse JGit**、**Sherpa-ONNX 离线语音**、**52 项本地工具**，以及免 Root 的 **Debian 12 ARM64 PRoot 容器**（隔离运行 **OpenAI Codex**、**DeepSeek DSH**、**Google Antigravity** 官方原版客户端）。`DraworkKernelMcpServer` 本地 loopback MCP 桥接让官方 CLI 后端也能调用 Drawork 的 GitHub 连接器、BM25 记忆、Office 导出、音视频工具与已启用 Skill SDK。注：权限档与 Sentinel 为**应用层审批策略，非 OS/内核沙箱**（官方 CLI 在 PRoot 内以完全访问运行）。本项目以源码可见形式（source-available）按 `Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE` 附加条款发布。
 
 全程无需敲终端命令、无云端中转、零遥测，自备 API Key 或官方账号即可使用。
 
@@ -58,7 +58,7 @@
 | **安全性与可回滚** | 仅文本或盲目执行 | 无硬闸、需手工 Git 回滚 | **3 档权限**、不可逆硬闸、外源污点标记、**Unified Diff + 一键回滚** |
 | **日常上手与系统联动** | 上手简单但能力浅 | 全程终端操作 | 零黑框界面、进度条安装、悬浮预览小窗、**Android 16+ 原生实况通知** |
 | **多智能体协同** | 单线程对话 | 手动切分屏 | 共享 `#seq` **多模型群聊**、`/multi`、`@子代理` 与 **Drule** 主动助理 |
-| **可审计性** | 闭源黑盒 | 源头分散 | **`140 / 140` SHA-256 二进制审计**、`215 / 215` 单测、`0` 错误 Lint、依赖锁文件 |
+| **可审计性** | 闭源黑盒 | 源头分散 | **`140 / 140` SHA-256 二进制审计**、`257 / 257` 单测、`0` 错误 Lint、依赖锁文件 |
 
 ---
 
@@ -161,12 +161,12 @@ Drawork 原生内核（`com.dra.app.harness`）无需 Root 即可在端侧运行
 
 | 指标 | 测试设备 / 门禁 | 实测结果 |
 | :--- | :--- | :--- |
-| **冷启动耗时（`LaunchState: COLD`）** | `Xiaomi M2012K11AC`（SD870，Android 13） | **`292 ms`**（`v0.2.7` 基线；`TOTAL PSS 94.2 MB`） |
+| **冷启动耗时（`LaunchState: COLD`）** | `OnePlus 15`（`PLK110`，Android 17） / `Xiaomi M2012K11AC`（Android 13） | **`372 ms`**（`v1.4.0`；`156.6 MB` PSS） / **`292 ms`**（`v0.2.7`；`94.2 MB` PSS） |
 | **常驻 `dsh --profile sdk` 回合** | `Xiaomi M2012K11AC` | **`1.05 s`**（原冷启 CLI `8.7–10.1 s`） |
 | **常驻 `codex app-server` 启动与 MCP** | `OnePlus 15`（Android 17） | **`0.3 s`** 就绪；MCP `sync → initialize → tools/list` **`297 ms`** |
 | **常驻 `agy 1.6.0`（`gemini-4-hydrogen`）** | `OnePlus 15`（Android 17） | **`2.57 s` 首字 / `3.17 s` 完成**（首轮冷启 `7.11 s`；CLI 本身按 `34–370 B` 块下发） |
-| **单元测试（`:app:testLiteDebugUnitTest`）** | JVM（28 组套件） | **`215 / 215` 通过**（`0` 失败） |
-| **Android Lint（`:app:lintLiteDebug`）** | Gradle（`abortOnError = true`） | **`0` 错误** |
+| **单元测试（`:app:testLiteDebugUnitTest`）** | JVM（33 组套件） | **`257 / 257` 通过**（`0` 失败；`harness` `60.18%`，`data/local` `70.55%`） |
+| **Android Lint（`:app:lintLiteDebug`）** | Gradle（`abortOnError = true`） | **`0` 错误**（`387` 警告） |
 | **二进制溯源（`verify-binaries`）** | SHA-256 精确集合 | **`140 / 140` 核验一致**（[BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)） |
 | **真机 UI 冒烟（`androidTest`）** | 设备实跑 | **`5` 项**（冷启、中英热切、KeyStore、权限硬闸） |
 
@@ -228,6 +228,9 @@ flowchart TB
 ## 下载与校验（`v1.2.0`）
 
 唯一官方发布入口：[GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest)（保留最近 3 个正式版本：`v1.2.0`、`v1.1.0`、`v1.0.6`）。直接覆盖安装即可保留现有登录态、对话与记忆。
+
+> [!TIP]
+> **后续更新说明（Full → Lite）**：只要你在设备上**安装过一次 Full 版**（且未卸载或清空应用数据），后续版本更新**如果没有特殊说明，只需下载并覆盖安装 Lite 版即可**——已解压的离线 Debian 12 / Node.js / 官方 CLI 环境与登录态都会原样保留，无需重复下载大体积 Full 包。
 
 | 安装包 | 版本定位 | 适用设备 | 下载链接 |
 | :--- | :--- | :--- | :--- |

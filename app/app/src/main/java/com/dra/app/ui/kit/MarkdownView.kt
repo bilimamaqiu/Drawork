@@ -1226,66 +1226,137 @@ private fun MarkdownClickableText(
     }
 }
 
+private fun quoteScriptSafe(raw: String): String =
+    org.json.JSONObject.quote(raw).replace("</", "<\\/")
+
+private fun wrapHtmlWithOfflineCsp(rawHtml: String, allowJs: Boolean): String {
+    val scriptSrc = if (allowJs) "'unsafe-inline'" else "'none'"
+    val cspMeta = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src $scriptSrc; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none';">"""
+    return if (rawHtml.contains("<head", ignoreCase = true)) {
+        rawHtml.replaceFirst(Regex("""<head[^>]*>""", RegexOption.IGNORE_CASE), "$0$cspMeta")
+    } else {
+        "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$cspMeta</head><body>$rawHtml</body></html>"
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun InlineRichVisualPreview(lang: String, code: String, dark: Boolean, zh: Boolean = true) {
+    val isRawHtml = lang != "svg" && lang != "mermaid" && lang != "chart" && lang != "echarts" && lang != "plot"
+    var allowInteractiveHtmlJs by remember(lang, code) { mutableStateOf(false) }
+    val jsEnabled = when (lang) {
+        "svg" -> false
+        "mermaid", "chart", "echarts", "plot" -> true
+        else -> allowInteractiveHtmlJs
+    }
     val bgHex = if (dark) "#141417" else "#FFFFFF"
-    val htmlPayload = remember(lang, code, dark, zh) {
+    val htmlPayload = remember(lang, code, dark, zh, allowInteractiveHtmlJs) {
         when (lang) {
-            "svg" -> """
+            "svg" -> wrapHtmlWithOfflineCsp(
+                """
                 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>html,body{margin:0;padding:10px;background:$bgHex;display:flex;align-items:center;justify-content:center;min-height:140px;}svg{max-width:100%;height:auto;}</style>
                 </head><body>$code</body></html>
-            """.trimIndent()
-            "mermaid" -> buildOfflineMermaidPreviewHtml(code, dark)
-            "chart", "echarts", "plot" -> buildOfflineChartPreviewHtml(code, dark, zh)
-            else -> code
+                """.trimIndent(),
+                allowJs = false
+            )
+            "mermaid" -> wrapHtmlWithOfflineCsp(buildOfflineMermaidPreviewHtml(code, dark), allowJs = true)
+            "chart", "echarts", "plot" -> wrapHtmlWithOfflineCsp(buildOfflineChartPreviewHtml(code, dark, zh), allowJs = true)
+            else -> wrapHtmlWithOfflineCsp(code, allowJs = allowInteractiveHtmlJs)
         }
     }
     val heightDp = if (lang == "svg") 180.dp else 220.dp
-    AndroidView(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(heightDp)
-            .background(if (dark) Color(0xFF141417) else Color.White),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = lang != "svg"
-                settings.domStorageEnabled = false
-                settings.allowFileAccess = false
-                settings.allowFileAccessFromFileURLs = false
-                settings.allowUniversalAccessFromFileURLs = false
-                isVerticalScrollBarEnabled = false
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        val u = request?.url?.toString().orEmpty()
-                        return !u.startsWith("https://local.preview/")
-                    }
-                }
-                // Release vertical touch drag to parent LazyColumn so inline previews never lock scrolling
-                setOnTouchListener { v, _ ->
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
-                    false
-                }
-                tag = htmlPayload
-                loadDataWithBaseURL("https://local.preview/", htmlPayload, "text/html", "utf-8", null)
-            }
-        },
-        update = { wv ->
-            wv.settings.javaScriptEnabled = lang != "svg"
-            if (wv.tag != htmlPayload) {
-                wv.tag = htmlPayload
-                wv.loadDataWithBaseURL("https://local.preview/", htmlPayload, "text/html", "utf-8", null)
-            }
-        },
-        onRelease = { wv ->
-            runCatching {
-                wv.stopLoading()
-                wv.loadUrl("about:blank")
-                wv.destroy()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (isRawHtml) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (dark) Color(0xFF1C1F26) else Color(0xFFF1F3F5))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Txt(
+                    if (allowInteractiveHtmlJs) {
+                        if (zh) "离线交互 JS 已开启（已拦截外网）" else "Offline JS enabled (network blocked)"
+                    } else {
+                        if (zh) "静态离线预览（JS 与外网已禁用）" else "Static offline preview (JS & network off)"
+                    },
+                    style = T.nano,
+                    color = if (dark) Color(0xFFC5CCD6) else Color(0xFF47505E)
+                )
+                Txt(
+                    if (allowInteractiveHtmlJs) (if (zh) "关闭交互" else "Disable JS")
+                    else (if (zh) "允许本地交互 JS" else "Enable local JS"),
+                    style = T.nano.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (dark) Color(0xFFF3F5F8) else Color(0xFF11151B),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (dark) Color(0xFF2B303A) else Color(0xFFE3E7EC))
+                        .clickable { allowInteractiveHtmlJs = !allowInteractiveHtmlJs }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
             }
         }
-    )
+        AndroidView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(heightDp)
+                .background(if (dark) Color(0xFF141417) else Color.White),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = jsEnabled
+                    settings.domStorageEnabled = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.allowFileAccessFromFileURLs = false
+                    settings.allowUniversalAccessFromFileURLs = false
+                    isVerticalScrollBarEnabled = false
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                            val u = request?.url?.toString().orEmpty()
+                            return !u.startsWith("https://local.preview/")
+                        }
+
+                        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
+                            val u = request?.url?.toString().orEmpty()
+                            if (u.startsWith("https://local.preview/") || u.startsWith("data:")) return null
+                            return android.webkit.WebResourceResponse(
+                                "text/plain",
+                                "utf-8",
+                                403,
+                                "Blocked Offline",
+                                mapOf("Content-Type" to "text/plain; charset=utf-8"),
+                                java.io.ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
+                    }
+                    // Release vertical touch drag to parent LazyColumn so inline previews never lock scrolling
+                    setOnTouchListener { v, _ ->
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        false
+                    }
+                    tag = htmlPayload to jsEnabled
+                    loadDataWithBaseURL("https://local.preview/", htmlPayload, "text/html", "utf-8", null)
+                }
+            },
+            update = { wv ->
+                wv.settings.javaScriptEnabled = jsEnabled
+                val key = htmlPayload to jsEnabled
+                if (wv.tag != key) {
+                    wv.tag = key
+                    wv.loadDataWithBaseURL("https://local.preview/", htmlPayload, "text/html", "utf-8", null)
+                }
+            },
+            onRelease = { wv ->
+                runCatching {
+                    wv.stopLoading()
+                    wv.loadUrl("about:blank")
+                    wv.destroy()
+                }
+            }
+        )
+    }
 }
 
 /**
@@ -1298,7 +1369,7 @@ internal fun buildOfflineChartPreviewHtml(src: String, dark: Boolean, zh: Boolea
     val sub = if (dark) "#A1A1AA" else "#71717A"
     val grid = if (dark) "#2E2E36" else "#E4E4E7"
     val tipHint = if (zh) "点击数据点查看数值" else "Tap a data point to inspect"
-    val escaped = org.json.JSONObject.quote(src)
+    val escaped = quoteScriptSafe(src)
     return """
         <!doctype html>
         <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1421,7 +1492,7 @@ internal fun buildOfflineMermaidPreviewHtml(mermaidSrc: String, dark: Boolean): 
     val stroke = if (dark) "#3F3F46" else "#D4D4D8"
     val fg = if (dark) "#F4F4F5" else "#18181B"
     val accent = "#E05A47"
-    val escaped = org.json.JSONObject.quote(mermaidSrc)
+    val escaped = quoteScriptSafe(mermaidSrc)
     return """
         <!doctype html>
         <html><head><meta name="viewport" content="width=device-width,initial-scale=1">

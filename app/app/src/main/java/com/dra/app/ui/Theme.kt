@@ -95,8 +95,8 @@ val DaySkin = Skin(
     quote = Color(0x9EFFFFFF),
     ink = Color(0xFF11151B),
     ink2 = Color(0xFF2E343F),
-    sub = Color(0xFF626B79),
-    faint = Color(0xFF9098A6),
+    sub = Color(0xFF566070),
+    faint = Color(0xFF5D6675),
     hair = Color(0x100F1319),
     hair2 = Color(0x1A0F1319),
     accent = Color(0xFF181D26),     // Monochrome obsidian ink (zero green/teal!)
@@ -144,8 +144,8 @@ val NightSkin = Skin(
     quote = Color(0xFF181C23),
     ink = Color(0xFFF3F5F8),
     ink2 = Color(0xFFD2D7E0),
-    sub = Color(0xFF8E97A6),
-    faint = Color(0xFF616B79),
+    sub = Color(0xFFA6B0BF),
+    faint = Color(0xFF96A0B0),
     hair = Color(0x14FFFFFF),
     hair2 = Color(0x24FFFFFF),
     accent = Color(0xFFE5E9F0),      // Monochrome frost-silver (zero green/teal!)
@@ -212,7 +212,7 @@ object T {
     val capBold: TextStyle @Composable get() = TextStyle(fontSize = (12.2f * s).sp, fontWeight = FontWeight.Bold, lineHeight = (17f * s).sp)
     val micro: TextStyle @Composable get() = TextStyle(fontSize = (11f * s).sp, fontWeight = FontWeight.Medium, lineHeight = (15f * s).sp)
     val microBold: TextStyle @Composable get() = TextStyle(fontSize = (11f * s).sp, fontWeight = FontWeight.Bold, lineHeight = (15f * s).sp)
-    val nano: TextStyle @Composable get() = TextStyle(fontSize = (9.6f * s).sp, fontWeight = FontWeight.Bold, lineHeight = (13f * s).sp)
+    val nano: TextStyle @Composable get() = TextStyle(fontSize = (11f * s).sp, fontWeight = FontWeight.Medium, lineHeight = (14.5f * s).sp)
     val mono: TextStyle @Composable get() = TextStyle(fontFamily = FontFamily.Monospace, fontSize = (11.5f * s).sp, lineHeight = (17f * s).sp)
     val monoBold: TextStyle @Composable get() = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = (11.5f * s).sp, lineHeight = (17f * s).sp)
     val heroNum: TextStyle @Composable get() = TextStyle(fontSize = (28f * s).sp, fontWeight = FontWeight.Bold, lineHeight = (34f * s).sp, letterSpacing = (-0.5).sp)

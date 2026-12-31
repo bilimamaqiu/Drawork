@@ -10,7 +10,7 @@
 <br /><br />
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="Download Drawork v1.2.0" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.0-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="Download Drawork v1.4.0" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="GitHub Stars" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-334155?style=for-the-badge" alt="简体中文" /></a>
 </p>
@@ -18,7 +18,7 @@
 <p>
   <a href="https://github.com/bilimamaqiu/Drawork/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bilimamaqiu/Drawork/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1e293b&logo=githubactions&logoColor=white" alt="Android CI" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/releases"><img src="https://img.shields.io/github/downloads/bilimamaqiu/Drawork/total?style=flat-square&label=Downloads&color=f97316&labelColor=1e293b" alt="Downloads" /></a>
-  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Unit_Tests-215%2F215-0f172a?style=flat-square" alt="215/215 Unit Tests" /></a>
+  <a href="docs/evidence/README.md"><img src="https://img.shields.io/badge/Unit_Tests-257%2F257-0f172a?style=flat-square" alt="257/257 Unit Tests" /></a>
   <a href="BINARY_PROVENANCE.md"><img src="https://img.shields.io/badge/Binaries-140_Audited-475569?style=flat-square" alt="140 Audited Binaries" /></a>
   <a href="LICENSE-NO-CLAUDE"><img src="https://img.shields.io/badge/License-Apache--2.0--NC-0ea5e9?style=flat-square" alt="Apache-2.0-NC" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-Threat_Model-64748b?style=flat-square" alt="Security Policy" /></a>
@@ -42,7 +42,7 @@
 
 **Drawork** is an Android-native, local-first **AI execution kernel and multi-backend hub** for 64-bit devices (`arm64-v8a` / `x86_64`, `Android 8.0–17`).
 
-Most mobile AI apps wrap a cloud chat box. Drawork runs real execution engines directly inside the phone: **CPython 3.13 (JNI)**, **Node.js 26 (Javet V8)**, **Eclipse JGit**, **Sherpa-ONNX offline speech**, **52 built-in tools**, and a **rootless Debian 12 ARM64 PRoot container** hosting isolated official CLI backends (**OpenAI Codex**, **DeepSeek DSH**, **Google Antigravity**). A loopback **Streamable HTTP MCP bridge** (`DraworkKernelMcpServer`) lets those official CLI backends call Drawork's own tools, GitHub connector, BM25 memory, and skills directly under the same access-tier guardrails.
+Most mobile AI apps wrap a cloud chat box. Drawork runs real execution engines directly inside the phone: **CPython 3.13 (JNI)**, **Node.js 26 (Javet V8)**, **Eclipse JGit**, **Sherpa-ONNX offline speech**, **52 built-in tools**, and a **rootless Debian 12 ARM64 PRoot container** hosting isolated official CLI backends (**OpenAI Codex**, **DeepSeek DSH**, **Google Antigravity**). A loopback **Streamable HTTP MCP bridge** (`DraworkKernelMcpServer`) lets those official CLI backends call Drawork's own tools, GitHub connector, BM25 memory, and skills directly under app-level policy & Sentinel approval guardrails (note: **not** an OS/kernel sandbox; official CLIs run with full access inside PRoot). Drawork is source-available under `Apache-2.0` plus additional terms in `LICENSE-NO-CLAUDE` / `NOTICE`.
 
 No terminal window required. No built-in cloud proxy or telemetry. Bring your own API keys or official accounts.
 
@@ -58,7 +58,7 @@ No terminal window required. No built-in cloud proxy or telemetry. Bring your ow
 | **Safety & reversibility** | Blind execution or chat-only | Manual `git` / no gate | **3 access tiers**, irreversible hard-gates, taint flags, **Unified Diff + 1-tap rollback** |
 | **Setup & everyday UX** | Easy, shallow | Terminal-heavy | Zero terminal UI, live progress bars, floating preview browser, **Android 16+ Live Updates** |
 | **Multi-agent collaboration** | Single thread | Manual panes | Shared-memory **Group Chat**, `/multi`, `@Subagents`, and proactive **Drule** assistant |
-| **Supply-chain transparency** | Closed binary | Ad-hoc downloads | **`140 / 140` SHA-256 audited binaries**, `215 / 215` unit tests, `0`-error Lint, pinned lockfile |
+| **Supply-chain transparency** | Closed binary | Ad-hoc downloads | **`140 / 140` SHA-256 audited binaries**, `257 / 257` unit tests, `0`-error Lint, pinned lockfile |
 
 ---
 
@@ -168,12 +168,12 @@ All numbers below are directly measured on real hardware or verified CI gates (n
 
 | Metric | Device / Gate | Measured Result |
 | :--- | :--- | :--- |
-| **Cold launch (`LaunchState: COLD`)** | `Xiaomi M2012K11AC` (SD870, Android 13) | **`292 ms`** (`v0.2.7` baseline; `94.2 MB` TOTAL PSS) |
+| **Cold launch (`LaunchState: COLD`)** | `OnePlus 15` (`PLK110`, Android 17) / `Xiaomi M2012K11AC` (Android 13) | **`372 ms`** (`v1.4.0`; `156.6 MB` PSS) / **`292 ms`** (`v0.2.7`; `94.2 MB` PSS) |
 | **Warm `dsh --profile sdk` turn** | `Xiaomi M2012K11AC` | **`1.05 s`** (down from `8.7–10.1 s` cold CLI) |
 | **Warm `codex app-server` boot** | `OnePlus 15` (Android 17) | **`0.3 s`** warm ready; **`297 ms`** MCP `sync -> initialize -> tools/list` |
 | **Warm `agy 1.6.0` turn (`gemini-4-hydrogen`)** | `OnePlus 15` (Android 17) | **`2.57 s` TTFT / `3.17 s` total** (`7.11 s` cold first turn; CLI emits `34–370 B` `text_delta` chunks) |
-| **Unit tests (`:app:testLiteDebugUnitTest`)** | JVM (28 suites) | **`215 / 215` passing** (`0` failures) |
-| **Android Lint (`:app:lintLiteDebug`)** | Gradle (`abortOnError = true`) | **`0` errors** |
+| **Unit tests (`:app:testLiteDebugUnitTest`)** | JVM (33 suites) | **`257 / 257` passing** (`0` failures; `harness` `60.18%`, `data/local` `70.55%`) |
+| **Android Lint (`:app:lintLiteDebug`)** | Gradle (`abortOnError = true`) | **`0` errors** (`387` warnings) |
 | **Binary provenance (`verify-binaries`)** | SHA-256 exact set | **`140 / 140` verified** ([BINARY_PROVENANCE.md](BINARY_PROVENANCE.md)) |
 | **Instrumentation tests (`androidTest`)** | On-device smoke &amp; gates | **`5` tests** (cold start, `zh`/`en` toggle, KeyStore, `AccessTier` gates) |
 
@@ -233,6 +233,9 @@ Deep dive: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** (English) · **[docs
 ## Download & Verification (`v1.2.0`)
 
 Official signed APKs are published solely on [GitHub Releases](https://github.com/bilimamaqiu/Drawork/releases/latest) (latest 3 releases retained: `v1.2.0`, `v1.1.0`, `v1.0.6`). Overwrite-install to keep existing logins, chats, and memories.
+
+> [!TIP]
+> **Updating after installing Full (`Full → Lite`)**: Once you have installed the **Full** edition once (without uninstalling or clearing app data), **subsequent updates only require installing the Lite APK unless release notes state otherwise**—your extracted Debian 12 / Node.js / official CLI runtimes and logins stay intact without re-downloading the large Full package.
 
 | Artifact | Edition | Target Devices | Link |
 | :--- | :--- | :--- | :--- |

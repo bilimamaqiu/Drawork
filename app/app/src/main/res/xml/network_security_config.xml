@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android network_security_config cannot express RFC1918 IP wildcards (192.168.* / 10.*).
-  We permit cleartext at the OS transport layer ONLY so local LAN Ollama/LM Studio/Desktop Bridge
-  endpoints work, while PhoneHttp and ModelByokGateway enforce HTTPS fail-closed in application
-  code for ALL public/non-private hosts (and respect the user's allowLanCleartextModels toggle).
+  Strict transport security: block all public cleartext HTTP at the OS level.
+  Only explicit loopback hosts (127.0.0.1 / localhost) used by Drawork's local MCP bridge
+  and preview server are permitted cleartext. Note: Android network_security_config does
+  not support RFC1918 IP wildcards (192.168.* / 10.*); LAN HTTP models require HTTPS or
+  a loopback forwarder when OS-level cleartext blocking is enabled.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
 </network-security-config>

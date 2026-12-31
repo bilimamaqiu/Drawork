@@ -138,12 +138,14 @@ fun DruleControlCenterOverlay(
     onImportMemory: () -> Unit,
     onAddWatcher: () -> Unit,
     onOpenNotifAccess: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialTab: Int = 0,
+    subModalOpen: Boolean = false
 ) {
     val skin = LocalSkin.current
     val ds = st.druleState
     val cfg = ds.config
-    var tabIdx by remember { mutableIntStateOf(0) }
+    var tabIdx by remember(initialTab, visible) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
     var showAddRoutine by remember { mutableStateOf(false) }
     var moodTick by remember { mutableIntStateOf(0) }
 
@@ -171,7 +173,7 @@ fun DruleControlCenterOverlay(
         }
     }
 
-    BackHandler(enabled = visible) {
+    BackHandler(enabled = visible && !subModalOpen) {
         when {
             st.showDruleAvatarStudio -> st.showDruleAvatarStudio = false
             showAddRoutine -> showAddRoutine = false
@@ -375,7 +377,7 @@ fun DruleControlCenterOverlay(
                     label = "atelier_tab_body"
                 ) { curTab ->
                     when (curTab) {
-                        0 -> AtelierJournalTab(ds = ds, zh = zh)
+                        0 -> AtelierJournalTab(st = st, ds = ds, zh = zh)
                         1 -> AtelierGuardTab(st = st, zh = zh, pendingSentinels = pendingSentinels, notifGranted = notifGranted, health = health, onOpenNotifAccess = onOpenNotifAccess)
                         2 -> AtelierComputeTab(st = st, zh = zh, notifGranted = notifGranted, onOpenNotifAccess = onOpenNotifAccess)
                         3 -> AtelierRhythmTab(st = st, zh = zh, onAddRoutine = { showAddRoutine = true }, onAddWatcher = onAddWatcher)
@@ -400,7 +402,7 @@ fun DruleControlCenterOverlay(
 }
 
 @Composable
-private fun AtelierJournalTab(ds: DruleState, zh: Boolean) {
+private fun AtelierJournalTab(st: AppState, ds: DruleState, zh: Boolean) {
     val skin = LocalSkin.current
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val todayKey = remember { DruleBudgetGuard.todayKey() }
@@ -424,6 +426,9 @@ private fun AtelierJournalTab(ds: DruleState, zh: Boolean) {
         contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
+        item("spaces_boards_v140") {
+            DruleSpacesAndBoardsSection(st = st, zh = zh)
+        }
         if (ds.doodles.isNotEmpty()) {
             item("doodle_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -591,6 +596,16 @@ private fun AtelierGuardTab(
                     }
                 )
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Txt(if (zh) "仅本地整理（禁发通知到云端模型）" else "Local-only digest (never send to cloud)", style = T.microBold, color = skin.ink)
+                    Txt(if (zh) "开启后通知汇总与上下文均不发送通知正文给云端 API。" else "Keeps notification bodies strictly on device.", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub)
+                }
+                Switch(
+                    checked = cfg.localOnlyNoCloudNotif,
+                    onCheckedChange = { en -> st.updateDruleConfig { it.copy(localOnlyNoCloudNotif = en) } }
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(onClick = { if (notifGranted) st.pullDruleNotificationsNow(silent = false) else onOpenNotifAccess() }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.btn) {
                     Box(contentAlignment = Alignment.Center) { Txt(if (zh) "同步通知" else "Sync shade", style = T.microBold, color = skin.on) }
@@ -637,7 +652,7 @@ private fun AtelierGuardTab(
             containerColor = skin.sheetBg,
             title = { Txt(if (zh) "清空通知收件箱？" else "Clear notification inbox?", style = T.h2, color = skin.ink) },
             text = { Txt(if (zh) "将删除本地已抓取的 ${ds.inboxNotifications.size} 条通知记录。" else "Delete ${ds.inboxNotifications.size} captured local notifications.", style = T.cap, color = skin.sub) },
-            confirmButton = { Surface(onClick = { confirmClearInbox = false; st.clearDruleInbox() }, shape = RoundedCornerShape(10.dp), color = skin.bad) { Txt(if (zh) "清空" else "Clear", style = T.microBold, color = Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } },
+            confirmButton = { Surface(onClick = { confirmClearInbox = false; st.clearDruleInbox() }, shape = RoundedCornerShape(10.dp), color = skin.bad) { Txt(if (zh) "清空" else "Clear", style = T.microBold, color = if (skin.dark) Color(0xFF14181F) else Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } },
             dismissButton = { Surface(onClick = { confirmClearInbox = false }, shape = RoundedCornerShape(10.dp), color = skin.glassInset) { Txt(if (zh) "取消" else "Cancel", style = T.microBold, color = skin.ink, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } }
         )
     }
@@ -859,6 +874,8 @@ private fun AtelierComputeTab(
             }
         }
 
+        DruleCustomConnectorsCard(st = st, zh = zh)
+
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(skin.surfaceSolid).border(0.75.dp, skin.hair, RoundedCornerShape(18.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Txt(if (zh) "普通会话 / 群聊" else "Chats / Groups", style = T.cap, color = skin.ink)
@@ -912,6 +929,43 @@ private fun AtelierRhythmTab(
                 Surface(onClick = { st.runDrulePatrolNow(forceBrief = false) }, modifier = Modifier.weight(1f).height(36.dp), shape = RoundedCornerShape(11.dp), color = skin.glassInset) {
                     Box(contentAlignment = Alignment.Center) { Txt(if (zh) "立即巡检" else "Patrol", style = T.microBold, color = skin.ink) }
                 }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Txt(if (zh) "静音时段（免打扰）" else "Quiet hours", style = T.microBold, color = skin.ink)
+                    Txt(if (zh) "时段内仍记手账，不弹系统主动通知（默认 23:00–07:00）" else "Logs quietly without OS alerts (default 23:00–07:00)", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub)
+                }
+                Switch(checked = cfg.quietHoursEnabled, onCheckedChange = { on -> st.updateDruleConfig { it.copy(quietHoursEnabled = on) } })
+            }
+            if (cfg.quietHoursEnabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(22 to 7, 23 to 7, 23 to 8, 0 to 8).forEach { (sh, eh) ->
+                        val on = cfg.quietStartHour == sh && cfg.quietEndHour == eh
+                        Surface(onClick = { st.updateDruleConfig { it.copy(quietStartHour = sh, quietEndHour = eh) } }, shape = RoundedCornerShape(99.dp), color = if (on) skin.btn else skin.glassInset) {
+                            Txt("%02d–%02d".format(sh, eh), style = T.nano, color = if (on) skin.on else skin.sub, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Txt(if (zh) "每日主动通知上限（今日 ${cfg.proactiveNotifsSentToday}/${if (cfg.maxProactiveNotifsPerDay > 0) cfg.maxProactiveNotifsPerDay else "∞"}）" else "Daily proactive cap (${cfg.proactiveNotifsSentToday}/${if (cfg.maxProactiveNotifsPerDay > 0) cfg.maxProactiveNotifsPerDay else "∞"})", style = T.microBold, color = skin.ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        listOf(6, 12, 24, 0).forEach { cap ->
+                            val on = cfg.maxProactiveNotifsPerDay == cap
+                            Surface(onClick = { st.updateDruleConfig { it.copy(maxProactiveNotifsPerDay = cap) } }, shape = RoundedCornerShape(99.dp), color = if (on) skin.btn else skin.glassInset) {
+                                Txt(if (cap == 0) (if (zh) "不限" else "∞") else "$cap", style = T.nano, color = if (on) skin.on else skin.sub, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Txt(if (zh) "盯防变动时调用模型摘要" else "LLM summary on watcher diff", style = T.microBold, color = skin.ink)
+                    Txt(if (zh) "默认关闭（0 Token 本地 diff）；开启后脱敏摘要" else "Off by default (local diff); redacts text before summary", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub)
+                }
+                Switch(checked = cfg.watcherLlmSummaryEnabled, onCheckedChange = { on -> st.updateDruleConfig { it.copy(watcherLlmSummaryEnabled = on) } })
             }
         }
 
@@ -1009,6 +1063,10 @@ private fun AtelierMemoryTab(
     var nameDraft by remember(cfg.assistantName) { mutableStateOf(cfg.assistantName) }
     var callDraft by remember(cfg.userCallName) { mutableStateOf(cfg.userCallName) }
     var personaDraft by remember(cfg.customPersona) { mutableStateOf(cfg.customPersona) }
+    var confirmPurgeMemories by remember { mutableStateOf(false) }
+    var pendingDeleteMemId by remember { mutableStateOf<String?>(null) }
+    var editingMemory by remember { mutableStateOf<DruleMemoryItem?>(null) }
+    var showExportDialog by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Txt(if (zh) "身份与性格" else "Identity & persona", style = T.h2, color = skin.ink)
@@ -1020,14 +1078,36 @@ private fun AtelierMemoryTab(
             selectedKey = cfg.toneStyle,
             onSelect = { st.updateDruleIdentity(toneStyle = it) }
         )
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(skin.glassInset)
+                .clickable { st.updateDruleConfig { it.copy(live3dEnabled = !it.live3dEnabled) } }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Txt(if (zh) "首页实时 3D 角色" else "Live 3D hero on home", style = T.microBold, color = skin.ink)
+                Txt(if (zh) "默认使用高清静帧 WebP（更省电），点角色可随时进 3D 舞台" else "Uses crisp static WebP by default; tap avatar anytime for 3D stage", style = T.nano, color = skin.sub)
+            }
+            Switch(checked = cfg.live3dEnabled, onCheckedChange = { on -> st.updateDruleConfig { it.copy(live3dEnabled = on) } })
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(onClick = { st.showDruleAvatarStudio = true }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.glassInset) {
+            Surface(onClick = { st.showDruleAvatarStudio = true }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp), color = skin.glassInset) {
                 Box(contentAlignment = Alignment.Center) { Txt(if (zh) "形象工坊" else "Avatar studio", style = T.microBold, color = skin.ink) }
             }
             Surface(onClick = {
-                st.updateDruleIdentity(assistantName = nameDraft, userCallName = callDraft, customPersona = personaDraft)
-                st.showToast(if (zh) "已保存身份与人设" else "Identity saved")
-            }, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), color = skin.btn) {
+                val clean = nameDraft.trim()
+                if (clean.isBlank()) {
+                    st.showToast(if (zh) "助理名字不能为空" else "Assistant name cannot be empty")
+                } else {
+                    st.updateDruleIdentity(assistantName = clean, userCallName = callDraft, customPersona = personaDraft)
+                    val savedName = st.app.drule.snapshot().config.assistantName
+                    st.showToast(
+                        if (savedName == clean) (if (zh) "已保存身份：$savedName" else "Saved: $savedName")
+                        else (if (zh) "保存失败，当前仍为：$savedName" else "Save failed (still $savedName)")
+                    )
+                }
+            }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp), color = skin.btn) {
                 Box(contentAlignment = Alignment.Center) { Txt(if (zh) "保存设定" else "Save", style = T.microBold, color = skin.on) }
             }
         }
@@ -1037,24 +1117,133 @@ private fun AtelierMemoryTab(
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Txt(if (zh) "记忆库（${ds.memories.size} 条）" else "Memories (${ds.memories.size})", style = T.h2, color = skin.ink)
-            Txt(if (zh) "重看引导" else "Replay intro", style = T.nano, color = skin.sub, modifier = Modifier.clickable { st.resetDruleOnboarding(); onClose() }.padding(4.dp))
+            Txt(if (zh) "重看引导" else "Replay intro", style = T.nano, color = skin.sub, modifier = Modifier.clickable { st.resetDruleOnboarding(); onClose() }.padding(6.dp))
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(skin.glassInset)
+                .clickable { st.updateDruleConfig { it.copy(memoryDraftReviewEnabled = !it.memoryDraftReviewEnabled) } }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Txt(if (zh) "AI 写入记忆前先审核草稿" else "Review AI memory drafts", style = T.microBold, color = skin.ink)
+                Txt(if (zh) "遇到相似记忆冲突时自动进入待审核队列" else "Conflicts always queue for review before overwriting", style = T.nano, color = skin.sub)
+            }
+            Switch(checked = cfg.memoryDraftReviewEnabled, onCheckedChange = { on -> st.updateDruleConfig { it.copy(memoryDraftReviewEnabled = on) } })
+        }
+        if (ds.memoryDrafts.isNotEmpty()) {
+            Txt(if (zh) "待审核草稿（${ds.memoryDrafts.size}）" else "Pending drafts (${ds.memoryDrafts.size})", style = T.microBold, color = skin.warn)
+            ds.memoryDrafts.forEach { d ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(skin.surfaceSolid).border(0.9.dp, skin.warn.copy(0.45f), RoundedCornerShape(13.dp)).padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Txt(d.title, style = T.microBold, color = skin.ink)
+                    Txt(d.detail, style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (d.conflictTitle.isNotBlank()) {
+                        Txt(if (zh) "⚠ 与已有记忆「${d.conflictTitle}」相似" else "⚠ Similar to '${d.conflictTitle}'", style = T.nano, color = skin.warn)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Surface(onClick = { st.confirmDruleMemoryDraft(d.id, overwriteConflict = false) }, shape = RoundedCornerShape(99.dp), color = skin.btn) {
+                            Txt(if (zh) "新增保留" else "Add", style = T.nano, color = skin.on, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        }
+                        if (d.conflictId.isNotBlank()) {
+                            Surface(onClick = { st.confirmDruleMemoryDraft(d.id, overwriteConflict = true) }, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
+                                Txt(if (zh) "覆盖旧记忆" else "Overwrite", style = T.nano, color = skin.ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            }
+                        }
+                        Surface(onClick = { st.dismissDruleMemoryDraft(d.id) }, shape = RoundedCornerShape(99.dp), color = skin.bad.copy(0.10f)) {
+                            Txt(if (zh) "忽略" else "Dismiss", style = T.nano, color = skin.bad, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        }
+                    }
+                }
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Surface(onClick = onAddMemory, modifier = Modifier.weight(1f).height(36.dp), shape = RoundedCornerShape(11.dp), color = skin.btn) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "新增" else "Add", style = T.nano, color = skin.on) } }
-            Surface(onClick = onImportMemory, modifier = Modifier.weight(1f).height(36.dp), shape = RoundedCornerShape(11.dp), color = skin.glassInset) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "导入" else "Import", style = T.nano, color = skin.ink) } }
-            Surface(onClick = { st.exportDruleMemoryToClipboard() }, modifier = Modifier.weight(1f).height(36.dp), shape = RoundedCornerShape(11.dp), color = skin.glassInset) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "导出" else "Export", style = T.nano, color = skin.ink) } }
-            Surface(onClick = { st.clearAllDruleMemories() }, modifier = Modifier.weight(1f).height(36.dp), shape = RoundedCornerShape(11.dp), color = skin.bad.copy(0.10f)) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "清空" else "Purge", style = T.nano, color = skin.bad) } }
+            Surface(onClick = onAddMemory, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(11.dp), color = skin.btn) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "新增" else "Add", style = T.nano, color = skin.on) } }
+            Surface(onClick = onImportMemory, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(11.dp), color = skin.glassInset) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "导入" else "Import", style = T.nano, color = skin.ink) } }
+            Surface(onClick = { showExportDialog = true }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(11.dp), color = skin.glassInset) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "导出" else "Export", style = T.nano, color = skin.ink) } }
+            Surface(onClick = { if (ds.memories.isNotEmpty()) confirmPurgeMemories = true }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(11.dp), color = skin.bad.copy(0.10f)) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "清空" else "Purge", style = T.nano, color = skin.bad) } }
         }
         ds.memories.forEach { m ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(skin.surfaceSolid).border(0.65.dp, skin.hair, RoundedCornerShape(13.dp)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+            val kindLabel = when (m.kind) {
+                "goal" -> if (zh) "目标" else "Goal"
+                "preference" -> if (zh) "偏好" else "Pref"
+                "profile" -> if (zh) "画像" else "Profile"
+                "relationship" -> if (zh) "关系" else "Rel"
+                "routine" -> if (zh) "习惯" else "Routine"
+                else -> if (zh) "事实" else "Fact"
+            }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(skin.surfaceSolid).border(0.65.dp, if (m.pinned) skin.ink.copy(0.4f) else skin.hair, RoundedCornerShape(13.dp)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Txt("[${m.kind}] ${m.title}", style = T.microBold, color = skin.ink)
+                    Txt("${if (m.pinned) "📌 " else ""}[$kindLabel] ${m.title}", style = T.microBold, color = skin.ink)
                     Txt(m.detail, style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (m.tags.isNotEmpty() || m.source != "manual") {
+                        Txt(
+                            value = buildString {
+                                append(m.source)
+                                if (m.tags.isNotEmpty()) append(" · #").append(m.tags.take(3).joinToString(" #"))
+                            },
+                            style = T.nano.copy(fontWeight = FontWeight.Normal),
+                            color = skin.faint
+                        )
+                    }
                 }
-                Icon(Lu.Trash2, contentDescription = "Delete", tint = skin.faint, modifier = Modifier.size(16.dp).clickable { st.deleteDruleMemory(m.id) })
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).clickable { editingMemory = m },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Lu.Pencil, contentDescription = if (zh) "编辑记忆" else "Edit memory", tint = skin.sub, modifier = Modifier.size(15.dp))
+                }
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).clickable { pendingDeleteMemId = m.id },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Lu.Trash2, contentDescription = if (zh) "删除记忆" else "Delete memory", tint = skin.faint, modifier = Modifier.size(15.dp))
+                }
             }
         }
         Spacer(Modifier.height(18.dp))
+    }
+
+    editingMemory?.let { em ->
+        DruleEditMemoryDialog(st = st, mem = em, zh = zh, onDismiss = { editingMemory = null })
+    }
+    if (showExportDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(if (zh) "选择导出范围" else "Export scope", style = T.h2, color = skin.ink) },
+            text = { Txt(if (zh) "所有默认导出均自动脱敏密钥、验证码与通知正文。" else "Default exports redact secrets, OTPs, and notification bodies.", style = T.cap, color = skin.sub) },
+            confirmButton = {
+                Surface(onClick = { showExportDialog = false; st.exportDruleMemoriesOnlyToClipboard(redactSensitive = true) }, shape = RoundedCornerShape(10.dp), color = skin.btn) {
+                    Txt(if (zh) "仅记忆（脱敏）" else "Memories only", style = T.microBold, color = skin.on, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+            },
+            dismissButton = {
+                Surface(onClick = { showExportDialog = false; st.exportDruleFullBackupToClipboard() }, shape = RoundedCornerShape(10.dp), color = skin.glassInset) {
+                    Txt(if (zh) "完整备份（脱敏）" else "Full backup", style = T.microBold, color = skin.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+            }
+        )
+    }
+
+    if (confirmPurgeMemories) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmPurgeMemories = false },
+            containerColor = skin.sheetBg,
+            title = { Txt(if (zh) "清空全部本地记忆？" else "Purge all local memories?", style = T.h2, color = skin.ink) },
+            text = { Txt(if (zh) "将删除 ${ds.memories.size} 条本地记忆且不可恢复。" else "Delete ${ds.memories.size} memories permanently.", style = T.cap, color = skin.sub) },
+            confirmButton = { Surface(onClick = { confirmPurgeMemories = false; st.clearAllDruleMemories() }, shape = RoundedCornerShape(10.dp), color = skin.bad) { Txt(if (zh) "确认清空" else "Purge", style = T.microBold, color = if (skin.dark) Color(0xFF14181F) else Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } },
+            dismissButton = { Surface(onClick = { confirmPurgeMemories = false }, shape = RoundedCornerShape(10.dp), color = skin.glassInset) { Txt(if (zh) "取消" else "Cancel", style = T.microBold, color = skin.ink, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } }
+        )
+    }
+    pendingDeleteMemId?.let { delId ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDeleteMemId = null },
+            containerColor = skin.sheetBg,
+            title = { Txt(if (zh) "删除这条记忆？" else "Delete memory?", style = T.h2, color = skin.ink) },
+            confirmButton = { Surface(onClick = { pendingDeleteMemId = null; st.deleteDruleMemory(delId) }, shape = RoundedCornerShape(10.dp), color = skin.bad) { Txt(if (zh) "删除" else "Delete", style = T.microBold, color = if (skin.dark) Color(0xFF14181F) else Color.White, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } },
+            dismissButton = { Surface(onClick = { pendingDeleteMemId = null }, shape = RoundedCornerShape(10.dp), color = skin.glassInset) { Txt(if (zh) "取消" else "Cancel", style = T.microBold, color = skin.ink, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) } }
+        )
     }
 }
 

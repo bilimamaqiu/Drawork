@@ -13,6 +13,9 @@ on:
         default: true
         type: boolean
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -25,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Verify binary provenance manifest
         run: bash scripts/verify-binaries.sh
@@ -61,8 +66,7 @@ jobs:
         working-directory: app
         run: ./gradlew :app:testLiteDebugUnitTest :app:lintLiteDebug --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 
-      - name: Run JaCoCo coverage threshold gate (PR or manual dispatch)
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_jacoco)
+      - name: Run JaCoCo coverage threshold gate (enforced on push, PR & manual)
         working-directory: app
         run: ./gradlew :app:jacocoVerifyThresholds --no-daemon --console=plain "-Dorg.gradle.jvmargs=-Xmx3072m"
 

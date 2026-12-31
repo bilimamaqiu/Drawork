@@ -708,14 +708,20 @@ class AppState(context: Context) {
     var showDruleAvatarStudio by mutableStateOf(false)
     var druleMascotRefUri by mutableStateOf<android.net.Uri?>(null)
     internal var druleCancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal val druleRunGen = java.util.concurrent.atomic.AtomicLong(0L)
+    var backgroundPrewarmEnabled by mutableStateOf(uiPrefs.getBoolean("background_prewarm_enabled", true))
+    var sessionEncryptionEnabled by mutableStateOf(uiPrefs.getBoolean("session_enc_enabled", false))
     val groupStreaming = mutableStateMapOf<String, String>() // "${groupSid}:${backendId}" -> live text
     val groupStreamingReasoning = mutableStateMapOf<String, String>() // "${groupSid}:${backendId}" -> live reasoning
     val groupRunningMembers = mutableStateMapOf<String, Set<String>>() // groupSid -> running backendIds
     val groupRelayActive = mutableStateMapOf<String, Boolean>()
+    val groupWaveActive = mutableStateMapOf<String, Boolean>()
     val groupWakingMember = mutableStateMapOf<String, String>() // groupSid -> backendId animating wake ripple
     var showNewGroupSheet by mutableStateOf(false)
     var groupUpgradeSourceId by mutableStateOf<String?>(null)
     internal val groupRelayCancelFlags = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
+    internal val groupRunGens = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+    internal val groupMemoryLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     internal val groupWriteLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     val byokQuotaMap = mutableStateMapOf<String, String>()
     var quotaRefreshing by mutableStateOf(false)

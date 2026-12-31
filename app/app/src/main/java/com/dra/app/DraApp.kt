@@ -16,6 +16,7 @@ import com.dra.app.harness.DynamicIslandBridge
 import com.dra.app.harness.EngineFs
 import com.dra.app.harness.EngineNet
 import com.dra.app.harness.EngineRuntimes
+import com.dra.app.vm.prewarmAllSignedInBackends
 import com.dra.app.harness.GlobalKernelConfig
 import com.dra.app.harness.HeadlessWebBridge
 import com.dra.app.harness.KernelTaskStore
@@ -148,6 +149,17 @@ class DraApp : Application() {
         appState = com.dra.app.vm.AppState(this)
         scheduler.syncAllWorkManager()
         DruleProactiveScheduler.sync(this)
+        // Auto-start & pre-warm every signed-in official backend in the background (staggered, non-blocking).
+        appState.prewarmAllSignedInBackends()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        ) {
+            runCatching { backends.warmPool.reapIdleWorkers(forceAllIdle = true) }
+        }
     }
 
     companion object {

@@ -600,6 +600,7 @@ fun AppState.recheckHeadlessAuthNow() {
                 }
                 refreshSessions()
                 setSessionBackendAndModel(targetSid, auth.backendId, refreshed.selectedModelId)
+                prewarmAllSignedInBackends()
                 showToast(
                     if (isZh()) "✓ 已检测到 ${auth.backendId.titleZh} 登录成功 · ${refreshed.models.size} 个模型"
                     else "✓ ${auth.backendId.titleEn} signed in (${refreshed.models.size} models)"

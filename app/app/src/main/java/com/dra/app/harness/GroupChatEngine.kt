@@ -128,6 +128,8 @@ data class GroupChatState(
     val sandboxMode: String = "workspace_write", // group-level permission shield tier
     val writerBackendId: String = "codex",
     val druleBridgeAuthorized: Boolean = false,
+    val druleBackendId: String = "", // "" = follow main Drule assistant; else independent per-group override
+    val druleModelId: String = "",
     val groupMemory: String = "",
     val nextSeq: Int = 1,
     val ledger: List<GroupLedgerEntry> = emptyList(),
@@ -466,17 +468,18 @@ object GroupContextSynchronizer {
     fun resolveTargets(
         state: GroupChatState,
         text: String,
-        explicitTargetIds: List<String> = emptyList()
+        explicitTargetIds: List<String> = emptyList(),
+        druleName: String = "Drule"
     ): List<String> {
         val presentIds = state.members.map { it.backendId }.filter { it != "drule" || state.druleBridgeAuthorized }
         if (explicitTargetIds.isNotEmpty()) {
             return explicitTargetIds.filter { it in presentIds }.distinct()
         }
-        val mentioned = parseMentions(text, state.members, state.druleBridgeAuthorized)
+        val mentioned = parseMentions(text, state.members, state.druleBridgeAuthorized, druleName)
         if (mentioned.isNotEmpty()) return mentioned
         return when (state.mode) {
             GroupMode.MENTION -> listOfNotNull(state.activeWriterId().takeIf { it in presentIds } ?: presentIds.firstOrNull())
-            // Drule now actively participates in Parallel & Relay modes whenever included in the group!
+            // Drule participates in Parallel & Relay modes whenever present and authorized.
             GroupMode.PARALLEL, GroupMode.RELAY -> presentIds
         }
     }
@@ -488,6 +491,8 @@ object GroupContextSynchronizer {
         "sandboxMode" to s.sandboxMode,
         "writerBackendId" to s.writerBackendId,
         "druleBridgeAuthorized" to s.druleBridgeAuthorized,
+        "druleBackendId" to s.druleBackendId,
+        "druleModelId" to s.druleModelId,
         "groupMemory" to s.groupMemory.take(4000),
         "nextSeq" to s.nextSeq,
         "members" to s.members.map { m ->
@@ -611,6 +616,8 @@ object GroupContextSynchronizer {
             sandboxMode = HarnessCore.mapStr(m, "sandboxMode", "workspace_write"),
             writerBackendId = HarnessCore.mapStr(m, "writerBackendId", members.firstOrNull { it.role == GroupMemberRole.WRITER }?.backendId ?: "codex"),
             druleBridgeAuthorized = HarnessCore.mapBool(m, "druleBridgeAuthorized", false),
+            druleBackendId = HarnessCore.mapStr(m, "druleBackendId").take(24),
+            druleModelId = HarnessCore.mapStr(m, "druleModelId").take(120),
             groupMemory = HarnessCore.mapStr(m, "groupMemory"),
             nextSeq = maxOf(HarnessCore.mapInt(m, "nextSeq", 1), maxSeq + 1),
             ledger = ledger,
@@ -618,12 +625,13 @@ object GroupContextSynchronizer {
         )
     }
 
-    /** Seeds a brand-new group chat from an existing single-chat session without losing any history. */
+    /** Seeds a group chat from recent single-chat messages (up to last 40 text entries). */
     fun seedFromLegacyMessages(
         existingMessages: List<Pair<String, String>>, // (speakerId, content)
         memberIds: List<String>,
         writerId: String,
-        modelLookup: (String) -> String
+        modelLookup: (String) -> String,
+        druleBridgeAuthorized: Boolean = false
     ): GroupChatState {
         var seq = 1
         val entries = ArrayList<GroupLedgerEntry>(existingMessages.size)
@@ -665,7 +673,8 @@ object GroupContextSynchronizer {
             mode = GroupMode.PARALLEL,
             maxRelayRounds = 2,
             writerBackendId = effectiveWriter,
-            druleBridgeAuthorized = "drule" in cleanIds,
+            // Never silently enable cross-app privacy bridge simply because Drule was included.
+            druleBridgeAuthorized = druleBridgeAuthorized && "drule" in cleanIds,
             nextSeq = seq,
             ledger = entries,
             members = slots

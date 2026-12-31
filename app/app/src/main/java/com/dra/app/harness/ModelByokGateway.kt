@@ -748,6 +748,7 @@ class LlmGateway {
             }
             if (stream == null) return LlmTurnResponse("", "", emptyList(), "Empty HTTP response stream (HTTP $code)")
             var sawSse = false
+            var sawMessageStop = false
             var streamErr = ""
             var pt = 0
             var ct = 0
@@ -802,6 +803,7 @@ class LlmGateway {
                 }
             }
 
+            var sawCompleted = false
             BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { br ->
                 var line: String?
                 while (br.readLine().also { line = it } != null) {
@@ -814,6 +816,7 @@ class LlmGateway {
                     val data = l.removePrefix("data:").trim()
                     if (data == "[DONE]") {
                         lastDataAt.set(System.currentTimeMillis())
+                        sawCompleted = true
                         break
                     }
                     val doc = JsonCodec.parseOrNull(data) as? Map<*, *> ?: continue
@@ -876,6 +879,7 @@ class LlmGateway {
                             }
                         }
                         "response.completed" -> {
+                            sawCompleted = true
                             val respObj = doc["response"] as? Map<*, *> ?: continue
                             parseFinalResponseDoc(respObj)
                         }
@@ -910,6 +914,9 @@ class LlmGateway {
             }
             if (stalledByWatchdog.get() && streamErr.isBlank()) {
                 streamErr = if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
+            }
+            if (sawSse && !sawCompleted && streamErr.isBlank()) {
+                streamErr = "Responses stream ended prematurely before response.completed"
             }
             val now = System.currentTimeMillis()
             val ttft = if (firstTokAt > 0L) (firstTokAt - t0).coerceAtLeast(1L) else (now - t0).coerceAtLeast(1L)
@@ -1078,6 +1085,7 @@ class LlmGateway {
             }
             if (stream == null) return LlmTurnResponse("", "", emptyList(), "Empty HTTP response stream (HTTP $code)")
             var sawSse = false
+            var sawMessageStop = false
             var streamErr = ""
             var pt = 0
             var ct = 0
@@ -1173,6 +1181,9 @@ class LlmGateway {
                             val u = doc["usage"] as? Map<*, *>
                             if (u != null) ct = HarnessCore.mapInt(u, "output_tokens", ct)
                         }
+                        "message_stop" -> {
+                            sawMessageStop = true
+                        }
                         "error" -> {
                             val errObj = doc["error"] as? Map<*, *>
                             streamErr = HarnessCore.mapStr(errObj, "message", "Messages stream error")
@@ -1227,6 +1238,9 @@ class LlmGateway {
             }
             if (stalledByWatchdog.get() && streamErr.isBlank()) {
                 streamErr = if (sawAnyToken.get()) "Stream stalled (no data for 45s)" else "Stream stalled (no first token for 90s)"
+            }
+            if (sawSse && !sawMessageStop && streamErr.isBlank()) {
+                streamErr = "Messages stream ended prematurely before message_stop"
             }
             val now = System.currentTimeMillis()
             val ttft = if (firstTokAt > 0L) (firstTokAt - t0).coerceAtLeast(1L) else (now - t0).coerceAtLeast(1L)

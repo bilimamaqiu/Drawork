@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -240,10 +241,12 @@ fun DraBot3DWebStage(
                         settings.allowFileAccess = true
                         settings.allowContentAccess = false
                         @Suppress("DEPRECATION")
-                        settings.allowFileAccessFromFileURLs = true
+                        settings.allowFileAccessFromFileURLs = false
+                        settings.allowUniversalAccessFromFileURLs = false
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.useWideViewPort = false
                         val decoding = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val lastEmitAt = java.util.concurrent.atomic.AtomicLong(0L)
                         addJavascriptInterface(object {
                             @JavascriptInterface
                             fun onBotTap() {
@@ -252,7 +255,11 @@ fun DraBot3DWebStage(
                             @JavascriptInterface
                             fun onFrame(dataUrl: String?) {
                                 if (dataUrl.isNullOrBlank() || !dataUrl.startsWith("data:image/")) return
+                                val nowMs = System.currentTimeMillis()
+                                // Cap 3D frame decode to ~12 fps to avoid GC churn & heat.
+                                if (nowMs - lastEmitAt.get() < 80L) return
                                 if (!decoding.compareAndSet(false, true)) return
+                                lastEmitAt.set(nowMs)
                                 val submitted = runCatching {
                                     decodeExec.execute {
                                         try {
@@ -262,7 +269,18 @@ fun DraBot3DWebStage(
                                                 val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size)
                                                 if (bmp != null) {
                                                     val img = bmp.asImageBitmap()
-                                                    post { liveBitmap = img }
+                                                    post {
+                                                        val prev = liveBitmap
+                                                        liveBitmap = img
+                                                        if (prev != null && prev !== img) {
+                                                            // Release previous frame buffer promptly on next frame.
+                                                            postDelayed({
+                                                                runCatching {
+                                                                    if (liveBitmap !== prev) prev.asAndroidBitmap().recycle()
+                                                                }
+                                                            }, 120L)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         } catch (_: Throwable) {

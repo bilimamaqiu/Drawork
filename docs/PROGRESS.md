@@ -2,13 +2,26 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `0.3.4` (`versionCode = 304`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`, License: `Apache-2.0-NC-1.0`)
-- **Last Updated**: `2026-12-22`
+- **Current Version**: `1.4.0` (`feat/v1.4.0` uncommitted pre-release; latest published GitHub Release: `v1.2.0`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`, License: `Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE`)
+- **Last Updated**: `2026-12-31`
 - **Maintained Release Window**: Latest **3** signed GitHub Releases (`v0.3.4`, `v0.3.3`, `v0.3.2`)
 
 ---
 
 ## 1. Completed Milestones
+
+### `v1.4.0` (`feat/v1.4.0`, 2026-12-31 — pre-release, pending device smoke & review)
+- **Memory v2 & Draft Review (`DruleV140Core.kt`, `DruleV140Widgets.kt`)**: Extended `DruleMemoryItem`, semantic conflict detection (`findConflict`), BM25 + recency decay + pinned/workspace recall (`<= 2000` chars), draft review queue, Memory Edit dialog, redacted memories-only vs full backup export, and deduplicated JSON import.
+- **Spaces, Trackers, Saved Boards & Side Chats**: Connected `AgentSpaceStore` (`activeSpaceId` context + tracker creation/check-off), **Save board** pinning, and isolated **Side chats** with post-back to main feed.
+- **Proactive Reliability & Connectors**: Quiet Hours (midnight-wrap), daily cap, `localOnlyNoCloudNotif`, HTTP `403/429` `Retry-After` backoff, opt-in LLM watcher diff summaries, `DruleCalendarWriter`, and HTTPS/SSRF-guarded `CustomConnectorEngine` (KeyStore-encrypted tokens, Sentinel confirm on writes).
+- **Group Drule Override & Optional Session Encryption**: Per-group `druleBackendId`/`druleModelId` override chips; opt-in `AES-256-GCM` `SessionStore` encryption with lossless live migration and fail-closed decrypt handling.
+- **Verification**: **`257 / 257`** unit tests (`33` suites); **`harness` `60.18%` >= `60%`** & **`data/local` `70.55%` >= `65%`**; **`:app:lintLiteDebug` `0` errors** (`387` warnings); signed `arm64-v8a` Lite release verified on `OnePlus 15` (`PLK110`, Android 17: `372 ms` cold start, `156,583 KB` PSS, live MCP `drule_rename_self` + Undo, centered Drule UI restored); `140 / 140` binaries; `check-docs-consistency` green.
+
+### `v1.3.0` (`feat/v1.3.0`, 2026-12-31 — pre-release, pending device smoke & review)
+- **Trust, Sentinel v2 & Security Hardening**: Tiered Sentinel v2 hard-gates across all tiers for irreversible deletes and external forwards; `DraworkKernelMcpServer` per-session `turnContexts`, `Host`/`Origin` checks, `EmergencyStopOverlay`, and `SandboxPolicy` gating; `FloatingMiniBrowser` trusted-origin + sensitive-field redaction; Markdown HTML offline CSP + JS off by default with per-card toggle; `network_security_config.xml` HTTPS-by-default (loopback cleartext only); fail-closed `safeUrl`/`isBlockedHost`; `clearAllLocalData()` & `SessionStore` `.bak`/`.corrupt.*` physical wipe; `DruleStore` rollback + `.bak` protection + redacted export.
+- **Muse Drule Home, Static-First 3D & Notification Beautification**: Porcelain & Obsidian 3-primitive Drule home (L1/L2/L3 status, pure-local Ideas bar, expandable/undoable `ActionReceipt` chips, dynamic 5-capsule bar); static WebP hero default (`live3dEnabled` opt-in at ~12fps); default-OFF privacy switches + one-time v1.3.0 notice card for existing users; 4 distinct porcelain/obsidian notification card styles with disjoint IDs and `VISIBILITY_PRIVATE` + generic lockscreen `publicVersion`.
+- **Multi-Backend Speed & P1 Reliability**: Staggered auto-prewarm of signed-in official CLI backends on launch/resume/sign-in (15 min foreground warm TTL + Settings toggle); removed Group Chat `prewarm.awaitAll()` barrier and whole-turn `writeMutex` (short `EngineFs` lock + per-session MCP context); fixed `PRICE_RX`, keyword initial baseline, one-shot routine retry preservation, Codex device-login lifetime, atomic DSH `cordis.patch.yml` merge, `ModelByokGateway` EOF frame checks, `job_kill` process-tree kill, and `DruleInboxHelper` English OTP / urgent travel handling.
+- **Quality Gates, Docs & Licenses**: **`250 / 250`** unit tests passing (`32` suites); **`harness` `60.08%` >= `60%`** & **`data/local` `70.71%` >= `65%`** JaCoCo gates enforced on `push main`, PR, and manual dispatch in `ci.yml` (`permissions: contents: read`, `persist-credentials: false`); **`:app:lintLiteDebug` `0` errors** (`382` warnings); `:app:assembleLiteDebug` green; `140 / 140` exact-set binaries; `check-docs-consistency` green; updated `SECURITY.md` & `THIRD_PARTY_NOTICES.md` (Three.js r160 + GPL/LGPL offers). *(Physical-device smoke & screenshots pending connected ADB device.)*
 
 ### `v0.3.4` (2026-12-22) — `Apache-2.0-NC-1.0` License, Claude Removal, Genuine DSH CLI, PRoot/Reliability/UI Remediation & Enforced Coverage/Lint Gates
 - **License & 4-Engine Scope**: Upgraded `LICENSE` to `Apache-2.0 + Section 10 NO CLAUDE Exclusion (Apache-2.0-NC-1.0)` and removed Claude Code backend, `ic_brand_claude.xml`, and Anthropic/Claude presets across Kotlin, lockfile (`scripts/full-backends-lock.json`), staging scripts, workflows, banners, and docs (retaining 4 engines: `Drawork / Codex / DSH / agy` + generic de-branded `Messages API`).

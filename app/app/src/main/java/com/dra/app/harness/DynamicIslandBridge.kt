@@ -77,7 +77,9 @@ object DynamicIslandBridge {
     fun resolveEventNotificationId(notificationKey: String = "", sessionId: String? = null): Int {
         val k = notificationKey.trim().ifBlank { sessionId?.trim().orEmpty() }
         if (k.isBlank()) return NOTIF_EVENT_ID
-        return 2000 + (k.hashCode() and 0x7FFF)
+        // Disjoint ranges: events 2000..18383, Drule proactive 19000..27191, Sentinel 30000..46383
+        if (k.startsWith("drule_proactive_")) return 19000 + (k.hashCode() and 0x1FFF)
+        return 2000 + (k.hashCode() and 0x3FFF)
     }
 
     fun resolveSentinelNotificationId(sentinelId: String): Int {
@@ -394,24 +396,43 @@ object DynamicIslandBridge {
             applyAndroid16NativeProgress(builder, pct, isIndeterminate, steps, chipText, ctx)
         } else {
             val activeStepLine = stepLines.firstOrNull { it.startsWith("●") } ?: stepLines.lastOrNull() ?: cleanBody
+            val collapsedClean = activeStepLine.removePrefix("● ").removePrefix("✓ ").removePrefix("✕ ")
+            val collapsedDot = when {
+                activeStepLine.startsWith("✓") -> R.drawable.bg_island_dot_done
+                activeStepLine.startsWith("✕") -> R.drawable.bg_island_dot_bad
+                else -> R.drawable.bg_island_dot_active
+            }
             val collapsed = RemoteViews(ctx.packageName, R.layout.notif_live_island).apply {
                 setImageViewBitmap(R.id.island_avatar, brandMark)
+                setImageViewResource(R.id.island_live_dot, collapsedDot)
                 setTextViewText(R.id.island_title, cleanTitle)
-                setTextViewText(R.id.island_body, activeStepLine)
+                setTextViewText(R.id.island_body, collapsedClean)
                 setTextViewText(R.id.island_badge, chipText)
                 setOnClickPendingIntent(R.id.island_root, expandPi)
+            }
+            fun applyStepRow(rv: RemoteViews, rowId: Int, dotId: Int, textId: Int, rawLine: String?) {
+                if (rawLine.isNullOrBlank()) {
+                    rv.setViewVisibility(rowId, View.GONE)
+                    return
+                }
+                rv.setViewVisibility(rowId, View.VISIBLE)
+                val dotRes = when {
+                    rawLine.startsWith("✓") -> R.drawable.bg_island_dot_done
+                    rawLine.startsWith("✕") -> R.drawable.bg_island_dot_bad
+                    rawLine.startsWith("●") -> R.drawable.bg_island_dot_active
+                    else -> R.drawable.bg_island_dot_pending
+                }
+                rv.setImageViewResource(dotId, dotRes)
+                rv.setTextViewText(textId, rawLine.removePrefix("✓ ").removePrefix("● ").removePrefix("✕ "))
             }
             val expanded = RemoteViews(ctx.packageName, R.layout.notif_live_island_big).apply {
                 setImageViewBitmap(R.id.island_avatar, brandMark)
                 setTextViewText(R.id.island_eyebrow, if (ctrlLabel != null) (if (zh) "Drawork · 小窗操控 ($ctrlLabel)" else "Drawork · Control ($ctrlLabel)") else (if (zh) "Drawork · 实时步骤" else "Drawork · Live steps"))
                 setTextViewText(R.id.island_title, cleanTitle)
                 setTextViewText(R.id.island_badge, subText)
-                setTextViewText(R.id.island_step_1, stepLines.getOrElse(0) { "" })
-                setViewVisibility(R.id.island_step_1, if (stepLines.isNotEmpty()) View.VISIBLE else View.GONE)
-                setTextViewText(R.id.island_step_2, stepLines.getOrElse(1) { "" })
-                setViewVisibility(R.id.island_step_2, if (stepLines.size > 1) View.VISIBLE else View.GONE)
-                setTextViewText(R.id.island_step_3, stepLines.getOrElse(2) { "" })
-                setViewVisibility(R.id.island_step_3, if (stepLines.size > 2) View.VISIBLE else View.GONE)
+                applyStepRow(this, R.id.island_step_row_1, R.id.island_step_dot_1, R.id.island_step_1, stepLines.getOrNull(0))
+                applyStepRow(this, R.id.island_step_row_2, R.id.island_step_dot_2, R.id.island_step_2, stepLines.getOrNull(1))
+                applyStepRow(this, R.id.island_step_row_3, R.id.island_step_dot_3, R.id.island_step_3, stepLines.getOrNull(2))
                 setTextViewText(R.id.island_body, cleanBody)
                 setTextViewText(R.id.island_step_hint, if (zh) "点击打开对应任务面板" else "Tap to open task panel")
                 setTextViewText(R.id.island_action_open, if (zh) "打开面板" else "Open")
@@ -637,20 +658,41 @@ object DynamicIslandBridge {
             @Suppress("DEPRECATION")
             Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
         }
+        val zh = com.dra.app.ui.S.isZh(ctx)
+        val publicStub = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, channelId) else @Suppress("DEPRECATION") Notification.Builder(ctx))
+            .setContentTitle(if (zh) "Drule · 新动态" else "Drule · New update")
+            .setContentText(if (zh) "解锁设备后查看详情" else "Unlock to view details")
+            .setSmallIcon(R.drawable.ic_stat_drawork)
+            .build()
+        val brandMark = resolveBrandMark(ctx)
+        val druleCard = RemoteViews(ctx.packageName, R.layout.notif_drule_card).apply {
+            setImageViewBitmap(R.id.drule_notif_avatar, brandMark)
+            setTextViewText(R.id.drule_notif_title, title.ifBlank { "Drule" })
+            setTextViewText(R.id.drule_notif_body, body)
+            setTextViewText(R.id.drule_notif_badge, capsuleText.take(10).ifBlank { "Drule" })
+            setOnClickPendingIntent(R.id.drule_notif_root, openPi)
+        }
         builder
             .setContentTitle(title.ifBlank { "Drule" })
             .setContentText(body)
             .setSubText(capsuleText.take(12).ifBlank { "Drule" })
-            .setStyle(Notification.BigTextStyle().bigText(body))
             .setSmallIcon(R.drawable.ic_stat_drawork)
-            .setLargeIcon(resolveBrandMark(ctx))
+            .setLargeIcon(brandMark)
             .setColor(0xFF12161C.toInt())
             .setAutoCancel(true)
             .setShowWhen(true)
             .setWhen(System.currentTimeMillis())
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicStub)
             .setContentIntent(openPi)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && Build.VERSION.SDK_INT < 36) {
+            builder.setCustomContentView(druleCard)
+                .setCustomBigContentView(druleCard)
+                .setStyle(Notification.DecoratedCustomViewStyle())
+        } else {
+            builder.setStyle(Notification.BigTextStyle().bigText(body))
+        }
         if (withSound && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             @Suppress("DEPRECATION")
             builder.setSound(MessageSoundEngine.resolveSoundUri(ctx, normStyle))
@@ -730,10 +772,19 @@ object DynamicIslandBridge {
             @Suppress("DEPRECATION")
             Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
         }
+        val sentinelCard = RemoteViews(ctx.packageName, R.layout.notif_sentinel_gate).apply {
+            setTextViewText(R.id.sentinel_notif_title, if (zh) "Sentinel 守卫 · 操作已冻结" else "Sentinel · Action paused")
+            setTextViewText(R.id.sentinel_notif_badge, if (zh) "等待你的单次确认" else "One-tap approval required")
+            setTextViewText(R.id.sentinel_notif_body, body)
+            setTextViewText(R.id.sentinel_action_deny, if (zh) "拒绝" else "Deny")
+            setTextViewText(R.id.sentinel_action_allow, if (zh) "允许一次" else "Allow once")
+            setOnClickPendingIntent(R.id.sentinel_notif_root, openPi)
+            setOnClickPendingIntent(R.id.sentinel_action_deny, denyPi)
+            setOnClickPendingIntent(R.id.sentinel_action_allow, allowPi)
+        }
         builder
             .setContentTitle(if (zh) "Sentinel 守卫 · 后台冻结" else "Sentinel · Action paused")
             .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
             .setSmallIcon(R.drawable.ic_stat_drawork)
             .setLargeIcon(resolveBrandMark(ctx))
             .setColor(0xFF12161C.toInt())
@@ -744,6 +795,12 @@ object DynamicIslandBridge {
             .setContentIntent(openPi)
             .addAction(denyAction)
             .addAction(allowAction)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && Build.VERSION.SDK_INT < 36) {
+            builder.setCustomBigContentView(sentinelCard)
+                .setStyle(Notification.DecoratedCustomViewStyle())
+        } else {
+            builder.setStyle(Notification.BigTextStyle().bigText(body))
+        }
         builder.addExtras(
             buildHonestIslandExtras(
                 title = if (zh) "Sentinel 守卫" else "Sentinel",
@@ -822,6 +879,24 @@ object DynamicIslandBridge {
             .addAction(Notification.Action.Builder(null, if (zh) "停止" else "Stop", stopPi).build())
         if (Build.VERSION.SDK_INT >= 36) {
             applyAndroid16NativeProgress(builder, pct, completed == 0, emptyList(), capsule, ctx)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val gCard = RemoteViews(ctx.packageName, R.layout.notif_group_live).apply {
+                setTextViewText(R.id.group_notif_title, groupTitle.ifBlank { if (zh) "Drawork 群聊" else "Group Chat" })
+                setTextViewText(R.id.group_notif_sub, body)
+                setTextViewText(R.id.group_notif_badge, capsule)
+                setTextViewText(R.id.group_notif_members, if (zh) "已完成 $completed/$totalMembers · 并行推理中" else "$completed/$totalMembers complete · parallel")
+                setImageViewResource(R.id.group_dot_1, if (completed >= 1) R.drawable.bg_island_dot_done else R.drawable.bg_island_dot_active)
+                setImageViewResource(R.id.group_dot_2, if (completed >= 2) R.drawable.bg_island_dot_done else if (runningCount >= 2) R.drawable.bg_island_dot_active else R.drawable.bg_island_dot_pending)
+                setImageViewResource(R.id.group_dot_3, if (completed >= 3) R.drawable.bg_island_dot_done else if (runningCount >= 3) R.drawable.bg_island_dot_active else R.drawable.bg_island_dot_pending)
+                setProgressBar(R.id.group_notif_progress, 100, pct, completed == 0)
+                setTextViewText(R.id.group_action_open, if (zh) "查看群聊" else "Open")
+                setTextViewText(R.id.group_action_stop, if (zh) "停止" else "Stop")
+                setOnClickPendingIntent(R.id.group_notif_root, openPi)
+                setOnClickPendingIntent(R.id.group_action_open, openPi)
+                setOnClickPendingIntent(R.id.group_action_stop, stopPi)
+            }
+            builder.setCustomBigContentView(gCard)
+                .setStyle(Notification.DecoratedCustomViewStyle())
         } else {
             builder.setProgress(100, pct, completed == 0)
         }

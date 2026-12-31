@@ -54,7 +54,22 @@ Drawork incorporates or references the following open-source software, native ru
 
 ---
 
-## 4. 协议与规范兼容 / Protocol Specifications
+## 4. 前端与 3D 资产 / Web & 3D Assets
+
+| 组件 / Component | 版本或标识 / Version | 上游项目 / Upstream | 开源协议 / License | 用途 / Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| **Three.js** | `r160` (`assets/mascot/three.min.js`) | https://github.com/mrdoob/three.js | MIT | Drule 离线按需 3D 舞台渲染（默认首页使用静态 WebP，点击/开启开关后加载） |
+| **Lantern-Bot Sprites** | `dra_bot_*.webp` (8 poses) & `lantern_bot_3d.html` | Drawork Project Assets | Same as repository (`Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE`) | 8 种姿态高清静帧角色精灵与离线 3D 材质场景 |
+
+## 5. GPL / LGPL 组件源码获取说明 / Copyleft Source Availability
+
+APK 中以独立进程或系统支撑库形式随附的 GPL/LGPL 组件（`PRoot` GPL-2.0、`Samba talloc` LGPL-3.0、`GNU GCC libatomic` GPL-3.0 with GCC Runtime Library Exception）均按各自上游许可证分发，**`LICENSE-NO-CLAUDE` 附加条款不限制或覆盖上述第三方组件原上游许可证赋予您的权利**：
+- **PRoot (`termux/proot`)**: https://github.com/termux/proot（完整 GPL-2.0 文本见 https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt）
+- **Samba talloc**: https://talloc.samba.org/（完整 LGPL-3.0 文本见 https://www.gnu.org/licenses/lgpl-3.0.txt）
+- **GNU GCC libatomic**: https://gcc.gnu.org/（完整 GPL-3.0 与 Runtime Library Exception 见 https://www.gnu.org/licenses/gpl-3.0.txt 与 https://www.gnu.org/licenses/gcc-exception-3.1.html）
+- 如需对应版本的源代码压缩包书面要约，请在本仓库提交 Issue 联系维护者免费获取（自对应版本发布之日起至少 3 年有效）。
+
+## 6. 协议与规范兼容 / Protocol Specifications
 
 - **Model Context Protocol (MCP)** (https://modelcontextprotocol.io/): JSON-RPC 2.0 外部工具接入规范，Drawork 在 `SkillMarketMcp.kt` 中实现了纯客户端 HTTP/离线 MCP 桥接。
 - **OpenAI Chat/Responses & Generic Messages API Specifications**: 标准模型流式（SSE）对话、推理努力度（reasoning effort）与多模态视觉输入协议适配。

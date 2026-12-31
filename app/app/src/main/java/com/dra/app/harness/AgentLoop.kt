@@ -1075,22 +1075,20 @@ class AgentHarness(
         val stepId = "step_${System.currentTimeMillis()}_${subSeq.getAndIncrement()}_${name}"
         cb.onProcessStep(ProcessStep(stepId, name, JsonCodec.write(args).take(120), name, done = false, ok = true, turnId = turnId))
 
+        // Global Emergency Stop gate covers EVERY tool (including extraToolHandler, phone_use, mcp_call, dynamic MCP).
+        if (EmergencyStopOverlay.emergencyFlag.get()) {
+            val halted = ToolOutput(false, if (lang == "en") "emergency stop ($name)" else "已触发急停 ($name)", "Emergency stop is active; all tool execution is halted.")
+            cb.onProcessStep(ProcessStep(stepId, halted.step, halted.body, name, done = true, ok = false, turnId = turnId))
+            return halted
+        }
+
         if (allowedToolNamesOverride != null && name !in allowedToolNamesOverride) {
             val denied = ToolOutput(false, if (lang == "en") "tool blocked ($name)" else "工具不在允许范围内 ($name)", "Tool '$name' is not permitted in this scope.")
             cb.onProcessStep(ProcessStep(stepId, denied.step, denied.body, name, done = true, ok = false, turnId = turnId))
             return denied
         }
 
-        if (extraToolHandler != null) {
-            val extraRes = extraToolHandler(name, args)
-            if (extraRes != null) {
-                cb.onProcessStep(ProcessStep(stepId, extraRes.step.ifBlank { name }, extraRes.body.take(180), name, done = true, ok = extraRes.ok, turnId = turnId))
-                return extraRes
-            }
-        }
-
         val scopedWsId = ws.activeWorkspaceId()
-
         val isMcpDynamic = name.startsWith("mcp__")
         val sdkHit = if (!isMcpDynamic && name.startsWith("skill__")) skillSdk?.findTool(name) else null
         val spec = if (isMcpDynamic || sdkHit != null) null else ToolsCatalog.find(name)
@@ -1098,6 +1096,14 @@ class AgentHarness(
             isMcpDynamic -> AccessTier.ACT_SYSTEM
             // Never trust arbitrary Python/JS skill manifests claiming `fs.read` — treat as ACT_SYSTEM.
             sdkHit != null -> AccessTier.ACT_SYSTEM
+            name.startsWith("drule_") -> {
+                val risk = DruleSentinelGate.riskOf(name)
+                when (risk) {
+                    DruleSentinelGate.RiskClass.READ -> AccessTier.ACT_FS_READ
+                    DruleSentinelGate.RiskClass.DESTRUCTIVE, DruleSentinelGate.RiskClass.EXTERNAL -> AccessTier.ACT_SYSTEM
+                    else -> AccessTier.ACT_FS_WRITE
+                }
+            }
             else -> spec?.act ?: AccessTier.ACT_SYSTEM
         }
         val tier = cb.currentTier()
@@ -1122,11 +1128,25 @@ class AgentHarness(
             reason = if (sbDecision.allowed) "Allowed (${sandboxMode.wireId})" else if (lang == "en") sbDecision.reasonEn else sbDecision.reasonZh
         )
         if (!sbDecision.allowed) {
-            val blockMsg = if (lang == "en") sbDecision.reasonEn else sbDecision.reasonZh
-            val blocked = ToolOutput(false, if (lang == "en") "sandbox blocked ($name)" else "沙箱拦截 ($name)", blockMsg)
-            TurnsLedger.recordGate(name, act, tier, asked = false, ok = false, risk = "sandbox", note = sbDecision.reasonEn)
-            cb.onProcessStep(ProcessStep(stepId, blocked.step, blockMsg.take(180), name, done = true, ok = false, turnId = turnId, verificationStatus = "failed"))
-            return blocked
+            // Let Drule's extraToolHandler intercept READ_ONLY mutations so it can emit a Sentinel freeze card cleanly.
+            if (!(name.startsWith("drule_") && extraToolHandler != null && sandboxMode == SandboxMode.READ_ONLY)) {
+                val blockMsg = if (lang == "en") sbDecision.reasonEn else sbDecision.reasonZh
+                val blocked = ToolOutput(false, if (lang == "en") "sandbox blocked ($name)" else "沙箱拦截 ($name)", blockMsg)
+                TurnsLedger.recordGate(name, act, tier, asked = false, ok = false, risk = "sandbox", note = sbDecision.reasonEn)
+                cb.onProcessStep(ProcessStep(stepId, blocked.step, blockMsg.take(180), name, done = true, ok = false, turnId = turnId, verificationStatus = "failed"))
+                return blocked
+            }
+        }
+        if (extraToolHandler != null) {
+            val extraRes = extraToolHandler(name, args)
+            if (extraRes != null) {
+                TurnsLedger.recordGate(name, act, tier, asked = DruleSentinelGate.shouldFreezeForTier(name, sandboxMode.wireId), ok = extraRes.ok, risk = "drule_ext", note = name)
+                if (extraRes.ok && name in setOf("drule_read_notifications", "drule_github_issues", "drule_github_prs", "drule_github_read_file", "drule_github_notifications", "drule_github_search")) {
+                    sessionUntrustedSources[sessionId] = name
+                }
+                cb.onProcessStep(ProcessStep(stepId, extraRes.step.ifBlank { name }, extraRes.body.take(180), name, done = true, ok = extraRes.ok, turnId = turnId))
+                return extraRes
+            }
         }
         val allowedSet = sessionAllowedTools.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }
         val activeTaint = sessionUntrustedSources[sessionId]
@@ -1137,6 +1157,7 @@ class AgentHarness(
             runCatching { cb.ensurePreActionBackup(sessionId, riskEval.reasons.joinToString("; ").ifBlank { name }) }
         }
 
+        val druleIrreversibleHardGate = sessionId == "drule_chat" && name == "delete_file"
         val mustAskGuarded = normTier == AccessTier.GUARDED && (
             riskEval.forceHardConfirmInGuarded ||
                 (AccessTier.mustAsk(name, act, tier, toolKnown = (spec != null || isMcpDynamic || sdkHit != null), args = args) && name !in allowedSet)
@@ -1144,7 +1165,7 @@ class AgentHarness(
         val freeCountdownPrompt = normTier == AccessTier.FREE &&
             riskEval.forceHardConfirmInGuarded &&
             cb.isFreeRiskPromptEnabled()
-        val needsAsk = mustAskGuarded || freeCountdownPrompt
+        val needsAsk = mustAskGuarded || freeCountdownPrompt || druleIrreversibleHardGate
         val riskLabel = riskEval.riskClass.name.lowercase()
         val riskNote = riskEval.reasons.joinToString("; ")
 
@@ -1223,6 +1244,11 @@ class AgentHarness(
         }
 
         if (name == "phone_use") {
+            if (EmergencyStopOverlay.emergencyFlag.get()) {
+                val halted = ToolOutput(false, "已触发急停", "用户已点击急停胶囊，停止 phone_use 操作。")
+                cb.onProcessStep(ProcessStep(stepId, halted.step, halted.body, name, done = true, ok = false, turnId = turnId))
+                return halted
+            }
             val engine = phoneUse ?: return ToolOutput(false, "phone_use unavailable", "PhoneUseEngine is not initialized.")
             val res = executeBoundedTool(name, scopedWsId, sessionId, sandboxMode) { engine.executeToolCall(args, sessionId = sessionId) }
             return finalizeAndVerifyToolOutput(stepId, name, args, res, sessionId, turnId, lang, cb, scopedWsId, sandboxMode)

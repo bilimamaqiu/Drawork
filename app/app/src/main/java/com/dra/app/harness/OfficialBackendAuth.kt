@@ -252,13 +252,46 @@ internal object OfficialBackendAuth {
     fun startCodexDeviceLogin(engine: OfficialBackendEngine): Result<Pair<String, String>> {
         val bin = engine.detectCodexBinPath(true)
         if (bin.isBlank()) return Result.failure(IllegalStateException("Install Official Codex CLI or use Full Edition first."))
-        val (rc, out) = engine.runCommandAcrossRunners(
-            cmd = listOf(bin, "login", "--device-auth"),
-            env = engine.codexEnv(),
-            timeoutSec = 25,
-            backendId = OfficialBackendId.CODEX
-        )
-        val parsed = OfficialBackendModels.parseCodexDeviceAuth(out)
+        // Keep the login polling process alive up to 10 minutes instead of killing it at 25s,
+        // while streaming out the device URL & code as soon as the CLI prints them.
+        val codeReady = java.util.concurrent.CountDownLatch(1)
+        val outBuf = StringBuilder()
+        var streamParsed: Pair<String, String>? = null
+        var finalRc = -1
+        var finalOut = ""
+        val cancelKey = "codex_device_login"
+        engine.clearAbort(cancelKey)
+        Thread({
+            val (rc, out) = engine.runCommandAcrossRunners(
+                cmd = listOf(bin, "login", "--device-auth"),
+                env = engine.codexEnv(),
+                timeoutSec = 600,
+                backendId = OfficialBackendId.CODEX,
+                cancelKey = cancelKey,
+                onLine = { ln ->
+                    val hit = synchronized(outBuf) {
+                        outBuf.append(ln).append('\n')
+                        if (streamParsed == null) OfficialBackendModels.parseCodexDeviceAuth(outBuf.toString()) else null
+                    }
+                    if (hit != null) {
+                        streamParsed = hit
+                        engine.updateState(OfficialBackendId.CODEX) { cur ->
+                            cur.copy(installed = true, binOrPkgPath = bin, deviceAuthUrl = hit.first, deviceAuthCode = hit.second, lastError = "")
+                        }
+                        codeReady.countDown()
+                    }
+                }
+            )
+            finalRc = rc
+            finalOut = out
+            codeReady.countDown()
+            if (rc == 0 || isCodexLoginStatusSignedIn(rc, out)) {
+                runCatching { engine.refreshCodexAccountAndModels() }
+            }
+        }, "dra-codex-device-auth").apply { isDaemon = true; start() }
+
+        codeReady.await(25L, java.util.concurrent.TimeUnit.SECONDS)
+        val parsed = synchronized(outBuf) { streamParsed ?: OfficialBackendModels.parseCodexDeviceAuth(outBuf.toString()) }
         if (parsed != null) {
             engine.updateState(OfficialBackendId.CODEX) { cur ->
                 cur.copy(
@@ -271,11 +304,12 @@ internal object OfficialBackendAuth {
             }
             return Result.success(parsed)
         }
-        return if (isCodexLoginStatusSignedIn(rc, out)) {
+        val combined = synchronized(outBuf) { outBuf.toString().ifBlank { finalOut } }
+        return if (isCodexLoginStatusSignedIn(finalRc, combined)) {
             engine.refreshCodexAccountAndModels()
             Result.success(OfficialBackendModels.CODEX_DEVICE_URL to "ALREADY_LOGGED_IN")
         } else {
-            Result.failure(IllegalStateException("Unable to read Codex device code: ${OfficialBackendModels.stripAnsi(out).take(220)}"))
+            Result.failure(IllegalStateException("Unable to read Codex device code: ${OfficialBackendModels.stripAnsi(combined).take(220)}"))
         }
     }
 

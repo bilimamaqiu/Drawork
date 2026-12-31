@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,14 +161,19 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    onClick = { st.drawerOpen = true },
-                    modifier = Modifier.size(38.dp).shadow(if (skin.dark) 6.dp else 4.dp, RoundedCornerShape(13.dp), ambientColor = skin.shadowTint),
+                    onClick = { if (!isHomeTab && st.backStack.size > 1) st.backStack.removeLastOrNull() else st.drawerOpen = true },
+                    modifier = Modifier.size(40.dp).shadow(if (skin.dark) 6.dp else 4.dp, RoundedCornerShape(13.dp), ambientColor = skin.shadowTint),
                     shape = RoundedCornerShape(13.dp),
                     color = skin.surfaceSolid,
                     border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Lu.Menu, contentDescription = "Menu", tint = skin.ink, modifier = Modifier.size(17.dp))
+                        Icon(
+                            if (!isHomeTab && st.backStack.size > 1) Lu.ArrowLeft else Lu.Menu,
+                            contentDescription = if (!isHomeTab && st.backStack.size > 1) (if (zh) "返回" else "Back") else (if (zh) "菜单" else "Menu"),
+                            tint = skin.ink,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
                 Column(
@@ -223,24 +229,32 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
                     Txt(if (zh) "统一记忆" else "Shared memory", style = T.micro, color = skin.sub)
                     val memLines = gs.groupMemory.lines().count { it.isNotBlank() }
                     Txt(
-                        value = if (memLines > 0) (if (zh) "$memLines 条要点" else "$memLines notes") else "GroupTimeline",
+                        value = if (memLines > 0) (if (zh) "$memLines 条要点" else "$memLines notes") else (if (zh) "暂无摘要" else "Empty"),
                         style = T.microBold,
                         color = skin.ink
                     )
                     if (gs.members.any { it.backendId == "drule" }) {
-                        Txt(if (zh) "· Drule 在群" else "· Drule in", style = T.nano, color = skin.sub)
+                        Txt(
+                            value = if (gs.druleBridgeAuthorized) {
+                                if (zh) "· ${st.druleState.config.assistantName} 已授权" else "· ${st.druleState.config.assistantName} bridged"
+                            } else {
+                                if (zh) "· ${st.druleState.config.assistantName} 未授权" else "· ${st.druleState.config.assistantName} paused"
+                            },
+                            style = T.nano,
+                            color = if (gs.druleBridgeAuthorized) skin.sub else skin.warn
+                        )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (relayActive) {
+                    if (relayActive || runningMembers.isNotEmpty()) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(99.dp))
                                 .background(skin.btn)
                                 .clickable { st.pauseGroupRelay(sessionId) }
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Txt(if (zh) "暂停讨论" else "Pause", style = T.nano, color = skin.on)
+                            Txt(if (relayActive) (if (zh) "暂停讨论" else "Pause") else (if (zh) "停止" else "Stop"), style = T.nano, color = skin.on)
                         }
                     }
                     Txt(
@@ -880,7 +894,7 @@ private fun GroupMembersPermissionsSheet(
                             }
                         }
                         if (m.backendId != "drule") {
-                            var pendingMemberFullAccess by remember { mutableStateOf(false) }
+                            var pendingMemberFullAccess by remember(m.backendId) { mutableStateOf(false) }
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(
                                     "" to (if (zh) "跟随群" else "Inherit"),
@@ -914,9 +928,34 @@ private fun GroupMembersPermissionsSheet(
                                 )
                             }
                         } else {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Txt(
+                                value = if (zh) "可选覆盖本群 Drule 后端（默认跟随主助理「${st.druleState.config.assistantName}」）；官方后端在 PRoot 内实际等价完全访问。" else "Optional per-group Drule backend override (blank = follow main assistant); official CLIs run with full access inside PRoot.",
+                                style = T.nano.copy(fontWeight = FontWeight.Normal),
+                                color = skin.sub
+                            )
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                val curOverride = gs.druleBackendId
+                                listOf("" to (if (zh) "跟随主助理" else "Follow main"), "drawork" to "BYOK", "codex" to "Codex", "dsh" to "DSH", "agy" to "agy").forEach { (bid, lbl) ->
+                                    val on = curOverride == bid
+                                    Surface(
+                                        onClick = { st.setGroupDruleModelOverride(sessionId, bid, "") },
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = if (on) skin.btn else skin.glassInset
+                                    ) {
+                                        Txt(lbl, style = T.nano, color = if (on) skin.on else skin.sub, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                    }
+                                }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().clickable { st.setGroupDruleBridgeAuthorized(sessionId, !gs.druleBridgeAuthorized) },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
                                 Txt(
-                                    value = if (zh) "授权跨应用隐私桥接（通知/日历/记忆）" else "Allow cross-app context bridge",
+                                    value = if (zh) "授权跨应用隐私桥接（开启后可响应并读摘要）" else "Authorize cross-app context bridge",
                                     style = T.nano.copy(fontWeight = FontWeight.Normal),
                                     color = skin.sub,
                                     modifier = Modifier.weight(1f)
@@ -1009,12 +1048,13 @@ fun NewGroupChatSheet(st: AppState) {
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
     val upgradeSrcId = st.groupUpgradeSourceId
-    var title by remember { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }
     var picked by remember { mutableStateOf(setOf("codex", "dsh")) }
-    var mode by remember { mutableStateOf(GroupMode.PARALLEL) }
+    var mode by rememberSaveable { mutableStateOf(GroupMode.PARALLEL) }
+    var authorizeDruleBridge by rememberSaveable { mutableStateOf(false) }
 
     Box(
-        Modifier.fillMaxSize().background(skin.scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+        Modifier.fillMaxSize().background(skin.scrim).imePadding().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
             st.showNewGroupSheet = false; st.groupUpgradeSourceId = null
         },
         contentAlignment = Alignment.BottomCenter
@@ -1035,7 +1075,7 @@ fun NewGroupChatSheet(st: AppState) {
                 if (upgradeSrcId == null) {
                     WarmInput(value = title, onValueChange = { title = it }, placeholder = if (zh) "群名称（如：架构评审群）" else "Group title")
                 } else {
-                    Txt(if (zh) "原对话消息会无损导入共享账本 #1..#k。" else "Existing history will be seeded into the shared ledger.", style = T.micro, color = skin.sub)
+                    Txt(if (zh) "最近 40 条文本消息会导入共享账本 #1..#k（不含附件与工具过程）。" else "Recent 40 text messages will be seeded into the shared ledger.", style = T.micro, color = skin.sub)
                 }
                 DraGlidingSegmentedBar(
                     options = listOf(
@@ -1069,16 +1109,33 @@ fun NewGroupChatSheet(st: AppState) {
                         }
                     }
                 }
+                if ("drule" in picked) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(skin.glassInset)
+                            .clickable { authorizeDruleBridge = !authorizeDruleBridge }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Txt(
+                            value = if (zh) "显式授权 ${st.druleState.config.assistantName} 跨应用隐私桥接（默认关）" else "Authorize ${st.druleState.config.assistantName} privacy bridge (default OFF)",
+                            style = T.nano.copy(fontWeight = FontWeight.Normal),
+                            color = skin.sub,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(checked = authorizeDruleBridge, onCheckedChange = { authorizeDruleBridge = it })
+                    }
+                }
                 Surface(
                     onClick = {
-                        val druleIncluded = "drule" in picked
+                        val druleAuth = "drule" in picked && authorizeDruleBridge
                         val writer = picked.firstOrNull { it != "drule" } ?: picked.first()
                         st.showNewGroupSheet = false
                         st.groupUpgradeSourceId = null
                         if (upgradeSrcId != null) {
-                            st.upgradeSessionToGroup(upgradeSrcId, picked.toList(), writer, druleIncluded)
+                            st.upgradeSessionToGroup(upgradeSrcId, picked.toList(), writer, druleAuth, mode = mode)
                         } else {
-                            st.createGroupSession(title, picked.toList(), writer, mode, druleIncluded, openNow = true)
+                            st.createGroupSession(title, picked.toList(), writer, mode, druleAuth, openNow = true)
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(42.dp),
@@ -1086,7 +1143,11 @@ fun NewGroupChatSheet(st: AppState) {
                     color = skin.btn
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Txt(if (zh) "创建并进入群聊" else "Create group chat", style = T.capBold, color = skin.on)
+                        Txt(
+                            value = if (upgradeSrcId != null) (if (zh) "升级并进入群聊" else "Upgrade & open") else (if (zh) "创建并进入群聊" else "Create group chat"),
+                            style = T.capBold,
+                            color = skin.on
+                        )
                     }
                 }
             }

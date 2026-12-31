@@ -75,7 +75,7 @@ object AccessTier {
     /** External untrusted-source tools whose output can carry prompt injections. */
     private val UNTRUSTED_NETWORK_TOOLS = setOf(
         "web_search", "web_fetch", "page_recipes", "tech_hot",
-        "video_analyze", "video_fastlook", "download_job"
+        "video_analyze", "video_fastlook", "download_job", "mcp_call"
     )
 
     private val UNTRUSTED_DOC_EXTS = setOf(

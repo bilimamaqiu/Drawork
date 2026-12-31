@@ -257,7 +257,7 @@ object HarnessCore {
         return clean.ifBlank { fallback }
     }
 
-    fun safeUrl(raw: String): String? = safeUrlWithPolicy(raw, allowLoopbackPort = -1, allowPrivateLan = false, requireHttpsForPublic = false)
+    fun safeUrl(raw: String): String? = safeUrlWithPolicy(raw, allowLoopbackPort = -1, allowPrivateLan = false, requireHttpsForPublic = true)
 
     fun isLanPrivateHost(host: String): Boolean {
         val h = host.lowercase().trim('[', ']')
@@ -381,10 +381,8 @@ object HarnessCore {
             if (addrs.isEmpty()) return true
             addrs.any { addr -> isBlockedAddress(addr) }
         } catch (_: Exception) {
-            // 对疑似内网/纯数字/IPv6 字面量 fail-closed，普通公网域名（如离线单测或代理域名）在 DNS 不可达时避免误杀
-            h.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' } && ('.' in h || ':' in h) ||
-                h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("127.") || h.startsWith("169.254.") ||
-                h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:") || h == "::1" || h == "::"
+            // Fail-closed on DNS resolution errors to prevent SSRF bypasses.
+            true
         }
     }
 

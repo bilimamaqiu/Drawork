@@ -1,6 +1,52 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页同步保留最近 3 个发行版：`v1.2.0`、`v1.1.0`、`v1.0.6`）。
+本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页当前已发布 `v1.2.0`、`v1.1.0`、`v1.0.6`；`v1.3.0` 与 `v1.4.0` 位于 `feat/v1.4.0` 分支待审阅）。
+
+## [1.4.0] - 2026-12-31
+
+### 记忆 v2、Spaces/追踪器/看板、支线对话、静音时段、自定义 HTTPS 连接器与可选会话加密
+- **记忆 v2 与草稿审核（`DruleV140Core.kt`、`DruleEngine.kt`、`AppStateDruleAgentExtensions.kt`、`AppStateV140Extensions.kt`、`DruleControlCenter.kt`、`DruleV140Widgets.kt`）**：
+  - 扩展 `DruleMemoryItem`：`kind`（`profile`/`goal`/`preference`/`fact`/`relationship`/`routine`）、`source`、`confidence`、`lastUsedAt`、`expiresAt`、`pinned`、`workspaceId`、`tags`（向后兼容旧数据）。
+  - 新增语义冲突检测（`DruleMemoryV2.findConflict`：同标题、详情相似度 `>= 0.60` 及中英文 bigram Jaccard `>= 0.55`）、BM25 + 时间衰减 + 置顶/工作区权重与 `2,000` 字符硬预算召回、待审核记忆草稿队列（新增保留/覆盖旧记忆/忽略）、记忆编辑弹窗，以及「仅记忆（脱敏）/ 完整备份（脱敏）」分项导出与防重 JSON 导入。
+- **Spaces / 追踪器 / 保存看板与支线对话（`AgentSpaceStore.kt`、`DruleV140Widgets.kt`、`DruleScreen.kt`、`AppStateV140Extensions.kt`）**：
+  - 将 `AgentSpaceStore` 正式接入 Drule（`activeSpaceId` 自动注入当前空间目标与未完成追踪项，手账页内可新建空间与勾选追踪项）。
+  - 生成式卡片支持 **保存为看板** 与独立 **支线对话**（不污染主动态流，可一键「发回动态」）。
+- **主动代理可靠性（`DruleProactiveScheduler.kt`、`DruleV140Core.kt`、`DruleSystemHooks.kt`）**：
+  - 新增静音时段（`quietHoursEnabled`，支持跨午夜如 `23:00–07:00`）、每日主动通知上限及跨天归零、`localOnlyNoCloudNotif` 仅本地开关（禁发通知正文给云端模型）、HTTP `403`/`429` `Retry-After` 退避（`retryAfterAtMs`）以及默认关闭的脱敏 LLM 盯防变更摘要（`watcherLlmSummaryEnabled`）。
+  - 新增 `DruleCalendarWriter`（显式检测 `WRITE_CALENDAR` 权限）。
+- **自定义 HTTPS REST/Webhook 连接器（`DruleV140Core.kt`、`DruleV140Widgets.kt`）**：
+  - 令牌存入 AndroidKeyStore 加密库（`dra_custom_connectors_sec`），严格 HTTPS + SSRF 拦截，`POST`/`PUT`/`PATCH`/`DELETE` 写操作须确认，支持 JSON 点路径提取、体积上限、审计记录与 `[UNTRUSTED_EXTERNAL_DATA]` 标记。
+- **群聊 Drule 独立模型覆盖与可选会话落盘加密（`GroupChatEngine.kt`、`GroupChatScreen.kt`、`SessionStore.kt`、`SettingsScreen.kt`）**：
+  - `GroupChatState` 新增 `druleBackendId`/`druleModelId`（群设置页提供「跟随主助理 / 独立覆盖」胶囊切换）。
+  - 新增可选 `AES-256-GCM` 会话落盘加密（`dra_sessions_aes256_v1`）：兼容明文/密文混合读取、无损一键迁移（含 `.bak`）、解密失败 fail-closed 保留原密文（`unreadableEncryptedCount`）。
+- **Drule 居中悬浮样式恢复与 MCP 全量工具打通（`DruleScreen.kt`、`DraworkKernelMcpServer.kt`、`AppStateDruleAgentExtensions.kt`、`AppStateGroupAndDruleExtensions.kt`、`DruleEngine.kt`）**：
+  - 按用户要求恢复 `v1.2.0` 居中无框 `Lantern-Bot` 浮层 + 叠压毛玻璃名字/状态胶囊 + `176dp` 顶渐变遮罩与极简底部条（移除底部五胶囊导航栏）。
+  - 向 `DraworkKernelMcpServer` 补齐全部 15 项 `drule_*` 工具（改名/记忆/例程/删除/群聊转发限定 `drule_chat` 会话，统一走 `executeDruleAction` + Sentinel + 读回校验与可撤销回执）；修复 `callName`/`tone`/`persona` 别名、`argBool` 字符串 `"false"` 解析、同毫秒 ID 碰撞与 `list_memories`；`DruleCardCodec.extractActions` 兼容单数 `drule-action`/单对象/`"action"` 键/尾逗号；新增 `detectUnverifiedDruleMutation` 防止口头声称成功但未调用工具。
+- **验证**：**`257 / 257`** 单测通过（`33` 套件）、JaCoCo **`harness` `60.18%` >= `60%`** / **`data/local` `70.55%` >= `65%`**、**`:app:lintLiteDebug` `0` 错误**（`387` 警告）、**`140 / 140`** 二进制核验通过；`OnePlus 15`（`PLK110`, Android 17）覆盖安装实测冷启动 **`372 ms`**、`TOTAL PSS 156,583 KB`、实时 `tools/call` `drule_rename_self` 与撤销恢复通过。
+- **升级提示**：设备只要**安装过一次 Full 版**（且未卸载/清数据），后续更新**无特殊说明时只需覆盖安装 Lite 版即可**。
+
+## [1.3.0] - 2026-12-31
+
+### 可信执行、安全加固、多后端常驻并发提速、Muse 三原语首页与通知美化
+- **Drule 动作完整性与可撤销回执（`DruleEngine.kt`、`AppStateDruleAgentExtensions.kt`、`AppStateGroupAndDruleExtensions.kt`、`DruleSystemHooks.kt`）**：
+  - 修复 `rename_self` 缺参静默回退旧名仍返回 `OK` 的根因，补齐参数别名、清洗、必填校验、落盘读回验证与消息下轻状态 **ActionReceipt 回执 chip**（含前后值展开与一键撤销）。
+  - 清理 `delete_memory` / `delete_routine` / `delete_watcher` / `toggle_routine` / `setDruleAssistantModel` / `setGroupMemberModel` / `delegate_to_group` / `DruleStore.save()`（写失败回滚内存 + `.bak` 防污染）与 Sentinel 广播接收器中的全部“假成功”路径。
+  - BYOK 路径遇 ```` ```drule-actions ```` 块时走统一门控与状态读回安全兼容执行；文档如实校准为 **22 项** `drule_*` 自定义工具。
+- **统一安全门控、Sentinel v2 与 WebView 加固（`AgentLoop.kt`、`AccessTier.kt`、`ToolsCatalog.kt`、`SandboxPolicy.kt`、`DraworkKernelMcpServer.kt`、`FloatingMiniBrowser*.kt`、`MarkdownView.kt`）**：
+  - 全局急停与 `SandboxPolicy` 前置到 `extraToolHandler`、`phone_use`、`mcp_call` 及动态 MCP 之前；`mcp_call` 升为 `ACT_SYSTEM` 并标 `UNTRUSTED_EXTERNAL`。
+  - `DruleSentinelGate` 接入**全部权限档位**（含 `FULL_ACCESS`）：不可逆删除与群聊外发一律冻结单次确认；MCP 按 `sessionId` 隔离上下文并校验 `Host`/`Origin`、隐私桥授权及原子加锁写配置。
+  - `DraBridge` 限制为可信源，`inspectDom` 屏蔽密码/OTP/卡号；Markdown 内联 HTML 默认禁 JS + 严格离线 CSP + 403 拦网（支持单卡手动开启本地交互 JS）；离线图表/Mermaid 转义 `</script`。
+  - `network_security_config.xml` 默认关闭明文 HTTP（仅放行回环），`safeUrl` 默认强制 HTTPS 且 DNS 异常 fail-closed，引导页不再静默开 LAN 明文开关；彻底清空本地数据（含 `.bak`、Drule、checkpoints、spaces、语音与缓存）。
+- **已登录后端自动启动常驻与群聊真并发（`DraApp.kt`、`MainActivity.kt`、`OfficialBackendWarmPool.kt`、`EngineFs.kt`、`AppStateGroupAndDruleExtensions.kt`、`SettingsScreen.kt`）**：
+  - 启动/回前台/登录后自动错峰预热全部已登录官方后端（`Codex`/`DSH`/`agy`），前台默认常驻（退后台超 15 分钟或低内存回收），设置页提供总开关。
+  - 移除群聊 `prewarm(...).awaitAll()` 预热栅栏与整轮 `writeMutex` 排队，改为 `EngineFs` 写工具级短锁；热进程队列满时优先保留 JSON-RPC 协议帧。
+- **Muse 三原语 Drule 首页、静帧优先 3D 与通知样式全面美化（`DruleScreen.kt`、`DruleControlCenter.kt`、`DraBot3DStage.kt`、`Theme.kt`、`DynamicIslandBridge.kt`、`res/layout/notif_*.xml`）**：
+  - 重做 Drule 首页为统一**瓷白/曜石黑**玻璃体系下的 Muse 三原语（角色 + L1/L2/L3 三层状态 + 纯本地今日 Ideas + Feed + 动态 5 胶囊底栏），修复对比度（`DaySkin.faint` / `NightSkin.faint` / `T.nano >= 11sp`）。
+  - Drule 首页默认使用高清静态 WebP（零 WebView 内存消耗；点角色进全屏 3D 舞台或手动开启实时 3D，限帧 ~12fps、回收 Bitmap、禁用 `allowFileAccessFromFileURLs`）。
+  - 通知全面美化为 4 套日夜自适应卡片（任务进度、群聊并行带成员状态圆点、Drule 助理 `VISIBILITY_PRIVATE` + 锁屏占位、Sentinel 审批高对比双大按钮），并严格分离通知 ID 区间（`2000..18383` / `19000..27191` / `30000..46383`）。
+- **P1 可靠性、文档与 CI 门禁闭环**：
+  - 修复价格正则 4 位截断、关键词首基线、一次性例程瞬时失败丢失、Codex 设备码 25s 早杀、DSH `cordis.patch.yml` 合并原子写、流完成帧判定（`message_stop`/`response.completed`）、`job_kill` 进程树清理与通知英文 OTP/紧急出行/词边界分类。
+  - `push main` 与 PR 均强制跑 `jacocoVerifyThresholds`；同步更新 `SECURITY.md`、`THIRD_PARTY_NOTICES.md`（Three.js 与 GPL/LGPL 源码要约）与 `docs/evidence/README.md`。
 
 ## [1.2.0] - 2026-12-30
 

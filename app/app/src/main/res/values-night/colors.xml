@@ -18,4 +18,12 @@
     <color name="island_btn_stop_bg">#28F27878</color>
     <color name="island_btn_stop_border">#52F27878</color>
     <color name="island_btn_stop_fg">#FFF27878</color>
+    <color name="island_card_bg">#FF1D2129</color>
+    <color name="island_card_stroke">#26FFFFFF</color>
+    <color name="island_ok">#FF5AD09B</color>
+    <color name="island_active">#FF60A5FA</color>
+    <color name="island_dot_pending">#FF475569</color>
+    <color name="island_warn_soft">#28F59E0B</color>
+    <color name="island_warn_fg">#FFFBBF24</color>
+    <color name="island_warn_border">#4DF59E0B</color>
 </resources>

@@ -819,8 +819,10 @@ private fun OnboardingLocalModelStep(
                     }
                     busy = true
                     errorMsg = ""
-                    if (cleanUrl.startsWith("http://", ignoreCase = true)) {
-                        st.setAllowLanCleartextModelsEnabled(true)
+                    if (cleanUrl.startsWith("http://", ignoreCase = true) && !st.allowLanCleartextModels) {
+                        busy = false
+                        errorMsg = if (zh) "明文 HTTP 已默认关闭；请改用 HTTPS 或先在「设置」中显式开启局域网 HTTP 模型开关" else "Cleartext HTTP is off by default; use HTTPS or enable LAN HTTP models explicitly in Settings"
+                        return@SolidBtn
                     }
                     scope.launch {
                         val res = st.probeByokProviderModels(cleanUrl, "", "openai-completions", "")

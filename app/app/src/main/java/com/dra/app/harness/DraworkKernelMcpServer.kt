@@ -1,7 +1,9 @@
 package com.dra.app.harness
 
 import com.dra.app.DraApp
+import com.dra.app.vm.DruleMcpTurnCollector
 import com.dra.app.vm.addOrUpdateDruleWatcher
+import com.dra.app.vm.executeDruleAction
 import com.dra.app.vm.formatAllQuotasSummary
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -48,7 +50,18 @@ object DraworkKernelMcpServer {
     @Volatile private var bearerToken: String = ""
     @Volatile private var appRef: DraApp? = null
 
-    /** Dynamic context updated by active turn runner so MCP tool calls honor caller workspace & tier. */
+    data class TurnContext(
+        val sessionId: String,
+        val workspaceId: String,
+        val sandboxMode: SandboxMode,
+        val druleBridgeAuthorized: Boolean = false,
+        val approvalCb: ((PendingApproval) -> ApprovalOutcome)? = null
+    )
+
+    /** Per-session context map plus fallback default so concurrent group/chat turns never stomp each other. */
+    private val configWriteLock = Any()
+    private val turnContexts = java.util.concurrent.ConcurrentHashMap<String, TurnContext>()
+    private val activeSessionOrder = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val activeWorkspaceId = AtomicReference("default")
     private val activeSandboxMode = AtomicReference(SandboxMode.WORKSPACE_WRITE)
     private val activeApprovalCb = AtomicReference<((PendingApproval) -> ApprovalOutcome)?>(null)
@@ -56,11 +69,68 @@ object DraworkKernelMcpServer {
     fun setTurnContext(
         workspaceId: String,
         sandboxMode: SandboxMode,
-        approvalCb: ((PendingApproval) -> ApprovalOutcome)? = null
+        approvalCb: ((PendingApproval) -> ApprovalOutcome)? = null,
+        sessionId: String = "",
+        druleBridgeAuthorized: Boolean = false
     ) {
+        if (sessionId.isNotBlank()) {
+            turnContexts[sessionId] = TurnContext(sessionId, workspaceId.ifBlank { "default" }, sandboxMode, druleBridgeAuthorized, approvalCb)
+            activeSessionOrder.remove(sessionId)
+            activeSessionOrder.add(sessionId)
+        }
         if (workspaceId.isNotBlank()) activeWorkspaceId.set(workspaceId)
         activeSandboxMode.set(sandboxMode)
         activeApprovalCb.set(approvalCb)
+    }
+
+    fun clearTurnContext(sessionId: String) {
+        if (sessionId.isNotBlank()) {
+            turnContexts.remove(sessionId)
+            activeSessionOrder.remove(sessionId)
+        }
+        val latest = activeSessionOrder.lastOrNull()?.let { turnContexts[it] }
+        if (latest != null) {
+            activeWorkspaceId.set(latest.workspaceId)
+            activeSandboxMode.set(latest.sandboxMode)
+            activeApprovalCb.set(latest.approvalCb)
+        } else {
+            activeApprovalCb.set(null)
+        }
+    }
+
+    private fun resolveTurnContext(requestedSessionHeader: String? = null): TurnContext {
+        if (!requestedSessionHeader.isNullOrBlank()) {
+            turnContexts[requestedSessionHeader]?.let { return it }
+        }
+        activeSessionOrder.lastOrNull()?.let { turnContexts[it] }?.let { return it }
+        return TurnContext(
+            sessionId = "",
+            workspaceId = activeWorkspaceId.get(),
+            sandboxMode = activeSandboxMode.get(),
+            druleBridgeAuthorized = false,
+            approvalCb = activeApprovalCb.get()
+        )
+    }
+
+    private fun writeTextAtomic(file: File, content: String) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, "${file.name}.${System.nanoTime()}.tmp")
+        try {
+            tmp.writeText(content, Charsets.UTF_8)
+            tmp.setReadable(false, false); tmp.setReadable(true, true)
+            tmp.setWritable(false, false); tmp.setWritable(true, true)
+            if (!tmp.renameTo(file)) {
+                java.nio.file.Files.move(
+                    tmp.toPath(),
+                    file.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+            file.setReadable(false, false); file.setReadable(true, true)
+            file.setWritable(false, false); file.setWritable(true, true)
+        } finally {
+            if (tmp.exists()) runCatching { tmp.delete() }
+        }
     }
 
     fun currentUrl(): String? = if (running.get() && boundPort > 0) "http://127.0.0.1:$boundPort/mcp" else null
@@ -124,14 +194,15 @@ object DraworkKernelMcpServer {
                             $TOML_END
                         """.trimIndent()
                     )
-                    if (next != existing) cfg.writeText(next, Charsets.UTF_8)
+                    if (next != existing) synchronized(configWriteLock) { writeTextAtomic(cfg, next) }
                     runCatching { android.util.Log.i("DraworkMcp", "synced codex config.toml -> $url") }
                 }
                 OfficialBackendId.ANTIGRAVITY -> {
                     val cfg = File(linux.hostBackendHome(OfficialBackendId.ANTIGRAVITY), ".gemini/config/mcp_config.json")
                     cfg.parentFile?.mkdirs()
-                    val existingMap = if (cfg.isFile) {
-                        (JsonCodec.parseOrNull(cfg.readText(Charsets.UTF_8)) as? Map<*, *>)?.toMutableMap() ?: LinkedHashMap()
+                    val existingRaw = if (cfg.isFile) cfg.readText(Charsets.UTF_8) else ""
+                    val existingMap = if (existingRaw.isNotBlank()) {
+                        (JsonCodec.parseOrNull(existingRaw) as? Map<*, *>)?.toMutableMap() ?: LinkedHashMap()
                     } else LinkedHashMap<Any?, Any?>()
                     val servers = ((existingMap["mcpServers"] as? Map<*, *>)?.toMutableMap() ?: LinkedHashMap<Any?, Any?>())
                     servers["drawork"] = linkedMapOf(
@@ -140,9 +211,8 @@ object DraworkKernelMcpServer {
                         "timeoutSeconds" to 60
                     )
                     existingMap["mcpServers"] = servers
-                    cfg.writeText(JsonCodec.write(existingMap), Charsets.UTF_8)
-                    cfg.setReadable(false, false); cfg.setReadable(true, true)
-                    cfg.setWritable(false, false); cfg.setWritable(true, true)
+                    val nextJson = JsonCodec.write(existingMap)
+                    if (nextJson != existingRaw) synchronized(configWriteLock) { writeTextAtomic(cfg, nextJson) }
                 }
                 OfficialBackendId.DSH -> {
                     // Only inject @deepseek-ai/dsh-mcp-client when actually bundled in rootfs (never break DSH boot!).
@@ -155,26 +225,28 @@ object DraworkKernelMcpServer {
                     if (!hasMcpPlugin) return@runCatching
                     val patchFile = File(linux.hostBackendHome(OfficialBackendId.DSH), ".dsh/profiles/sdk/cordis.patch.yml")
                     if (!patchFile.isFile) return@runCatching
-                    val existing = patchFile.readText(Charsets.UTF_8)
-                    val next = upsertMarkedBlock(
-                        existing = existing,
-                        begin = YAML_BEGIN,
-                        end = YAML_END,
-                        block = """
-                            $YAML_BEGIN
-                            - insert:
-                                - id: mcp-drawork-kernel
-                                  name: '@deepseek-ai/dsh-mcp-client'
-                                  config:
-                                    serverName: drawork
-                                    transport: streamable-http
-                                    url: $url
-                                    headers:
-                                      Authorization: !!js '`Bearer ${'$'}{process.env.DRAWORK_MCP_TOKEN}`'
-                            $YAML_END
-                        """.trimIndent()
-                    )
-                    if (next != existing) patchFile.writeText(next, Charsets.UTF_8)
+                    synchronized(configWriteLock) {
+                        val existing = patchFile.readText(Charsets.UTF_8)
+                        val next = upsertMarkedBlock(
+                            existing = existing,
+                            begin = YAML_BEGIN,
+                            end = YAML_END,
+                            block = """
+                                $YAML_BEGIN
+                                - insert:
+                                    - id: mcp-drawork-kernel
+                                      name: '@deepseek-ai/dsh-mcp-client'
+                                      config:
+                                        serverName: drawork
+                                        transport: streamable-http
+                                        url: $url
+                                        headers:
+                                          Authorization: !!js '`Bearer ${'$'}{process.env.DRAWORK_MCP_TOKEN}`'
+                                $YAML_END
+                            """.trimIndent()
+                        )
+                        if (next != existing) writeTextAtomic(patchFile, next)
+                    }
                     runCatching { android.util.Log.i("DraworkMcp", "synced dsh cordis.patch.yml -> $url") }
                 }
                 OfficialBackendId.DRAWORK -> Unit
@@ -250,6 +322,16 @@ object DraworkKernelMcpServer {
                     sendHttp(out, 404, "Not Found", "application/json", """{"error":"not_found"}""")
                     return
                 }
+                val hostHdr = headers["host"].orEmpty().substringBefore(':').lowercase()
+                if (hostHdr.isNotBlank() && hostHdr != "127.0.0.1" && hostHdr != "localhost" && hostHdr != "[::1]") {
+                    sendHttp(out, 403, "Forbidden", "application/json", """{"error":"bad_host"}""")
+                    return
+                }
+                val originHdr = headers["origin"].orEmpty().lowercase()
+                if (originHdr.isNotBlank() && !originHdr.startsWith("http://127.0.0.1") && !originHdr.startsWith("http://localhost")) {
+                    sendHttp(out, 403, "Forbidden", "application/json", """{"error":"bad_origin"}""")
+                    return
+                }
                 val authorized = isTokenAuthorized(headers["authorization"], bearerToken)
                 runCatching { android.util.Log.i("DraworkMcp", "http $method $path auth=$authorized") }
                 if (!authorized) {
@@ -276,7 +358,7 @@ object DraworkKernelMcpServer {
                             return
                         }
                         val bodyText = String(bodyBytes, Charsets.UTF_8)
-                        val respJson = handleRpcRequest(bodyText)
+                        val respJson = handleRpcRequest(bodyText, headers["x-drawork-session"])
                         if (respJson == null) {
                             sendHttp(out, 202, "Accepted", "application/json", "")
                         } else {
@@ -289,7 +371,7 @@ object DraworkKernelMcpServer {
         }
     }
 
-    internal fun handleRpcRequest(rawJson: String): String? {
+    internal fun handleRpcRequest(rawJson: String, sessionHeader: String? = null): String? {
         val doc = JsonCodec.parseOrNull(rawJson) as? Map<*, *>
             ?: return JsonCodec.write(rpcError(null, -32700, "Parse error"))
         val id = doc["id"]
@@ -305,7 +387,7 @@ object DraworkKernelMcpServer {
                     "result" to linkedMapOf(
                         "protocolVersion" to PROTOCOL_VERSION,
                         "capabilities" to linkedMapOf("tools" to linkedMapOf("listChanged" to false)),
-                        "serverInfo" to linkedMapOf("name" to "drawork-kernel", "version" to "1.2.0")
+                        "serverInfo" to linkedMapOf("name" to "drawork-kernel", "version" to "1.3.0")
                     )
                 )
             )
@@ -322,7 +404,7 @@ object DraworkKernelMcpServer {
                 val args = LinkedHashMap<String, Any?>().apply {
                     rawArgs.forEach { (k, v) -> if (k != null) put(k.toString(), v) }
                 }
-                val (isErr, text) = executeKernelTool(name, args)
+                val (isErr, text) = executeKernelTool(name, args, sessionHeader)
                 JsonCodec.write(
                     linkedMapOf(
                         "jsonrpc" to "2.0",
@@ -381,10 +463,21 @@ object DraworkKernelMcpServer {
         toolEntry("export_file", "Export structured CSV/XLSX/DOCX/PDF/MD file into active workspace.", mapOf("path" to mapOf("type" to "string"), "format" to mapOf("type" to "string"), "content" to mapOf("type" to "string")), listOf("path", "content")),
         toolEntry("run_python", "Run code in Drawork's embedded CPython 3.13 JNI runtime.", mapOf("code" to mapOf("type" to "string")), listOf("code")),
         toolEntry("run_js", "Run JavaScript in Drawork's embedded Node.js 26 (Javet V8) runtime.", mapOf("code" to mapOf("type" to "string")), listOf("code")),
-        toolEntry("drule_read_notifications", "Read recent filtered OS notifications from Drule's local inbox.", mapOf("limit" to mapOf("type" to "integer"))),
+        toolEntry("drule_rename_self", "Update Drule assistant name, userCallName, tone (calm/crisp/warm), or customPersona. Persists and returns read-back OK:.", mapOf("name" to mapOf("type" to "string"), "callName" to mapOf("type" to "string"), "tone" to mapOf("type" to "string"), "persona" to mapOf("type" to "string"))),
+        toolEntry("drule_read_notifications", "Read recent filtered OS notifications from Drule's local inbox.", mapOf("limit" to mapOf("type" to "integer"), "includeSummarized" to mapOf("type" to "boolean"))),
+        toolEntry("drule_summarize_notifications", "Classify captured notifications into a structured notif_summary card.", emptyMap()),
         toolEntry("drule_check_quotas", "Check live quota windows across Codex, DSH, Antigravity & BYOK.", emptyMap()),
         toolEntry("drule_list_watchers", "List configured Drule GitHub/web/price watchers.", emptyMap()),
-        toolEntry("drule_add_watcher", "Add a proactive watcher (github://owner/repo/releases|ci|issues|prs or HTTPS URL).", mapOf("title" to mapOf("type" to "string"), "url" to mapOf("type" to "string"), "intervalMinutes" to mapOf("type" to "integer")), listOf("url")),
+        toolEntry("drule_add_watcher", "Add a proactive watcher (github://owner/repo/releases|ci|issues|prs or HTTPS URL).", mapOf("title" to mapOf("type" to "string"), "url" to mapOf("type" to "string"), "keyword" to mapOf("type" to "string"), "intervalMinutes" to mapOf("type" to "integer")), listOf("url")),
+        toolEntry("drule_delete_watcher", "Delete a Drule watcher by id (Sentinel approval required).", mapOf("id" to mapOf("type" to "string")), listOf("id")),
+        toolEntry("drule_list_routines", "List scheduled Drule routines.", emptyMap()),
+        toolEntry("drule_add_routine", "Create a recurring or one-shot Drule reminder/routine.", mapOf("title" to mapOf("type" to "string"), "prompt" to mapOf("type" to "string"), "hour" to mapOf("type" to "integer"), "minute" to mapOf("type" to "integer"), "intervalMinutes" to mapOf("type" to "integer"), "oneShot" to mapOf("type" to "boolean"), "triggerAtMs" to mapOf("type" to "integer")), listOf("title")),
+        toolEntry("drule_toggle_routine", "Enable or disable a scheduled Drule routine by id.", mapOf("id" to mapOf("type" to "string"), "enabled" to mapOf("type" to "boolean")), listOf("id")),
+        toolEntry("drule_delete_routine", "Delete a scheduled Drule routine by id (Sentinel approval required).", mapOf("id" to mapOf("type" to "string")), listOf("id")),
+        toolEntry("drule_list_memories", "List Drule local memories (with ids).", emptyMap()),
+        toolEntry("drule_save_memory", "Save a Drule goal/preference/fact/profile memory (respects draft review & conflict queue).", mapOf("kind" to mapOf("type" to "string"), "title" to mapOf("type" to "string"), "detail" to mapOf("type" to "string"), "pinned" to mapOf("type" to "boolean"), "tags" to mapOf("type" to "string")), listOf("detail")),
+        toolEntry("drule_delete_memory", "Delete a Drule memory item by id (Sentinel approval required).", mapOf("id" to mapOf("type" to "string")), listOf("id")),
+        toolEntry("drule_delegate_to_group", "Forward a topic/card to an authorized group chat (Sentinel approval required).", mapOf("title" to mapOf("type" to "string"), "message" to mapOf("type" to "string")), listOf("title", "message")),
         toolEntry("mcp_call", "Call a tool on an external MCP server configured in Drawork.", mapOf("server" to mapOf("type" to "string"), "tool" to mapOf("type" to "string"), "arguments" to mapOf("type" to "object")), listOf("server", "tool"))
     )
         val sdkEntries = appRef?.harness?.skillSdk?.activeToolSchemas().orEmpty().mapNotNull { schema ->
@@ -398,20 +491,73 @@ object DraworkKernelMcpServer {
         return base + sdkEntries
     }
 
+    private val DRULE_PRIVACY_OR_MUTATION_TOOLS = setOf(
+        "drule_rename_self", "drule_read_notifications", "drule_summarize_notifications",
+        "drule_add_watcher", "drule_delete_watcher",
+        "drule_add_routine", "drule_toggle_routine", "drule_delete_routine",
+        "drule_list_memories", "drule_save_memory", "drule_delete_memory",
+        "drule_delegate_to_group"
+    )
     private val MUTATING_OR_DEVICE_TOOLS = setOf(
         "memory_save", "memory_delete", "export_file", "run_python", "run_js",
-        "drule_add_watcher", "mcp_call", "phone_use", "browser_control"
+        "drule_rename_self", "drule_summarize_notifications",
+        "drule_add_watcher", "drule_delete_watcher",
+        "drule_add_routine", "drule_toggle_routine", "drule_delete_routine",
+        "drule_save_memory", "drule_delete_memory", "drule_delegate_to_group",
+        "mcp_call", "phone_use", "browser_control"
     )
     private val APPROVAL_GATED_TOOLS = setOf("phone_use", "memory_delete")
 
-    private fun executeKernelTool(name: String, args: Map<String, Any?>): Pair<Boolean, String> {
+    private fun executeKernelTool(name: String, args: Map<String, Any?>, sessionHeader: String? = null): Pair<Boolean, String> {
         val app = appRef ?: return true to "Drawork app context unavailable"
-        val tier = activeSandboxMode.get()
-        if (tier == SandboxMode.READ_ONLY && name in MUTATING_OR_DEVICE_TOOLS) {
+        if (EmergencyStopOverlay.emergencyFlag.get()) {
+            return true to "Emergency stop is active; MCP kernel tool '$name' halted."
+        }
+        val tCtx = resolveTurnContext(sessionHeader)
+        val tier = tCtx.sandboxMode
+        val wsId = tCtx.workspaceId
+        val baseSid = tCtx.sessionId.substringBefore(':')
+        val isDruleChatSession = baseSid == "drule_chat"
+        if (tier == SandboxMode.READ_ONLY && name in MUTATING_OR_DEVICE_TOOLS && !(isDruleChatSession && name in DRULE_PRIVACY_OR_MUTATION_TOOLS)) {
             return true to "Blocked in READ_ONLY access tier. Switch session access tier to Guarded (workspace_write) to run $name."
         }
-        if (name in APPROVAL_GATED_TOOLS && tier != SandboxMode.FULL_ACCESS) {
-            val cb = activeApprovalCb.get()
+        // Run unified SandboxPolicy evaluation for MCP-bridged kernel tools too.
+        val wsRoot = runCatching { app.workspaces.dirForWorkspace(wsId) }.getOrNull()
+        val actForPolicy = when {
+            name in APPROVAL_GATED_TOOLS || name == "mcp_call" -> AccessTier.ACT_SYSTEM
+            name in MUTATING_OR_DEVICE_TOOLS -> AccessTier.ACT_FS_WRITE
+            else -> AccessTier.ACT_FS_READ
+        }
+        if (!(isDruleChatSession && name in DRULE_PRIVACY_OR_MUTATION_TOOLS)) {
+            val sb = SandboxPolicy.evaluateToolCall(tier, name, actForPolicy, args, wsRoot)
+            SandboxPolicy.audit(tCtx.sessionId.ifBlank { "mcp_bridge" }, "mcp:$name", tier, sb.allowed, HarnessCore.mapStr(args, "path"), if (sb.allowed) "Allowed" else sb.reasonEn)
+            if (!sb.allowed) return true to sb.reasonEn
+        }
+
+        // Privacy bridge enforcement: identity/memory/routine/deletion mutations are strictly drule_chat-only.
+        if (name in DRULE_PRIVACY_OR_MUTATION_TOOLS) {
+            val druleChatOnly = name in setOf(
+                "drule_rename_self", "drule_summarize_notifications",
+                "drule_add_routine", "drule_toggle_routine", "drule_delete_routine",
+                "drule_list_memories", "drule_save_memory", "drule_delete_memory",
+                "drule_delete_watcher", "drule_delegate_to_group"
+            )
+            val session = if (baseSid.isNotBlank()) app.sessions.get(baseSid) else null
+            val isGroup = session?.mode == "group"
+            val allowedByBridge = isDruleChatSession || (!druleChatOnly && (
+                tCtx.druleBridgeAuthorized ||
+                    (!isGroup && name == "drule_read_notifications" && app.drule.snapshot().config.sourceNotifEnabled)
+                ))
+            if (!allowedByBridge) {
+                return true to "Blocked: Drule tool '$name' requires Drule chat (or authorized bridge for read/watch tools)."
+            }
+        }
+
+        // For drule_chat turns, delegate all Drule tools directly into executeDruleAction (single source of truth
+        // for Sentinel v2 hard gates, read-back verification, receipts, and undo payloads — no double-prompting).
+        val druleHandledDirectly = isDruleChatSession && name in DRULE_PRIVACY_OR_MUTATION_TOOLS
+        if (!druleHandledDirectly && (name in APPROVAL_GATED_TOOLS || name in setOf("run_python", "run_js", "mcp_call", "drule_add_watcher")) && tier != SandboxMode.FULL_ACCESS) {
+            val cb = tCtx.approvalCb
                 ?: return true to "Blocked: $name requires interactive user approval (available inside chat turns or Full Access)."
             val decision = cb.invoke(
                 PendingApproval(
@@ -428,7 +574,6 @@ object DraworkKernelMcpServer {
                 return true to "User denied $name via Sentinel/approval gate."
             }
         }
-        val wsId = activeWorkspaceId.get()
         fun argStr(k: String) = args[k]?.toString()?.trim().orEmpty()
         fun argInt(k: String, d: Int) = (args[k] as? Number)?.toInt() ?: argStr(k).toIntOrNull() ?: d
         return runCatching {
@@ -482,22 +627,36 @@ object DraworkKernelMcpServer {
                     "export_file" -> app.harness.fs.exportFile(args).let { !it.ok to it.body }
                     "run_python" -> app.harness.runtimes.runPython(args).let { !it.ok to it.body }
                     "run_js" -> app.harness.runtimes.runJs(args).let { !it.ok to it.body }
-                    "drule_read_notifications" -> {
-                        val items = app.drule.snapshot().inboxNotifications.take(argInt("limit", 30))
-                        false to if (items.isEmpty()) "Inbox empty." else items.joinToString("\n") { "- [${it.appLabel}] ${it.title}: ${it.text.take(120)}" }
-                    }
                     "drule_check_quotas" -> false to app.appState.formatAllQuotasSummary(app.appState.isZh())
                     "drule_list_watchers" -> {
                         val list = app.drule.snapshot().watchers
                         false to if (list.isEmpty()) "No watchers." else list.joinToString("\n") { "- ${it.id}: ${it.title} (${it.url}) enabled=${it.enabled}" }
                     }
-                    "drule_add_watcher" -> {
-                        val url = argStr("url")
-                        if (url.isBlank()) return@withScope true to "url required"
-                        val kind = if (url.startsWith("github://", true) || url.contains("github.com/", true)) "github" else "web"
-                        val w = DruleWatcher("dw_${System.currentTimeMillis().toString(36)}", argStr("title").ifBlank { url.take(36) }, kind, url, intervalMinutes = argInt("intervalMinutes", 60).coerceIn(15, 1440))
-                        app.appState.addOrUpdateDruleWatcher(w)
-                        false to "Added watcher ${w.id} (${w.url})"
+                    "drule_list_routines" -> {
+                        val list = app.drule.snapshot().routines
+                        false to if (list.isEmpty()) "No custom routines yet." else list.joinToString("\n") { "- id=${it.id} title=${it.title} enabled=${it.enabled} time=${if (it.intervalMinutes > 0) "${it.intervalMinutes}m" else DruleSchedulePlanner.formatHm(it.hour, it.minute)}" }
+                    }
+                    in DRULE_PRIVACY_OR_MUTATION_TOOLS -> {
+                        val actCall = DruleActionCall(name.removePrefix("drule_"), args)
+                        val bucket = DruleMcpTurnCollector.get(baseSid)
+                        val fcOut = ArrayList<com.dra.app.data.local.TurnFileChange>()
+                        val cardOut = ArrayList<DruleCard>()
+                        val rcOut = ArrayList<DruleActionReceipt>()
+                        val resText = app.appState.executeDruleAction(
+                            act = actCall,
+                            wsId = bucket?.workspaceId ?: wsId,
+                            zh = app.appState.isZh(),
+                            fileChangesOut = fcOut,
+                            cardsOut = cardOut,
+                            receiptsOut = rcOut
+                        )
+                        if (bucket != null) {
+                            bucket.fileChanges.addAll(fcOut)
+                            bucket.cards.addAll(cardOut)
+                            bucket.receipts.addAll(rcOut)
+                            bucket.executed.add(actCall to resText)
+                        }
+                        resText.startsWith("ERROR:") to resText
                     }
                     "mcp_call" -> {
                         val srv = argStr("server")

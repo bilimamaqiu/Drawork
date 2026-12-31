@@ -116,7 +116,12 @@ object SandboxPolicy {
     )
 
     private val EXTERNAL_PATH_ESCAPE_SHELL_RX = Regex(
-        """(?:/sdcard|/storage/emulated|/storage/self|/data/local/tmp|/data/data|/data/user|/etc/|/system/|/vendor/|/proc/|(?:^|[\s'"=])\.\./)""",
+        """(?:/sdcard|/storage/emulated|/storage/self|/data/local/tmp|/data/data|/data/user|/etc/|/system/|/vendor/|/proc/|(?:^|[\s'"=/])\.\./|\${'$'}HOME\b|~/|file://)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val SCRIPT_SENSITIVE_ESCAPE_RX = Regex(
+        """(?:/shared_prefs|/databases/|/data/data/|/data/user/|dra_byok|dra_adb_rsa|dra_backends_sec|mcp_servers\.json|mcp_memory\.json|drule/state\.json)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -176,6 +181,29 @@ object SandboxPolicy {
         }
     }
 
+    private fun checkScriptPolicy(mode: SandboxMode, toolName: String, args: Map<String, Any?>): SandboxDecision? {
+        if (toolName != "run_python" && toolName != "run_js") return null
+        val codeRaw = HarnessCore.mapStr(args, "code").ifBlank { HarnessCore.mapStr(args, "script") }
+        val folded = codeRaw.replace("+", "").replace("'", "").replace("\"", "")
+        if (SCRIPT_SENSITIVE_ESCAPE_RX.containsMatchIn(folded)) {
+            return SandboxDecision(
+                allowed = false,
+                mode = mode,
+                reasonZh = "应用层策略拦截：脚本代码疑似访问应用私有密钥或状态目录（非 OS 沙箱）。",
+                reasonEn = "App-level policy blocked script referencing private keystore or app state paths (not an OS sandbox)."
+            )
+        }
+        if (mode == SandboxMode.WORKSPACE_WRITE && EXTERNAL_PATH_ESCAPE_SHELL_RX.containsMatchIn(codeRaw)) {
+            return SandboxDecision(
+                allowed = false,
+                mode = mode,
+                reasonZh = "「工作区内可修改」策略拦截脚本中的工作区外路径（注：非 OS 级隔离）。",
+                reasonEn = "Workspace-Write policy blocked out-of-workspace path in script (app-level policy, not OS sandbox)."
+            )
+        }
+        return null
+    }
+
     fun evaluateToolCall(
         mode: SandboxMode,
         toolName: String,
@@ -214,6 +242,7 @@ object SandboxPolicy {
         }
 
         if (mode == SandboxMode.FULL_ACCESS) {
+            checkScriptPolicy(mode, toolName, args)?.let { return it }
             return SandboxDecision(allowed = true, mode = mode)
         }
 
@@ -296,6 +325,8 @@ object SandboxPolicy {
                 }
             }
         }
+
+        checkScriptPolicy(mode, toolName, args)?.let { return it }
 
         return SandboxDecision(allowed = true, mode = mode)
     }

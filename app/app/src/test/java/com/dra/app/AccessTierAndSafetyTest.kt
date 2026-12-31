@@ -142,13 +142,16 @@ class AccessTierAndSafetyTest {
         assertTrue(HarnessCore.isBlockedHost("127.0.0.1"))
         assertTrue(HarnessCore.isBlockedHost("fc00::1"))
         assertTrue(HarnessCore.isBlockedHost("fd12:3456::1"))
-        assertFalse(HarnessCore.isBlockedHost("api.example.com"))
         assertFalse(HarnessCore.isBlockedHost("8.8.8.8"))
+        assertFalse(HarnessCore.isBlockedHost("1.1.1.1"))
+        // DNS resolution failures fail closed to prevent SSRF bypasses.
+        assertTrue(HarnessCore.isBlockedHost("unresolvable.invalid.drawork.test"))
 
-        // safeUrl rejects private/blocked hosts and non-http schemes
+        // safeUrl rejects private/blocked hosts, cleartext public HTTP, and non-http schemes
         assertNull(HarnessCore.safeUrl("http://100.64.1.2/secret"))
+        assertNull(HarnessCore.safeUrl("http://8.8.8.8/cleartext"))
         assertNull(HarnessCore.safeUrl("file:///etc/passwd"))
-        assertNotNull(HarnessCore.safeUrl("https://api.example.com/v1/models"))
+        assertNotNull(HarnessCore.safeUrl("https://8.8.8.8/v1/models"))
     }
 
     @Test

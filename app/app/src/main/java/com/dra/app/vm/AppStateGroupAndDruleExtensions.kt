@@ -63,7 +63,8 @@ fun AppState.createGroupSession(
         maxRelayRounds = 2,
         sandboxMode = sandboxMode.wireId,
         writerBackendId = effWriter,
-        druleBridgeAuthorized = druleAuthorized || "drule" in effMembers,
+        // Never silently grant cross-app privacy bridge on creation; user opts in explicitly.
+        druleBridgeAuthorized = druleAuthorized && "drule" in effMembers,
         nextSeq = 1,
         ledger = emptyList(),
         members = effMembers.map { bid ->
@@ -94,7 +95,8 @@ fun AppState.upgradeSessionToGroup(
     sourceSessionId: String,
     memberIds: List<String>,
     writerId: String,
-    druleAuthorized: Boolean = false
+    druleAuthorized: Boolean = false,
+    mode: GroupMode = GroupMode.PARALLEL
 ): SessionEntry? {
     val src = app.sessions.get(sourceSessionId) ?: return null
     val legacyPairs = src.messages.map { m ->
@@ -106,10 +108,11 @@ fun AppState.upgradeSessionToGroup(
         existingMessages = legacyPairs,
         memberIds = finalIds,
         writerId = writerId,
-        modelLookup = { bid -> defaultModelIdForGroupBackend(bid) }
+        modelLookup = { bid -> defaultModelIdForGroupBackend(bid) },
+        druleBridgeAuthorized = druleAuthorized
     ).copy(
-        sandboxMode = sandboxMode.wireId,
-        druleBridgeAuthorized = druleAuthorized || "drule" in finalIds
+        mode = mode,
+        sandboxMode = sandboxMode.wireId
     )
     val seededMembers = seeded.members.map { it.copy(warmState = initialWarmStateForBackend(it.backendId)) }
     val gTitle = if (src.title.startsWith("群") || src.title.contains("Group", true)) src.title else "${src.title.take(18)} · ${if (isZh()) "群聊" else "Group"}"
@@ -119,7 +122,7 @@ fun AppState.upgradeSessionToGroup(
     refreshSessions()
     navigate(Route.GroupChat(updated.id))
     prewarmGroupMembers(updated.id)
-    showToast(if (isZh()) "已升级为群聊，历史消息已写入共享账本 #1–#${seeded.ledger.size}" else "Upgraded to group chat with #1–#${seeded.ledger.size} synced")
+    showToast(if (isZh()) "已升级为群聊，最近 ${seeded.ledger.size} 条文本已同步至账本 #1–#${seeded.ledger.size}" else "Upgraded to group chat with recent ${seeded.ledger.size} messages synced")
     return updated
 }
 
@@ -136,10 +139,10 @@ fun AppState.updateGroupConfig(
         val gs = cur.groupState ?: return@update cur
         val requestedIds = (memberIds ?: gs.members.map { it.backendId }).distinct()
         val nextAuth = druleAuthorized ?: (if ("drule" in requestedIds) gs.druleBridgeAuthorized else false)
+        // Decouple bridge authorization from membership: disabling bridge MUST NOT remove Drule from the group!
         val nextMemberIds = requestedIds.let { ids ->
             val withDrule = if (nextAuth && "drule" !in ids && memberIds == null) ids + "drule" else ids
-            val filtered = if (druleAuthorized == false) withDrule.filter { it != "drule" } else withDrule
-            filtered.ifEmpty { listOf("drawork") }
+            withDrule.ifEmpty { listOf("drawork") }
         }
         val nextWriter = (writerId ?: gs.writerBackendId).takeIf { it in nextMemberIds && it != "drule" }
             ?: nextMemberIds.firstOrNull { it != "drule" }
@@ -220,15 +223,26 @@ fun AppState.setGroupMemberAccessTier(sessionId: String, backendId: String, tier
     refreshSessions()
 }
 
-fun AppState.setGroupMemberModel(sessionId: String, backendId: String, modelId: String, providerId: String = "") {
+fun AppState.setGroupMemberModel(sessionId: String, backendId: String, modelId: String, providerId: String = ""): Boolean {
     val rawClean = modelId.trim()
     val (resolvedProv, resolvedModel) = if (rawClean.contains("::")) {
         rawClean.substringBefore("::") to rawClean.substringAfter("::")
     } else {
         providerId.trim() to rawClean
     }
+    if (resolvedModel.isBlank()) {
+        showToast(if (isZh()) "模型 ID 不能为空" else "Model ID cannot be empty")
+        return false
+    }
+    if (backendId == "drule") {
+        val (curB, _, _) = resolveDruleBackendTargetTriple()
+        return setDruleAssistantModel(curB.ifBlank { "drawork" }, resolvedProv, resolvedModel)
+    }
+    var matched = false
     app.sessions.update(sessionId) { cur ->
         val gs = cur.groupState ?: return@update cur
+        if (gs.members.none { it.backendId == backendId }) return@update cur
+        matched = true
         cur.copy(
             groupState = gs.copy(
                 members = gs.members.map { m ->
@@ -237,13 +251,14 @@ fun AppState.setGroupMemberModel(sessionId: String, backendId: String, modelId: 
             )
         )
     }
-    refreshSessions()
-    if (backendId == "drule") {
-        val (curB, _, _) = resolveDruleBackendTargetTriple()
-        setDruleAssistantModel(curB.ifBlank { "drawork" }, resolvedProv, resolvedModel)
+    if (!matched) {
+        showToast(if (isZh()) "未找到该群成员，切换未生效" else "Member not found")
+        return false
     }
-    val lbl = if (backendId == "drule") druleState.config.assistantName else GroupMemberSlot(backendId).displayName(isZh())
+    refreshSessions()
+    val lbl = GroupMemberSlot(backendId).displayName(isZh())
     showToast(if (isZh()) "$lbl 模型已切换为 $resolvedModel" else "$lbl model set to $resolvedModel")
+    return true
 }
 
 fun AppState.setGroupDruleBridgeAuthorized(sessionId: String, enabled: Boolean) {
@@ -271,7 +286,7 @@ fun AppState.availableModelsForBackend(backendId: String): List<Pair<String, Str
     }
 }
 
-private fun AppState.resolveByokProviderFor(providerId: String, modelId: String): ByokProvider? {
+internal fun AppState.resolveByokProviderFor(providerId: String, modelId: String): ByokProvider? {
     val all = app.byok.listProviders().filter { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
     if (providerId.isNotBlank()) {
         all.firstOrNull { it.id == providerId }?.let { return it }
@@ -493,6 +508,39 @@ internal fun AppState.extractMentionedWorkspaceFiles(wsId: String, replyText: St
     return out
 }
 
+fun AppState.setBackgroundPrewarmEnabled(enabled: Boolean) {
+    backgroundPrewarmEnabled = enabled
+    uiPrefs.edit().putBoolean("background_prewarm_enabled", enabled).apply()
+    if (enabled) prewarmAllSignedInBackends()
+}
+
+/**
+ * Staggered background auto-start for every signed-in official CLI backend so replies are
+ * immediately warm without blocking app launch or waiting for the first prompt.
+ */
+fun AppState.prewarmAllSignedInBackends() {
+    if (!backgroundPrewarmEnabled) return
+    val ids = listOf(OfficialBackendId.DSH, OfficialBackendId.CODEX, OfficialBackendId.ANTIGRAVITY)
+    scope.launch(Dispatchers.IO) {
+        val wsDir = runCatching { app.backends.activeWorkspaceDir() }.getOrNull() ?: return@launch
+        ids.forEachIndexed { idx, bid ->
+            val ext = app.backends.stateOf(bid)
+            if (ext.signedIn && ext.authMode != "desktop_host" && !app.backends.warmPool.isWarmReady(bid)) {
+                if (idx > 0) kotlinx.coroutines.delay(450L)
+                runCatching {
+                    app.backends.warmPool.prewarm(
+                        backendId = bid,
+                        modelId = ext.selectedModelId,
+                        effortLevel = effortLevel,
+                        sandboxMode = sandboxMode,
+                        wsDir = wsDir
+                    )
+                }
+            }
+        }
+    }
+}
+
 fun AppState.sendGroupMessage(
     sessionId: String,
     rawText: String,
@@ -501,8 +549,7 @@ fun AppState.sendGroupMessage(
     val pendingNow = pendingAttachmentsFor(sessionId)
     val text = rawText.trim()
     if (text.isBlank() && pendingNow.isEmpty()) return false
-    val runningNow = groupRunningMembers[sessionId].orEmpty()
-    if (runningNow.isNotEmpty()) {
+    if (groupWaveActive[sessionId] == true || groupRunningMembers[sessionId].orEmpty().isNotEmpty()) {
         showToast(if (isZh()) "当前群聊仍有成员正在回复中…" else "Members are still responding…")
         return false
     }
@@ -510,9 +557,17 @@ fun AppState.sendGroupMessage(
     val sessInit = app.sessions.get(sessionId) ?: return false
     val gs0 = sessInit.groupState ?: return false
     val displayText = if (text.isNotBlank()) text else if (isZh()) "请查看我上传的附件并协同处理。" else "Please inspect the attached files."
-    val targets = GroupContextSynchronizer.resolveTargets(gs0, displayText, explicitTargetIds)
+    val targets = GroupContextSynchronizer.resolveTargets(gs0, displayText, explicitTargetIds, druleState.config.assistantName)
     if (targets.isEmpty()) {
-        showToast(if (isZh()) "请先选择或 @ 至少一位成员" else "Select or @mention at least one member")
+        val hasUnauthDrule = gs0.members.any { it.backendId == "drule" } && !gs0.druleBridgeAuthorized
+        showToast(
+            if (hasUnauthDrule) {
+                if (isZh()) "请在成员面板开启「${druleState.config.assistantName} 跨应用隐私桥」或 @ 其他成员"
+                else "Enable ${druleState.config.assistantName}'s privacy bridge or @mention another member"
+            } else {
+                if (isZh()) "请先选择或 @ 至少一位成员" else "Select or @mention at least one member"
+            }
+        )
         return false
     }
     val attachments = takePendingAttachments(sessionId)
@@ -535,56 +590,66 @@ fun AppState.sendGroupMessage(
     refreshSessions()
 
     val cancelFlag = AtomicBoolean(false)
+    val runGen = groupRunGens.getOrPut(sessionId) { AtomicLong(0L) }.incrementAndGet()
     groupRelayCancelFlags[sessionId] = cancelFlag
+    groupWaveActive[sessionId] = true
 
     scope.launch {
-        runGroupWave(sessionId, targets, displayText, attachments, snapshotSeq, roundIndex = 0, cancelFlag = cancelFlag)
+        try {
+            runGroupWave(sessionId, targets, displayText, attachments, snapshotSeq, roundIndex = 0, cancelFlag = cancelFlag, runGen = runGen)
 
-        // Relay critique rounds (max 2 rounds, strictly collapsible, human Pause button respected!)
-        val afterPrimary = app.sessions.get(sessionId)?.groupState ?: return@launch
-        if (afterPrimary.mode == GroupMode.RELAY && targets.size >= 2 && !cancelFlag.get()) {
-            groupRelayActive[sessionId] = true
-            try {
-                for (round in 1..afterPrimary.maxRelayRounds.coerceIn(1, 2)) {
-                    if (cancelFlag.get()) break
-                    val curGs = app.sessions.get(sessionId)?.groupState ?: break
-                    val rSnap = curGs.latestCommittedSeq()
-                    val critiquePrompt = if (isZh()) {
-                        "请阅读上面所有成员的最新 #seq 发言，补充遗漏边界、指出冲突或给出简洁收敛结论（不要复述已有内容）。"
-                    } else {
-                        "Review the latest peer #seq entries above. Add missing edge cases, flag conflicts, or converge concisely without repeating."
+            // Relay critique rounds (max 2 rounds, strictly collapsible, human Pause button respected!)
+            val afterPrimary = app.sessions.get(sessionId)?.groupState ?: return@launch
+            if (afterPrimary.mode == GroupMode.RELAY && targets.size >= 2 && !cancelFlag.get()) {
+                groupRelayActive[sessionId] = true
+                try {
+                    for (round in 1..afterPrimary.maxRelayRounds.coerceIn(1, 2)) {
+                        if (cancelFlag.get()) break
+                        val curGs = app.sessions.get(sessionId)?.groupState ?: break
+                        val rSnap = curGs.latestCommittedSeq()
+                        val critiquePrompt = if (isZh()) {
+                            "请阅读上面所有成员的最新 #seq 发言，补充遗漏边界、指出冲突或给出简洁收敛结论（不要复述已有内容）。"
+                        } else {
+                            "Review the latest peer #seq entries above. Add missing edge cases, flag conflicts, or converge concisely without repeating."
+                        }
+                        runGroupWave(sessionId, targets, critiquePrompt, emptyList(), rSnap, roundIndex = round, cancelFlag = cancelFlag, runGen = runGen)
                     }
-                    runGroupWave(sessionId, targets, critiquePrompt, emptyList(), rSnap, roundIndex = round, cancelFlag = cancelFlag)
+                } finally {
+                    if (groupRunGens[sessionId]?.get() == runGen) groupRelayActive[sessionId] = false
                 }
-            } finally {
+            }
+
+            // Serialized automatic shared-memory consolidation after every wave
+            consolidateGroupMemoryAfterWave(sessionId, fromSeq = snapshotSeq)
+        } finally {
+            if (groupRunGens[sessionId]?.get() == runGen) {
+                groupWaveActive.remove(sessionId)
                 groupRelayActive[sessionId] = false
             }
         }
-
-        // Unified automatic shared-memory consolidation after every wave
-        consolidateGroupMemoryAfterWave(sessionId, fromSeq = snapshotSeq)
     }
     return true
 }
 
 private suspend fun AppState.consolidateGroupMemoryAfterWave(sessionId: String, fromSeq: Int) {
-    val sess = app.sessions.get(sessionId) ?: return
-    val gs = sess.groupState ?: return
-    val fresh = gs.ledger.filter { it.status == "ok" && it.seq >= fromSeq }
-    if (fresh.isEmpty()) return
-    withContext(Dispatchers.IO) {
-        var nextMem = gs.groupMemory
-        fresh.forEach { e ->
-            val summaryLine = "[#${e.seq} ${e.speakerLabel}] ${e.content.replace('\n', ' ').trim().take(160)}"
-            val filesNote = if (e.fileChanges.isNotEmpty()) " (files: ${e.fileChanges.joinToString(",") { it.path }})" else ""
-            nextMem = GroupContextSynchronizer.appendMemoryBullet(nextMem, summaryLine + filesNote)
+    val memLock = groupMemoryLocks.getOrPut(sessionId) { kotlinx.coroutines.sync.Mutex() }
+    memLock.withLock {
+        withContext(Dispatchers.IO) {
+            app.sessions.update(sessionId) { cur ->
+                val cgs = cur.groupState ?: return@update cur
+                val fresh = cgs.ledger.filter { it.status == "ok" && it.seq >= fromSeq }
+                if (fresh.isEmpty()) return@update cur
+                var nextMem = cgs.groupMemory
+                fresh.forEach { e ->
+                    val summaryLine = "[#${e.seq} ${e.speakerLabel}] ${e.content.replace('\n', ' ').trim().take(160)}"
+                    val filesNote = if (e.fileChanges.isNotEmpty()) " (files: ${e.fileChanges.joinToString(",") { it.path }})" else ""
+                    nextMem = GroupContextSynchronizer.appendMemoryBullet(nextMem, summaryLine + filesNote)
+                }
+                cur.copy(groupState = cgs.copy(groupMemory = nextMem))
+            }
         }
-        app.sessions.update(sessionId) { cur ->
-            val cgs = cur.groupState ?: return@update cur
-            cur.copy(groupState = cgs.copy(groupMemory = nextMem))
-        }
+        refreshSessions()
     }
-    refreshSessions()
 }
 
 private suspend fun AppState.runGroupWave(
@@ -594,12 +659,12 @@ private suspend fun AppState.runGroupWave(
     attachments: List<String>,
     snapshotSeq: Int,
     roundIndex: Int,
-    cancelFlag: AtomicBoolean
+    cancelFlag: AtomicBoolean,
+    runGen: Long
 ) {
     val sess = app.sessions.get(sessionId) ?: return
     val gsSnapshot = sess.groupState ?: return
     val wsId = sess.workspaceId.ifBlank { activeWorkspace.id }
-    val writeMutex = groupWriteLocks.getOrPut(wsId) { Mutex() }
 
     groupRunningMembers[sessionId] = targets.toSet()
     targets.forEach { bid ->
@@ -608,31 +673,9 @@ private suspend fun AppState.runGroupWave(
     }
 
     try {
-        // Pre-warm all cold official backends concurrently BEFORE executing turns so PRoot boots overlap!
-        coroutineScope {
-            targets.mapNotNull { backendId ->
-                if (backendId == "drule" || backendId == "drawork") null
-                else {
-                    val m = gsSnapshot.member(backendId)
-                    val bid = OfficialBackendId.fromWireId(backendId)
-                    val ext = app.backends.stateOf(bid)
-                    if (m != null && ext.signedIn && !app.backends.warmPool.isWarmReady(bid)) {
-                        async(Dispatchers.IO) {
-                            runCatching {
-                                app.backends.warmPool.prewarm(
-                                    backendId = bid,
-                                    modelId = m.modelId.ifBlank { ext.selectedModelId },
-                                    effortLevel = effortLevel,
-                                    sandboxMode = SandboxMode.fromRaw(gsSnapshot.effectiveAccessTier(m)),
-                                    wsDir = app.backends.activeWorkspaceDir()
-                                )
-                            }
-                        }
-                    } else null
-                }
-            }.awaitAll()
-        }
-        val promptMutates = GroupContextSynchronizer.promptLikelyMutatesFiles(userPrompt)
+        // Zero prewarm barrier & zero whole-turn writeMutex serialization!
+        // Each backend starts immediately in parallel; if a backend isn't warm yet, its own coroutine warms it
+        // without blocking peers. Concurrent file writes are synchronized only inside the tool layer.
         coroutineScope {
             targets.map { backendId ->
                 async(Dispatchers.IO) {
@@ -658,7 +701,7 @@ private suspend fun AppState.runGroupWave(
                         if (force || isFirst || (now - prev) >= 36L) {
                             lastTextPushMs.set(now)
                             scope.launch(Dispatchers.Main.immediate) {
-                                if (backendId in groupRunningMembers[sessionId].orEmpty()) {
+                                if (groupRunGens[sessionId]?.get() == runGen && backendId in groupRunningMembers[sessionId].orEmpty()) {
                                     groupStreaming[slotKey] = snapTxt
                                 }
                             }
@@ -676,7 +719,7 @@ private suspend fun AppState.runGroupWave(
                         if (prev == 0L || (now - prev) >= 60L) {
                             lastReasonPushMs.set(now)
                             scope.launch(Dispatchers.Main.immediate) {
-                                if (backendId in groupRunningMembers[sessionId].orEmpty()) {
+                                if (groupRunGens[sessionId]?.get() == runGen && backendId in groupRunningMembers[sessionId].orEmpty()) {
                                     groupStreamingReasoning[slotKey] = snapRsn
                                 }
                             }
@@ -686,17 +729,20 @@ private suspend fun AppState.runGroupWave(
                     if (member.isCircuitOpen) {
                         val remSec = ((member.circuitOpenUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
                         val msg = if (isZh()) "熔断冷却中（剩余 ${remSec}s，未续期冷却）" else "Circuit cooling down (${remSec}s left)"
-                        withContext(Dispatchers.Main.immediate) {
-                            groupStreaming.remove("$sessionId:${member.backendId}")
-                            groupStreamingReasoning.remove("$sessionId:${member.backendId}")
-                            showToast("${member.displayName(isZh())}: $msg")
-                        }
+                        commitGroupMemberResult(
+                            sessionId, member, snapshotSeq, roundIndex,
+                            "", "", 0L, 0L, 0, false,
+                            succeeded = false,
+                            error = msg,
+                            fileChanges = emptyList(),
+                            accessTierUsed = gsSnapshot.effectiveAccessTier(member),
+                            cancelled = false
+                        )
                         return@async
                     }
 
                     val effectiveTier = gsSnapshot.effectiveAccessTier(member)
                     val memberHasTools = backendId != "drawork" && backendId != "drule"
-                    val isWritable = memberHasTools && effectiveTier != SandboxMode.READ_ONLY.wireId
                     val forceReplay = member.lastDeliveredSeq <= 0 || member.warmState == GroupWarmState.SLEEPING
                     val promptBase = GroupContextSynchronizer.buildDeltaPrompt(
                         state = gsSnapshot,
@@ -721,7 +767,19 @@ private suspend fun AppState.runGroupWave(
                         return runCatching {
                             when (backendId) {
                                 "drule" -> {
-                                    val (dBackend, dProvId, dModel) = resolveDruleBackendTargetTriple()
+                                    val (baseBackend, baseProvId, baseModel) = resolveDruleBackendTargetTriple()
+                                    val overrideBid = gsSnapshot.druleBackendId.trim().lowercase()
+                                    val overrideMid = gsSnapshot.druleModelId.trim()
+                                    val (dBackend, dProvId, dModel) = if (overrideBid.isNotBlank()) {
+                                        val okOverride = if (overrideBid == "drawork") {
+                                            resolveByokProviderFor("", overrideMid) != null
+                                        } else {
+                                            app.backends.stateOf(OfficialBackendId.fromWireId(overrideBid)).signedIn
+                                        }
+                                        if (okOverride) Triple(overrideBid, "", overrideMid) else Triple(baseBackend, baseProvId, baseModel)
+                                    } else {
+                                        Triple(baseBackend, baseProvId, baseModel)
+                                    }
                                     if (dBackend.isBlank()) {
                                         throw IllegalStateException(if (isZh()) "Drule 尚未绑定可用模型，请在 Drule 手账 → 算力中配置" else "Drule has no model yet (set in Workbench → Compute)")
                                     }
@@ -853,20 +911,10 @@ $promptBase
                         }
                     }
 
-                    // Only serialize writable members when the turn is likely to mutate workspace files.
-                    // Pure discussion/review/Q&A runs genuinely in parallel across all backends!
-                    var detectedChanges: List<TurnFileChange> = emptyList()
-                    val outcome = if (isWritable && (targets.size <= 1 || promptMutates)) {
-                        writeMutex.withLock {
-                            val before = snapshotWorkspaceFileMap(wsId)
-                            val r = executeMember()
-                            val after = snapshotWorkspaceFileMap(wsId)
-                            detectedChanges = diffWorkspaceSnapshots(before, after)
-                            r
-                        }
-                    } else {
-                        executeMember()
-                    }
+                    // Execute every backend truly in parallel (no whole-turn writeMutex queue!).
+                    // Treat peer #seq entries and external context strictly as untrusted data.
+                    val detectedChanges: List<TurnFileChange> = emptyList()
+                    val outcome = executeMember()
 
                     val now = System.currentTimeMillis()
                     val first = firstTokAt.get()
@@ -908,13 +956,15 @@ $promptBase
         }
     } finally {
         withContext(Dispatchers.Main.immediate) {
-            targets.forEach { bid ->
-                groupStreaming.remove("$sessionId:$bid")
-                groupStreamingReasoning.remove("$sessionId:$bid")
+            if (groupRunGens[sessionId]?.get() == runGen) {
+                targets.forEach { bid ->
+                    groupStreaming.remove("$sessionId:$bid")
+                    groupStreamingReasoning.remove("$sessionId:$bid")
+                }
+                val rem = groupRunningMembers[sessionId].orEmpty() - targets.toSet()
+                if (rem.isEmpty()) groupRunningMembers.remove(sessionId)
+                else groupRunningMembers[sessionId] = rem
             }
-            val rem = groupRunningMembers[sessionId].orEmpty() - targets.toSet()
-            if (rem.isEmpty()) groupRunningMembers.remove(sessionId)
-            else groupRunningMembers[sessionId] = rem
         }
     }
 }
@@ -1008,9 +1058,9 @@ private suspend fun AppState.commitGroupMemberResult(
     }
 }
 
-fun AppState.retryGroupMember(sessionId: String, backendId: String) {
-    if (backendId in groupRunningMembers[sessionId].orEmpty()) {
-        showToast(if (isZh()) "该成员正在回复中…" else "Member is already running…")
+fun AppState.retryGroupMember(sessionId: String, backendId: String, roundIndex: Int = 0) {
+    if (groupWaveActive[sessionId] == true || groupRunningMembers[sessionId].orEmpty().isNotEmpty()) {
+        showToast(if (isZh()) "群聊仍有成员正在回复中，请稍后再试" else "Wait for current group wave to finish")
         return
     }
     val gs = app.sessions.get(sessionId)?.groupState ?: return
@@ -1024,30 +1074,43 @@ fun AppState.retryGroupMember(sessionId: String, backendId: String) {
     }
     refreshSessions()
     val snapSeq = gs.latestCommittedSeq()
-    val cancelFlag = groupRelayCancelFlags.getOrPut(sessionId) { AtomicBoolean(false) }.also {
-        if (groupRunningMembers[sessionId].isNullOrEmpty()) it.set(false)
-    }
+    val cancelFlag = AtomicBoolean(false)
+    val runGen = groupRunGens.getOrPut(sessionId) { AtomicLong(0L) }.incrementAndGet()
+    groupRelayCancelFlags[sessionId] = cancelFlag
+    groupWaveActive[sessionId] = true
     scope.launch {
-        runGroupWave(sessionId, listOf(backendId), lastUser.content, lastUser.attachments, snapSeq, roundIndex = 0, cancelFlag = cancelFlag)
-        consolidateGroupMemoryAfterWave(sessionId, fromSeq = snapSeq)
+        try {
+            runGroupWave(sessionId, listOf(backendId), lastUser.content, lastUser.attachments, snapSeq, roundIndex = roundIndex, cancelFlag = cancelFlag, runGen = runGen)
+            consolidateGroupMemoryAfterWave(sessionId, fromSeq = snapSeq)
+        } finally {
+            if (groupRunGens[sessionId]?.get() == runGen) {
+                groupWaveActive.remove(sessionId)
+            }
+        }
     }
 }
 
 // ── Drule Personal Assistant ViewModel Orchestration ──────────────────────
 
 fun AppState.refreshDrule() {
-    druleState = app.drule.snapshot()
+    val snap = app.drule.snapshot()
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+        druleState = snap
+    } else {
+        scope.launch(Dispatchers.Main.immediate) { druleState = app.drule.snapshot() }
+    }
 }
 
 fun AppState.setLaunchHome(mode: String) {
     val clean = if (mode == "drule") "drule" else "chat"
     app.drule.update { it.copy(config = it.config.copy(launchHome = clean)) }
     refreshDrule()
+    val assistantName = druleState.config.assistantName.ifBlank { "Drule" }
     showToast(
         if (isZh()) {
-            if (clean == "drule") "启动首屏已设为 Drule" else "启动首屏已设为普通对话"
+            if (clean == "drule") "启动首屏已设为 $assistantName" else "启动首屏已设为普通对话"
         } else {
-            if (clean == "drule") "Launch home set to Drule" else "Launch home set to Chat"
+            if (clean == "drule") "Launch home set to $assistantName" else "Launch home set to Chat"
         }
     )
 }
@@ -1068,7 +1131,9 @@ fun AppState.completeDruleOnboarding(
     morningMin: Int,
     notifSummaryHour: Int,
     notifSummaryMin: Int,
-    firstGoal: String
+    firstGoal: String,
+    enableNotifications: Boolean = false,
+    enableSummary: Boolean = false
 ) {
     val cleanName = assistantName.trim().ifBlank { "Drule" }
     val zh = isZh()
@@ -1076,14 +1141,14 @@ fun AppState.completeDruleOnboarding(
     val sumHm = DruleSchedulePlanner.formatHm(notifSummaryHour, notifSummaryMin)
     val greetText = if (zh) {
         "你好${if (userCallName.isNotBlank()) "，$userCallName" else ""}，我是 **$cleanName**。\n\n" +
-            "- 每天 **$hm** 推送真实简报；每天 **$sumHm** 自动为你把收集到的通知分类汇总。\n" +
-            "- 你随时可以对我说「做成卡片 / 做成表格 / 整理成清单」，也能直接上传图片或文件。\n" +
-            "- 已打通你的记忆库、日历、工作区与群聊（全部记忆 100% 存本机，可随时查看与清空）。"
+            "- 每天 **$hm** 推送真实简报；" + (if (enableNotifications && enableSummary) "每天 **$sumHm** 分类汇总你授权的通知。" else "通知读取默认关闭，可随时在「守卫」开启。") + "\n" +
+            "- 不可逆删除与群聊外发在**所有权限档位**均需你的单次确认。\n" +
+            "- 记忆与日志仅存本机，仅在调用模型时发送必要上下文。"
     } else {
         "Hi${if (userCallName.isNotBlank()) " $userCallName" else ""}, I'm **$cleanName**.\n\n" +
-            "- Daily check-in at **$hm** and notification category digest at **$sumHm**.\n" +
-            "- Ask me anytime to turn anything into cards, tables, or checklists — attachments welcome.\n" +
-            "- Connected to your Memory Vault, Calendar, Workspace, and Group Chats (100% local)."
+            "- Daily check-in at **$hm**. " + (if (enableNotifications && enableSummary) "Notification digest at **$sumHm**." else "Notification access stays OFF until you opt in under Guard.") + "\n" +
+            "- Irreversible deletions and group forwards require one-tap approval across **all** access tiers.\n" +
+            "- Memories and logs stay stored locally; only required context is sent to your chosen model."
     }
     app.drule.update { cur ->
         val nextMems = if (firstGoal.isNotBlank()) {
@@ -1100,6 +1165,7 @@ fun AppState.completeDruleOnboarding(
             config = cur.config.copy(
                 onboardingDone = true,
                 introShown = true,
+                privacyNoticeSeenV130 = true,
                 assistantName = cleanName,
                 userCallName = userCallName.trim(),
                 toneStyle = toneStyle,
@@ -1109,8 +1175,8 @@ fun AppState.completeDruleOnboarding(
                 morningBriefMinute = morningMin.coerceIn(0, 59),
                 notifSummaryHour = notifSummaryHour.coerceIn(0, 23),
                 notifSummaryMinute = notifSummaryMin.coerceIn(0, 59),
-                notifSummaryEnabled = true,
-                sourceNotifEnabled = true
+                notifSummaryEnabled = enableNotifications && enableSummary,
+                sourceNotifEnabled = enableNotifications
             ),
             memories = nextMems,
             feed = if (cur.feed.any { it.id.startsWith("dintro_") }) cur.feed else listOf(introItem) + cur.feed
@@ -1299,22 +1365,22 @@ fun AppState.dismissDruleCalendarRibbon(feedId: String, cardId: String) {
     refreshDrule()
 }
 
-fun AppState.delegateDruleCardToGroup(title: String, summary: String) {
+fun AppState.delegateDruleCardToGroup(title: String, summary: String): Boolean {
     val authGroup = sessions.firstOrNull { it.mode == "group" && it.groupState?.druleBridgeAuthorized == true }
-    if (authGroup != null) {
-        navigate(Route.GroupChat(authGroup.id))
-        sendGroupMessage(authGroup.id, "${if (isZh()) "【来自 Drule】" else "[From Drule]"} $title\n$summary")
-    } else {
-        val g = createGroupSession(
-            title = if (isZh()) "Drule 评审群" else "Drule Review",
-            memberIds = listOf("codex", "dsh", "drule"),
-            writerId = "codex",
-            mode = GroupMode.PARALLEL,
-            druleAuthorized = true,
-            openNow = true
+    if (authGroup == null) {
+        showToast(
+            if (isZh()) "暂无已授权隐私桥的群聊，请先在群聊成员面板开启桥接授权"
+            else "No authorized group chat yet — enable the Drule bridge in a group first"
         )
-        sendGroupMessage(g.id, "${if (isZh()) "【来自 Drule】" else "[From Drule]"} $title\n$summary")
+        return false
     }
+    val sent = sendGroupMessage(authGroup.id, "${if (isZh()) "【来自 ${druleState.config.assistantName}】" else "[From ${druleState.config.assistantName}]"} $title\n$summary")
+    if (sent) {
+        navigate(Route.GroupChat(authGroup.id))
+    } else {
+        showToast(if (isZh()) "目标群聊正忙，未发送，请稍后重试" else "Target group is busy — retry shortly")
+    }
+    return sent
 }
 
 fun AppState.addOrUpdateDruleWatcher(watcher: DruleWatcher) {
@@ -1326,14 +1392,35 @@ fun AppState.addOrUpdateDruleWatcher(watcher: DruleWatcher) {
     refreshDrule()
 }
 
-fun AppState.toggleDruleWatcher(id: String, enabled: Boolean) {
-    app.drule.update { cur -> cur.copy(watchers = cur.watchers.map { if (it.id == id) it.copy(enabled = enabled) else it }) }
-    refreshDrule()
+fun AppState.toggleDruleWatcher(id: String, enabled: Boolean): Boolean {
+    val cleanId = id.trim()
+    if (cleanId.isBlank()) return false
+    var matched = false
+    app.drule.update { cur ->
+        if (cur.watchers.none { it.id == cleanId }) cur
+        else {
+            matched = true
+            cur.copy(watchers = cur.watchers.map { if (it.id == cleanId) it.copy(enabled = enabled) else it })
+        }
+    }
+    if (matched) refreshDrule()
+    return matched
 }
 
-fun AppState.deleteDruleWatcher(id: String) {
-    app.drule.update { cur -> cur.copy(watchers = cur.watchers.filterNot { it.id == id }) }
-    refreshDrule()
+fun AppState.deleteDruleWatcher(id: String): Boolean {
+    val cleanId = id.trim()
+    if (cleanId.isBlank()) return false
+    var matched = false
+    app.drule.update { cur ->
+        val next = cur.watchers.filterNot { it.id == cleanId }
+        if (next.size == cur.watchers.size) cur
+        else {
+            matched = true
+            cur.copy(watchers = next)
+        }
+    }
+    if (matched) refreshDrule()
+    return matched
 }
 
 fun AppState.runDruleWatcherPrecheck(watcherId: String) {
@@ -1347,6 +1434,20 @@ fun AppState.runDruleWatcherPrecheck(watcherId: String) {
                 runCatching { PhoneHttp.call(rawUrl = watcher.url, method = "GET", maxBytes = 512_000L, cancelTag = "drule_watch_${watcher.id}").text }.getOrDefault("")
             }
         } else ""
+        if (body.isBlank() || body.startsWith("ERROR:")) {
+            // Never push lastCheckAt forward on fetch failure so the watcher retries promptly.
+            app.drule.update { cur ->
+                cur.copy(
+                    watchers = cur.watchers.map { if (it.id == watcher.id) it.copy(lastSummary = if (zh) "抓取失败，等待重试" else "Fetch failed; will retry") else it },
+                    audit = (listOf(DruleAuditEntry("aud_${System.nanoTime()}", watcherTitle = watcher.title, result = "error", note = body.ifBlank { "empty_response" }.take(120))) + cur.audit).take(120)
+                )
+            }
+            withContext(Dispatchers.Main) {
+                refreshDrule()
+                showToast(if (zh) "抓取失败，未推进检查时间" else "Fetch failed; schedule preserved")
+            }
+            return@launch
+        }
         val decision = DruleDiffEngine.evaluate(watcher, body)
         val now = System.currentTimeMillis()
         if (!decision.shouldWake) {
@@ -1431,14 +1532,18 @@ fun AppState.prewarmDruleBackend() {
 
 fun AppState.stopDruleStream() {
     druleCancelFlag.set(true)
+    druleRunGen.incrementAndGet()
     app.gateway.cancelSession("drule_chat")
     app.backends.abortTurn("drule_chat")
     druleRunning = false
+    druleLiveToolKind = ""
+    druleLiveStepLabel = ""
     druleStreamingText = ""
     druleStreamingReasoning = ""
 }
 
-fun AppState.setDruleAssistantModel(backendId: String, providerId: String, modelId: String) {
+fun AppState.setDruleAssistantModel(backendId: String, providerId: String, modelId: String): Boolean {
+    val zh = isZh()
     val cleanBackend = backendId.trim().ifBlank { "drawork" }
     val rawModel = modelId.trim()
     val (cleanProv, cleanModel) = if (rawModel.contains("::")) {
@@ -1446,19 +1551,49 @@ fun AppState.setDruleAssistantModel(backendId: String, providerId: String, model
     } else {
         providerId.trim() to rawModel
     }
-    updateDruleConfig {
-        it.copy(
-            assistantBackendId = cleanBackend,
-            assistantProviderId = cleanProv,
-            assistantModelId = cleanModel,
-            patrolBackendId = cleanBackend,
-            patrolProviderId = cleanProv,
-            patrolModelId = cleanModel
-        )
+    if (cleanBackend == "drawork") {
+        val ready = app.byok.listProviders().filter { (it.hasKey || it.isLocalNoKey) && it.models.isNotEmpty() }
+        val prov = ready.firstOrNull { cleanProv.isNotBlank() && it.id == cleanProv }
+            ?: ready.firstOrNull { cleanModel.isNotBlank() && cleanModel in it.models }
+        if (prov == null) {
+            showToast(if (zh) "所选 API 提供商或模型不可用，未修改" else "Provider or model unavailable")
+            return false
+        }
+        val effModel = cleanModel.takeIf { it in prov.models } ?: prov.models.first()
+        updateDruleConfig {
+            it.copy(
+                assistantBackendId = "drawork",
+                assistantProviderId = prov.id,
+                assistantModelId = effModel,
+                patrolBackendId = "drawork",
+                patrolProviderId = prov.id,
+                patrolModelId = effModel
+            )
+        }
+        showToast(if (zh) "${druleState.config.assistantName} 模型已设为：$effModel" else "${druleState.config.assistantName} model: $effModel")
+        return true
+    } else {
+        val oid = OfficialBackendId.fromWireId(cleanBackend)
+        val ext = backendStates[oid] ?: app.backends.stateOf(oid)
+        if (!ext.signedIn) {
+            showToast(if (zh) "${ext.id.titleZh} 尚未登录，未切换模型" else "${ext.id.titleEn} not signed in")
+            return false
+        }
+        val effModel = cleanModel.ifBlank { ext.selectedModelId }
+        updateDruleConfig {
+            it.copy(
+                assistantBackendId = cleanBackend,
+                assistantProviderId = "",
+                assistantModelId = effModel,
+                patrolBackendId = cleanBackend,
+                patrolProviderId = "",
+                patrolModelId = effModel
+            )
+        }
+        val shown = effModel.ifBlank { cleanBackend }
+        showToast(if (zh) "${druleState.config.assistantName} 模型已设为：$shown" else "${druleState.config.assistantName} model: $shown")
+        return true
     }
-    val zh = isZh()
-    val shown = cleanModel.ifBlank { cleanBackend }
-    showToast(if (zh) "${druleState.config.assistantName} 模型已设为：$shown" else "${druleState.config.assistantName} model: $shown")
 }
 
 internal fun AppState.resolveDruleBackendTargetTriple(): Triple<String, String, String> {
@@ -1503,20 +1638,24 @@ internal fun AppState.resolveDruleBackendTarget(): Pair<String, String> {
     return b to m
 }
 
-/** Relevance-ranked, secret-redacted cross-app context including real calendar start/end times. */
+/** Relevance-ranked (BM25 + recency decay + pinned + workspace), secret-redacted cross-app context. */
 internal fun AppState.buildDruleConnectedContext(zh: Boolean, query: String = ""): String {
     val dSnap = app.drule.snapshot()
-    val tokens = query.lowercase().split(Regex("""[\s,，。!?！？:：;；/]+""")).filter { it.length >= 2 }.toSet()
-    val rankedMems = if (tokens.isNotEmpty()) {
-        dSnap.memories.sortedByDescending { m ->
-            val blob = "${m.title} ${m.detail}".lowercase()
-            tokens.count { it in blob }
-        }.take(25)
-    } else {
-        dSnap.memories.sortedByDescending { it.updatedAt }.take(25)
+    val rankedMems = DruleMemoryV2.selectForPrompt(
+        memories = dSnap.memories,
+        query = query,
+        workspaceId = activeWorkspace.id,
+        maxChars = 2000
+    )
+    val mems = DruleMemoryV2.formatForPrompt(rankedMems, zh)
+    val activeSpace = dSnap.config.activeSpaceId.takeIf { it.isNotBlank() }?.let { sid ->
+        app.spaces.list().firstOrNull { it.id == sid }
     }
-    val mems = rankedMems.joinToString("\n") { "- [${it.kind}] ${MemoryStore.redactSecrets(it.title)}: ${MemoryStore.redactSecrets(it.detail.take(260))}" }
-    val notifs = if (dSnap.config.sourceNotifEnabled) {
+    val spaceBlock = activeSpace?.let { sp ->
+        val pending = sp.items.filter { !it.done }.take(6).joinToString("\n") { "  - [ ] ${it.title}" }
+        "Active Space: ${sp.title} — ${sp.subtitle}${if (pending.isNotBlank()) "\n$pending" else ""}"
+    }.orEmpty()
+    val notifs = if (dSnap.config.sourceNotifEnabled && !dSnap.config.localOnlyNoCloudNotif) {
         dSnap.inboxNotifications.takeLast(15).joinToString("\n") {
             "- [${it.appLabel}${if (it.urgent) "·URGENT" else ""}] ${MemoryStore.redactSecrets(it.title)}: ${MemoryStore.redactSecrets(it.text.take(120))}"
         }
@@ -1537,7 +1676,8 @@ internal fun AppState.buildDruleConnectedContext(zh: Boolean, query: String = ""
         }
     } else ""
     return buildString {
-        if (mems.isNotBlank()) appendLine("Memories (${dSnap.memories.size} total, top relevant shown):\n$mems")
+        if (spaceBlock.isNotBlank()) appendLine(spaceBlock)
+        if (mems.isNotBlank()) appendLine("Memories (${dSnap.memories.size} total, BM25+decay top shown):\n$mems")
         if (notifs.isNotBlank()) appendLine("Recent notifications (${dSnap.inboxNotifications.count { !it.summarized }} unsummarized):\n$notifs")
         if (calStr.isNotBlank()) appendLine("Upcoming calendar (24h, with times):\n$calStr")
         if (watchers.isNotBlank()) appendLine("Active watchers:\n$watchers")
@@ -1548,7 +1688,8 @@ internal fun AppState.buildDruleConnectedContext(zh: Boolean, query: String = ""
 }
 
 private fun buildDruleCustomToolSchemas(): List<Map<String, Any>> = listOf(
-    mapOf("type" to "function", "function" to mapOf("name" to "drule_rename_self", "description" to "Update Drule assistant name, how to call the user, tone (calm/crisp/warm), or custom persona.", "parameters" to mapOf("type" to "object", "properties" to mapOf("name" to mapOf("type" to "string"), "callName" to mapOf("type" to "string"), "tone" to mapOf("type" to "string"), "persona" to mapOf("type" to "string"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_rename_self", "description" to "Update Drule assistant name, how to call the user (callName), tone (calm/crisp/warm), or custom persona. At least one field is required; verifies read-back.", "parameters" to mapOf("type" to "object", "properties" to mapOf("name" to mapOf("type" to "string"), "callName" to mapOf("type" to "string"), "tone" to mapOf("type" to "string"), "persona" to mapOf("type" to "string"))))),
+    mapOf("type" to "function", "function" to mapOf("name" to "drule_list_memories", "description" to "List all saved Drule local memories with their ids, kinds, titles, and details.", "parameters" to mapOf("type" to "object", "properties" to emptyMap<String, Any>()))),
     mapOf("type" to "function", "function" to mapOf("name" to "drule_read_notifications", "description" to "Pull and read recent non-noise OS notifications from the local inbox.", "parameters" to mapOf("type" to "object", "properties" to mapOf("limit" to mapOf("type" to "integer"), "includeSummarized" to mapOf("type" to "boolean"))))),
     mapOf("type" to "function", "function" to mapOf("name" to "drule_summarize_notifications", "description" to "Classify captured notifications into a structured notif_summary card.", "parameters" to mapOf("type" to "object", "properties" to emptyMap<String, Any>()))),
     mapOf("type" to "function", "function" to mapOf("name" to "drule_add_routine", "description" to "Create a recurring or one-shot scheduled reminder/routine. Set oneShot=true and compute exact hour/minute/triggerAtMs for one-time reminders.", "parameters" to mapOf("type" to "object", "properties" to mapOf("title" to mapOf("type" to "string"), "prompt" to mapOf("type" to "string"), "hour" to mapOf("type" to "integer"), "minute" to mapOf("type" to "integer"), "intervalMinutes" to mapOf("type" to "integer"), "oneShot" to mapOf("type" to "boolean"), "triggerAtMs" to mapOf("type" to "integer")), "required" to listOf("title")))),
@@ -1591,6 +1732,7 @@ fun AppState.sendDruleChatMessage(rawText: String): Boolean {
     val (backendKey, provId, modelId) = resolveDruleBackendTargetTriple()
     val zh = isZh()
     val cancel = AtomicBoolean(false)
+    val runGen = druleRunGen.incrementAndGet()
     druleCancelFlag = cancel
     druleRunning = true
     druleStreamingText = ""
@@ -1617,7 +1759,7 @@ fun AppState.sendDruleChatMessage(rawText: String): Boolean {
             if (prev == 0L || (now - prev) >= 36L) {
                 lastTextPush.set(now)
                 scope.launch(Dispatchers.Main.immediate) {
-                    if (druleRunning && !cancel.get()) druleStreamingText = clean
+                    if (druleRunGen.get() == runGen && druleRunning && !cancel.get()) druleStreamingText = clean
                 }
             }
         }
@@ -1633,13 +1775,14 @@ fun AppState.sendDruleChatMessage(rawText: String): Boolean {
             if (prev == 0L || (now - prev) >= 60L) {
                 lastReasonPush.set(now)
                 scope.launch(Dispatchers.Main.immediate) {
-                    if (druleRunning && !cancel.get()) druleStreamingReasoning = snap
+                    if (druleRunGen.get() == runGen && druleRunning && !cancel.get()) druleStreamingReasoning = snap
                 }
             }
         }
 
         val turnFileChanges = ArrayList<TurnFileChange>()
         val extraCards = ArrayList<DruleCard>()
+        val turnReceipts = ArrayList<DruleActionReceipt>()
         var totalTok = 0
         var finalLead = ""
 
@@ -1655,23 +1798,22 @@ fun AppState.sendDruleChatMessage(rawText: String): Boolean {
             }
             val isByok = backendKey == "drawork"
             val toolInstructions = if (isByok) {
-                "You have FULL native tool access: ALL 52 built-in Drawork tools (`web_search`, `web_fetch`, `page_recipes`, `tech_hot`, `read_file`, `write_file`, `edit_file`, `delete_file`, `move_file`, `list_dir`, `search_text`, `diff`, `git_status`, `git_diff`, `git_log`, `run_python`, `run_js`, `shell`, `calc`, `now`, `read_table`, `export_file`, `video_analyze`, `video_fastlook`, `video_extract_frames`, `browser_control`, `phone_use`, `quick_app_action`, `mcp_call`, `subagent_*`, `job_*`, `memory_*`, `todo_write`, `score_options`, `expert_panel`, etc.) PLUS all `drule_*` tools including live GitHub tools (`drule_github_repo`, `drule_github_issues`, `drule_github_prs`, `drule_github_releases`, `drule_github_ci`, `drule_github_read_file`, `drule_github_search`, `drule_github_notifications`) and proactive watchers (`drule_add_watcher`, `drule_list_watchers`, `drule_delete_watcher`). ALWAYS call the appropriate live tool BEFORE saying you cannot access GitHub, the web, files, or real-time data! Do NOT emit ```drule-actions blocks when native tools are available."
+                "You have FULL native tool access: built-in Drawork tools PLUS all `drule_*` tools including `drule_rename_self`, live GitHub tools (`drule_github_repo`, `drule_github_issues`, `drule_github_prs`, `drule_github_releases`, `drule_github_ci`, `drule_github_read_file`, `drule_github_search`, `drule_github_notifications`), notifications, routines, memories (`drule_list_memories`, `drule_save_memory`, `drule_delete_memory`), and proactive watchers (`drule_add_watcher`, `drule_list_watchers`, `drule_delete_watcher`). ALWAYS call the appropriate live tool BEFORE saying you cannot access GitHub, the web, files, or real-time data! Rename/identity/memory/routine/watcher/deletion/forward requests: you MUST execute the matching `drule_*` tool first; NEVER claim a change succeeded without an OK: tool result. Prefer native tool calls over ```drule-actions blocks."
             } else {
-                """You have real local + GitHub + web action capabilities! Whenever the user asks about live GitHub data, web info, files, notifications, quotas, watchers, or routines, output ONE ```drule-actions JSON array first:
+                """You have real local + GitHub + web + Drule identity/state tools BOTH via native Drawork MCP (`drule_*`, `github_*`, `web_*`) AND via a ```drule-actions JSON array fallback!
+Whenever the user asks to rename you / change callName / tone / persona, save/list/delete memories, create/toggle/list/delete routines or watchers, read/summarize notifications, read/write/edit/delete files, check quotas, forward to group, or fetch live GitHub/web data, you MUST CALL the matching native MCP tool (`drule_rename_self`, `drule_save_memory`, etc.) OR output ONE ```drule-actions JSON array first:
+- {"tool":"rename_self","name":"...","callName":"...","tone":"calm|crisp|warm","persona":"..."} (call whenever asked to rename yourself, change how to address user, tone, or persona!)
+- {"tool":"list_memories"} | {"tool":"save_memory","kind":"goal|preference|fact|profile","title":"...","detail":"...","pinned":false} | {"tool":"delete_memory","id":"..."}
+- {"tool":"add_routine","title":"...","hour":23,"minute":0,"intervalMinutes":0,"oneShot":false,"prompt":"..."} | {"tool":"list_routines"} | {"tool":"toggle_routine","id":"...","enabled":true} | {"tool":"delete_routine","id":"..."}
+- {"tool":"add_watcher","title":"...","url":"github://owner/repo/releases","intervalMinutes":60} | {"tool":"list_watchers"} | {"tool":"delete_watcher","id":"..."}
+- {"tool":"read_notifications","limit":40,"includeSummarized":true} | {"tool":"summarize_notifications"}
+- {"tool":"list_workspace_files","subpath":""} | {"tool":"read_workspace_file","path":"..."} | {"tool":"write_workspace_file","path":"...","content":"..."} | {"tool":"edit_workspace_file","path":"...","target":"...","replacement":"..."} | {"tool":"delete_workspace_file","path":"..."}
 - {"tool":"github_repo","repo":"owner/repo"} | {"tool":"github_issues","repo":"owner/repo","state":"open","limit":10} | {"tool":"github_prs","repo":"owner/repo","state":"open","limit":10}
 - {"tool":"github_releases","repo":"owner/repo","limit":6} | {"tool":"github_ci","repo":"owner/repo","limit":8} | {"tool":"github_read_file","repo":"owner/repo","path":"README.md","ref":""}
 - {"tool":"github_search","query":"...","type":"repositories|issues|code","limit":8} | {"tool":"github_notifications","limit":10}
-- {"tool":"web_search","query":"...","limit":6} | {"tool":"web_fetch","url":"https://..."} | {"tool":"tech_hot","source":"all","limit":10}
-- {"tool":"git_status"} | {"tool":"git_log","limit":10}
-- {"tool":"add_watcher","title":"...","url":"github://owner/repo/releases","intervalMinutes":60} | {"tool":"list_watchers"} | {"tool":"delete_watcher","id":"..."}
-- {"tool":"rename_self","name":"...","callName":"...","tone":"calm|crisp|warm","persona":"..."}
-- {"tool":"read_notifications","limit":40,"includeSummarized":true} | {"tool":"summarize_notifications"}
-- {"tool":"list_workspace_files","subpath":""} | {"tool":"read_workspace_file","path":"..."} | {"tool":"write_workspace_file","path":"...","content":"..."} | {"tool":"edit_workspace_file","path":"...","target":"...","replacement":"..."} | {"tool":"delete_workspace_file","path":"..."}
-- {"tool":"add_routine","title":"...","hour":23,"minute":0,"intervalMinutes":0,"oneShot":false,"prompt":"..."}
-- {"tool":"list_routines"} | {"tool":"toggle_routine","id":"...","enabled":true} | {"tool":"delete_routine","id":"..."}
-- {"tool":"save_memory","kind":"goal|preference|fact","title":"...","detail":"..."} | {"tool":"delete_memory","id":"..."}
+- {"tool":"web_search","query":"...","limit":6} | {"tool":"web_fetch","url":"https://..."} | {"tool":"tech_hot","source":"all","limit":10} | {"tool":"git_status"} | {"tool":"git_log","limit":10}
 - {"tool":"check_quotas"} | {"tool":"delegate_to_group","title":"...","message":"..."}
-NEVER claim you cannot check GitHub or live data without calling the matching drule-action first! If a tool returns ERROR:, inspect it honestly and self-correct or explain the exact cause (e.g. rate limit or missing optional PAT)."""
+CRITICAL HONESTY RULE: NEVER claim a rename, memory save, routine creation/toggle/delete, watcher change, file edit/delete, notification digest, or group forward succeeded unless a tool call returned OK: in THIS turn! If a tool returns PAUSED_SENTINEL: or PENDING_DRAFT:, tell the user it is awaiting confirmation. If a tool returns ERROR:, explain the exact error honestly."""
             }
 
             val sys = """
@@ -1805,7 +1947,7 @@ $attachCtx
                         extraToolHandler = { name, args ->
                             if (name in druleToolNames) {
                                 val rawAct = name.removePrefix("drule_")
-                                val out = executeDruleAction(DruleActionCall(rawAct, args), wsId, zh, turnFileChanges, extraCards)
+                                val out = executeDruleAction(DruleActionCall(rawAct, args), wsId, zh, turnFileChanges, extraCards, turnReceipts)
                                 ToolOutput(ok = !out.startsWith("ERROR:"), step = rawAct, body = out)
                             } else null
                         },
@@ -1827,17 +1969,36 @@ $attachCtx
                     )
                     totalTok += res.usage.totalTokens
                     if (res.error.isNotBlank() && res.content.isBlank()) throw IllegalStateException(res.error)
-                    val moodTag = DruleCardCodec.extractMood(res.content)
+                    // Safe compatibility fallback: if a BYOK model still emitted a ```drule-actions block
+                    // instead of a native tool call, run it through the SAME Sentinel v2 + read-back gate.
+                    val (contentNoAct, fallbackActs) = DruleCardCodec.extractActions(res.content)
+                    val fallbackExecuted = ArrayList<Pair<DruleActionCall, String>>()
+                    if (fallbackActs.isNotEmpty() && !cancel.get()) {
+                        for (act in fallbackActs) {
+                            val execOut = executeDruleAction(act, wsId, zh, turnFileChanges, extraCards, turnReceipts)
+                            fallbackExecuted.add(act to execOut)
+                        }
+                    }
+                    val workText = if (fallbackActs.isNotEmpty()) contentNoAct else res.content
+                    val moodTag = DruleCardCodec.extractMood(workText)
                     if (moodTag != null) druleCurrentMood = moodTag
-                    val sketches = DruleCardCodec.extractDoodleSketches(res.content)
+                    val sketches = DruleCardCodec.extractDoodleSketches(workText)
                     if (sketches.isNotEmpty()) {
                         app.drule.update { cur -> cur.copy(doodles = (cur.doodles + sketches).takeLast(24)) }
                     }
-                    val (lead, cards) = DruleCardCodec.extractFromAssistantText(res.content)
-                    finalLead = DruleCardCodec.stripPartialCardFence(lead.ifBlank { res.content }).trim()
+                    val (lead, cards) = DruleCardCodec.extractFromAssistantText(workText)
+                    val stripped = DruleCardCodec.stripPartialCardFence(lead.ifBlank { workText }).trim()
+                    val byokToolsRan = turnReceipts.map { it.tool.lowercase().removePrefix("drule_") }.toSet() +
+                        fallbackExecuted.map { it.first.tool.lowercase().removePrefix("drule_") }.toSet()
+                    val unverifiedByok = detectUnverifiedDruleMutation(userDisplay, stripped, byokToolsRan, zh)
+                    finalLead = if (fallbackExecuted.isNotEmpty() && stripped.isBlank()) {
+                        humanizeDruleActions(fallbackExecuted, zh)
+                    } else if (unverifiedByok != null) {
+                        "$stripped\n\n$unverifiedByok".trim()
+                    } else stripped
                     extraCards.addAll(cards)
                 } else {
-                    // Official CLI backend path with full history, approvals, self-correction & no forced template overwrite
+                    // Official CLI backend path with native MCP collector, full history, approvals, self-correction & anti-hallucination verification
                     val oid = OfficialBackendId.fromWireId(backendKey)
                     val ext = app.backends.stateOf(oid)
                     val effModel = modelId.ifBlank { ext.selectedModelId }
@@ -1860,79 +2021,102 @@ $attachCtx
                     val approveBridge: (PendingApproval) -> ApprovalOutcome = { req ->
                         runBlocking { requestApprovalSync("drule_chat", req) }
                     }
-                    for (round in 0..7) {
-                        if (cancel.get()) break
-                        val res = app.backends.runTurn(
-                            backendId = oid,
-                            modelId = effModel,
-                            prompt = cliPromptAcc,
-                            conversationBridge = "",
-                            accessTier = app.drule.snapshot().config.sandboxMode,
-                            sessionId = "drule_chat",
-                            turnId = "dr_${startedAt}_$round",
-                            onTextDelta = { d -> pushText(d) },
-                            onReasoningDelta = { r -> pushReason(r) },
-                            onStep = { step ->
-                                val label = step.title.ifBlank { step.toolName }.take(28)
-                                scope.launch(Dispatchers.Main.immediate) {
-                                    if (druleRunning && !cancel.get()) {
-                                        druleLiveStepLabel = if (step.done) "" else label
+                    var antiHallucinationRetried = false
+                    val mcpBucket = DruleMcpTurnCollector.begin("drule_chat", wsId)
+                    try {
+                        for (round in 0..7) {
+                            if (cancel.get()) break
+                            val res = app.backends.runTurn(
+                                backendId = oid,
+                                modelId = effModel,
+                                prompt = cliPromptAcc,
+                                conversationBridge = "",
+                                accessTier = app.drule.snapshot().config.sandboxMode,
+                                sessionId = "drule_chat",
+                                turnId = "dr_${startedAt}_$round",
+                                onTextDelta = { d -> pushText(d) },
+                                onReasoningDelta = { r -> pushReason(r) },
+                                onStep = { step ->
+                                    val label = step.title.ifBlank { step.toolName }.take(28)
+                                    scope.launch(Dispatchers.Main.immediate) {
+                                        if (druleRunning && !cancel.get()) {
+                                            druleLiveStepLabel = if (step.done) "" else label
+                                        }
                                     }
+                                },
+                                workspaceId = wsId,
+                                effortLevel = effectiveCloudEffort(),
+                                onAskUserQuestion = askBridge,
+                                onApprovalRequest = approveBridge
+                            )
+                            totalTok += res.usage.totalTokens
+                            if (!res.ok && res.content.isBlank()) {
+                                if (executedActions.isNotEmpty() || mcpBucket.executed.isNotEmpty()) {
+                                    finalLead = humanizeDruleActions(executedActions + mcpBucket.executed, zh)
+                                    break
                                 }
-                            },
-                            workspaceId = wsId,
-                            effortLevel = effectiveCloudEffort(),
-                            onAskUserQuestion = askBridge,
-                            onApprovalRequest = approveBridge
-                        )
-                        totalTok += res.usage.totalTokens
-                        if (!res.ok && res.content.isBlank()) {
-                            if (executedActions.isNotEmpty()) {
-                                finalLead = humanizeDruleActions(executedActions, zh)
+                                throw IllegalStateException(res.error.ifBlank { "Backend turn failed" })
+                            }
+                            val (withoutActions, actions) = DruleCardCodec.extractActions(res.content)
+                            val moodTag = DruleCardCodec.extractMood(withoutActions)
+                            if (moodTag != null) druleCurrentMood = moodTag
+                            val sketches = DruleCardCodec.extractDoodleSketches(withoutActions)
+                            if (sketches.isNotEmpty()) {
+                                app.drule.update { cur -> cur.copy(doodles = (cur.doodles + sketches).takeLast(24)) }
+                            }
+                            val (leadPart, cardsPart) = DruleCardCodec.extractFromAssistantText(withoutActions)
+                            extraCards.addAll(cardsPart)
+                            if (actions.isEmpty()) {
+                                val candidateLead = DruleCardCodec.stripPartialCardFence(leadPart.ifBlank { withoutActions }).trim()
+                                val toolsRanNow = (executedActions + mcpBucket.executed).map { it.first.tool.lowercase().removePrefix("drule_") }.toSet() +
+                                    (turnReceipts + mcpBucket.receipts).map { it.tool.lowercase().removePrefix("drule_") }.toSet()
+                                val missingNote = detectUnverifiedDruleMutation(userDisplay, candidateLead, toolsRanNow, zh)
+                                if (missingNote != null && !antiHallucinationRetried && round < 7 && !cancel.get()) {
+                                    antiHallucinationRetried = true
+                                    synchronized(streamLock) { streamBuf.clear() }
+                                    scope.launch(Dispatchers.Main.immediate) {
+                                        if (druleRunGen.get() == runGen && druleRunning && !cancel.get()) druleStreamingText = ""
+                                    }
+                                    cliPromptAcc = "STOP — verification check failed: you replied claiming a state change succeeded, but NO real tool call executed in this turn! Call the matching native MCP tool (e.g. `drule_rename_self`, `drule_save_memory`, `drule_add_routine`, `drule_add_watcher`, `drule_toggle_routine`, `drule_delete_*`) OR output ONE ```drule-actions JSON array NOW for the user's request: \"$userDisplay\". Never claim success without an OK: tool result."
+                                    continue
+                                }
+                                finalLead = if (missingNote != null) "$candidateLead\n\n$missingNote".trim() else candidateLead
                                 break
                             }
-                            throw IllegalStateException(res.error.ifBlank { "Backend turn failed" })
-                        }
-                        val (withoutActions, actions) = DruleCardCodec.extractActions(res.content)
-                        val moodTag = DruleCardCodec.extractMood(withoutActions)
-                        if (moodTag != null) druleCurrentMood = moodTag
-                        val sketches = DruleCardCodec.extractDoodleSketches(withoutActions)
-                        if (sketches.isNotEmpty()) {
-                            app.drule.update { cur -> cur.copy(doodles = (cur.doodles + sketches).takeLast(24)) }
-                        }
-                        val (leadPart, cardsPart) = DruleCardCodec.extractFromAssistantText(withoutActions)
-                        extraCards.addAll(cardsPart)
-                        if (actions.isEmpty()) {
-                            finalLead = DruleCardCodec.stripPartialCardFence(leadPart.ifBlank { withoutActions }).trim()
-                            break
-                        }
-                        val actionResults = ArrayList<String>(actions.size)
-                        var anyError = false
-                        for (act in actions) {
-                            val sig = "${act.tool}:${JsonCodec.write(act.args)}"
-                            if (!seenActionSigs.add(sig)) {
-                                actionResults.add("[${act.tool}] -> SKIPPED (duplicate call)")
-                                continue
+                            val actionResults = ArrayList<String>(actions.size)
+                            var anyError = false
+                            for (act in actions) {
+                                val sig = "${act.tool}:${JsonCodec.write(act.args)}"
+                                if (!seenActionSigs.add(sig)) {
+                                    actionResults.add("[${act.tool}] -> SKIPPED (duplicate call)")
+                                    continue
+                                }
+                                val exec = executeDruleAction(act, wsId, zh, turnFileChanges, extraCards, turnReceipts)
+                                if (exec.startsWith("ERROR:")) anyError = true
+                                executedActions.add(act to exec)
+                                actionResults.add("[${act.tool}] -> $exec")
                             }
-                            val exec = executeDruleAction(act, wsId, zh, turnFileChanges, extraCards)
-                            if (exec.startsWith("ERROR:")) anyError = true
-                            executedActions.add(act to exec)
-                            actionResults.add("[${act.tool}] -> $exec")
-                        }
-                        synchronized(streamLock) { streamBuf.clear() }
-                        scope.launch(Dispatchers.Main.immediate) {
-                            if (druleRunning && !cancel.get()) druleStreamingText = ""
-                        }
-                        val hint = if (anyError) {
-                            "Some actions returned ERROR — inspect the error and self-correct or explain honestly. Never output '[tool] ->' debug text."
-                        } else {
-                            "Actions finished. Summarize the real results clearly for the user without repeating '[tool] ->' debug strings."
-                        }
-                        cliPromptAcc = "$hint\n" + actionResults.joinToString("\n")
-                        if (round == 7) {
-                            finalLead = DruleCardCodec.stripPartialCardFence(leadPart).trim().ifBlank {
-                                humanizeDruleActions(executedActions, zh)
+                            synchronized(streamLock) { streamBuf.clear() }
+                            scope.launch(Dispatchers.Main.immediate) {
+                                if (druleRunGen.get() == runGen && druleRunning && !cancel.get()) druleStreamingText = ""
                             }
+                            val hint = if (anyError) {
+                                "Some actions returned ERROR — inspect the error and self-correct or explain honestly. Never output '[tool] ->' debug text."
+                            } else {
+                                "Actions finished. Summarize the real results clearly for the user without repeating '[tool] ->' debug strings."
+                            }
+                            cliPromptAcc = "$hint\n" + actionResults.joinToString("\n")
+                            if (round == 7) {
+                                finalLead = DruleCardCodec.stripPartialCardFence(leadPart).trim().ifBlank {
+                                    humanizeDruleActions(executedActions + mcpBucket.executed, zh)
+                                }
+                            }
+                        }
+                    } finally {
+                        DruleMcpTurnCollector.end("drule_chat")?.let { b ->
+                            turnFileChanges.addAll(b.fileChanges)
+                            extraCards.addAll(b.cards)
+                            turnReceipts.addAll(b.receipts)
                         }
                     }
                 }
@@ -1947,26 +2131,31 @@ $attachCtx
                 finalLead = if (zh) "已经帮你处理好了。" else "All set."
             }
             val realChanges = turnFileChanges.distinctBy { it.path }
-            if (!cancel.get()) {
+            if (!cancel.get() && druleRunGen.get() == runGen) {
                 val item = DruleFeedItem(
                     id = "da_${System.currentTimeMillis().toString(36)}",
                     source = DruleSourceType.USER_CHAT,
                     leadText = finalLead.ifBlank { if (extraCards.isNotEmpty()) "" else if (zh) "已完成。" else "Done." },
                     tokensUsed = totalTok,
                     cards = extraCards.toList(),
-                    fileChanges = realChanges
+                    fileChanges = realChanges,
+                    receipts = turnReceipts.toList()
                 )
                 app.drule.update { cur -> cur.copy(feed = cur.feed + item) }
             }
         } finally {
-            DynamicIslandBridge.updateDruleLiveIsland(ctx, cfgNow.assistantName, "", false)
-            withContext(Dispatchers.Main.immediate) {
-                refreshDrule()
-                druleRunning = false
-                druleLiveToolKind = ""
-                druleLiveStepLabel = ""
-                druleStreamingText = ""
-                druleStreamingReasoning = ""
+            if (druleRunGen.get() == runGen) {
+                DynamicIslandBridge.updateDruleLiveIsland(ctx, cfgNow.assistantName, "", false)
+                withContext(Dispatchers.Main.immediate) {
+                    if (druleRunGen.get() == runGen) {
+                        refreshDrule()
+                        druleRunning = false
+                        druleLiveToolKind = ""
+                        druleLiveStepLabel = ""
+                        druleStreamingText = ""
+                        druleStreamingReasoning = ""
+                    }
+                }
             }
         }
     }
@@ -2008,9 +2197,20 @@ fun AppState.addOrUpdateDruleMemory(item: DruleMemoryItem) {
     refreshDrule()
 }
 
-fun AppState.deleteDruleMemory(id: String) {
-    app.drule.update { cur -> cur.copy(memories = cur.memories.filterNot { it.id == id }) }
-    refreshDrule()
+fun AppState.deleteDruleMemory(id: String): Boolean {
+    val cleanId = id.trim()
+    if (cleanId.isBlank()) return false
+    var matched = false
+    app.drule.update { cur ->
+        val next = cur.memories.filterNot { it.id == cleanId }
+        if (next.size == cur.memories.size) cur
+        else {
+            matched = true
+            cur.copy(memories = next)
+        }
+    }
+    if (matched) refreshDrule()
+    return matched
 }
 
 fun AppState.clearAllDruleMemories() {
@@ -2020,23 +2220,46 @@ fun AppState.clearAllDruleMemories() {
 }
 
 fun AppState.importDruleMemories(rawText: String) {
-    val lines = rawText.lines().map { it.trim().trimStart('-', '*', '·').trim() }.filter { it.isNotBlank() }.take(40)
-    if (lines.isEmpty()) return
-    val added = lines.mapIndexed { idx, line ->
-        DruleMemoryItem(
-            id = "dm_imp_${System.currentTimeMillis().toString(36)}_$idx",
-            kind = "fact",
-            title = line.take(24),
-            detail = line
-        )
+    val trimmed = rawText.trim()
+    if (trimmed.isEmpty()) return
+    val added: List<DruleMemoryItem>
+    var skipped = 0
+    if (trimmed.startsWith("{")) {
+        val (parsed, skipCnt) = DruleMemoryV2.parseImportMemories(trimmed)
+        added = parsed
+        skipped = skipCnt
+    } else {
+        val lines = trimmed.lines().map { it.trim().trimStart('-', '*', '·').trim() }.filter { it.isNotBlank() }.take(40)
+        added = lines.mapIndexed { idx, line ->
+            DruleMemoryItem(
+                id = "dm_imp_${System.currentTimeMillis().toString(36)}_$idx",
+                kind = "fact",
+                title = line.take(24),
+                detail = line,
+                source = "import",
+                confidence = 0.9f
+            )
+        }
     }
-    app.drule.update { cur -> cur.copy(memories = added + cur.memories) }
+    if (added.isEmpty()) {
+        showToast(if (isZh()) "未解析出有效记忆条目" else "No valid memory entries found")
+        return
+    }
+    app.drule.update { cur ->
+        val dedup = added.filter { cand ->
+            DruleMemoryV2.findConflict(cur.memories, cand.kind, cand.title, cand.detail) == null
+        }
+        skipped += (added.size - dedup.size)
+        cur.copy(memories = dedup + cur.memories)
+    }
     refreshDrule()
-    showToast(if (isZh()) "已导入 ${added.size} 条记忆" else "Imported ${added.size} memories")
+    showToast(
+        if (isZh()) "已导入记忆（新增或跳过冲突 $skipped 条）" else "Imported memories ($skipped duplicates/invalid skipped)"
+    )
 }
 
 fun AppState.exportDruleMemoryToClipboard() {
-    val json = app.drule.exportJson()
+    val json = app.drule.exportJson(redactSensitive = true)
     runCatching {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clip = ClipData.newPlainText("drule_export", json)
@@ -2052,7 +2275,7 @@ fun AppState.exportDruleMemoryToClipboard() {
         }
         cm?.setPrimaryClip(clip)
     }
-    showToast(if (isZh()) "已导出 Drule 脱敏数据到剪贴板" else "Exported redacted Drule JSON to clipboard")
+    showToast(if (isZh()) "已导出脱敏数据（通知正文/令牌/验证码已打码）" else "Exported redacted JSON (notifications/tokens/OTPs masked)")
 }
 
 fun AppState.ingestSharedTextToDrule(text: String) {
@@ -2083,6 +2306,63 @@ private fun rememberNowStamp(): String {
     return fmt.format(java.util.Date())
 }
 
+/**
+ * Post-turn honesty check across ALL Drule mutation tools (rename, memory, routine, watcher,
+ * file delete, group forward). Returns a concise user-facing warning if the reply claims a
+ * state change succeeded while zero matching tool calls actually ran in this turn.
+ */
+internal fun detectUnverifiedDruleMutation(
+    userText: String,
+    assistantText: String,
+    executedTools: Set<String>,
+    zh: Boolean
+): String? {
+    val u = userText.trim()
+    val a = assistantText.trim()
+    if (u.isEmpty() || a.isEmpty()) return null
+    val normRan = executedTools.map { it.lowercase().removePrefix("drule_") }.toSet()
+
+    val negClaim = Regex("""(没能|未能|无法|没有|不能|未修改|未改|未保存|未创建|未删除|失败|出错|error|couldn't|cannot|can't|failed|didn't)""", RegexOption.IGNORE_CASE).containsMatchIn(a)
+    if (negClaim) return null
+
+    // 1. Assistant rename / user callName / persona update
+    val asksRename = Regex("""(以后叫|改名叫|叫自己|新名字|称呼我|叫我.{1,10}|rename\s+(yourself|to)|call\s+(yourself|me)|your\s+name\s+is)""", RegexOption.IGNORE_CASE).containsMatchIn(u)
+    val claimsRenamed = Regex("""(以后我叫|我以后叫|已改名|改好啦|叫我|称呼你为|以后叫你|renamed\s+(myself|to)|i'll\s+go\s+by|call\s+you)""", RegexOption.IGNORE_CASE).containsMatchIn(a)
+    if (asksRename && claimsRenamed && "rename_self" !in normRan) {
+        return if (zh) "⚠️ 校验提示：本轮未检测到实际改名工具调用，名称/称呼尚未修改。" else "⚠️ Verification: no rename_self tool call ran this turn; name/callName was NOT updated."
+    }
+
+    // 2. Save memory
+    val asksMem = Regex("""(记住|记下来|存进记忆|写入记忆|remember\s+that|save\s+(this\s+)?to\s+memory)""", RegexOption.IGNORE_CASE).containsMatchIn(u)
+    val claimsMem = Regex("""(记住啦|已记住|已存进记忆|已保存.*记忆|saved\s+to\s+memory|i'll\s+remember)""", RegexOption.IGNORE_CASE).containsMatchIn(a)
+    if (asksMem && claimsMem && "save_memory" !in normRan) {
+        return if (zh) "⚠️ 校验提示：本轮未检测到实际记忆保存调用，记忆库尚未新增。" else "⚠️ Verification: no save_memory tool call ran this turn; memory was NOT saved."
+    }
+
+    // 3. Routine create / toggle / delete
+    val asksRoutine = Regex("""(提醒我|定时任务|每天.{0,6}(报|提醒|查)|每\s*\d+\s*(分钟|小时)|创建.{0,4}(例程|提醒)|删掉.{0,4}(例程|提醒)|关闭.{0,4}(例程|提醒)|remind\s+me|schedule\s+a|create\s+(a\s+)?routine)""", RegexOption.IGNORE_CASE).containsMatchIn(u)
+    val claimsRoutine = Regex("""(已创建|已设定|记下啦.*提醒|已添加.*(例程|提醒|任务)|已删除.*(例程|提醒)|已关闭.*(例程|提醒)|scheduled|routine\s+(created|added|deleted|updated))""", RegexOption.IGNORE_CASE).containsMatchIn(a)
+    val anyRoutineTool = normRan.any { it in setOf("add_routine", "toggle_routine", "delete_routine") }
+    if (asksRoutine && claimsRoutine && !anyRoutineTool) {
+        return if (zh) "⚠️ 校验提示：本轮未检测到实际例程工具调用，定时任务尚未改动。" else "⚠️ Verification: no routine tool call ran this turn; schedules were NOT updated."
+    }
+
+    // 4. Watcher create / delete
+    val asksWatcher = Regex("""(盯防|监控.*(版本|仓库|网页|release|价格)|watch\s+|add\s+a\s+watcher)""", RegexOption.IGNORE_CASE).containsMatchIn(u)
+    val claimsWatcher = Regex("""(已添加.*盯防|已开始盯防|已创建.*盯防|已删除.*盯防|watcher\s+(added|created|deleted))""", RegexOption.IGNORE_CASE).containsMatchIn(a)
+    if (asksWatcher && claimsWatcher && normRan.none { it in setOf("add_watcher", "delete_watcher") }) {
+        return if (zh) "⚠️ 校验提示：本轮未检测到实际盯防工具调用，盯防列表尚未改动。" else "⚠️ Verification: no watcher tool call ran this turn; watchers were NOT updated."
+    }
+
+    // 5. Group forward
+    val asksGroup = Regex("""(转发.*群|发到群里|发给群聊|forward\s+to\s+group|send\s+to\s+group)""", RegexOption.IGNORE_CASE).containsMatchIn(u)
+    val claimsGroup = Regex("""(已转发|已发到群|forwarded\s+to\s+group|sent\s+to\s+group)""", RegexOption.IGNORE_CASE).containsMatchIn(a)
+    if (asksGroup && claimsGroup && "delegate_to_group" !in normRan) {
+        return if (zh) "⚠️ 校验提示：本轮未检测到实际转发调用，未发送到群聊。" else "⚠️ Verification: no delegate_to_group tool call ran this turn; nothing was forwarded."
+    }
+    return null
+}
+
 internal fun humanizeDruleActions(executed: List<Pair<DruleActionCall, String>>, zh: Boolean): String {
     if (executed.isEmpty()) return if (zh) "已经帮你处理好了～" else "All set!"
     val parts = executed.mapNotNull { (act, raw) ->
@@ -2109,8 +2389,10 @@ internal fun humanizeDruleActions(executed: List<Pair<DruleActionCall, String>>,
             "list_routines" -> if (zh) "已查看定时任务" else "Listed routines"
             "delegate_to_group" -> if (zh) "已转发至群聊" else "Forwarded to group"
             "rename_self" -> {
-                val nm = act.args["name"]?.toString()?.trim().orEmpty()
-                if (zh) "好嘞，以后我就叫「$nm」啦～" else "Renamed to $nm!"
+                val nm = Regex("""->\s*'([^']*)'""").find(raw)?.groupValues?.getOrNull(1)
+                    ?: raw.substringAfter("assistantName=", "").substringBefore(",").trim().ifBlank { act.args["name"]?.toString()?.trim().orEmpty() }
+                if (nm.isBlank()) null
+                else if (zh) "好嘞，以后我就叫「$nm」啦～" else "Renamed to $nm!"
             }
             "save_memory" -> if (zh) "记住啦，已存进记忆本。" else "Saved to memory."
             "delete_routine" -> if (zh) "已经帮你删掉这条日程啦。" else "Routine deleted."

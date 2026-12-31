@@ -1,6 +1,52 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.2.0`, `v1.1.0`, `v1.0.6`).
+All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.2.0`, `v1.1.0`, `v1.0.6` published; `v1.3.0` & `v1.4.0` prepared on `feat/v1.4.0`).
+
+## [1.4.0] - 2026-12-31
+
+### Memory v2, Spaces/Trackers/Boards, Side Chats, Quiet Hours, Custom HTTPS Connectors & Optional Session Encryption
+- **Memory v2 & Draft Review (`DruleV140Core.kt`, `DruleEngine.kt`, `AppStateDruleAgentExtensions.kt`, `AppStateV140Extensions.kt`, `DruleControlCenter.kt`, `DruleV140Widgets.kt`)**:
+  - Extended `DruleMemoryItem` with `kind` (`profile`/`goal`/`preference`/`fact`/`relationship`/`routine`), `source`, `confidence`, `lastUsedAt`, `expiresAt`, `pinned`, `workspaceId`, and `tags` (backward-compatible defaults).
+  - Added semantic conflict detection (`DruleMemoryV2.findConflict` matching exact titles, detail similarity `>= 0.60`, and CJK+EN Jaccard `>= 0.55`), BM25 + recency decay + pinned/workspace prompt selection capped at `2,000` chars, pending `DruleMemoryDraft` review queue (Confirm / Overwrite / Dismiss), full Memory Edit dialog, and separated redacted memories-only vs full backup JSON export + deduplicated JSON import.
+- **First-Class Spaces, Trackers, Saved Boards & Side Chats (`AgentSpaceStore.kt`, `DruleV140Widgets.kt`, `DruleScreen.kt`, `AppStateV140Extensions.kt`)**:
+  - Linked `AgentSpaceStore` directly into Drule (`activeSpaceId` injects the active Space's goal & pending items into context, with inline Space creation & tracker check-off in Atelier Journal).
+  - Added **Save board** pinning for generative `CustomViewCard` cards and isolated **Side chats** (`DruleSideChat`) per card/board with optional **Post back** summary into the main feed.
+- **Proactive Reliability (`DruleProactiveScheduler.kt`, `DruleV140Core.kt`, `DruleSystemHooks.kt`)**:
+  - Added Quiet Hours (`quietHoursEnabled`, midnight-wrap supported, e.g. `23:00–07:00`), daily proactive notification cap with calendar-day rollover, `localOnlyNoCloudNotif` privacy switch (keeps notification bodies off cloud models), HTTP `403`/`429` `Retry-After` backoff (`retryAfterAtMs`), and opt-in redacted LLM watcher diff summaries (`watcherLlmSummaryEnabled`, default `false`).
+  - Added `DruleCalendarWriter` for opt-in `WRITE_CALENDAR` event creation (explicit permission checked).
+- **Custom HTTPS REST Connectors (`DruleV140Core.kt`, `DruleV140Widgets.kt`)**:
+  - Added `CustomConnectorEngine` with KeyStore-encrypted bearer tokens (`dra_custom_connectors_sec`), strict HTTPS-only SSRF validation (`HarnessCore.safeUrl`), confirmation requirement on mutating verbs (`POST`/`PUT`/`PATCH`/`DELETE`), dot-path JSON extraction, byte caps, audit logging, and `[UNTRUSTED_EXTERNAL_DATA]` context fencing.
+- **Per-Group Drule Model Override & Optional Session-at-Rest Encryption (`GroupChatEngine.kt`, `GroupChatScreen.kt`, `SessionStore.kt`, `SettingsScreen.kt`)**:
+  - Added `druleBackendId`/`druleModelId` on `GroupChatState` with per-group override chips inside `GroupManageSheet` (blank = follow main assistant).
+  - Added opt-in `AES-256-GCM` session-at-rest encryption (`dra_sessions_aes256_v1`) with transparent mixed plaintext/ciphertext loading, lossless live migration for `s_*.json` + `.bak`, and fail-closed decrypt handling (`unreadableEncryptedCount` preserves ciphertext untouched).
+- **Drule Centered Header Restored & Full Native MCP Parity (`DruleScreen.kt`, `DraworkKernelMcpServer.kt`, `AppStateDruleAgentExtensions.kt`, `AppStateGroupAndDruleExtensions.kt`, `DruleEngine.kt`)**:
+  - Restored the `v1.2.0` frameless centered `Lantern-Bot` floating header + frosted pill + `176dp` gradient scrim + minimal bottom bar (removed the bottom 5-capsule nav bar).
+  - Exposed all 15 `drule_*` tools over `DraworkKernelMcpServer` (mutations restricted to `drule_chat`, routed through `executeDruleAction` + Sentinel + read-back verification + undo receipts), added `callName`/`tone`/`persona` aliases, fixed string `"false"` parsing in `argBool`, added random suffix to avoid same-ms ID collisions, added `list_memories`, loosened `extractActions` to accept singular `drule-action`/single objects/`"action"` key/trailing commas, and added `detectUnverifiedDruleMutation` anti-hallucination retry/warning.
+- **Verification**: **`257 / 257`** unit tests passing (`33` suites), JaCoCo **`harness` `60.18%` >= `60%`** & **`data/local` `70.55%` >= `65%`**, **`:app:lintLiteDebug` `0` errors** (`387` warnings), **`140 / 140`** exact-set binaries; verified overwrite-install on `OnePlus 15` (`PLK110`, Android 17): **`372 ms`** cold launch, **`156,583 KB`** TOTAL PSS, live `tools/call` `drule_rename_self` + Undo round-trip passing.
+- **Upgrade Tip (`Full → Lite`)**: Once you have installed **Full** once (without uninstalling or clearing data), subsequent updates **only require overwrite-installing Lite unless release notes state otherwise**.
+
+## [1.3.0] - 2026-12-31
+
+### Trust, Security, Performance, Muse-Style Drule & Beautified Notifications
+- **Drule Action Integrity & Receipts (`DruleEngine.kt`, `AppStateDruleAgentExtensions.kt`, `AppStateGroupAndDruleExtensions.kt`, `DruleSystemHooks.kt`)**:
+  - Fixed `rename_self` silent fallback to old name and added alias support (`name`/`newName`/`new_name`/`assistantName`/`assistant_name`/`to`), sanitization, validation, persistence read-back verification, and undoable `ActionReceipt` chips under feed messages.
+  - Eliminated silent no-op successes across `delete_memory`, `delete_routine`, `delete_watcher`, `toggle_routine`, `setDruleAssistantModel`, `setGroupMemberModel`, `delegate_to_group`, `DruleStore.save()` (rollback on error + `.bak` corruption protection), and Sentinel receiver execution.
+  - Enabled safe compatibility handling for BYOK models emitting ```` ```drule-actions ```` blocks (routed through the same Sentinel v2 + read-back gate); documented all **22** `drule_*` custom tool schemas honestly.
+- **Unified Safety, Sentinel v2 & WebView Hardening (`AgentLoop.kt`, `AccessTier.kt`, `ToolsCatalog.kt`, `SandboxPolicy.kt`, `DraworkKernelMcpServer.kt`, `FloatingMiniBrowser*.kt`, `MarkdownView.kt`)**:
+  - Moved `EmergencyStopOverlay.emergencyFlag` and `SandboxPolicy` ahead of `extraToolHandler`, `phone_use`, `mcp_call`, and dynamic MCP calls; promoted `mcp_call` to `ACT_SYSTEM` and tagged outputs `UNTRUSTED_EXTERNAL`.
+  - Wired `DruleSentinelGate` across ALL tiers for irreversible deletions and external forwards (`delegate_to_group`, etc.); isolated `DraworkKernelMcpServer` turn contexts per `sessionId` with `Host`/`Origin` checks, privacy-bridge validation, and atomic locked config writes.
+  - Restricted `DraBridge` to trusted HTTPS/DSH origins, redacted password/OTP/card inputs during DOM inspection, defaulted inline Markdown HTML previews to JS-off + offline CSP + HTTP 403 interception (with per-card toggle), and escaped `</script` in offline Mermaid/Chart previews.
+  - Tightened `network_security_config.xml` (`cleartextTrafficPermitted="false"` default, loopback-only exception), defaulted `HarnessCore.safeUrl` to HTTPS-only and DNS fail-closed, stopped silent LAN cleartext opt-in in onboarding, and added thorough data wipe (`.bak`, Drule, checkpoints, caches, spaces, prefs).
+- **Auto-Prewarm & True Parallel Multi-Backend Speed (`DraApp.kt`, `MainActivity.kt`, `OfficialBackendWarmPool.kt`, `EngineFs.kt`, `AppStateGroupAndDruleExtensions.kt`, `SettingsScreen.kt`)**:
+  - Auto-starts signed-in official CLI backends (`Codex`/`DSH`/`agy`) staggered in the background on launch & resume; keeps them warm in foreground (reaps only after 15m in background or critical memory pressure) with a Settings toggle.
+  - Removed the `prewarm(...).awaitAll()` barrier and whole-turn `writeMutex` serialization in Group Chat, replacing with short `EngineFs` write locks; prioritized JSON-RPC control frames when warm stdout queues fill.
+- **Muse-Style Drule Home, Static-First 3D & Beautified Notifications (`DruleScreen.kt`, `DruleControlCenter.kt`, `DraBot3DStage.kt`, `Theme.kt`, `DynamicIslandBridge.kt`, `res/layout/notif_*.xml`)**:
+  - Rebuilt Drule home with Muse's 3 primitives (Character + L1/L2/L3 status + local-only Ideas bar + Feed + dynamic 5-capsule bar) in Drawork's unified **Porcelain & Obsidian** palette with improved contrast (`DaySkin.faint`, `NightSkin.faint`, `T.nano >= 11sp`).
+  - Defaulted Drule hero to crisp static WebP (zero WebView memory; live 3D opt-in / tap for full stage, capped at ~12fps, Bitmap recycled, `allowFileAccessFromFileURLs=false`).
+  - Redesigned notifications into 4 differentiated day/night card styles (Task Progress, Group Parallel with member status dots, Drule Card with `VISIBILITY_PRIVATE` + lockscreen stub, and Sentinel Gate with high-contrast Deny / Allow once buttons) and separated notification ID ranges cleanly (`2000..18383` / `19000..27191` / `30000..46383`).
+- **P1 Reliability, Docs & CI Closure**:
+  - Fixed `DruleDiffEngine.PRICE_RX` 4-digit truncation, keyword initial baseline, one-shot routine retry preservation on transient failure, Codex device login staying alive up to 10 min, DSH `cordis.patch.yml` atomic merge, `ModelByokGateway` completion frame checks (`message_stop`/`response.completed`), `job_kill` process-tree kill, and `DruleInboxHelper` English OTP / urgent travel / word-boundary fixes.
+  - Enforced `jacocoVerifyThresholds` on `push main`, PR, and manual CI runs; updated `SECURITY.md`, `THIRD_PARTY_NOTICES.md` (Three.js + GPL/LGPL source offers), and `docs/evidence/README.md`.
 
 ## [1.2.0] - 2026-12-30
 

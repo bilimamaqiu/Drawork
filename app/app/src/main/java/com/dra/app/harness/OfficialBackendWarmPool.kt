@@ -25,8 +25,17 @@ internal class OfficialBackendWarmPool(
     private val engine: OfficialBackendEngine
 ) {
     companion object {
-        private const val IDLE_TTL_MS = 5 * 60 * 1000L
+        private const val IDLE_TTL_MS = 15 * 60 * 1000L
         private const val EOF_SENTINEL = "\u0000__DRA_WARM_EOF__"
+
+        @Volatile var backgroundSinceMs: Long = 0L
+
+        internal fun isControlLine(line: String): Boolean {
+            if (line.contains("session.stream") || line.contains("agentMessage/delta") || line.contains("reasoning/delta")) {
+                return false
+            }
+            return line.contains("\"result\"") || line.contains("\"error\"") || line.contains("session.status") || line.contains("turn/completed") || line.contains("\"event\":\"done\"")
+        }
 
         fun normalizeEffortForCodex(raw: String): String = when (raw.trim().lowercase()) {
             "none", "off" -> "none"
@@ -663,16 +672,17 @@ internal class OfficialBackendWarmPool(
         }
     }
 
-    fun reapIdleWorkers() {
+    fun reapIdleWorkers(forceAllIdle: Boolean = false) {
         val now = System.currentTimeMillis()
+        val bgElapsed = backgroundSinceMs.let { if (it > 0L) now - it else 0L }
+        val allowIdleEvict = forceAllIdle || bgElapsed >= IDLE_TTL_MS
         for ((id, w) in workers.entries.toList()) {
             val lk = lockFor(id)
             if (!lk.tryLock()) continue
             try {
                 if (activeCancelKeyByBackend.containsKey(id)) continue
-                if (!w.isAlive() || (now - w.lastUsedAt) > IDLE_TTL_MS) {
-                    if (workers.remove(id, w)) w.destroy()
-                }
+                val shouldKill = !w.isAlive() || forceAllIdle || (allowIdleEvict && (now - w.lastUsedAt) > IDLE_TTL_MS)
+                if (shouldKill && workers.remove(id, w)) w.destroy()
             } finally {
                 lk.unlock()
             }
@@ -775,9 +785,18 @@ internal class OfficialBackendWarmPool(
                     for (ln in seq) {
                         if (worker.stdoutClosed) break
                         if (!lines.offer(ln)) {
-                            // Evict oldest buffered line instead of blocking stdout reader (prevents child pipe deadlock)
-                            lines.poll()
-                            lines.offer(ln)
+                            // Prefer evicting streaming delta lines over JSON-RPC control/completion frames.
+                            val dropControl = isControlLine(ln)
+                            val evicted = if (dropControl) {
+                                lines.firstOrNull { !isControlLine(it) }?.let { victim -> lines.remove(victim) } == true
+                            } else false
+                            if (!evicted && dropControl) {
+                                lines.poll()
+                                lines.offer(ln)
+                            } else if (evicted) {
+                                lines.offer(ln)
+                            }
+                            // Drop noisy delta chunk if queue is saturated purely by control frames.
                         }
                     }
                 }

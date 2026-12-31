@@ -35,25 +35,39 @@ class DruleSentinelActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val appCtx = context.applicationContext
         SENTINEL_EXEC.execute {
+            val zh = com.dra.app.ui.S.isZh(appCtx)
+            var toastMsg = if (allowOnce) (if (zh) "无法执行单次审批动作" else "Action could not be executed")
+            else (if (zh) "已拒绝该后台操作" else "Denied")
+            var toastOk = !allowOnce
             try {
                 val app = DraApp.instance
                 DynamicIslandBridge.clearDruleSentinelNotification(appCtx, sid)
                 val (resolvedCard, _) = app.appState.resolveDruleSentinelSync(sid, allowOnce)
-                if (resolvedCard != null && allowOnce && (resolvedCard.actionTool.isNotBlank() || resolvedCard.toolName.isNotBlank())) {
-                    val result = app.appState.executeApprovedDruleSentinel(resolvedCard)
-                    app.drule.updateSentinelResult(sid, result)
-                }
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    runCatching {
-                        app.appState.refreshDrule()
-                        app.appState.showToast(
-                            if (allowOnce) (if (com.dra.app.ui.S.isZh(appCtx)) "已按单次审批执行" else "Executed once")
-                            else (if (com.dra.app.ui.S.isZh(appCtx)) "已拒绝该后台操作" else "Denied")
-                        )
+                if (resolvedCard == null) {
+                    toastMsg = if (zh) "该审批已处理或已失效" else "Approval already handled or expired"
+                } else if (allowOnce) {
+                    val tool = resolvedCard.actionTool.ifBlank { resolvedCard.toolName }.trim().lowercase().removePrefix("drule_")
+                    if (!DruleSentinelGate.isKnownExecutableAction(tool)) {
+                        toastMsg = if (zh) "拒绝执行：未知或空的审批动作 ($tool)" else "Refused unknown Sentinel action ($tool)"
+                        app.drule.updateSentinelResult(sid, toastMsg)
+                    } else {
+                        val result = app.appState.executeApprovedDruleSentinel(resolvedCard)
+                        app.drule.updateSentinelResult(sid, result)
+                        toastOk = !result.startsWith("ERROR:") && !result.contains("失败") && !result.contains("越界") && !result.contains("不存在")
+                        toastMsg = result.take(120)
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                DraLog.w("DruleSentinel", "action failed: ${t.message}")
+                toastOk = false
+                toastMsg = if (zh) "审批执行异常：${t.message.orEmpty().take(80)}" else "Sentinel error: ${t.message.orEmpty().take(80)}"
             } finally {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching {
+                        DraApp.instance.appState.refreshDrule()
+                        DraApp.instance.appState.showToast(if (toastOk || !allowOnce) toastMsg else "⚠ $toastMsg")
+                    }
+                }
                 runCatching { pending.finish() }
             }
         }
@@ -247,20 +261,26 @@ object DruleCalendarReader {
         val end = now + hoursAhead * 3600_000L
         val out = ArrayList<CalEvent>()
         runCatching {
-            val uri = CalendarContract.Events.CONTENT_URI
+            // Query CalendarContract.Instances so recurring RRULE events expand and in-progress events are included.
+            val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+            android.content.ContentUris.appendId(builder, now)
+            android.content.ContentUris.appendId(builder, end)
             val proj = arrayOf(
-                CalendarContract.Events.TITLE,
-                CalendarContract.Events.DTSTART,
-                CalendarContract.Events.DTEND
+                CalendarContract.Instances.TITLE,
+                CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.END,
+                CalendarContract.Instances.ALL_DAY
             )
             ctx.contentResolver.query(
-                uri,
+                builder.build(),
                 proj,
-                "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?",
-                arrayOf(now.toString(), end.toString()),
-                "${CalendarContract.Events.DTSTART} ASC"
+                "${CalendarContract.Events.DELETED} = 0",
+                null,
+                "${CalendarContract.Instances.BEGIN} ASC"
             )?.use { c ->
-                while (c.moveToNext() && out.size < 20) {
+                while (c.moveToNext() && out.size < 40) {
+                    val allDay = c.getInt(3) == 1
+                    if (allDay) continue
                     val t = c.getString(0).orEmpty().ifBlank { "Untitled" }
                     val s = c.getLong(1)
                     val e = c.getLong(2).let { if (it <= s) s + 3600_000L else it }
@@ -279,5 +299,47 @@ object DruleCalendarReader {
             }
         }
         return null
+    }
+}
+
+/** Opt-in system Calendar writer (requires WRITE_CALENDAR + single-shot Sentinel confirmation). */
+object DruleCalendarWriter {
+    fun hasWritePermission(ctx: Context): Boolean =
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    fun findWritableCalendarId(ctx: Context): Long? = runCatching {
+        val proj = arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.IS_PRIMARY)
+        ctx.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            proj,
+            "${CalendarContract.Calendars.VISIBLE} = 1 AND ${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?",
+            arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()),
+            "${CalendarContract.Calendars.IS_PRIMARY} DESC"
+        )?.use { c ->
+            if (c.moveToFirst()) c.getLong(0) else null
+        }
+    }.getOrNull()
+
+    fun insertEvent(ctx: Context, title: String, description: String, startMs: Long, endMs: Long): Result<Long> {
+        if (!hasWritePermission(ctx)) {
+            return Result.failure(SecurityException("WRITE_CALENDAR permission not granted"))
+        }
+        val calId = findWritableCalendarId(ctx)
+            ?: return Result.failure(IllegalStateException("No writable calendar account found"))
+        val safeStart = startMs.coerceAtLeast(System.currentTimeMillis() - 60_000L)
+        val safeEnd = endMs.coerceAtLeast(safeStart + 15 * 60_000L)
+        return runCatching {
+            val values = android.content.ContentValues().apply {
+                put(CalendarContract.Events.DTSTART, safeStart)
+                put(CalendarContract.Events.DTEND, safeEnd)
+                put(CalendarContract.Events.TITLE, title.trim().take(120).ifBlank { "Drule Reminder" })
+                put(CalendarContract.Events.DESCRIPTION, description.trim().take(600))
+                put(CalendarContract.Events.CALENDAR_ID, calId)
+                put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)
+            }
+            val uri = ctx.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                ?: throw IllegalStateException("Calendar provider returned null URI")
+            uri.lastPathSegment?.toLongOrNull() ?: 1L
+        }
     }
 }

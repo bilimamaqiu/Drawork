@@ -526,11 +526,23 @@ fun AppState.clearAllLocalData() {
     app.workspaces.clearAll()
     app.memory.clearAll()
     TurnsLedger.wipe()
+    CustomConnectorEngine.wipeAll(ctx)
+    // Wipe Drule state/backups, spaces, checkpoints, voice temp audio, and crash logs thoroughly.
+    app.drule.update { DruleState() }
+    runCatching {
+        listOf("drule", "checkpoints", "voice", "crash_logs", "spaces", "agent_spaces").forEach { dirName ->
+            val d = java.io.File(ctx.filesDir, dirName)
+            if (d.isDirectory) d.listFiles()?.forEach { f -> runCatching { f.deleteRecursively() } }
+        }
+        ctx.cacheDir?.listFiles()?.forEach { f -> runCatching { f.deleteRecursively() } }
+        uiPrefs.edit().clear().apply()
+    }
     refreshSessions()
+    refreshDrule()
     fileChanges = emptyList()
     memories = emptyList()
     kbDocs = emptyList()
-    showToast("Cleared local sessions, files & memory")
+    showToast(if (isZh()) "已彻底清空本地会话、工作区、记忆、Drule、快照与缓存" else "Cleared all local sessions, files, memories, Drule & caches")
 }
 
 // ── Skill SDK Ecosystem ───────────────────────────────────────────────────
