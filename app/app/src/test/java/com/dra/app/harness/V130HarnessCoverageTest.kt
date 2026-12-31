@@ -458,8 +458,18 @@ class V130HarnessCoverageTest {
         assertTrue(HarnessCore.isLanPrivateHost("192.168.1.10"))
         assertTrue(HarnessCore.isLanPrivateHost("10.0.0.1"))
         assertFalse(HarnessCore.isLanPrivateHost("8.8.8.8"))
-        val proxyEnv = PhoneHttp.resolveProxyEnvMap()
-        assertTrue(proxyEnv.containsKey("NO_PROXY"))
-        assertTrue(proxyEnv.containsKey("no_proxy"))
+        val prevProvider = PhoneHttp.proxyConfigProvider
+        try {
+            PhoneHttp.proxyConfigProvider = { PhoneProxyConfig(mode = "direct") }
+            assertTrue(PhoneHttp.resolveProxyEnvMap().isEmpty())
+
+            PhoneHttp.proxyConfigProvider = { PhoneProxyConfig(mode = "manual", host = "127.0.0.1", port = 7890) }
+            val proxyEnv = PhoneHttp.resolveProxyEnvMap()
+            assertEquals("http://127.0.0.1:7890", proxyEnv["HTTP_PROXY"])
+            assertEquals("127.0.0.1,localhost,::1", proxyEnv["NO_PROXY"])
+            assertEquals("127.0.0.1,localhost,::1", proxyEnv["no_proxy"])
+        } finally {
+            PhoneHttp.proxyConfigProvider = prevProvider
+        }
     }
 }
