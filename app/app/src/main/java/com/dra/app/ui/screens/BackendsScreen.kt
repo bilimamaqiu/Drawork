@@ -177,7 +177,9 @@ fun BackendActionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = skin.sheetBg,
+        containerColor = skin.surfaceSolid,
+        scrimColor = skin.scrim,
+        tonalElevation = 0.dp,
         dragHandle = {
             Box(
                 modifier = Modifier

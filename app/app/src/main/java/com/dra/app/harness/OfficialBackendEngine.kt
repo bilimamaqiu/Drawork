@@ -920,6 +920,7 @@ class OfficialBackendEngine internal constructor(
             )
             DraworkKernelMcpServer.ensureStarted(draApp)?.let { (mcpUrl, mcpTok) ->
                 DraworkKernelMcpServer.syncConfigsForBackend(lxRef, backendId, mcpUrl, mcpTok)
+                DraworkKernelMcpServer.syncDraworkCtlShim(lxRef, mcpUrl, mcpTok)
             }
         }
         return try {

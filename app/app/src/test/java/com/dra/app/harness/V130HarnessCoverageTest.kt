@@ -24,7 +24,7 @@ class V130HarnessCoverageTest {
 
         val init = DraworkKernelMcpServer.handleRpcRequest("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""")!!
         assertTrue(init.contains("drawork-kernel"))
-        assertTrue(init.contains("1.3.0"))
+        assertTrue(init.contains("1.4.1"))
 
         val ping = DraworkKernelMcpServer.handleRpcRequest("""{"jsonrpc":"2.0","id":2,"method":"ping"}""")!!
         assertTrue(ping.contains("\"result\""))

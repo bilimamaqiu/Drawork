@@ -206,7 +206,9 @@ fun AttachmentPickerModal(
     ModalBottomSheet(
         onDismissRequest = { st.showAttachmentSheet = false },
         sheetState = sheetState,
-        containerColor = skin.sheetBg,
+        containerColor = skin.surfaceSolid,
+        scrimColor = skin.scrim,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = com.dra.app.ui.DraRadii.sheet, topEnd = com.dra.app.ui.DraRadii.sheet)
     ) {
         Column(
@@ -390,7 +392,7 @@ fun AttachmentPickerModal(
                                 color = skin.sub
                             )
                         }
-                        Switch(
+                        DraSoftSwitch(
                             checked = st.showProcessInline,
                             onCheckedChange = { st.toggleProcessInline() }
                         )

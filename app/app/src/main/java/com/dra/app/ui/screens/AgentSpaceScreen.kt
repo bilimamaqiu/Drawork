@@ -878,7 +878,7 @@ fun TaskPanelScreen(st: AppState) {
     }
 
     if (showAddSchedule) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showAddSchedule = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "新建定时自动化任务" else "New Scheduled Task", style = T.h2, color = skin.ink) },
@@ -915,7 +915,7 @@ fun TaskPanelScreen(st: AppState) {
                                 Txt(value = if (zh) "每次巡检都发提醒" else "Notify on every check", style = T.microBold, color = skin.ink)
                                 Txt(value = if (zh) "关闭时仅在网页有变动或抓取出错时发通知" else "When off, alerts only on change or error", style = T.nano, color = skin.faint)
                             }
-                            Switch(checked = schedNotifyAlways, onCheckedChange = { schedNotifyAlways = it })
+                            DraSoftSwitch(checked = schedNotifyAlways, onCheckedChange = { schedNotifyAlways = it })
                         }
                     }
                 }
@@ -943,7 +943,7 @@ fun TaskPanelScreen(st: AppState) {
     }
 
     if (showSpawnSub) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showSpawnSub = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "派发并行子代理" else "Spawn Subagent", style = T.h2, color = skin.ink) },

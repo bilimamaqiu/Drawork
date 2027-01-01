@@ -451,7 +451,7 @@ fun SettingsScreen(
                         title = tr("dev_details"),
                         subtitle = tr("dev_details_desc"),
                         trailing = {
-                            Switch(
+                            DraSoftSwitch(
                                 checked = st.developerDetailsEnabled,
                                 onCheckedChange = { st.setDeveloperDetailsFlag(it) }
                             )
@@ -518,7 +518,7 @@ fun SettingsScreen(
         val rawOpts = st.activeEffortOptionsFor(st.currentSessionId)
         val effortOpts = if (rawOpts.size >= 2) rawOpts else listOf("", "low", "medium", "high")
         val curEffKey = st.effortLevel.trim().lowercase().let { if (it == "off") "" else it }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showEffortDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "默认思考强度" else "Default thinking effort", style = T.h2, color = skin.ink) },
@@ -575,7 +575,7 @@ fun SettingsScreen(
                 else -> clean.toIntOrNull()
             }?.coerceIn(0, 2_000_000)
         }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showContextDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "上下文窗口大小" else "Context window size", style = T.h2, color = skin.ink) },
@@ -662,7 +662,7 @@ fun SettingsScreen(
     }
 
     if (showAccessDialog) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showAccessDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "默认执行权限" else "Default execution access", style = T.h2, color = skin.ink) },
@@ -705,7 +705,7 @@ fun SettingsScreen(
     }
 
     if (showExtensionsDialog) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showExtensionsDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "工具、技能与扩展" else "Tools, Skills & Extensions", style = T.h2, color = skin.ink) },
@@ -730,7 +730,7 @@ fun SettingsScreen(
     }
 
     if (showTasksHubDialog) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showTasksHubDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "任务、后台与文件" else "Tasks, Jobs & Files", style = T.h2, color = skin.ink) },
@@ -761,7 +761,7 @@ fun SettingsScreen(
     }
 
     if (showStyleDialog) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showStyleDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "回复风格与全局指令" else "Reply Style & Directives", style = T.h2, color = skin.ink) },
@@ -785,11 +785,11 @@ fun SettingsScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "行动优先（少废话）" else "Action-first concise", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
-                        Switch(checked = st.conciseActionFirst, onCheckedChange = { st.updateConciseActionFirst(it) })
+                        DraSoftSwitch(checked = st.conciseActionFirst, onCheckedChange = { st.updateConciseActionFirst(it) })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "默认展开思考过程" else "Expand thinking", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
-                        Switch(checked = st.showThinkingInline, onCheckedChange = { st.toggleThinkingInline() })
+                        DraSoftSwitch(checked = st.showThinkingInline, onCheckedChange = { st.toggleThinkingInline() })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Txt(value = if (zh) "并发上限" else "Concurrency", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
@@ -820,7 +820,7 @@ fun SettingsScreen(
 
     if (showVoiceAndNotifDialog) {
         val vs = st.voiceState
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showVoiceAndNotifDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "字号、语音与通知" else "Text size, Voice & Alerts", style = T.h2, color = skin.ink) },
@@ -837,37 +837,37 @@ fun SettingsScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "消息提示音" else "Notification sound", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
-                        Switch(checked = st.notifSoundEnabled, onCheckedChange = { st.toggleNotifSound() })
+                        DraSoftSwitch(checked = st.notifSoundEnabled, onCheckedChange = { st.toggleNotifSound() })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "桌面未读角标" else "Launcher badge", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
-                        Switch(checked = st.badgeEnabled, onCheckedChange = { st.toggleBadgeCount() })
+                        DraSoftSwitch(checked = st.badgeEnabled, onCheckedChange = { st.toggleBadgeCount() })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "系统实况进度条" else "Live island updates", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
-                        Switch(checked = st.floatingIslandEnabled, onCheckedChange = { st.toggleFloatingIsland() })
+                        DraSoftSwitch(checked = st.floatingIslandEnabled, onCheckedChange = { st.toggleFloatingIsland() })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Txt(value = if (zh) "已登录后端后台常驻预热" else "Auto-prewarm signed-in backends", style = T.capBold, color = skin.ink)
                             Txt(value = if (zh) "启动时错峰预热全部已登录官方 CLI；退后台超 15 分钟或低内存时回收" else "Staggers startup pre-warm for signed-in CLIs; reaps after 15m in background", style = T.nano, color = skin.sub)
                         }
-                        Switch(checked = st.backgroundPrewarmEnabled, onCheckedChange = { st.setBackgroundPrewarmEnabled(it) })
+                        DraSoftSwitch(checked = st.backgroundPrewarmEnabled, onCheckedChange = { st.setBackgroundPrewarmEnabled(it) })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Txt(value = if (zh) "会话落盘加密（AES-256-GCM）" else "Encrypt sessions at rest (AES-256-GCM)", style = T.capBold, color = skin.ink)
                             Txt(value = if (zh) "使用 AndroidKeyStore 加密本地 s_*.json 与 .bak；切换时自动无损迁移" else "Encrypts local s_*.json & .bak with AndroidKeyStore; migrates automatically", style = T.nano, color = skin.sub)
                         }
-                        Switch(checked = st.sessionEncryptionEnabled, onCheckedChange = { st.setSessionEncryptionEnabled(it) })
+                        DraSoftSwitch(checked = st.sessionEncryptionEnabled, onCheckedChange = { st.setSessionEncryptionEnabled(it) })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "允许局域网 HTTP 模型" else "Allow LAN HTTP models", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
-                        Switch(checked = st.allowLanCleartextModels, onCheckedChange = { st.setAllowLanCleartextModelsEnabled(it) })
+                        DraSoftSwitch(checked = st.allowLanCleartextModels, onCheckedChange = { st.setAllowLanCleartextModelsEnabled(it) })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Txt(value = if (zh) "同步导出到下载目录" else "Mirror to Downloads", style = T.capBold, color = skin.ink, modifier = Modifier.weight(1f))
-                        Switch(checked = st.publicMirrorEnabled, onCheckedChange = { st.updatePublicMirrorEnabled(it) })
+                        DraSoftSwitch(checked = st.publicMirrorEnabled, onCheckedChange = { st.updatePublicMirrorEnabled(it) })
                     }
                     OutlineBtn(
                         text = if (st.asrModelReady) (if (zh) "离线语音识别已就绪（点此管理）" else "Offline ASR Ready (Manage)")
@@ -892,7 +892,7 @@ fun SettingsScreen(
     }
 
     if (showProxyDialog) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showProxyDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "网络与代理设置" else "Network & Proxy", style = T.h2, color = skin.ink) },
@@ -960,7 +960,7 @@ fun SettingsScreen(
 
     if (showBudgetDialog) {
         val activeMId = st.activeModelId.ifBlank { "default" }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showBudgetDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "任务成本预算与参考单价" else "Cost Budget & Pricing Guard", style = T.h2, color = skin.ink) },
@@ -1041,7 +1041,7 @@ fun SettingsScreen(
 
     if (showConnDialog) {
         val rep = st.connHealthReport
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showConnDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "4 项无状态连接体检" else "Connection Health Checkup", style = T.h2, color = skin.ink) },
@@ -1086,7 +1086,7 @@ fun SettingsScreen(
     }
 
     if (showConfirmClear) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showConfirmClear = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("clear_data"), style = T.h2, color = skin.ink) },
@@ -1107,7 +1107,7 @@ fun SettingsScreen(
 internal fun TermsAndPrivacyDialog(zh: Boolean, onDismiss: () -> Unit) {
     val skin = LocalSkin.current
     var tab by remember { mutableIntStateOf(0) }
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = skin.sheetBg,
         title = { Txt(value = tr("terms_privacy"), style = T.h2, color = skin.ink) },

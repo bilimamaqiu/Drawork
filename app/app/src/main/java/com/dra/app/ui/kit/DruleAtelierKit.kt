@@ -26,6 +26,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +43,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -50,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -137,13 +141,15 @@ object DrulePlayfulCopy {
     }
 }
 
+private val draBotPortraitCache = android.util.LruCache<Int, ImageBitmap>(10)
+
 /**
  * Official Drawork 3D Companion Mascot — "哑光陶瓷小灯灵" (Matte Ceramic Desk Lantern-Bot).
  * - Uses 8 real museum-grade 3D studio renders (`dra_bot_idle`, `thinking`, `sentinel`, `sleepy`,
  *   `notif`, `coding`, `web`, `happy`) with seamless rounded porcelain medallion framing.
  * - Supports user's AI-generated custom 4-pose mascot folder (`customMascotDir`) or uploaded photo (`avatarPath`).
- * - Applies real-time 3D perspective tilt (`rotationX`/`rotationY`), breathing float, and smooth cross-fade
- *   when states rotate randomly or follow active tasks!
+ * - Decodes unscaled studio portraits with [FilterQuality.High] and crisp front-facing framing
+ *   (zero perspective distortion or idle wobble on compact message avatars).
  */
 @Composable
 fun DraworkLanternBot3D(
@@ -156,11 +162,8 @@ fun DraworkLanternBot3D(
     modifier: Modifier = Modifier
 ) {
     val skin = LocalSkin.current
+    val ctx = LocalContext.current
     val density = LocalDensity.current.density
-    val inf = rememberInfiniteTransition(label = "bot3d_motion")
-    val tiltX by inf.animateFloat(-3.5f, 3.5f, infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "rx")
-    val tiltY by inf.animateFloat(-5.5f, 5.5f, infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "ry")
-    val bob by inf.animateFloat(-2f, 2f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob")
 
     // Resolve canonical 3D pose: exact task pose when active, rotating charmingly across poses when idle!
     val resolvedPose = remember(mood, seed) {
@@ -191,9 +194,13 @@ fun DraworkLanternBot3D(
             File(customMascotDir, mapped).takeIf { it.isFile } ?: File(customMascotDir, "idle.webp").takeIf { it.isFile }
         }
     }
-    val customBmp = remember(customFile?.absolutePath, customPhotoPath) {
+    val customImg = remember(customFile?.absolutePath, customPhotoPath) {
         val target = customFile ?: customPhotoPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile }
-        target?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
+        target?.let {
+            runCatching {
+                BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap()
+            }.getOrNull()
+        }
     }
     val resId = remember(resolvedPose) {
         when (resolvedPose) {
@@ -207,6 +214,29 @@ fun DraworkLanternBot3D(
             else -> R.drawable.dra_bot_idle
         }
     }
+    val portraitImg = remember(resId, ctx) {
+        draBotPortraitCache.get(resId) ?: runCatching {
+            val opts = BitmapFactory.Options().apply { inScaled = false }
+            BitmapFactory.decodeResource(ctx.resources, resId, opts)?.asImageBitmap()?.also {
+                draBotPortraitCache.put(resId, it)
+            }
+        }.getOrNull()
+    }
+
+    // Only animate gentle upright breathing float when shadow/hero card mode is enabled;
+    // keep left-side message avatars strictly static, pixel-crisp, and front-facing.
+    val bobOffsetPx = if (showShadow) {
+        val inf = rememberInfiniteTransition(label = "bot3d_motion")
+        val bob by inf.animateFloat(
+            initialValue = -1.6f,
+            targetValue = 1.6f,
+            animationSpec = infiniteRepeatable(tween(2800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bob"
+        )
+        bob * density * 0.45f
+    } else {
+        0f
+    }
 
     val corner = RoundedCornerShape(size * 0.28f)
     Box(
@@ -215,10 +245,7 @@ fun DraworkLanternBot3D(
             .let { base ->
                 if (showShadow) {
                     base.graphicsLayer {
-                        rotationX = tiltX
-                        rotationY = tiltY
-                        translationY = bob * density * 0.55f
-                        cameraDistance = 12f * density
+                        translationY = bobOffsetPx
                     }.shadow(
                         elevation = if (skin.dark) 6.dp else 4.dp,
                         shape = corner,
@@ -226,33 +253,44 @@ fun DraworkLanternBot3D(
                         spotColor = skin.shadowTint
                     )
                 } else {
-                    base.background(Color.Transparent)
+                    base
                 }
             }
             .clip(corner)
-            .background(Color(0xFFF3F4F6)),
+            .background(Color(0xFFF3F4F6))
+            .border(0.6.dp, skin.hair, corner),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
-            targetState = Pair(customBmp, resId),
+            targetState = Pair(customImg, portraitImg ?: resId),
             transitionSpec = {
-                (fadeIn(tween(260)) + scaleIn(tween(280), initialScale = 0.94f)) togetherWith fadeOut(tween(180))
+                (fadeIn(tween(220)) + scaleIn(tween(240), initialScale = 0.96f)) togetherWith fadeOut(tween(150))
             },
             label = "bot3d_pose_swap"
-        ) { (bmp, rid) ->
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
+        ) { (cImg, fallback) ->
+            when {
+                cImg != null -> Image(
+                    bitmap = cImg,
                     contentDescription = "Drawork companion",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                    filterQuality = FilterQuality.High
                 )
-            } else {
-                Image(
-                    painter = painterResource(rid),
+                fallback is ImageBitmap -> Image(
+                    bitmap = fallback,
                     contentDescription = "Drawork Lantern-Bot",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                    filterQuality = FilterQuality.High
+                )
+                else -> Image(
+                    painter = painterResource(resId),
+                    contentDescription = "Drawork Lantern-Bot",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center
                 )
             }
         }

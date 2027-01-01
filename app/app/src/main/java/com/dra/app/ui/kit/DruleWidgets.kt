@@ -31,12 +31,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dra.app.R
 import com.dra.app.harness.DruleCard
+import com.dra.app.harness.DruleChoiceOption
 import com.dra.app.harness.GroupMemberSlot
 import com.dra.app.harness.GroupWarmState
 import com.dra.app.harness.OfficialBackendId
@@ -738,10 +742,15 @@ fun DruleInAppToast(
             onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(16.dp, shape, ambientColor = Color.Black.copy(alpha = 0.45f)),
+                .shadow(
+                    elevation = if (skin.dark) 12.dp else 8.dp,
+                    shape = shape,
+                    ambientColor = skin.shadowTint,
+                    spotColor = skin.shadowTint
+                ),
             shape = shape,
-            color = if (skin.dark) Color(0xFF1C202A) else Color(0xFF101319),
-            border = BorderStroke(0.9.dp, Color.White.copy(alpha = if (skin.dark) 0.20f else 0.14f))
+            color = skin.surfaceSolid.copy(alpha = 0.95f),
+            border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -755,10 +764,87 @@ fun DruleInAppToast(
                     contentScale = ContentScale.Crop
                 )
                 Column(Modifier.weight(1f)) {
-                    Txt(title, style = T.capBold.copy(fontSize = 12.4.sp), color = Color(0xFFF5F7FA), maxLines = 1)
+                    Txt(title, style = T.capBold.copy(fontSize = 12.4.sp), color = skin.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (sub.isNotBlank()) {
                         Spacer(Modifier.height(1.dp))
-                        Txt(sub, style = T.micro, color = Color(0xFFF5F7FA).copy(alpha = 0.70f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Txt(sub, style = T.micro, color = skin.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Muse-style inline dashed-outline decision buttons inside a Drule chat bubble.
+ * Lets the user confirm choices (e.g. changing polling interval, keeping/dropping rules) in 1 tap.
+ */
+@Composable
+fun DruleChoiceCard(
+    card: DruleCard.ChoiceCard,
+    onSelect: (DruleChoiceOption) -> Unit
+) {
+    val skin = LocalSkin.current
+    val decided = card.selectedOptionId.isNotBlank()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (card.prompt.isNotBlank()) {
+            Txt(card.prompt, style = T.microBold, color = skin.sub, modifier = Modifier.padding(horizontal = 2.dp))
+        }
+        card.options.forEach { opt ->
+            val picked = decided && card.selectedOptionId == opt.id
+            val faded = decided && !picked
+            val strokeColor by animateColorAsState(
+                targetValue = when {
+                    picked -> skin.ink.copy(alpha = 0.72f)
+                    faded -> skin.hair.copy(alpha = 0.45f)
+                    else -> skin.hair2.copy(alpha = if (skin.dark) 0.92f else 0.85f)
+                },
+                animationSpec = tween(180),
+                label = "choice_stroke"
+            )
+            val fillColor by animateColorAsState(
+                targetValue = when {
+                    picked -> skin.activeRow
+                    faded -> Color.Transparent
+                    else -> if (skin.dark) skin.surfaceSolid.copy(alpha = 0.45f) else skin.surfaceSolid.copy(alpha = 0.70f)
+                },
+                animationSpec = tween(180),
+                label = "choice_fill"
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (faded) 0.50f else 1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(fillColor)
+                    .drawBehind {
+                        val r = 14.dp.toPx()
+                        val dash = if (picked) null else PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
+                        drawRoundRect(
+                            color = strokeColor,
+                            cornerRadius = CornerRadius(r, r),
+                            style = Stroke(width = 1.25.dp.toPx(), pathEffect = dash)
+                        )
+                    }
+                    .clickable(enabled = !decided) { onSelect(opt) }
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Txt(
+                        value = opt.label,
+                        style = T.capBold.copy(fontSize = 14.5.sp, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (faded) skin.sub else skin.ink,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (picked) {
+                        Icon(Lu.Check, contentDescription = null, tint = skin.ink, modifier = Modifier.size(16.dp))
                     }
                 }
             }

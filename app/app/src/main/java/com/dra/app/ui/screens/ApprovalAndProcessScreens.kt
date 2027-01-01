@@ -41,7 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.text.AnnotatedString
@@ -239,7 +239,7 @@ fun ApprovalScreen(st: AppState) {
                                 color = skin.sub,
                                 modifier = Modifier.weight(1f)
                             )
-                            Switch(
+                            DraSoftSwitch(
                                 checked = st.freeRiskPromptEnabled,
                                 onCheckedChange = {
                                     st.toggleFreeRiskPromptEnabled()

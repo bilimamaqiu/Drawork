@@ -636,6 +636,161 @@ object Lu {
         s("M12 8H12.01")
     } }
 
+    val BulletList: ImageVector by lazy { icon("svg-bullet-list") {
+        s("M8.5 7H19.5")
+        s("M8.5 12H19.5")
+        s("M8.5 17H19.5")
+        s("M4.8 7H4.81", 2.6f)
+        s("M4.8 12H4.81", 2.6f)
+        s("M4.8 17H4.81", 2.6f)
+    } }
+
+    val Fingerprint: ImageVector by lazy { icon("svg-fingerprint") {
+        s("M12 11V13.8C12 15.8 11.4 17.7 10.3 19.3")
+        s("M8.4 12.2C8.4 10.2 10 8.6 12 8.6C14 8.6 15.6 10.2 15.6 12.2C15.6 14.8 15 17.1 13.8 19.1")
+        s("M6 12.2C6 8.9 8.7 6.2 12 6.2C15.3 6.2 18 8.9 18 12.2C18 14.5 17.6 16.5 16.9 18.2")
+        s("M5.6 17.4C5.1 15.9 4.8 14.1 4.8 12.2")
+        s("M7.4 18.6C8.1 17 8.4 15.1 8.4 13.4")
+        s("M7.3 4.9C8.7 4 10.3 3.6 12 3.6C15.7 3.6 18.8 5.9 20 9.1")
+    } }
+
+    val CalendarClock: ImageVector by lazy { icon("svg-calendar-clock") {
+        fill("M4 7.5A2 2 0 0 1 6 5.5H18A2 2 0 0 1 20 7.5V10H4Z", 0.12f)
+        s("M19 10V7.5A2 2 0 0 0 17 5.5H6A2 2 0 0 0 4 7.5V17.5A2 2 0 0 0 6 19.5H10.5")
+        s("M8 3.5V6.5")
+        s("M15 3.5V6.5")
+        s("M4 9.5H19")
+        fill("M12.5 16.5A4 4 0 1 0 20.5 16.5A4 4 0 1 0 12.5 16.5Z", 0.12f)
+        s("M12.5 16.5A4 4 0 1 0 20.5 16.5A4 4 0 1 0 12.5 16.5Z", 1.75f)
+        s("M16.5 14.8V16.6L17.8 17.5", 1.65f)
+    } }
+
+    val MemoryCloud: ImageVector by lazy { icon("svg-memory-cloud") {
+        fill("M7.5 17.5H16.8A3.7 3.7 0 0 0 17.1 10.1A5.2 5.2 0 0 0 7.1 9.1A4.2 4.2 0 0 0 7.5 17.5Z", 0.14f)
+        s("M7.5 17.5H16.8A3.7 3.7 0 0 0 17.1 10.1A5.2 5.2 0 0 0 7.1 9.1A4.2 4.2 0 0 0 7.5 17.5Z")
+        s("M9 19.8H9.01", 2.2f)
+        s("M6.6 21.1H6.61", 1.8f)
+    } }
+
+    val GridNodes: ImageVector by lazy { icon("svg-grid-nodes") {
+        fill("M6.5 5.5A2.5 2.5 0 1 0 6.5 10.5A2.5 2.5 0 1 0 6.5 5.5Z", 0.14f)
+        s("M6.5 5.5A2.5 2.5 0 1 0 6.5 10.5A2.5 2.5 0 1 0 6.5 5.5Z", 1.7f)
+        s("M17.5 5.5A2.5 2.5 0 1 0 17.5 10.5A2.5 2.5 0 1 0 17.5 5.5Z", 1.7f)
+        s("M6.5 13.5A2.5 2.5 0 1 0 6.5 18.5A2.5 2.5 0 1 0 6.5 13.5Z", 1.7f)
+        s("M17.5 13.5A2.5 2.5 0 1 0 17.5 18.5A2.5 2.5 0 1 0 17.5 13.5Z", 1.7f)
+        s("M9.5 10.5L14.5 13.5", 1.4f)
+        s("M14.5 10.5L9.5 13.5", 1.4f)
+    } }
+
+    // ── Access Tiers, Approvals, Side-Chats, Portability & Companion SVGs ────
+    // Shield with eye inside (Read-Only tier)
+    val TierReadOnly: ImageVector by lazy { icon("svg-tier-readonly") {
+        fill("M12 2.8L19.2 5.7V11.6C19.2 16.2 16.1 19.6 12 21.1C7.9 19.6 4.8 16.2 4.8 11.6V5.7L12 2.8Z", 0.12f)
+        s("M12 2.8L19.2 5.7V11.6C19.2 16.2 16.1 19.6 12 21.1C7.9 19.6 4.8 16.2 4.8 11.6V5.7L12 2.8Z")
+        s("M7.5 11.8C8.9 9.7 10.4 8.9 12 8.9C13.6 8.9 15.1 9.7 16.5 11.8C15.1 13.9 13.6 14.7 12 14.7C10.4 14.7 8.9 13.9 7.5 11.8Z", 1.7f)
+        fill("M10.7 11.8A1.3 1.3 0 1 0 13.3 11.8A1.3 1.3 0 1 0 10.7 11.8Z", 0.85f)
+    } }
+
+    // Shield with diagonal pencil inside (Workspace tier)
+    val TierWorkspace: ImageVector by lazy { icon("svg-tier-workspace") {
+        fill("M12 2.8L19.2 5.7V11.6C19.2 16.2 16.1 19.6 12 21.1C7.9 19.6 4.8 16.2 4.8 11.6V5.7L12 2.8Z", 0.14f)
+        s("M12 2.8L19.2 5.7V11.6C19.2 16.2 16.1 19.6 12 21.1C7.9 19.6 4.8 16.2 4.8 11.6V5.7L12 2.8Z")
+        s("M13.6 8.5L15.7 10.6L10.6 15.7L8.2 16.2L8.7 13.8Z", 1.65f)
+        s("M12.5 9.6L14.6 11.7", 1.55f)
+    } }
+
+    // Shield with lightning bolt inside (Full Access tier)
+    val TierFullAccess: ImageVector by lazy { icon("svg-tier-full-access") {
+        fill("M12 2.8L19.2 5.7V11.6C19.2 16.2 16.1 19.6 12 21.1C7.9 19.6 4.8 16.2 4.8 11.6V5.7L12 2.8Z", 0.16f)
+        s("M12 2.8L19.2 5.7V11.6C19.2 16.2 16.1 19.6 12 21.1C7.9 19.6 4.8 16.2 4.8 11.6V5.7L12 2.8Z")
+        fill("M12.9 7.2L8.8 12.6H12L11.1 16.8L15.2 11.4H12L12.9 7.2Z", 0.28f)
+        s("M12.9 7.2L8.8 12.6H12L11.1 16.8L15.2 11.4H12L12.9 7.2Z", 1.6f)
+    } }
+
+    // Rounded scalloped seal badge with check (Approval Granted)
+    val ApprovalGrant: ImageVector by lazy { icon("svg-approval-grant") {
+        fill("M12 3L14.4 4.7L17.3 4.8L18.4 7.5L20.7 9.3L20.1 12.1L20.7 15L18.4 16.8L17.3 19.5L14.4 19.6L12 21.3L9.6 19.6L6.7 19.5L5.6 16.8L3.3 15L3.9 12.1L3.3 9.3L5.6 7.5L6.7 4.8L9.6 4.7Z", 0.15f)
+        s("M12 3L14.4 4.7L17.3 4.8L18.4 7.5L20.7 9.3L20.1 12.1L20.7 15L18.4 16.8L17.3 19.5L14.4 19.6L12 21.3L9.6 19.6L6.7 19.5L5.6 16.8L3.3 15L3.9 12.1L3.3 9.3L5.6 7.5L6.7 4.8L9.6 4.7Z")
+        s("M8.7 12.2L11 14.5L15.4 9.7")
+    } }
+
+    // Circle with diagonal slash (Approval Denied)
+    val ApprovalDenied: ImageVector by lazy { icon("svg-approval-denied") {
+        fill("M3.5 12A8.5 8.5 0 1 0 20.5 12A8.5 8.5 0 1 0 3.5 12Z", 0.12f)
+        s("M3.5 12A8.5 8.5 0 1 0 20.5 12A8.5 8.5 0 1 0 3.5 12Z")
+        s("M6.1 6.1L17.9 17.9")
+    } }
+
+    // Globe with tiny padlock corner (Domain Approval)
+    val ApprovalDomain: ImageVector by lazy { icon("svg-approval-domain") {
+        fill("M19.8 11.5A8.2 8.2 0 1 0 11.6 20", 0.10f)
+        s("M19.8 11.5A8.2 8.2 0 1 0 11.6 20")
+        s("M11.6 3.5C9.3 6.2 8.4 8.9 8.4 11.7C8.4 14.5 9.3 17.2 11.6 20", 1.75f)
+        s("M11.6 3.5C13.6 5.8 14.5 8.2 14.7 10.6", 1.75f)
+        s("M3.9 9.2H19.4", 1.7f)
+        s("M3.9 14.2H12.5", 1.7f)
+        fill("M14.5 15.2A1 1 0 0 1 15.5 14.2H19.7A1 1 0 0 1 20.7 15.2V19.6A1 1 0 0 1 19.7 20.6H15.5A1 1 0 0 1 14.5 19.6Z", 0.2f)
+        s("M14.5 15.2A1 1 0 0 1 15.5 14.2H19.7A1 1 0 0 1 20.7 15.2V19.6A1 1 0 0 1 19.7 20.6H15.5A1 1 0 0 1 14.5 19.6Z", 1.7f)
+        s("M16 14.2V12.8A1.6 1.6 0 0 1 19.2 12.8V14.2", 1.65f)
+    } }
+
+    // Signal beacon with symmetric broadcast waves (Network Approval)
+    val ApprovalNetwork: ImageVector by lazy { icon("svg-approval-network") {
+        fill("M10.4 13.4A1.6 1.6 0 1 0 13.6 13.4A1.6 1.6 0 1 0 10.4 13.4Z", 0.9f)
+        s("M12 15V20")
+        s("M8.5 16.9A5 5 0 0 1 8.5 9.9")
+        s("M15.5 9.9A5 5 0 0 1 15.5 16.9")
+        s("M5.6 19.4A8.8 8.8 0 0 1 5.6 7.4")
+        s("M18.4 7.4A8.8 8.8 0 0 1 18.4 19.4")
+    } }
+
+    // Overlapping dual chat bubbles (Standalone Side-Chats)
+    val SideChat: ImageVector by lazy { icon("svg-side-chat") {
+        s("M9.5 6.8C9.5 5.2 10.8 4 12.4 4H18.2C19.8 4 21 5.2 21 6.8V11.2C21 12.8 19.8 14 18.2 14H17.2V16.4L14.4 14", 1.8f)
+        fill("M3 10.5C3 8.8 4.3 7.5 6 7.5H12.2C13.9 7.5 15.2 8.8 15.2 10.5V14.8C15.2 16.5 13.9 17.8 12.2 17.8H7.2L3.8 20.5V17.4C3.3 16.7 3 15.8 3 14.8Z", 0.16f)
+        s("M3 10.5C3 8.8 4.3 7.5 6 7.5H12.2C13.9 7.5 15.2 8.8 15.2 10.5V14.8C15.2 16.5 13.9 17.8 12.2 17.8H7.2L3.8 20.5V17.4C3.3 16.7 3 15.8 3 14.8Z")
+        s("M6.8 12.6H11.4", 1.65f)
+    } }
+
+    // Deep open tray with downward arrow-in (Import Bundle)
+    val ImportBundle: ImageVector by lazy { icon("svg-import-bundle") {
+        fill("M3.5 13.2H7.6L9.2 15.8H14.8L16.4 13.2H20.5V18.2A2 2 0 0 1 18.5 20.2H5.5A2 2 0 0 1 3.5 18.2Z", 0.14f)
+        s("M3.5 13.2H7.6L9.2 15.8H14.8L16.4 13.2H20.5V18.2A2 2 0 0 1 18.5 20.2H5.5A2 2 0 0 1 3.5 18.2Z")
+        s("M3.5 13.2L5.4 7.8A1.6 1.6 0 0 1 6.9 6.7H8.4")
+        s("M20.5 13.2L18.6 7.8A1.6 1.6 0 0 0 17.1 6.7H15.6")
+        s("M12 3.2V11.8")
+        s("M9 8.8L12 11.8L15 8.8")
+    } }
+
+    // Deep open tray with upward arrow-out (Export Bundle)
+    val ExportBundle: ImageVector by lazy { icon("svg-export-bundle") {
+        fill("M3.5 13.2H7.6L9.2 15.8H14.8L16.4 13.2H20.5V18.2A2 2 0 0 1 18.5 20.2H5.5A2 2 0 0 1 3.5 18.2Z", 0.14f)
+        s("M3.5 13.2H7.6L9.2 15.8H14.8L16.4 13.2H20.5V18.2A2 2 0 0 1 18.5 20.2H5.5A2 2 0 0 1 3.5 18.2Z")
+        s("M3.5 13.2L5.4 7.8A1.6 1.6 0 0 1 6.9 6.7H8.4")
+        s("M20.5 13.2L18.6 7.8A1.6 1.6 0 0 0 17.1 6.7H15.6")
+        s("M12 12V3.2")
+        s("M9 6.2L12 3.2L15 6.2")
+    } }
+
+    // Warm 4-point companion star with floating dots (Companion Spark)
+    val CompanionSpark: ImageVector by lazy { icon("svg-companion-spark") {
+        fill("M10.4 4.4C11.4 8.7 13 10.3 17.3 11.3C13 12.3 11.4 13.9 10.4 18.2C9.4 13.9 7.8 12.3 3.5 11.3C7.8 10.3 9.4 8.7 10.4 4.4Z", 0.2f)
+        s("M10.4 4.4C11.4 8.7 13 10.3 17.3 11.3C13 12.3 11.4 13.9 10.4 18.2C9.4 13.9 7.8 12.3 3.5 11.3C7.8 10.3 9.4 8.7 10.4 4.4Z")
+        fill("M16.9 5.4A1.5 1.5 0 1 0 19.9 5.4A1.5 1.5 0 1 0 16.9 5.4Z", 0.88f)
+        fill("M16.8 17.4A1.0 1.0 0 1 0 18.8 17.4A1.0 1.0 0 1 0 16.8 17.4Z", 0.55f)
+    } }
+
+    // Serrated receipt ticket with itemized line ticks (Bill / Payment Alert)
+    val BillAlert: ImageVector by lazy { icon("svg-bill-alert") {
+        fill("M5.5 4.8A1.8 1.8 0 0 1 7.3 3H16.7A1.8 1.8 0 0 1 18.5 4.8V20.5L16.2 19L14.1 20.5L12 19L9.9 20.5L7.8 19L5.5 20.5Z", 0.14f)
+        s("M5.5 4.8A1.8 1.8 0 0 1 7.3 3H16.7A1.8 1.8 0 0 1 18.5 4.8V20.5L16.2 19L14.1 20.5L12 19L9.9 20.5L7.8 19L5.5 20.5Z")
+        s("M8.5 7.8H15.5")
+        s("M8.5 11.4H12.2")
+        s("M14.4 11.4H15.5")
+        s("M8.5 15H11.5")
+        s("M14.4 15H15.5")
+    } }
+
     // ── Vector Builders ───────────────────────────────────────────────────────
     private fun ImageVector.Builder.s(d: String, width: Float = 1.95f) {
         addPath(

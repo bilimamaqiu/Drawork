@@ -2,9 +2,10 @@ package com.dra.app.harness
 
 import com.dra.app.DraApp
 import com.dra.app.vm.DruleMcpTurnCollector
-import com.dra.app.vm.addOrUpdateDruleWatcher
 import com.dra.app.vm.executeDruleAction
+import com.dra.app.vm.recordDruleTurnToolStep
 import com.dra.app.vm.formatAllQuotasSummary
+import com.dra.app.vm.refreshDrule
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -15,6 +16,10 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -65,6 +70,13 @@ object DraworkKernelMcpServer {
     private val activeWorkspaceId = AtomicReference("default")
     private val activeSandboxMode = AtomicReference(SandboxMode.WORKSPACE_WRITE)
     private val activeApprovalCb = AtomicReference<((PendingApproval) -> ApprovalOutcome)?>(null)
+    private val inFlightToolCalls = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var lastToolActivityAtMs: Long = 0L
+
+    /** True while any MCP `tools/call` is actively executing (prevents CLI WarmPool premature Timeout!). */
+    fun hasActiveToolCall(): Boolean = inFlightToolCalls.get() > 0
+
+    fun lastToolActivityMs(): Long = lastToolActivityAtMs
 
     fun setTurnContext(
         workspaceId: String,
@@ -171,9 +183,10 @@ object DraworkKernelMcpServer {
         }
     }
 
-    /** Synchronizes MCP config entries into Codex, Antigravity, and DSH (when plugin present). */
+    /** Synchronizes MCP config entries into Codex, Antigravity, DSH (when plugin present), and the `drawork-ctl` CLI shim. */
     fun syncConfigsForBackend(linux: LinuxContainerEngine, id: OfficialBackendId, url: String, token: String) {
         if (url.isBlank() || token.isBlank() || !linux.isRootfsReady()) return
+        syncDraworkCtlShim(linux, url, token)
         runCatching {
             when (id) {
                 OfficialBackendId.CODEX -> {
@@ -191,6 +204,7 @@ object DraworkKernelMcpServer {
                             bearer_token_env_var = "DRAWORK_MCP_TOKEN"
                             enabled = true
                             startup_timeout_sec = 15
+                            tool_timeout_sec = 120
                             $TOML_END
                         """.trimIndent()
                     )
@@ -208,7 +222,7 @@ object DraworkKernelMcpServer {
                     servers["drawork"] = linkedMapOf(
                         "serverUrl" to url,
                         "headers" to linkedMapOf("Authorization" to "Bearer $token"),
-                        "timeoutSeconds" to 60
+                        "timeoutSeconds" to 120
                     )
                     existingMap["mcpServers"] = servers
                     val nextJson = JsonCodec.write(existingMap)
@@ -250,6 +264,80 @@ object DraworkKernelMcpServer {
                     runCatching { android.util.Log.i("DraworkMcp", "synced dsh cordis.patch.yml -> $url") }
                 }
                 OfficialBackendId.DRAWORK -> Unit
+            }
+        }
+    }
+
+    /**
+     * Installs an executable 0755 POSIX `sh` shim at `usr/local/bin/drawork-ctl` inside `linux.rootfsDir`
+     * so CLI agents can call the lightweight one-shot `/ctl` endpoint using `$DRAWORK_MCP_TOKEN`
+     * without embedding the raw bearer token on disk.
+     */
+    fun syncDraworkCtlShim(linux: LinuxContainerEngine, url: String, token: String) {
+        if (url.isBlank() || token.isBlank() || !linux.isRootfsReady()) return
+        val cleanBase = url.trim().trimEnd('/').removeSuffix("/mcp").trimEnd('/')
+        if (!cleanBase.startsWith("http://127.0.0.1:") && !cleanBase.startsWith("http://localhost:")) return
+        if (cleanBase.contains('\'') || cleanBase.contains('\n') || cleanBase.contains('\r')) return
+        val ctlUrl = "$cleanBase/ctl"
+        val script = buildString {
+            appendLine("#!/bin/sh")
+            appendLine("set -eu")
+            appendLine("CTL_URL='$ctlUrl'")
+            appendLine("TOK=\"\${DRAWORK_MCP_TOKEN:-}\"")
+            appendLine("if [ -z \"\$TOK\" ]; then")
+            appendLine("  echo '{\"ok\":false,\"error\":\"DRAWORK_MCP_TOKEN not set\"}' >&2")
+            appendLine("  exit 1")
+            appendLine("fi")
+            appendLine("CMD=\"\${1:-list}\"")
+            appendLine("shift 2>/dev/null || true")
+            appendLine("if [ \"\$CMD\" = \"list\" ]; then")
+            appendLine("  PAYLOAD='{\"action\":\"list\"}'")
+            appendLine("elif [ \"\$CMD\" = \"call\" ]; then")
+            appendLine("  TOOL=\"\${1:-}\"")
+            appendLine("  ARGS=\"\${2:-{}}\"")
+            appendLine("  if [ -z \"\$TOOL\" ]; then")
+            appendLine("    echo '{\"ok\":false,\"error\":\"Usage: drawork-ctl call <tool> [json]\"}' >&2")
+            appendLine("    exit 2")
+            appendLine("  fi")
+            appendLine("  if command -v python3 >/dev/null 2>&1; then")
+            appendLine("    PAYLOAD=\$(python3 -c 'import json,sys; print(json.dumps({\"tool\":sys.argv[1],\"arguments\":json.loads(sys.argv[2]),\"session\":sys.argv[3]}))' \"\$TOOL\" \"\$ARGS\" \"\${DRAWORK_SESSION_ID:-}\")")
+            appendLine("  else")
+            appendLine("    ESC_TOOL=\$(printf '%s' \"\$TOOL\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g')")
+            appendLine("    ESC_SID=\$(printf '%s' \"\${DRAWORK_SESSION_ID:-}\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g')")
+            appendLine("    PAYLOAD=\"{\\\"tool\\\":\\\"\$ESC_TOOL\\\",\\\"arguments\\\":\$ARGS,\\\"session\\\":\\\"\$ESC_SID\\\"}\"")
+            appendLine("  fi")
+            appendLine("else")
+            appendLine("  echo '{\"ok\":false,\"error\":\"Usage: drawork-ctl list | call <tool> [json]\"}' >&2")
+            appendLine("  exit 2")
+            appendLine("fi")
+            appendLine("if command -v curl >/dev/null 2>&1; then")
+            appendLine("  exec curl -sS --max-time 300 -X POST -H \"Authorization: Bearer \$TOK\" -H \"Content-Type: application/json\" --data-binary \"\$PAYLOAD\" \"\$CTL_URL\"")
+            appendLine("elif command -v python3 >/dev/null 2>&1; then")
+            appendLine("  exec python3 -c 'import os,sys,urllib.request,urllib.error; req=urllib.request.Request(sys.argv[1], data=sys.argv[2].encode(\"utf-8\"), headers={\"Authorization\":\"Bearer \"+os.environ[\"DRAWORK_MCP_TOKEN\"],\"Content-Type\":\"application/json\"}, method=\"POST\"); exec(\"try:\\n r=urllib.request.urlopen(req, timeout=300)\\n sys.stdout.write(r.read().decode(\\\"utf-8\\\",\\\"replace\\\"))\\nexcept urllib.error.HTTPError as e:\\n sys.stdout.write(e.read().decode(\\\"utf-8\\\",\\\"replace\\\"))\\n sys.exit(1)\")' \"\$CTL_URL\" \"\$PAYLOAD\"")
+            appendLine("else")
+            appendLine("  echo '{\"ok\":false,\"error\":\"Neither curl nor python3 available\"}' >&2")
+            appendLine("  exit 127")
+            appendLine("fi")
+        }
+        runCatching {
+            synchronized(configWriteLock) {
+                val shim = File(linux.rootfsDir, "usr/local/bin/drawork-ctl")
+                shim.parentFile?.mkdirs()
+                val existing = if (shim.isFile) runCatching { shim.readText(Charsets.UTF_8) }.getOrNull() else null
+                if (existing != script) {
+                    writeTextAtomic(shim, script)
+                }
+                runCatching {
+                    java.nio.file.Files.setPosixFilePermissions(
+                        shim.toPath(),
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x")
+                    )
+                }.onFailure {
+                    shim.setReadable(true, false)
+                    shim.setExecutable(true, false)
+                    shim.setWritable(false, false)
+                    shim.setWritable(true, true)
+                }
             }
         }
     }
@@ -318,7 +406,7 @@ object DraworkKernelMcpServer {
                     val idx = ln.indexOf(':')
                     if (idx > 0) headers[ln.substring(0, idx).trim().lowercase()] = ln.substring(idx + 1).trim()
                 }
-                if (path != "/mcp") {
+                if (path != "/mcp" && path != "/ctl") {
                     sendHttp(out, 404, "Not Found", "application/json", """{"error":"not_found"}""")
                     return
                 }
@@ -338,8 +426,30 @@ object DraworkKernelMcpServer {
                     sendHttp(out, 401, "Unauthorized", "application/json", """{"error":"unauthorized"}""")
                     return
                 }
+                if (path == "/ctl") {
+                    handleCtlRequest(s, inp, out, method, headers)
+                    return
+                }
                 when (method) {
-                    "GET" -> sendHttp(out, 405, "Method Not Allowed", "application/json", """{"error":"use_post"}""")
+                    "GET" -> {
+                        // Streamable HTTP SSE keep-alive endpoint so clients opening GET /mcp don't hit 405 or 30s drops.
+                        s.soTimeout = 0
+                        val header = "HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: text/event-stream; charset=utf-8\r\n" +
+                            "Cache-Control: no-cache\r\n" +
+                            "Connection: keep-alive\r\n" +
+                            "X-Accel-Buffering: no\r\n\r\n"
+                        out.write(header.toByteArray(Charsets.ISO_8859_1))
+                        out.write(": drawork-mcp-ready\n\n".toByteArray(Charsets.UTF_8))
+                        out.flush()
+                        var ticks = 0
+                        while (running.get() && !s.isClosed && ticks < 24) {
+                            Thread.sleep(15_000L)
+                            out.write(": ping\n\n".toByteArray(Charsets.UTF_8))
+                            out.flush()
+                            ticks++
+                        }
+                    }
                     "DELETE" -> sendHttp(out, 204, "No Content", "text/plain", "")
                     "POST" -> {
                         val isChunked = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
@@ -357,6 +467,8 @@ object DraworkKernelMcpServer {
                             sendHttp(out, 413, "Payload Too Large", "application/json", """{"error":"payload_too_large"}""")
                             return
                         }
+                        // Raise socket timeout during tool execution / interactive approvals so long tools never drop silently at 30s!
+                        s.soTimeout = 300_000
                         val bodyText = String(bodyBytes, Charsets.UTF_8)
                         val respJson = handleRpcRequest(bodyText, headers["x-drawork-session"])
                         if (respJson == null) {
@@ -368,6 +480,74 @@ object DraworkKernelMcpServer {
                     else -> sendHttp(out, 405, "Method Not Allowed", "application/json", """{"error":"method_not_allowed"}""")
                 }
             }
+        }
+    }
+
+    private fun handleCtlRequest(
+        s: Socket,
+        inp: BufferedInputStream,
+        out: BufferedOutputStream,
+        method: String,
+        headers: Map<String, String>
+    ) {
+        when (method) {
+            "GET" -> sendHttp(out, 200, "OK", "application/json", KernelCapabilityRegistry.toCtlManifest())
+            "POST" -> {
+                val isChunked = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
+                val bodyBytes = if (isChunked) {
+                    readChunkedBody(inp, MAX_REQ_BYTES)
+                } else {
+                    val contentLen = headers["content-length"]?.toIntOrNull() ?: 0
+                    if (contentLen < 0 || contentLen > MAX_REQ_BYTES) {
+                        sendHttp(out, 413, "Payload Too Large", "application/json", """{"ok":false,"error":"payload_too_large"}""")
+                        return
+                    }
+                    if (contentLen > 0) readExact(inp, contentLen) else ByteArray(0)
+                }
+                if (bodyBytes == null) {
+                    sendHttp(out, 413, "Payload Too Large", "application/json", """{"ok":false,"error":"payload_too_large"}""")
+                    return
+                }
+                s.soTimeout = 300_000
+                val doc = JsonCodec.parseOrNull(String(bodyBytes, Charsets.UTF_8)) as? Map<*, *>
+                if (doc == null) {
+                    sendHttp(out, 400, "Bad Request", "application/json", """{"ok":false,"error":"invalid_json"}""")
+                    return
+                }
+                val action = HarnessCore.mapStr(doc, "action").lowercase()
+                val tool = HarnessCore.mapStr(doc, "tool")
+                if (action == "list" || (tool.equals("list", ignoreCase = true) && !doc.containsKey("arguments"))) {
+                    sendHttp(out, 200, "OK", "application/json", KernelCapabilityRegistry.toCtlManifest())
+                    return
+                }
+                if (tool.isBlank()) {
+                    sendHttp(out, 400, "Bad Request", "application/json", """{"ok":false,"error":"missing_tool"}""")
+                    return
+                }
+                val rawArgs = (doc["arguments"] as? Map<*, *>) ?: emptyMap<Any?, Any?>()
+                val args = LinkedHashMap<String, Any?>().apply {
+                    rawArgs.forEach { (k, v) -> if (k != null) put(k.toString(), v) }
+                }
+                val sessionHdr = HarnessCore.mapStr(doc, "session").ifBlank { headers["x-drawork-session"].orEmpty() }.ifBlank { null }
+                inFlightToolCalls.incrementAndGet()
+                lastToolActivityAtMs = System.currentTimeMillis()
+                val (isErr, text) = try {
+                    executeKernelTool(tool, args, sessionHdr)
+                } finally {
+                    lastToolActivityAtMs = System.currentTimeMillis()
+                    inFlightToolCalls.decrementAndGet()
+                }
+                val resp = JsonCodec.write(
+                    linkedMapOf(
+                        "ok" to !isErr,
+                        "isError" to isErr,
+                        "tool" to tool,
+                        "result" to text
+                    )
+                )
+                sendHttp(out, 200, "OK", "application/json", resp)
+            }
+            else -> sendHttp(out, 405, "Method Not Allowed", "application/json", """{"ok":false,"error":"method_not_allowed"}""")
         }
     }
 
@@ -387,7 +567,7 @@ object DraworkKernelMcpServer {
                     "result" to linkedMapOf(
                         "protocolVersion" to PROTOCOL_VERSION,
                         "capabilities" to linkedMapOf("tools" to linkedMapOf("listChanged" to false)),
-                        "serverInfo" to linkedMapOf("name" to "drawork-kernel", "version" to "1.3.0")
+                        "serverInfo" to linkedMapOf("name" to "drawork-kernel", "version" to KernelCapabilityRegistry.VERSION)
                     )
                 )
             )
@@ -404,7 +584,14 @@ object DraworkKernelMcpServer {
                 val args = LinkedHashMap<String, Any?>().apply {
                     rawArgs.forEach { (k, v) -> if (k != null) put(k.toString(), v) }
                 }
-                val (isErr, text) = executeKernelTool(name, args, sessionHeader)
+                inFlightToolCalls.incrementAndGet()
+                lastToolActivityAtMs = System.currentTimeMillis()
+                val (isErr, text) = try {
+                    executeKernelTool(name, args, sessionHeader)
+                } finally {
+                    lastToolActivityAtMs = System.currentTimeMillis()
+                    inFlightToolCalls.decrementAndGet()
+                }
                 JsonCodec.write(
                     linkedMapOf(
                         "jsonrpc" to "2.0",
@@ -426,60 +613,8 @@ object DraworkKernelMcpServer {
         "error" to linkedMapOf("code" to code, "message" to message)
     )
 
-    private fun toolEntry(name: String, desc: String, props: Map<String, Any> = emptyMap(), required: List<String> = emptyList()): Map<String, Any> =
-        linkedMapOf(
-            "name" to name,
-            "description" to desc,
-            "inputSchema" to linkedMapOf(
-                "type" to "object",
-                "properties" to props,
-                "required" to required
-            )
-        )
-
     internal fun buildToolList(): List<Map<String, Any>> {
-        val base = listOf(
-        toolEntry("github_repo", "Inspect a GitHub repo (stars, forks, issues, PRs, license, latest push). Works zero-config on public repos.", mapOf("repo" to mapOf("type" to "string"))),
-        toolEntry("github_issues", "List real GitHub issues (excluding PRs) for owner/repo.", mapOf("repo" to mapOf("type" to "string"), "state" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer"))),
-        toolEntry("github_prs", "List real GitHub pull requests for owner/repo.", mapOf("repo" to mapOf("type" to "string"), "state" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer"))),
-        toolEntry("github_releases", "List GitHub releases with asset & download counts.", mapOf("repo" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer"))),
-        toolEntry("github_ci", "List recent GitHub Actions workflow runs and conclusions.", mapOf("repo" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer"))),
-        toolEntry("github_read_file", "Read a UTF-8 file from a GitHub repository.", mapOf("repo" to mapOf("type" to "string"), "path" to mapOf("type" to "string"), "ref" to mapOf("type" to "string")), listOf("path")),
-        toolEntry("github_search", "Search GitHub repositories, issues, or code (code requires optional PAT).", mapOf("query" to mapOf("type" to "string"), "type" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer")), listOf("query")),
-        toolEntry("github_notifications", "List unread GitHub notifications (requires optional PAT).", mapOf("limit" to mapOf("type" to "integer"))),
-        toolEntry("memory_list", "List Drawork long-term BM25 memories.", mapOf("limit" to mapOf("type" to "integer"))),
-        toolEntry("memory_get", "Search/retrieve Drawork long-term BM25 memories.", mapOf("query" to mapOf("type" to "string")), listOf("query")),
-        toolEntry("memory_save", "Save a fact/preference to Drawork long-term memory.", mapOf("title" to mapOf("type" to "string"), "content" to mapOf("type" to "string"), "tags" to mapOf("type" to "string")), listOf("content")),
-        toolEntry("memory_delete", "Delete a Drawork memory entry by id.", mapOf("id" to mapOf("type" to "string")), listOf("id")),
-        toolEntry("score_options", "Structure a weighted multi-option decision matrix.", mapOf("topic" to mapOf("type" to "string"), "options" to mapOf("type" to "string")), listOf("topic")),
-        toolEntry("expert_panel", "Run a multi-perspective expert review frame for a topic.", mapOf("topic" to mapOf("type" to "string")), listOf("topic")),
-        toolEntry("phone_use", "Operate/inspect Android apps via Drawork Dual Phone-use (guarded by Sentinel/approval).", mapOf("action" to mapOf("type" to "string"), "text" to mapOf("type" to "string"), "target" to mapOf("type" to "string")), listOf("action")),
-        toolEntry("browser_control", "Control Drawork's built-in MiniBrowser (navigate/inspect/screenshot).", mapOf("action" to mapOf("type" to "string"), "url" to mapOf("type" to "string")), listOf("action")),
-        toolEntry("web_search", "Search the web via Drawork's direct-from-device proxy-aware transport.", mapOf("query" to mapOf("type" to "string"), "max_results" to mapOf("type" to "integer")), listOf("query")),
-        toolEntry("web_fetch", "Fetch a webpage/JSON URL cleanly through Drawork's transport.", mapOf("url" to mapOf("type" to "string")), listOf("url")),
-        toolEntry("tech_hot", "Fetch trending tech stories from Hacker News & GitHub.", mapOf("source" to mapOf("type" to "string"), "limit" to mapOf("type" to "integer"))),
-        toolEntry("video_analyze", "Analyze a video URL (YouTube, Bilibili, Douyin, TikTok) into structured breakdown.", mapOf("url" to mapOf("type" to "string")), listOf("url")),
-        toolEntry("read_table", "Read CSV/TSV/XLSX table in active Drawork workspace.", mapOf("path" to mapOf("type" to "string")), listOf("path")),
-        toolEntry("export_file", "Export structured CSV/XLSX/DOCX/PDF/MD file into active workspace.", mapOf("path" to mapOf("type" to "string"), "format" to mapOf("type" to "string"), "content" to mapOf("type" to "string")), listOf("path", "content")),
-        toolEntry("run_python", "Run code in Drawork's embedded CPython 3.13 JNI runtime.", mapOf("code" to mapOf("type" to "string")), listOf("code")),
-        toolEntry("run_js", "Run JavaScript in Drawork's embedded Node.js 26 (Javet V8) runtime.", mapOf("code" to mapOf("type" to "string")), listOf("code")),
-        toolEntry("drule_rename_self", "Update Drule assistant name, userCallName, tone (calm/crisp/warm), or customPersona. Persists and returns read-back OK:.", mapOf("name" to mapOf("type" to "string"), "callName" to mapOf("type" to "string"), "tone" to mapOf("type" to "string"), "persona" to mapOf("type" to "string"))),
-        toolEntry("drule_read_notifications", "Read recent filtered OS notifications from Drule's local inbox.", mapOf("limit" to mapOf("type" to "integer"), "includeSummarized" to mapOf("type" to "boolean"))),
-        toolEntry("drule_summarize_notifications", "Classify captured notifications into a structured notif_summary card.", emptyMap()),
-        toolEntry("drule_check_quotas", "Check live quota windows across Codex, DSH, Antigravity & BYOK.", emptyMap()),
-        toolEntry("drule_list_watchers", "List configured Drule GitHub/web/price watchers.", emptyMap()),
-        toolEntry("drule_add_watcher", "Add a proactive watcher (github://owner/repo/releases|ci|issues|prs or HTTPS URL).", mapOf("title" to mapOf("type" to "string"), "url" to mapOf("type" to "string"), "keyword" to mapOf("type" to "string"), "intervalMinutes" to mapOf("type" to "integer")), listOf("url")),
-        toolEntry("drule_delete_watcher", "Delete a Drule watcher by id (Sentinel approval required).", mapOf("id" to mapOf("type" to "string")), listOf("id")),
-        toolEntry("drule_list_routines", "List scheduled Drule routines.", emptyMap()),
-        toolEntry("drule_add_routine", "Create a recurring or one-shot Drule reminder/routine.", mapOf("title" to mapOf("type" to "string"), "prompt" to mapOf("type" to "string"), "hour" to mapOf("type" to "integer"), "minute" to mapOf("type" to "integer"), "intervalMinutes" to mapOf("type" to "integer"), "oneShot" to mapOf("type" to "boolean"), "triggerAtMs" to mapOf("type" to "integer")), listOf("title")),
-        toolEntry("drule_toggle_routine", "Enable or disable a scheduled Drule routine by id.", mapOf("id" to mapOf("type" to "string"), "enabled" to mapOf("type" to "boolean")), listOf("id")),
-        toolEntry("drule_delete_routine", "Delete a scheduled Drule routine by id (Sentinel approval required).", mapOf("id" to mapOf("type" to "string")), listOf("id")),
-        toolEntry("drule_list_memories", "List Drule local memories (with ids).", emptyMap()),
-        toolEntry("drule_save_memory", "Save a Drule goal/preference/fact/profile memory (respects draft review & conflict queue).", mapOf("kind" to mapOf("type" to "string"), "title" to mapOf("type" to "string"), "detail" to mapOf("type" to "string"), "pinned" to mapOf("type" to "boolean"), "tags" to mapOf("type" to "string")), listOf("detail")),
-        toolEntry("drule_delete_memory", "Delete a Drule memory item by id (Sentinel approval required).", mapOf("id" to mapOf("type" to "string")), listOf("id")),
-        toolEntry("drule_delegate_to_group", "Forward a topic/card to an authorized group chat (Sentinel approval required).", mapOf("title" to mapOf("type" to "string"), "message" to mapOf("type" to "string")), listOf("title", "message")),
-        toolEntry("mcp_call", "Call a tool on an external MCP server configured in Drawork.", mapOf("server" to mapOf("type" to "string"), "tool" to mapOf("type" to "string"), "arguments" to mapOf("type" to "object")), listOf("server", "tool"))
-    )
+        val base = KernelCapabilityRegistry.toMcpToolList(zh = false)
         val sdkEntries = appRef?.harness?.skillSdk?.activeToolSchemas().orEmpty().mapNotNull { schema ->
             val fn = schema["function"] as? Map<*, *> ?: return@mapNotNull null
             val fnName = HarnessCore.mapStr(fn, "name")
@@ -491,94 +626,162 @@ object DraworkKernelMcpServer {
         return base + sdkEntries
     }
 
-    private val DRULE_PRIVACY_OR_MUTATION_TOOLS = setOf(
+    private val DRULE_DELEGATED_TOOLS = setOf(
         "drule_rename_self", "drule_read_notifications", "drule_summarize_notifications",
         "drule_add_watcher", "drule_delete_watcher",
         "drule_add_routine", "drule_toggle_routine", "drule_delete_routine",
         "drule_list_memories", "drule_save_memory", "drule_delete_memory",
-        "drule_delegate_to_group"
+        "drule_delegate_to_group",
+        "drule_list_docs", "drule_read_doc", "drule_update_doc", "drule_append_journal"
     )
-    private val MUTATING_OR_DEVICE_TOOLS = setOf(
-        "memory_save", "memory_delete", "export_file", "run_python", "run_js",
-        "drule_rename_self", "drule_summarize_notifications",
-        "drule_add_watcher", "drule_delete_watcher",
-        "drule_add_routine", "drule_toggle_routine", "drule_delete_routine",
-        "drule_save_memory", "drule_delete_memory", "drule_delegate_to_group",
-        "mcp_call", "phone_use", "browser_control"
+    private val INTERACTIVE_APPROVAL_TOOLS = setOf(
+        "phone_use", "memory_delete", "delete_file", "run_python", "run_js",
+        "shell", "mcp_call", "drule_add_watcher", "calendar_create"
     )
-    private val APPROVAL_GATED_TOOLS = setOf("phone_use", "memory_delete")
+
+    private fun refreshDruleOnMain(app: DraApp) {
+        runCatching {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching { app.appState.refreshDrule() }
+            }
+        }
+    }
 
     private fun executeKernelTool(name: String, args: Map<String, Any?>, sessionHeader: String? = null): Pair<Boolean, String> {
         val app = appRef ?: return true to "Drawork app context unavailable"
-        if (EmergencyStopOverlay.emergencyFlag.get()) {
-            return true to "Emergency stop is active; MCP kernel tool '$name' halted."
+        val emergencyActive = EmergencyStopOverlay.emergencyFlag.get()
+        if (emergencyActive) {
+            return true to "紧急停止已激活，MCP 内核工具 '$name' 已中止。 / Emergency stop is active; MCP kernel tool '$name' halted."
         }
         val tCtx = resolveTurnContext(sessionHeader)
         val tier = tCtx.sandboxMode
         val wsId = tCtx.workspaceId
         val baseSid = tCtx.sessionId.substringBefore(':')
         val isDruleChatSession = baseSid == "drule_chat"
-        if (tier == SandboxMode.READ_ONLY && name in MUTATING_OR_DEVICE_TOOLS && !(isDruleChatSession && name in DRULE_PRIVACY_OR_MUTATION_TOOLS)) {
-            return true to "Blocked in READ_ONLY access tier. Switch session access tier to Guarded (workspace_write) to run $name."
+        val cap = KernelCapabilityRegistry.find(name)
+        val canonicalName = cap?.name ?: name.trim().lowercase()
+
+        if (cap == null) {
+            if (name.startsWith("skill__")) {
+                if (tier == SandboxMode.READ_ONLY) {
+                    return true to "Blocked in READ_ONLY tier: skill tool $name requires Guarded mode."
+                }
+                val sdk = app.harness.skillSdk ?: return true to "SkillSdkEngine unavailable"
+                return app.workspaces.withScope(wsId) {
+                    sdk.executeSkillTool(name, args, app.harness.runtimes, if (app.appState.isZh()) "zh" else "en").let { !it.ok to it.body }
+                }
+            }
+            return true to "Unknown kernel tool: $name"
         }
-        // Run unified SandboxPolicy evaluation for MCP-bridged kernel tools too.
+
+        val druleHandledDirectly = isDruleChatSession && canonicalName in DRULE_DELEGATED_TOOLS
+        val (policyAllowed, policyMsg) = KernelDispatcher.evaluatePolicy(
+            cap = cap,
+            tier = tier,
+            isDruleChat = isDruleChatSession,
+            druleBridgeAuthorized = tCtx.druleBridgeAuthorized,
+            emergencyActive = emergencyActive
+        )
+        val needsSentinelGate = !policyAllowed && policyMsg.startsWith("SENTINEL_REQUIRED:")
+        if (!policyAllowed && !needsSentinelGate && !druleHandledDirectly) {
+            return true to policyMsg
+        }
+
+        // Preserve non-group notification inbox access privacy invariant.
+        if (canonicalName == "drule_read_notifications" && !isDruleChatSession) {
+            val session = if (baseSid.isNotBlank()) app.sessions.get(baseSid) else null
+            val isGroup = session?.mode == "group"
+            val allowedNotif = tCtx.druleBridgeAuthorized || (!isGroup && app.drule.snapshot().config.sourceNotifEnabled)
+            if (!allowedNotif) {
+                return true to "Blocked: Drule tool '$canonicalName' requires Drule chat (or authorized bridge for non-group notification source)."
+            }
+        }
+
+        // Run unified SandboxPolicy evaluation (keystore/traversal/script protection) for non-drule_chat calls.
         val wsRoot = runCatching { app.workspaces.dirForWorkspace(wsId) }.getOrNull()
         val actForPolicy = when {
-            name in APPROVAL_GATED_TOOLS || name == "mcp_call" -> AccessTier.ACT_SYSTEM
-            name in MUTATING_OR_DEVICE_TOOLS -> AccessTier.ACT_FS_WRITE
-            else -> AccessTier.ACT_FS_READ
+            cap.readOnlySafe -> AccessTier.ACT_FS_READ
+            cap.riskClass == RiskClass.IRREVERSIBLE || canonicalName in INTERACTIVE_APPROVAL_TOOLS -> AccessTier.ACT_SYSTEM
+            else -> AccessTier.ACT_FS_WRITE
         }
-        if (!(isDruleChatSession && name in DRULE_PRIVACY_OR_MUTATION_TOOLS)) {
-            val sb = SandboxPolicy.evaluateToolCall(tier, name, actForPolicy, args, wsRoot)
-            SandboxPolicy.audit(tCtx.sessionId.ifBlank { "mcp_bridge" }, "mcp:$name", tier, sb.allowed, HarnessCore.mapStr(args, "path"), if (sb.allowed) "Allowed" else sb.reasonEn)
+        if (!druleHandledDirectly) {
+            val sb = SandboxPolicy.evaluateToolCall(tier, canonicalName, actForPolicy, args, wsRoot)
+            SandboxPolicy.audit(
+                tCtx.sessionId.ifBlank { "mcp_bridge" },
+                "mcp:$canonicalName",
+                tier,
+                sb.allowed,
+                HarnessCore.mapStr(args, "path"),
+                if (sb.allowed) "Allowed" else sb.reasonEn
+            )
             if (!sb.allowed) return true to sb.reasonEn
         }
 
-        // Privacy bridge enforcement: identity/memory/routine/deletion mutations are strictly drule_chat-only.
-        if (name in DRULE_PRIVACY_OR_MUTATION_TOOLS) {
-            val druleChatOnly = name in setOf(
-                "drule_rename_self", "drule_summarize_notifications",
-                "drule_add_routine", "drule_toggle_routine", "drule_delete_routine",
-                "drule_list_memories", "drule_save_memory", "drule_delete_memory",
-                "drule_delete_watcher", "drule_delegate_to_group"
-            )
-            val session = if (baseSid.isNotBlank()) app.sessions.get(baseSid) else null
-            val isGroup = session?.mode == "group"
-            val allowedByBridge = isDruleChatSession || (!druleChatOnly && (
-                tCtx.druleBridgeAuthorized ||
-                    (!isGroup && name == "drule_read_notifications" && app.drule.snapshot().config.sourceNotifEnabled)
-                ))
-            if (!allowedByBridge) {
-                return true to "Blocked: Drule tool '$name' requires Drule chat (or authorized bridge for read/watch tools)."
-            }
+        // Sentinel / interactive approval: irreversible actions require approval across ALL tiers;
+        // other mutating device/script/calendar tools prompt outside FULL_ACCESS unless drule_chat handles Sentinel v2.
+        val mustPromptConnector = canonicalName == "connector_run" && run {
+            val targetId = args["id"]?.toString()?.trim().orEmpty().ifBlank { args["connectorId"]?.toString()?.trim().orEmpty() }
+            val conn = CustomConnectorEngine.list(app).firstOrNull { it.id == targetId || it.name.equals(targetId, ignoreCase = true) }
+            conn != null && CustomConnectorEngine.requiresConfirm(conn.method)
         }
-
-        // For drule_chat turns, delegate all Drule tools directly into executeDruleAction (single source of truth
-        // for Sentinel v2 hard gates, read-back verification, receipts, and undo payloads — no double-prompting).
-        val druleHandledDirectly = isDruleChatSession && name in DRULE_PRIVACY_OR_MUTATION_TOOLS
-        if (!druleHandledDirectly && (name in APPROVAL_GATED_TOOLS || name in setOf("run_python", "run_js", "mcp_call", "drule_add_watcher")) && tier != SandboxMode.FULL_ACCESS) {
+        var connectorConfirmed = false
+        val requiresPrompt = !druleHandledDirectly && (
+            needsSentinelGate ||
+                mustPromptConnector ||
+                canonicalName == "calendar_create" ||
+                (canonicalName in INTERACTIVE_APPROVAL_TOOLS && tier != SandboxMode.FULL_ACCESS)
+            )
+        if (requiresPrompt) {
             val cb = tCtx.approvalCb
-                ?: return true to "Blocked: $name requires interactive user approval (available inside chat turns or Full Access)."
+                ?: return true to "Blocked: $canonicalName requires interactive Sentinel approval (available inside chat turns)."
             val decision = cb.invoke(
                 PendingApproval(
                     id = "mcp_${System.currentTimeMillis().toString(36)}",
-                    tool = name,
-                    act = if (name == "memory_delete") "memory.delete" else "device.control",
-                    title = "MCP: $name",
+                    tool = canonicalName,
+                    act = if (cap.riskClass == RiskClass.IRREVERSIBLE) "sentinel.irreversible" else actForPolicy,
+                    title = "MCP: $canonicalName",
                     detail = JsonCodec.write(args).take(220),
                     paths = emptyList(),
-                    riskClass = if (name == "memory_delete") RiskClass.IRREVERSIBLE else RiskClass.MUTATING
+                    riskClass = cap.riskClass
                 )
             )
             if (decision == ApprovalOutcome.DENY) {
-                return true to "User denied $name via Sentinel/approval gate."
+                return true to "User denied $canonicalName via Sentinel/approval gate."
             }
+            if (mustPromptConnector) connectorConfirmed = true
         }
+
         fun argStr(k: String) = args[k]?.toString()?.trim().orEmpty()
         fun argInt(k: String, d: Int) = (args[k] as? Number)?.toInt() ?: argStr(k).toIntOrNull() ?: d
+        fun argLong(k: String, d: Long) = (args[k] as? Number)?.toLong() ?: argStr(k).toLongOrNull() ?: d
         return runCatching {
-            app.workspaces.withScope(wsId) {
-                when (name) {
+            val toolOutcome = app.workspaces.withScope(wsId) {
+                when (canonicalName) {
+                    "read_file" -> app.harness.fs.readFile(args).let { !it.ok to it.body }
+                    "write_file" -> app.harness.fs.writeFile(args).let { !it.ok to it.body }
+                    "edit_file" -> app.harness.fs.editFile(args).let { !it.ok to it.body }
+                    "delete_file" -> app.harness.fs.deleteFile(args).let { !it.ok to it.body }
+                    "move_file" -> app.harness.fs.moveFile(args).let { !it.ok to it.body }
+                    "list_dir" -> app.harness.fs.listDir(args).let { !it.ok to it.body }
+                    "search_text" -> app.harness.fs.searchText(args).let { !it.ok to it.body }
+                    "diff" -> app.harness.fs.diffChanges(args).let { !it.ok to it.body }
+                    "git_status" -> app.harness.runtimes.runGit("status", args).let { !it.ok to it.body }
+                    "git_diff" -> app.harness.runtimes.runGit("diff", args).let { !it.ok to it.body }
+                    "git_log" -> app.harness.runtimes.runGit("log", args).let { !it.ok to it.body }
+                    "shell" -> app.harness.runtimes.runShell(args).let { !it.ok to it.body }
+                    "now" -> {
+                        val tz = TimeZone.getDefault()
+                        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss EEEE", Locale.US).apply { timeZone = tz }
+                        val now = Date()
+                        false to "${fmt.format(now)} | TZ=${tz.id} | epoch=${now.time}"
+                    }
+                    "calc" -> {
+                        val expr = argStr("expr").ifEmpty { argStr("expression") }
+                        HarnessCore.evalCalc(expr).fold(
+                            onSuccess = { v -> false to "$expr = ${if (v % 1.0 == 0.0 && kotlin.math.abs(v) < 1e15) v.toLong() else v}" },
+                            onFailure = { e -> true to "Calc error: ${e.message}" }
+                        )
+                    }
                     "github_repo" -> GitHubConnectorEngine.repoInfo(app, argStr("repo")).let { it.startsWith("ERROR:") to it }
                     "github_issues" -> GitHubConnectorEngine.listIssues(app, argStr("repo"), argStr("state").ifBlank { "open" }, argInt("limit", 10)).let { it.startsWith("ERROR:") to it }
                     "github_prs" -> GitHubConnectorEngine.listPrs(app, argStr("repo"), argStr("state").ifBlank { "open" }, argInt("limit", 10)).let { it.startsWith("ERROR:") to it }
@@ -623,21 +826,152 @@ object DraworkKernelMcpServer {
                     }
                     "tech_hot" -> app.harness.net.techHot(args).let { !it.ok to it.body }
                     "video_analyze" -> app.harness.net.videoAnalyzeTool(args = args, lang = if (app.appState.isZh()) "zh" else "en", cancelTag = "mcp_video").let { !it.ok to it.body }
+                    "video_fastlook" -> {
+                        val vr = app.harness.net.fastLookVideo(argStr("url"))
+                        if (!vr.ok) true to "ERROR: ${vr.error.ifBlank { "fastlook failed" }}"
+                        else false to buildString {
+                            appendLine("${vr.platform}: ${vr.title}")
+                            if (vr.channel.isNotBlank()) appendLine("Channel: ${vr.channel}")
+                            if (vr.durationText.isNotBlank()) appendLine("Duration: ${vr.durationText}")
+                            appendLine("Views=${vr.views} Likes=${vr.likes} Comments=${vr.comments}")
+                            if (vr.verdict.isNotBlank()) appendLine("Verdict: ${vr.verdict}")
+                        }.trim()
+                    }
                     "read_table" -> app.harness.fs.readTable(args).let { !it.ok to it.body }
                     "export_file" -> app.harness.fs.exportFile(args).let { !it.ok to it.body }
                     "run_python" -> app.harness.runtimes.runPython(args).let { !it.ok to it.body }
                     "run_js" -> app.harness.runtimes.runJs(args).let { !it.ok to it.body }
+                    "calendar_list" -> {
+                        if (!DruleCalendarReader.hasPermission(app)) {
+                            false to "READ_CALENDAR permission is not granted. Enable calendar access in Settings to read upcoming events."
+                        } else {
+                            val hours = argInt("hoursAhead", 24).coerceIn(1, 336)
+                            val events = DruleCalendarReader.upcomingEvents(app, hours)
+                            if (events.isEmpty()) {
+                                false to "No upcoming calendar events in the next ${hours}h."
+                            } else {
+                                val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+                                val overlap = DruleCalendarReader.detectFirstOverlap(events)
+                                false to buildString {
+                                    events.forEach { ev ->
+                                        appendLine("- ${ev.title} (${fmt.format(Date(ev.startMs))} - ${fmt.format(Date(ev.endMs))})")
+                                    }
+                                    if (overlap != null) {
+                                        appendLine("Overlap detected: '${overlap.first.title}' overlaps '${overlap.second.title}'")
+                                    }
+                                }.trim()
+                            }
+                        }
+                    }
+                    "calendar_create" -> {
+                        val title = argStr("title")
+                        if (title.isBlank()) return@withScope true to "ERROR: 'title' is required."
+                        val startMs = argLong("startMs", 0L)
+                        if (startMs <= 0L) return@withScope true to "ERROR: 'startMs' (epoch ms) is required."
+                        val endMs = argLong("endMs", startMs + 3600_000L)
+                        val res = DruleCalendarWriter.insertEvent(app, title, argStr("description"), startMs, endMs)
+                        res.fold(
+                            onSuccess = { id -> false to "OK: created calendar event id=$id title=$title" },
+                            onFailure = { e -> true to "ERROR: ${e.message}" }
+                        )
+                    }
+                    "space_list" -> {
+                        val spaces = app.spaces.list()
+                        false to if (spaces.isEmpty()) "No Agent Spaces yet." else spaces.joinToString("\n") { sp ->
+                            val openCount = sp.items.count { !it.done }
+                            val itemLines = sp.items.take(8).joinToString("\n") { item ->
+                                "  - [${if (item.done) "x" else " "}] (${item.id}) ${item.title}"
+                            }
+                            buildString {
+                                append("- [${sp.id}] ${sp.title} (${sp.kind}, open=$openCount/${sp.items.size}): ${sp.subtitle}")
+                                if (itemLines.isNotBlank()) append("\n").append(itemLines)
+                            }
+                        }
+                    }
+                    "space_create" -> {
+                        val title = argStr("title")
+                        if (title.isBlank()) return@withScope true to "ERROR: 'title' is required."
+                        val items = when (val rawItems = args["items"]) {
+                            is List<*> -> rawItems.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank) }
+                            is String -> rawItems.split('\n', ',', '，').map { it.trim() }.filter { it.isNotBlank() }
+                            else -> emptyList()
+                        }
+                        val sp = app.spaces.create(
+                            title = title,
+                            subtitle = argStr("subtitle"),
+                            kind = argStr("kind").ifBlank { "tracker" },
+                            badge = argStr("badge").ifBlank { "看板" },
+                            itemTitles = items,
+                            linkedSessionId = baseSid
+                        )
+                        false to "OK: created space id=${sp.id} title=${sp.title} items=${sp.items.size}"
+                    }
+                    "space_toggle_item" -> {
+                        val spaceId = argStr("spaceId")
+                        val itemId = argStr("itemId")
+                        if (spaceId.isBlank() || itemId.isBlank()) return@withScope true to "ERROR: 'spaceId' and 'itemId' are required."
+                        val before = app.spaces.list().firstOrNull { it.id == spaceId }?.items?.firstOrNull { it.id == itemId }
+                            ?: return@withScope true to "ERROR: Space item not found ($spaceId / $itemId)."
+                        val updated = app.spaces.toggleItem(spaceId, itemId)
+                        val after = updated.firstOrNull { it.id == spaceId }?.items?.firstOrNull { it.id == itemId }
+                        false to "OK: toggled item ${itemId} (${before.title}) -> done=${after?.done}"
+                    }
+                    "connector_list" -> {
+                        val items = CustomConnectorEngine.list(app)
+                        false to if (items.isEmpty()) "No custom connectors configured." else items.joinToString("\n") { c ->
+                            "- [${c.id}] ${c.name} (${c.method} ${c.baseUrl}${c.pathTemplate}) enabled=${c.enabled} hasToken=${CustomConnectorEngine.hasToken(app, c.id)} lastStatus=${c.lastStatus}"
+                        }
+                    }
+                    "connector_run" -> {
+                        val targetId = argStr("id").ifBlank { argStr("connectorId") }
+                        if (targetId.isBlank()) return@withScope true to "ERROR: 'id' is required."
+                        val params = (args["params"] as? Map<*, *>)?.entries
+                            ?.mapNotNull { (k, v) -> if (k != null && v != null) k.toString() to v.toString() else null }
+                            ?.toMap().orEmpty()
+                        val (ok, msg) = CustomConnectorEngine.execute(app, targetId, params, confirmedByUser = connectorConfirmed)
+                        !ok to msg
+                    }
                     "drule_check_quotas" -> false to app.appState.formatAllQuotasSummary(app.appState.isZh())
-                    "drule_list_watchers" -> {
+                    "drule_watcher_list" -> {
                         val list = app.drule.snapshot().watchers
                         false to if (list.isEmpty()) "No watchers." else list.joinToString("\n") { "- ${it.id}: ${it.title} (${it.url}) enabled=${it.enabled}" }
                     }
-                    "drule_list_routines" -> {
+                    "drule_routine_list" -> {
                         val list = app.drule.snapshot().routines
                         false to if (list.isEmpty()) "No custom routines yet." else list.joinToString("\n") { "- id=${it.id} title=${it.title} enabled=${it.enabled} time=${if (it.intervalMinutes > 0) "${it.intervalMinutes}m" else DruleSchedulePlanner.formatHm(it.hour, it.minute)}" }
                     }
-                    in DRULE_PRIVACY_OR_MUTATION_TOOLS -> {
-                        val actCall = DruleActionCall(name.removePrefix("drule_"), args)
+                    "drule_side_chat_create" -> {
+                        val title = argStr("title").ifBlank { "Side chat" }.take(80)
+                        val targetKind = argStr("targetKind").ifBlank { "card" }
+                        val targetId = argStr("targetId").ifBlank { "standalone_${System.currentTimeMillis().toString(36)}" }
+                        val created = DruleSideChat(
+                            id = "sc_${System.currentTimeMillis().toString(36)}",
+                            targetKind = targetKind,
+                            targetId = targetId,
+                            title = title
+                        )
+                        app.drule.update { cur -> cur.copy(sideChats = (listOf(created) + cur.sideChats).take(40)) }
+                        refreshDruleOnMain(app)
+                        false to "OK: created side chat id=${created.id} title=${created.title}"
+                    }
+                    "drule_side_chat_post_summary" -> {
+                        val chatId = argStr("chatId").ifBlank { argStr("id") }
+                        val sc = app.drule.snapshot().sideChats.firstOrNull { it.id == chatId }
+                            ?: return@withScope true to "ERROR: Side chat not found: $chatId"
+                        val summary = argStr("summary").ifBlank { sc.messages.lastOrNull { it.role == "drule" }?.text.orEmpty() }
+                        if (summary.isBlank()) return@withScope true to "ERROR: Side chat has no assistant summary to post."
+                        val zh = app.appState.isZh()
+                        val item = DruleFeedItem(
+                            id = "df_sc_${System.currentTimeMillis().toString(36)}",
+                            source = DruleSourceType.USER_CHAT,
+                            leadText = if (zh) "来自支线对话「${sc.title}」的结论：\n\n$summary" else "Summary from side chat \"${sc.title}\":\n\n$summary"
+                        )
+                        app.drule.update { cur -> cur.copy(feed = cur.feed + item) }
+                        refreshDruleOnMain(app)
+                        false to "OK: posted summary from side chat ${sc.id} to main feed (${item.id})"
+                    }
+                    in DRULE_DELEGATED_TOOLS -> {
+                        val actCall = DruleActionCall(canonicalName.removePrefix("drule_"), args)
                         val bucket = DruleMcpTurnCollector.get(baseSid)
                         val fcOut = ArrayList<com.dra.app.data.local.TurnFileChange>()
                         val cardOut = ArrayList<DruleCard>()
@@ -648,7 +982,8 @@ object DraworkKernelMcpServer {
                             zh = app.appState.isZh(),
                             fileChangesOut = fcOut,
                             cardsOut = cardOut,
-                            receiptsOut = rcOut
+                            receiptsOut = rcOut,
+                            invokedFromMcp = true
                         )
                         if (bucket != null) {
                             bucket.fileChanges.addAll(fcOut)
@@ -664,20 +999,24 @@ object DraworkKernelMcpServer {
                         val subArgs = (args["arguments"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }.orEmpty()
                         app.harness.mcp.callTool(srv, tool, subArgs).let { !it.ok to it.body }
                     }
-                    else -> {
-                        if (name.startsWith("skill__")) {
-                            if (tier == SandboxMode.READ_ONLY) {
-                                return@withScope true to "Blocked in READ_ONLY tier: skill tool $name requires Guarded mode."
-                            }
-                            val sdk = app.harness.skillSdk ?: return@withScope true to "SkillSdkEngine unavailable"
-                            sdk.executeSkillTool(name, args, app.harness.runtimes, if (app.appState.isZh()) "zh" else "en").let { !it.ok to it.body }
-                        } else {
-                            true to "Unknown kernel tool: $name"
-                        }
-                    }
+                    else -> true to "Unhandled kernel tool: $canonicalName"
                 }
             }
-        }.getOrElse { true to "Tool error ($name): ${it.message}" }
+            if (isDruleChatSession && canonicalName !in DRULE_DELEGATED_TOOLS) {
+                val hintArg = listOf("repo", "url", "query", "path", "title", "id")
+                    .firstNotNullOfOrNull { k -> argStr(k).takeIf { it.isNotBlank() } }
+                    .orEmpty()
+                runCatching {
+                    app.appState.recordDruleTurnToolStep(
+                        sessionId = baseSid,
+                        toolName = canonicalName,
+                        detail = hintArg,
+                        status = if (toolOutcome.first) "error" else "done"
+                    )
+                }
+            }
+            toolOutcome
+        }.getOrElse { true to "Tool error ($canonicalName): ${it.message}" }
     }
 
     private fun readAsciiLine(inp: BufferedInputStream): String? {

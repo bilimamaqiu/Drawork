@@ -407,7 +407,7 @@ fun DrawerPanel(st: AppState) {
     }
 
     menuFor?.let { s ->
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { menuFor = null },
             containerColor = skin.sheetBg,
             shape = RoundedCornerShape(24.dp),
@@ -436,7 +436,7 @@ fun DrawerPanel(st: AppState) {
     }
 
     renameTarget?.let { s ->
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { renameTarget = null },
             containerColor = skin.sheetBg,
             shape = RoundedCornerShape(24.dp),

@@ -421,8 +421,12 @@ private fun WorkspaceFileViewerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
+        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.let { com.dra.app.ui.kit.configureFullBleedDialogWindow(it) }
+        }
         Surface(
             modifier = Modifier
                 .fillMaxSize()

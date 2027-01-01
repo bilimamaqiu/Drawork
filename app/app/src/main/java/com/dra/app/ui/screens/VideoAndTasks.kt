@@ -318,7 +318,7 @@ fun AgentsScreen(st: AppState) {
     }
 
     if (showSpawn) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showSpawn = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("spawn_agent"), style = T.h2, color = skin.ink) },

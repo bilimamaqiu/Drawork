@@ -624,108 +624,81 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
         }
 
         // @ Mention Sheet
-        AnimatedVisibility(visible = showAtSheet, enter = fadeIn(tween(180)), exit = fadeOut(tween(150))) {
-            Box(
-                Modifier.fillMaxSize().background(skin.scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showAtSheet = false },
-                contentAlignment = Alignment.BottomCenter
+        DraSpringSheet(
+            visible = showAtSheet,
+            onDismiss = { showAtSheet = false },
+            title = if (zh) "点名成员" else "Mention member",
+            spacing = 0.dp
+        ) {
+            fun insertMentionAtCursor(tag: String) {
+                val pos = inputCursor.coerceIn(0, input.length)
+                val before = input.substring(0, pos).let { b ->
+                    if (b.endsWith("@") || b.endsWith("＠")) b.dropLast(1) else b
+                }
+                val after = input.substring(pos)
+                val ins = "@$tag "
+                input = (before + ins + after).replace(Regex(""" {2,}"""), " ")
+                inputCursor = (before + ins).length.coerceAtMost(input.length)
+                showAtSheet = false
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable {
+                    insertMentionAtCursor("all")
+                }.padding(vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = skin.sheetBg,
-                    shadowElevation = 24.dp
+                Txt(if (zh) "@全员 同时作答" else "@all Respond together", style = T.capBold, color = skin.ink)
+                Txt("${gs.members.size}", style = T.nano, color = skin.sub)
+            }
+            gs.members.forEach { m ->
+                Box(Modifier.fillMaxWidth().height(0.8.dp).background(skin.hair))
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        if (m.warmState == GroupWarmState.SLEEPING) st.wakeGroupMember(sessionId, m.backendId)
+                        val tag = if (m.backendId == "drule") "Drule" else m.shortTag()
+                        insertMentionAtCursor(tag)
+                    }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp).navigationBarsPadding().imePadding()) {
-                        Box(Modifier.align(Alignment.CenterHorizontally).width(34.dp).height(4.dp).clip(RoundedCornerShape(99.dp)).background(skin.hair2))
-                        Spacer(Modifier.height(12.dp))
-                        Txt(if (zh) "点名成员" else "Mention member", style = T.h2, color = skin.ink)
-                        Spacer(Modifier.height(8.dp))
-                        fun insertMentionAtCursor(tag: String) {
-                            val pos = inputCursor.coerceIn(0, input.length)
-                            val before = input.substring(0, pos).let { b ->
-                                if (b.endsWith("@") || b.endsWith("＠")) b.dropLast(1) else b
-                            }
-                            val after = input.substring(pos)
-                            val ins = "@$tag "
-                            input = (before + ins + after).replace(Regex(""" {2,}"""), " ")
-                            inputCursor = (before + ins).length.coerceAtMost(input.length)
-                            showAtSheet = false
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                insertMentionAtCursor("all")
-                            }.padding(vertical = 11.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Txt(if (zh) "@全员 同时作答" else "@all Respond together", style = T.capBold, color = skin.ink)
-                            Txt("${gs.members.size}", style = T.nano, color = skin.sub)
-                        }
-                        gs.members.forEach { m ->
-                            Box(Modifier.fillMaxWidth().height(0.8.dp).background(skin.hair))
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    if (m.warmState == GroupWarmState.SLEEPING) st.wakeGroupMember(sessionId, m.backendId)
-                                    val tag = if (m.backendId == "drule") "Drule" else m.shortTag()
-                                    insertMentionAtCursor(tag)
-                                }.padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GroupMemberLogo(m.backendId, size = 22.dp)
-                                Column(Modifier.weight(1f)) {
-                                    Txt(if (m.backendId == "drule") st.druleState.config.assistantName else m.displayName(zh), style = T.capBold, color = skin.ink)
-                                    Txt(if (zh) "已同步 #${m.lastDeliveredSeq}" else "Synced #${m.lastDeliveredSeq}", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub)
-                                }
-                                val sm = SandboxMode.fromRaw(gs.effectiveAccessTier(m))
-                                Txt(if (m.backendId == "drule") (if (zh) "助理" else "Assistant") else (if (zh) sm.labelZh else sm.labelEn), style = T.micro, color = skin.sub)
-                            }
-                        }
+                    GroupMemberLogo(m.backendId, size = 22.dp)
+                    Column(Modifier.weight(1f)) {
+                        Txt(if (m.backendId == "drule") st.druleState.config.assistantName else m.displayName(zh), style = T.capBold, color = skin.ink)
+                        Txt(if (zh) "已同步 #${m.lastDeliveredSeq}" else "Synced #${m.lastDeliveredSeq}", style = T.nano.copy(fontWeight = FontWeight.Normal), color = skin.sub)
                     }
+                    val sm = SandboxMode.fromRaw(gs.effectiveAccessTier(m))
+                    Txt(if (m.backendId == "drule") (if (zh) "助理" else "Assistant") else (if (zh) sm.labelZh else sm.labelEn), style = T.micro, color = skin.sub)
                 }
             }
         }
 
-        // Group Permission Shield quick picker (animated slide-up!)
-        AnimatedVisibility(
+        // Group Permission Shield quick picker (full-bleed spring sheet!)
+        DraSpringSheet(
             visible = showTierSheet,
-            enter = fadeIn(tween(170)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it / 5 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 5 }
+            onDismiss = { showTierSheet = false },
+            title = if (zh) "群聊默认权限档位" else "Group default access tier",
+            spacing = 10.dp
         ) {
-            Box(
-                Modifier.fillMaxSize().background(skin.scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showTierSheet = false },
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = skin.sheetBg,
-                    shadowElevation = 24.dp
-                ) {
-                    Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(18.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Txt(if (zh) "群聊默认权限档位" else "Group default access tier", style = T.h2, color = skin.ink)
-                        Txt(if (zh) "所有未单独设置的成员默认跟随此档位；多位可写成员会自动串行防覆盖。" else "Members on 'Follow group' inherit this tier. Writable turns serialize to avoid file conflicts.", style = T.micro, color = skin.sub)
-                        SandboxMode.entries.forEach { mode ->
-                            val sel = groupSandbox == mode
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-                                    .background(if (sel) skin.activeRow else skin.glassInset)
-                                    .clickable {
-                                        if (mode == SandboxMode.FULL_ACCESS && groupSandbox != SandboxMode.FULL_ACCESS) {
-                                            showTierSheet = false
-                                            confirmFullAccess = true
-                                        } else {
-                                            st.setGroupSandboxMode(sessionId, mode)
-                                            showTierSheet = false
-                                        }
-                                    }.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Txt(if (zh) mode.labelZh else mode.labelEn, style = T.capBold, color = if (sel) skin.ink else skin.sub)
-                                if (sel) Txt(if (zh) "生效中" else "Active", style = T.microBold, color = skin.ink)
+            Txt(if (zh) "所有未单独设置的成员默认跟随此档位；多位可写成员会自动串行防覆盖。" else "Members on 'Follow group' inherit this tier. Writable turns serialize to avoid file conflicts.", style = T.micro, color = skin.sub)
+            SandboxMode.entries.forEach { mode ->
+                val sel = groupSandbox == mode
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                        .background(if (sel) skin.activeRow else skin.glassInset)
+                        .clickable {
+                            if (mode == SandboxMode.FULL_ACCESS && groupSandbox != SandboxMode.FULL_ACCESS) {
+                                showTierSheet = false
+                                confirmFullAccess = true
+                            } else {
+                                st.setGroupSandboxMode(sessionId, mode)
+                                showTierSheet = false
                             }
-                        }
-                    }
+                        }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Txt(if (zh) mode.labelZh else mode.labelEn, style = T.capBold, color = if (sel) skin.ink else skin.sub)
+                    if (sel) Txt(if (zh) "生效中" else "Active", style = T.microBold, color = skin.ink)
                 }
             }
         }
@@ -739,20 +712,21 @@ fun GroupChatScreen(st: AppState, sessionId: String, isHomeTab: Boolean = false)
             )
         }
 
-        AnimatedVisibility(
+        GroupMembersPermissionsSheet(
             visible = showMembersSheet,
-            enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it / 5 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 5 }
-        ) {
-            GroupMembersPermissionsSheet(st = st, sessionId = sessionId, zh = zh, onOpenMemory = { showMembersSheet = false; showMemorySheet = true }, onDismiss = { showMembersSheet = false })
-        }
-        AnimatedVisibility(
+            st = st,
+            sessionId = sessionId,
+            zh = zh,
+            onOpenMemory = { showMembersSheet = false; showMemorySheet = true },
+            onDismiss = { showMembersSheet = false }
+        )
+        GroupMemorySheet(
             visible = showMemorySheet,
-            enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 360f)) { it / 5 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 5 }
-        ) {
-            GroupMemorySheet(st = st, sessionId = sessionId, zh = zh, onDismiss = { showMemorySheet = false })
-        }
+            st = st,
+            sessionId = sessionId,
+            zh = zh,
+            onDismiss = { showMemorySheet = false }
+        )
     }
 }
 
@@ -799,6 +773,7 @@ private fun GroupEmptyState(
 /** Dedicated scrollable Member Add/Remove + Per-Member Permissions Manager Sheet. */
 @Composable
 private fun GroupMembersPermissionsSheet(
+    visible: Boolean,
     st: AppState,
     sessionId: String,
     zh: Boolean,
@@ -806,26 +781,20 @@ private fun GroupMembersPermissionsSheet(
     onDismiss: () -> Unit
 ) {
     val skin = LocalSkin.current
-    val sess = st.sessions.firstOrNull { it.id == sessionId } ?: return
-    val gs = sess.groupState ?: return
-    var titleDraft by remember(sess.title) { mutableStateOf(sess.title) }
+    val sess = st.sessions.firstOrNull { it.id == sessionId }
+    val gs = sess?.groupState
+    var titleDraft by remember(sess?.title, visible) { mutableStateOf(sess?.title.orEmpty()) }
     val allIds = listOf("codex", "dsh", "agy", "drawork", "drule")
-    val inGroupIds = gs.members.map { it.backendId }.toSet()
-    val notInGroup = allIds.filter { it !in inGroupIds }
 
-    Box(
-        Modifier.fillMaxSize().background(skin.scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
-        contentAlignment = Alignment.BottomCenter
+    DraSpringSheet(
+        visible = visible && sess != null && gs != null,
+        onDismiss = onDismiss,
+        title = if (zh) "成员与权限管理" else "Members & permissions"
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.86f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = skin.sheetBg,
-            shadowElevation = 24.dp
-        ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Txt(if (zh) "成员与权限管理" else "Members & permissions", style = T.h2, color = skin.ink)
-                WarmInput(value = titleDraft, onValueChange = { titleDraft = it }, placeholder = if (zh) "群聊名称" else "Group name")
+        if (sess != null && gs != null) {
+            val inGroupIds = gs.members.map { it.backendId }.toSet()
+            val notInGroup = allIds.filter { it !in inGroupIds }
+            WarmInput(value = titleDraft, onValueChange = { titleDraft = it }, placeholder = if (zh) "群聊名称" else "Group name")
                 DraGlidingSegmentedBar(
                     options = listOf(
                         GroupMode.PARALLEL.wireId to (if (zh) "并行" else "Parallel"),
@@ -960,7 +929,7 @@ private fun GroupMembersPermissionsSheet(
                                     color = skin.sub,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Switch(
+                                DraSoftSwitch(
                                     checked = gs.druleBridgeAuthorized,
                                     onCheckedChange = { st.setGroupDruleBridgeAuthorized(sessionId, it) }
                                 )
@@ -997,44 +966,37 @@ private fun GroupMembersPermissionsSheet(
                         }
                         onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(99.dp),
                     color = skin.btn
                 ) {
                     Box(contentAlignment = Alignment.Center) { Txt(if (zh) "完成" else "Done", style = T.capBold, color = skin.on) }
                 }
-            }
         }
     }
 }
 
 @Composable
-private fun GroupMemorySheet(st: AppState, sessionId: String, zh: Boolean, onDismiss: () -> Unit) {
+private fun GroupMemorySheet(visible: Boolean, st: AppState, sessionId: String, zh: Boolean, onDismiss: () -> Unit) {
     val skin = LocalSkin.current
-    val gs = st.sessions.firstOrNull { it.id == sessionId }?.groupState ?: return
-    var draft by remember(sessionId) { mutableStateOf(gs.groupMemory) }
+    val gs = st.sessions.firstOrNull { it.id == sessionId }?.groupState
+    var draft by remember(sessionId, visible) { mutableStateOf(gs?.groupMemory.orEmpty()) }
 
-    Box(
-        Modifier.fillMaxSize().background(skin.scrim).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
-        contentAlignment = Alignment.BottomCenter
+    DraSpringSheet(
+        visible = visible && gs != null,
+        onDismiss = onDismiss,
+        title = if (zh) "统一共享群记忆" else "Shared group memory",
+        spacing = 10.dp
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = skin.sheetBg,
-            shadowElevation = 24.dp
-        ) {
-            Column(Modifier.padding(18.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Txt(if (zh) "统一共享群记忆" else "Shared group memory", style = T.h2, color = skin.ink)
-                Txt(if (zh) "每轮发言自动沉淀要点，并强制注入所有成员，确保记忆完全一致、不遗漏。" else "Consolidated after every wave and injected verbatim into every member turn.", style = T.micro, color = skin.sub)
-                WarmInput(value = draft, onValueChange = { draft = it }, placeholder = if (zh) "暂未沉淀要点，也可手动补充关键约定…" else "No shared memory notes yet…", singleLine = false)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(onClick = { st.clearGroupMemory(sessionId); draft = "" }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(13.dp), color = skin.bad.copy(0.10f)) {
-                        Box(contentAlignment = Alignment.Center) { Txt(if (zh) "清空记忆" else "Clear", style = T.capBold, color = skin.bad) }
-                    }
-                    Surface(onClick = { st.updateGroupMemory(sessionId, draft); onDismiss() }, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(13.dp), color = skin.btn) {
-                        Box(contentAlignment = Alignment.Center) { Txt(if (zh) "保存" else "Save", style = T.capBold, color = skin.on) }
-                    }
+        if (gs != null) {
+            Txt(if (zh) "每轮发言自动沉淀要点，并强制注入所有成员，确保记忆完全一致、不遗漏。" else "Consolidated after every wave and injected verbatim into every member turn.", style = T.micro, color = skin.sub)
+            WarmInput(value = draft, onValueChange = { draft = it }, placeholder = if (zh) "暂未沉淀要点，也可手动补充关键约定…" else "No shared memory notes yet…", singleLine = false)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(onClick = { st.clearGroupMemory(sessionId); draft = "" }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(99.dp), color = skin.bad.copy(0.10f)) {
+                    Box(contentAlignment = Alignment.Center) { Txt(if (zh) "清空记忆" else "Clear", style = T.capBold, color = skin.bad) }
+                }
+                Surface(onClick = { st.updateGroupMemory(sessionId, draft); onDismiss() }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(99.dp), color = skin.btn) {
+                    Box(contentAlignment = Alignment.Center) { Txt(if (zh) "保存" else "Save", style = T.capBold, color = skin.on) }
                 }
             }
         }
@@ -1044,7 +1006,6 @@ private fun GroupMemorySheet(st: AppState, sessionId: String, zh: Boolean, onDis
 /** Modal creator launched from Drawer "新建群聊" or single-chat upgrade. */
 @Composable
 fun NewGroupChatSheet(st: AppState) {
-    if (!st.showNewGroupSheet) return
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
     val upgradeSrcId = st.groupUpgradeSourceId
@@ -1053,25 +1014,12 @@ fun NewGroupChatSheet(st: AppState) {
     var mode by rememberSaveable { mutableStateOf(GroupMode.PARALLEL) }
     var authorizeDruleBridge by rememberSaveable { mutableStateOf(false) }
 
-    Box(
-        Modifier.fillMaxSize().background(skin.scrim).imePadding().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-            st.showNewGroupSheet = false; st.groupUpgradeSourceId = null
-        },
-        contentAlignment = Alignment.BottomCenter
+    DraSpringSheet(
+        visible = st.showNewGroupSheet,
+        onDismiss = { st.showNewGroupSheet = false; st.groupUpgradeSourceId = null },
+        title = if (upgradeSrcId != null) (if (zh) "拉人升级为群聊" else "Upgrade to group chat")
+        else (if (zh) "新建多后端群聊" else "New group chat")
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.84f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = skin.sheetBg,
-            shadowElevation = 24.dp
-        ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Txt(
-                    value = if (upgradeSrcId != null) (if (zh) "拉人升级为群聊" else "Upgrade to group chat")
-                    else (if (zh) "新建多后端群聊" else "New group chat"),
-                    style = T.h2,
-                    color = skin.ink
-                )
                 if (upgradeSrcId == null) {
                     WarmInput(value = title, onValueChange = { title = it }, placeholder = if (zh) "群名称（如：架构评审群）" else "Group title")
                 } else {
@@ -1123,7 +1071,7 @@ fun NewGroupChatSheet(st: AppState) {
                             color = skin.sub,
                             modifier = Modifier.weight(1f)
                         )
-                        Switch(checked = authorizeDruleBridge, onCheckedChange = { authorizeDruleBridge = it })
+                        DraSoftSwitch(checked = authorizeDruleBridge, onCheckedChange = { authorizeDruleBridge = it })
                     }
                 }
                 Surface(
@@ -1138,8 +1086,8 @@ fun NewGroupChatSheet(st: AppState) {
                             st.createGroupSession(title, picked.toList(), writer, mode, druleAuth, openNow = true)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(42.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(99.dp),
                     color = skin.btn
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1150,7 +1098,5 @@ fun NewGroupChatSheet(st: AppState) {
                         )
                     }
                 }
-            }
-        }
     }
 }

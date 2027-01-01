@@ -1,6 +1,32 @@
 # 更新日志 ([English](CHANGELOG.md))
 
-本文件记录 Drawork 最新 **3 个历史版本** 的实质变更、缺陷修复与发行校验说明（仓库 Releases 页保留最近 3 个正式版本：`v1.4.0`、`v1.2.0`、`v1.1.0`）。
+记录 Drawork 的版本变更。GitHub Releases 页当前保留 `v1.4.0`、`v1.2.0`、`v1.1.0`。版本号默认按 `+0.0.1` 递增，只有明确的大更新才按 `+0.1` 递增。
+
+## [1.4.1] - 2027-01-01
+
+### 新增
+- **随机主动陪伴内核（`DruleMindEngine.kt`）**：在 `drule/state.json` 持久化 `closeness`、`trust`、`moodValence`、`moodArousal`、`initiative`、`energy`、`moodWord`、`grudgeNote` 与 `nextRandomWakeAt`，界面不放好感度或心情数值条。状态通过双语启发式规则与隐藏注释 `<!-- drule-mind: {...} -->`（流式和落盘均剥离）更新。主动唤醒改用受亲密、情绪、精力、时段影响的指数分布随机间隔；选 `不限` 时去掉固定分钟下限（保留 15 秒互斥锁并显示额度提示）。例程、紧急提醒与工具调用不受情绪影响。
+- **Drule 默认模型与额度自动刷新（`DruleControlCenter.kt`、`AppStateGroupAndDruleExtensions.kt`、`DruleScreen.kt`）**：在算力页顶部新增 `Drule 默认模型` 卡片；`resolveDruleFastBrainTargetTriple()` 改为跟随默认模型，不再暗切 BYOK，切默认模型时会清空 `fastBackendId`。额度在 `ON_RESUME`、回合结束、`DruleScreen` 每 90 秒、控制中心打开期间每 56 秒自动刷新。
+- **执行步骤时间线与虚线选项卡（`DruleEngine.kt`、`DraworkKernelMcpServer.kt`、`DruleWidgets.kt`、`DruleMuseBrain.kt`）**：持久化 `DruleActivityStep`，加入 `druleReadableToolStep`（40+ 中英文工具名与起止去重）、超过 5 分钟的 `"running"` 自动标为 `"error"`，以及虚线内联 `DruleCard.ChoiceCard`（选择记录写入 `ds.approvals`）。
+- **跨后端大脑文档与导入导出（`DruleBrainDocs.kt`、`DrulePortability.kt`、`KernelCapabilityRegistry.kt`）**：新增 `0600` 原子权限 Markdown 文档（`SOUL.md`、`USER.md`、`MEMORY.md`、`GOALS.md`、`JOURNAL.md`），在 `BYOK`、`Codex`、`DSH`、`Antigravity` 间共享；`rename_self` 同步重写 `SOUL.md` 与 `customPersona` 中的旧自称。加入带密钥脱敏与冲突计数的 Markdown/JSON 导入导出，并在 `KernelCapabilityRegistry` 集中登记 68 项工具。
+- **免 Shizuku 双轨 `Phone-use`（`PhoneUseShizukuFree.kt`、`PhoneUseEngine.kt`、`PhoneUseScreen.kt`）**：轨道一走 `DraAccessibilityService` + 42 项零权限 Intent + 单次 `MediaProjection` 截图兜底（敏感页面拒截）。轨道二用 NSD 发现 `_adb-tls-pairing._tcp.` / `_adb-tls-connect._tcp.`，通过通知 `RemoteInput` 输入 6 位配对码调用 PRoot 内 `adb pair`。
+- **免 API GitHub 公共回退（`GitHubConnectorEngine.kt`）**：`repoInfo`、`listIssues`、`listPrs`、`listReleases`、`listCiRuns`、`readFile`、`search` 均补齐公开 HTML / `.atom` / `raw.githubusercontent.com` 回退。
+
+### 变更
+- **全站弹窗与开关样式统一（`DraMotion.kt`、`DruleV140Widgets.kt` 及 13 个界面）**：`ui/` 下 43 处 `AlertDialog` 与 23 处 `Switch` 全部替换为 `DraAlertDialog` 和 `DraSoftSwitch`，`GroupChatScreen` 5 处遮罩改为 `DraSpringSheet`。AI 审批（`SimpleApprovalsTab`）与系统权限（`GuardSettingsSheet`）分开展示。去掉 Drule 左侧回复头像。
+- **`save_memory` 默认直存（`AppStateDruleAgentExtensions.kt`）**：对话里明确写入记忆时直接保存/合并，并附带一键撤销 `restore_memory` 回执；仅在开启 `memoryDraftReviewEnabled` 时进入草稿审核。
+
+### 修复
+- **Android 17 / ColorOS 弹窗底部裁切（`DraMotion.kt`、`WorkspaceScreens.kt`）**：新增 `configureFullBleedDialogWindow()`（`FLAG_LAYOUT_IN_SCREEN`、`Gravity.FILL`、`fitInsetsTypes = 0`、`LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`、透明背景）。`PLK110` 上 `dumpsys window windows` 实测 `frame=[Rect(0, 0 - 1272, 2772)], transform=0.0`（修复前为 `-141 px`）。
+- **`drule_summarize_notifications` 60 秒超时（`DraworkKernelMcpServer.kt`、`DruleProactiveScheduler.kt`）**：MCP 调用路径跳过嵌套模型摘要（避开 Codex 自调自死锁），`<50 ms` 完成本地分类并标 `summarized = true`；Codex `tool_timeout_sec` 与 Antigravity `timeoutSeconds` 均调至 `120`。
+- **MCP / CLI 30 秒假超时（`DraworkKernelMcpServer.kt`、`OfficialBackendWarmPool.kt`）**：新增 15 秒 `GET /mcp` SSE 保活心跳，工具执行期 `POST /mcp` `soTimeout` 升至 `300_000 ms`，`hasActiveToolCall()` 为真时三条热连接循环每次顺延 `+60 s`（上限 `+600 s`）。
+- **节律间隔芯片裁切（`DruleControlCenter.kt`）**：将 5 个档位缩短为 `不限 / 15分 / 30分 / 60分 / 120分`，尾项不再截断。
+- **版本号对齐（`build.gradle.kts`、`KernelCapabilityRegistry.kt` 及 3 个测试文件）**：将 `versionName` 与 `KernelCapabilityRegistry.VERSION` 统一设为 `1.4.1`（`versionCode = 10401`），上游 `AGY_VERSION = "1.6.0"` 保持不变。
+
+### 验证
+- `1.4.1` 增量单测：`V150MuseBrainAndShizukuFreeTest`（`9/9`）、`V160KernelMindPortabilityTest`（`4/4`），共 `13/13` 通过。
+- 此前 `feat/v1.5.0` 全量跑测（早于本轮 Mind/UI 改动）：`266/266` 单测（`34` 套件）、`lintLiteDebug` `0` 错误（`389` 警告）、`140/140` 二进制 SHA-256 核验通过。
+- `PLK110`（`Android 17`）：已在 `docs/media/` 补抓中英文新会话实机截图；按要求未重装手机上已安装的 APK。
 
 ## [1.4.0] - 2026-12-31
 

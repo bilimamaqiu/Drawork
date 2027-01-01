@@ -87,7 +87,7 @@ fun PhoneUseScreen(st: AppState) {
                             color = skin.sub
                         )
                     }
-                    Switch(
+                    DraSoftSwitch(
                         checked = isEnabled,
                         onCheckedChange = { on ->
                             val target = if (!on) PhoneUseTier.TIER_0_DISABLED
@@ -149,6 +149,52 @@ fun PhoneUseScreen(st: AppState) {
                             style = T.micro,
                             color = if (item.passed) skin.ok else skin.sub
                         )
+                    }
+                }
+            }
+
+            // Shizuku-Free Dual-Track Card (Zero-ADB Accessibility+Visual OR Built-in Wireless Debugging 6-digit pairing)
+            WarmCard {
+                val pairStat = WirelessAdbPairingEngine.currentStatus()
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val mpReady = PhoneUseMediaProjection.isReady()
+                Txt(
+                    value = if (zh) "免 Shizuku 双轨方案" else "Shizuku-Free Dual-Track",
+                    style = T.capBold,
+                    color = skin.ink
+                )
+                Spacer(Modifier.height(4.dp))
+                Txt(
+                    value = if (zh) "轨道 1（开箱即用）：纯无障碍 UI 树 + 42 项 Intent 直达${if (mpReady) " + MediaProjection 视觉兜底已就绪" else "（可选授权截屏给网页/画布 App 兜底）"}。\n轨道 2（进阶后台小窗）：内置无线调试通知栏 6 位码直连（无需装 Shizuku App）。"
+                    else "Track 1 (Default): Accessibility UI tree + 42 Intents${if (mpReady) " + MediaProjection active" else " (optional visual fallback)"}.\nTrack 2 (Advanced): Built-in Wireless Debugging 6-digit notification pairing (no Shizuku app).",
+                    style = T.nano,
+                    color = skin.sub
+                )
+                if (pairStat.lastMessage.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Txt(pairStat.lastMessage, style = T.nano, color = if (pairStat.paired) skin.ok else skin.sub)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill(
+                        text = if (zh) "开启无障碍" else "Accessibility",
+                        bg = if (DraAccessibilityService.current() != null) skin.ok.copy(0.14f) else skin.card2,
+                        fg = if (DraAccessibilityService.current() != null) skin.ok else skin.ink
+                    ) { IntentActionHub.dispatch(ctx, "accessibility_settings", "") }
+                    Pill(
+                        text = if (zh) "通知栏 6 位码配对" else "6-Digit Pair",
+                        bg = skin.btn,
+                        fg = skin.on
+                    ) {
+                        WirelessAdbPairingEngine.startPairingSession(ctx)
+                        st.showToast(if (zh) "请打开系统「无线调试 → 使用配对码配对设备」，并在通知栏直接输入 6 位码" else "Open Wireless Debugging > Pair with code, then reply in notification")
+                        IntentActionHub.dispatch(ctx, "wireless_debug", "")
+                    }
+                    if (mpReady) {
+                        Pill(text = if (zh) "停用截屏兜底" else "Stop Capture", bg = skin.card2, fg = skin.bad) {
+                            PhoneUseMediaProjection.release()
+                            st.phoneUseRevision++
+                        }
                     }
                 }
             }

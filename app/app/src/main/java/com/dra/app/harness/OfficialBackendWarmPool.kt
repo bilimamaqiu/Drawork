@@ -1161,13 +1161,20 @@ internal class OfficialBackendWarmPool(
             var turnDone = false
 
             var deadline = System.currentTimeMillis() + 240_000L
+            val hardCapDeadline = System.currentTimeMillis() + 600_000L
             while (!turnDone && System.currentTimeMillis() < deadline) {
                 if (engine.isCancelKeyActive(cancelKey)) {
                     shutdown(OfficialBackendId.DSH)
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
                 }
-                val ln = worker.pollLine(150) ?: continue
+                val ln = worker.pollLine(150)
+                if (ln == null) {
+                    if (DraworkKernelMcpServer.hasActiveToolCall()) {
+                        deadline = minOf(hardCapDeadline, maxOf(deadline, System.currentTimeMillis() + 60_000L))
+                    }
+                    continue
+                }
                 if (ln == EOF_SENTINEL) {
                     shutdown(OfficialBackendId.DSH)
                     if (engine.isCancelKeyActive(cancelKey)) {
@@ -1816,13 +1823,20 @@ internal class OfficialBackendWarmPool(
             var turnDone = false
 
             var deadline = System.currentTimeMillis() + 240_000L
+            val hardCapDeadline = System.currentTimeMillis() + 600_000L
             while (!turnDone && System.currentTimeMillis() < deadline) {
                 if (engine.isCancelKeyActive(cancelKey)) {
                     shutdown(OfficialBackendId.CODEX)
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
                 }
-                val ln = worker.pollLine(150) ?: continue
+                val ln = worker.pollLine(150)
+                if (ln == null) {
+                    if (DraworkKernelMcpServer.hasActiveToolCall()) {
+                        deadline = minOf(hardCapDeadline, maxOf(deadline, System.currentTimeMillis() + 60_000L))
+                    }
+                    continue
+                }
                 if (ln == EOF_SENTINEL) {
                     shutdown(OfficialBackendId.CODEX)
                     if (engine.isCancelKeyActive(cancelKey)) {
@@ -2170,13 +2184,20 @@ internal class OfficialBackendWarmPool(
             var diagEventsLogged = 0
 
             var deadline = System.currentTimeMillis() + 240_000L
+            val hardCapDeadline = System.currentTimeMillis() + 600_000L
             while (!turnDone && System.currentTimeMillis() < deadline) {
                 if (engine.isCancelKeyActive(cancelKey)) {
                     shutdown(OfficialBackendId.ANTIGRAVITY)
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     return BackendTurnResult(false, textSb.toString(), reasonSb.toString(), steps, error = "Cancelled", elapsedMs = elapsed, cancelled = true)
                 }
-                val ln = worker.pollLine(150) ?: continue
+                val ln = worker.pollLine(150)
+                if (ln == null) {
+                    if (DraworkKernelMcpServer.hasActiveToolCall()) {
+                        deadline = minOf(hardCapDeadline, maxOf(deadline, System.currentTimeMillis() + 60_000L))
+                    }
+                    continue
+                }
                 if (ln == EOF_SENTINEL) {
                     shutdown(OfficialBackendId.ANTIGRAVITY)
                     if (engine.isCancelKeyActive(cancelKey)) {

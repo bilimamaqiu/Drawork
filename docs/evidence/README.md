@@ -1,8 +1,8 @@
-# Verified Runtime & Test Evidence (`v1.4.0`)
+# Verified Runtime & Test Evidence (`v1.5.0` pre-release on `feat/v1.5.0`)
 
-Every number in this document comes from actual command runs, Gradle JUnit/JaCoCo/Lint execution, `apksigner` outputs, and previously recorded physical hardware runs (`Xiaomi M2012K11AC`)—no synthetic estimates or inflated claims.
+Every number in this document comes from actual command runs, Gradle JUnit/JaCoCo/Lint execution, `apksigner` outputs, and previously recorded physical hardware runs (`Xiaomi M2012K11AC`, `OnePlus 15`)—no synthetic estimates or inflated claims.
 
-> **Device note for `v1.4.0` (`feat/v1.4.0`)**: Overwrite-installed the signed `app-lite-arm64-v8a-release.apk` (`D:\DraworkKeys\drawork-open-release.jks`, preserving user data) onto **`OnePlus 15` (`PLK110`, Android 17 / SDK 37)** with zero crashes/ANRs: **`372 ms`** cold start, **`156,583 KB`** TOTAL PSS, live `DraworkKernelMcpServer` `tools/call` (`drule_rename_self` -> `Drulex` + live Undo back to `Drule`). `DraworkSmokeAndroidTest` was **not** re-run on `PLK110` because `androidTest` uses the `.debug` package suffix.
+> **Device note for `v1.5.0` (`feat/v1.5.0`)**: Signed `app-lite-arm64-v8a-release.apk` (`66.6 MB`, `69,850,703` bytes, `D:\DraworkKeys\drawork-open-release.jks`) is built and ready; physical-device overwrite-install (`adb install -r`) on **`OnePlus 15` (`PLK110`, Android 17)** is **pending ADB reconnect** (latest device-verified build remains `v1.4.0`: `372 ms` cold start, `156,583 KB` TOTAL PSS, live `DraworkKernelMcpServer` `tools/call` `drule_rename_self` + Undo). `DraworkSmokeAndroidTest` was **not** re-run on `PLK110` because `androidTest` uses the `.debug` package suffix.
 
 ---
 
@@ -20,24 +20,24 @@ Every number in this document comes from actual command runs, Gradle JUnit/JaCoC
 | **Android Auto-Proxy (`PhoneHttp`), Voice Codec & Automation** | Unit (`VideoSearchAndAutomationTest`) | `13` unit tests (`zh-CN` & `en-US` locales) | **Verified** (`0` failures) |
 | **Workspace Artifact Registry & `.zip` Skill SDK** | Unit (`WorkspaceAndSkillSdkTest`) | `3` unit tests | **Verified** (`0` failures) |
 | **Official Multi-Backends (`Codex / DSH / agy`) & Full Access Boundary** | Unit (`OfficialBackendsAndFullAccessTest`, `V034LinuxAndBackendsTest`) | Genuine DSH headless JSONL, usage, error unwrapping, PRoot staging & path mapping | **Verified** (`0` failures) |
-| **`v1.3.0`–`v1.4.0` Trust, Sentinel v2, Memory v2, Connectors, Encryption & Drule MCP Parity** | Unit (`V130*Test` + `V140MemorySpacesConnectorsTest` + existing suites) | **`257 / 257`** total unit tests passing across **`33`** suites | **Verified** (`0` failures, `0` skipped) |
-| **Android Lint (`:app:lintLiteDebug`)** | Static Analysis (`abortOnError = true`, no baseline) | **`0` errors**, **`387` warnings** (`lint-baseline.xml` removed) | **Verified** local (`v1.4.0`) |
-| **Lite Debug APK Build (`:app:assembleLiteDebug`)** | Gradle (`arm64-v8a` / `x86_64` / `universal`) | All 3 Lite debug APKs built cleanly | **Verified** local (`v1.4.0`) |
-| **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.ps1` / `.sh`) | **`140 / 140`** SHA-256 exact-set matches | **Verified** local (`v1.4.0`) |
-| **Docs / Lockfile / License / NO-CLAUDE Consistency Gate** | Script (`scripts/check-docs-consistency.ps1` / `.sh`) | Version `1.4.0`, lockfile, `140` binaries, license & zero Claude drift | **Verified** local (`v1.4.0`) |
+| **`v1.3.0`–`v1.5.0` Trust, Sentinel v2, Memory v2, Muse Brain, No-API GitHub, MCP Timeout Fix & Shizuku-Free Phone-use** | Unit (`V130*Test` + `V140MemorySpacesConnectorsTest` + `V150MuseBrainAndShizukuFreeTest` + existing suites) | **`266 / 266`** total unit tests passing across **`34`** suites | **Verified** (`0` failures, `0` skipped) |
+| **Android Lint (`:app:lintLiteDebug`)** | Static Analysis (`abortOnError = true`, no baseline) | **`0` errors**, **`389` warnings** (`lint-baseline.xml` removed) | **Verified** local (`v1.5.0`) |
+| **Lite Release APK Build (`:app:assembleLiteRelease`)** | Gradle (`arm64-v8a`, R8 minified & signed) | `app-lite-arm64-v8a-release.apk` (`66.6 MB`) built cleanly | **Verified** local (`v1.5.0`; `PLK110` pending ADB) |
+| **Bundled Prebuilt Binaries (`.so` / `.aar` / `.jar`)** | Exact-Set Script (`scripts/verify-binaries.ps1` / `.sh`) | **`140 / 140`** SHA-256 exact-set matches | **Verified** local (`v1.5.0`) |
+| **Docs / Lockfile / License / NO-CLAUDE Consistency Gate** | Script (`scripts/check-docs-consistency.ps1` / `.sh`) | Version `1.5.0`, lockfile, `140` binaries, license & zero Claude drift | **Verified** local (`v1.5.0`) |
 
 ---
 
 ## 2. Enforced Automated Unit Test Coverage (`JaCoCo 0.8.12`)
 
-Measured and enforced by `./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds :app:lintLiteDebug` across **`257 / 257`** passing unit tests in **`33`** suites (`0` fail, `0` err, `0` skip):
+Measured and enforced by `./gradlew :app:testLiteDebugUnitTest :app:jacocoVerifyThresholds :app:lintLiteDebug` across **`266 / 266`** passing unit tests in **`34`** suites (`0` fail, `0` err, `0` skip):
 
 | Package | Line Coverage | Enforced CI Gate | Notes |
 | :--- | :---: | :---: | :--- |
-| `com.dra.app.harness` (Kernel, PRoot, Warm Backend Pool, Official Backends, BYOK, Sandbox, MCP, Drule v2, Custom Connectors, Budget, Phone-use v2, Updater) | **`60.18%`** (`18,839 / 31,303`) | **`>= 60%` PASS** | Fail-closed CI threshold enforced on `push main`, PR, and manual dispatch in [ci.yml](../../.github/workflows/ci.yml) |
+| `com.dra.app.harness` (Kernel, PRoot, Warm Backend Pool, Official Backends, BYOK, Sandbox, MCP, Drule v2 / Muse Brain, No-API GitHub, Shizuku-Free Phone-use, Custom Connectors, Budget, Updater) | **`60.04%`** (`19,343 / 32,215`) | **`>= 60%` PASS** | Fail-closed CI threshold enforced on `push main`, PR, and manual dispatch in [ci.yml](../../.github/workflows/ci.yml) |
 | `com.dra.app.data.local` (`SessionStore`, `TurnCheckpointStore`, `TurnsLedger`) | **`70.55%`** (`987 / 1,399`) | **`>= 65%` PASS** | Auto-rebuild, optional AES-256-GCM encryption migration, split checkpoints, full wipe cleanup |
 | `com.dra.app.ui` (`Theme`, `Strings`, `Routes`) | **`58.33%`** (`350 / 600`) | — | Bilingual localization & `MaterialTheme` tokens |
-| `com.dra.app.ui.kit` / `ui.screens` / `vm` | Compose UI | On-device `androidTest` | `v1.4.0` live screenshot & `DraworkSmokeAndroidTest` run pending physical device |
+| `com.dra.app.ui.kit` / `ui.screens` / `vm` | Compose UI | On-device `androidTest` | `v1.5.0` live screenshot & device verification pending ADB reconnect |
 
 > JaCoCo XML/HTML artifacts and `:app:jacocoVerifyThresholds` now run on `push main`, PRs, and manual dispatches in [Android CI](../../.github/workflows/ci.yml) (`permissions: contents: read`, `persist-credentials: false`).
 

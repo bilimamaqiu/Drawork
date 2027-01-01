@@ -57,6 +57,12 @@ data class DruleNotificationItem(
     val summarized: Boolean = false
 )
 
+data class DruleChoiceOption(
+    val id: String,
+    val label: String,
+    val reply: String = label
+)
+
 sealed class DruleCard {
     abstract val id: String
 
@@ -133,6 +139,15 @@ sealed class DruleCard {
         val kind: String = "html", // "svg" | "html"
         val code: String = "",
         val heightDp: Int = 220
+    ) : DruleCard()
+
+    /** Muse-style inline dashed-outline decision buttons inside a chat bubble (1-tap reply + optional approval log). */
+    data class ChoiceCard(
+        override val id: String,
+        val prompt: String = "",
+        val options: List<DruleChoiceOption> = emptyList(),
+        val selectedOptionId: String = "",
+        val recordApproval: Boolean = true
     ) : DruleCard()
 }
 
@@ -226,11 +241,12 @@ data class DruleSideChatMessage(
 
 data class DruleSideChat(
     val id: String,
-    val targetKind: String = "card", // "tracker" | "board" | "card"
+    val targetKind: String = "card", // "standalone" | "tracker" | "board" | "card"
     val targetId: String,
     val title: String,
     val messages: List<DruleSideChatMessage> = emptyList(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val pinned: Boolean = false
 )
 
 data class DruleSavedBoard(
@@ -252,13 +268,41 @@ data class DruleAuditEntry(
     val note: String = ""
 )
 
+data class DruleActivityStep(
+    val id: String,
+    val label: String,
+    val detail: String = "",
+    val status: String = "running", // "running" | "done" | "error"
+    val ts: Long = System.currentTimeMillis()
+)
+
 data class DruleActivityEntry(
     val id: String,
     val ts: Long = System.currentTimeMillis(),
     val title: String,
     val summary: String = "",
     val status: String = "done", // "running" | "done" | "error"
-    val iconKind: String = "task" // "notif" | "file" | "web" | "routine" | "memory" | "quota" | "persona" | "group" | "task"
+    val iconKind: String = "task", // "notif" | "file" | "web" | "routine" | "memory" | "quota" | "persona" | "group" | "task"
+    val steps: List<DruleActivityStep> = emptyList()
+)
+
+data class DruleRoutineRun(
+    val id: String,
+    val ts: Long,
+    val ok: Boolean,
+    val durationMs: Long = 0L,
+    val note: String = ""
+)
+
+data class DruleApprovalRecord(
+    val id: String,
+    val ts: Long,
+    val title: String,
+    val detail: String = "",
+    val scope: String = "once",
+    val decision: String = "allowed",
+    val toolName: String = "",
+    val targetKey: String = ""
 )
 
 data class DruleRoutine(
@@ -273,7 +317,8 @@ data class DruleRoutine(
     val enabled: Boolean = true,
     val lastRunAt: Long = 0L,
     val lastRunDayKey: String = "",
-    val lastSummary: String = ""
+    val lastSummary: String = "",
+    val runHistory: List<DruleRoutineRun> = emptyList()
 )
 
 data class DruleActionCall(
@@ -325,7 +370,7 @@ data class DruleConfig(
     val lastCalendarAlertKey: String = "",
     val introShown: Boolean = false,
     val privacyNoticeSeenV130: Boolean = false,
-    val live3dEnabled: Boolean = false,
+    val live3dEnabled: Boolean = true,
     val activeSpaceId: String = "",
     val memoryDraftReviewEnabled: Boolean = false,
     val watcherLlmSummaryEnabled: Boolean = false,
@@ -333,9 +378,17 @@ data class DruleConfig(
     val quietHoursEnabled: Boolean = false,
     val quietStartHour: Int = 23,
     val quietEndHour: Int = 7,
-    val maxProactiveNotifsPerDay: Int = 12,
+    val maxProactiveNotifsPerDay: Int = 0,
     val proactiveNotifsSentToday: Int = 0,
-    val proactiveNotifDayKey: String = ""
+    val proactiveNotifDayKey: String = "",
+    val heartbeatEnabled: Boolean = true,
+    val heartbeatIntervalMinutes: Int = 0, // 0 = unrestricted / organic proactive companionship
+    val lastHeartbeatAt: Long = 0L,
+    val autoMemoryEnabled: Boolean = true,
+    val eventProactiveEnabled: Boolean = true,
+    val fastBackendId: String = "",
+    val fastProviderId: String = "",
+    val fastModelId: String = ""
 )
 
 data class DruleState(
@@ -350,7 +403,9 @@ data class DruleState(
     val doodles: List<DruleDoodleSketch> = emptyList(),
     val memoryDrafts: List<DruleMemoryDraft> = emptyList(),
     val sideChats: List<DruleSideChat> = emptyList(),
-    val savedBoards: List<DruleSavedBoard> = emptyList()
+    val savedBoards: List<DruleSavedBoard> = emptyList(),
+    val approvals: List<DruleApprovalRecord> = emptyList(),
+    val mind: DruleMindState = DruleMindState()
 )
 
 data class PrecheckDecision(
@@ -461,7 +516,7 @@ object DruleInboxHelper {
     private val CODE_DIGIT_REDACT_RX = Regex("""((?:验证码|校验码|取件码|code|otp|pin|passcode)\s*(?:is|为|是|:|：)?\s*)[A-Za-z0-9]{4,8}""", RegexOption.IGNORE_CASE)
     private val CARD_DIGIT_REDACT_RX = Regex("""\b(?:\d[ -]*?){13,19}\b""")
     private val AMOUNT_REDACT_RX = Regex("""(?:[¥￥$]|CNY|RMB)\s*\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|(?:[¥￥$]|CNY|RMB)\s*\d+(?:\.\d{1,2})?""")
-    private val URGENT_RX = Regex("""支付成功|扣款|入账|转账|退款|航班|延误|登机|火车|高铁|改签|会议.*(取消|变更|开始)|面试|紧急|快递已(送达|放)|取件码|外卖.*(送达|即将)|账单|到期""", RegexOption.IGNORE_CASE)
+    private val URGENT_RX = Regex("""支付成功|扣款|入账|转账|退款|消费|付款|待支付|航班|延误|登机|火车|高铁|改签|会议.*(取消|变更|开始)|面试|紧急|快递已(送达|放)|已发货|派送中|已签收|取件码|外卖.*(送达|即将)|账单|到期|\b(?:payment|charged|invoice|bill\s*due|delivered|out\s*for\s*delivery|flight\s*(?:delay|cancel|change)|boarding|urgent)\b""", RegexOption.IGNORE_CASE)
 
     fun redactSensitiveText(text: String): String {
         if (text.isBlank()) return text
@@ -597,6 +652,7 @@ object DruleSchedulePlanner {
             if (r.lastRunAt > 0L) return false
             if (r.triggerAtMs > 0L) return nowMs >= r.triggerAtMs
         }
+        if (r.triggerAtMs > 0L && nowMs < r.triggerAtMs) return false
         if (r.triggerAtMs > 0L && r.intervalMinutes > 0 && r.lastRunAt <= 0L) {
             return nowMs >= r.triggerAtMs
         }
@@ -612,7 +668,12 @@ object DruleSchedulePlanner {
         return curMin >= targetMin
     }
 
-    fun nextAlarmAtMs(config: DruleConfig, routines: List<DruleRoutine> = emptyList(), nowMs: Long = System.currentTimeMillis()): Long {
+    fun nextAlarmAtMs(
+        config: DruleConfig,
+        routines: List<DruleRoutine> = emptyList(),
+        nowMs: Long = System.currentTimeMillis(),
+        mind: DruleMindState = DruleMindState()
+    ): Long {
         val candidates = ArrayList<Long>(8)
         fun addSlot(hour: Int, minute: Int) {
             val c = java.util.Calendar.getInstance().apply {
@@ -640,19 +701,28 @@ object DruleSchedulePlanner {
             if (r.oneShot && r.triggerAtMs > 0L) {
                 candidates.add(r.triggerAtMs.coerceAtLeast(nowMs + 5_000L))
             } else if (r.intervalMinutes > 0) {
-                val target = if (r.lastRunAt > 0L) {
+                val baseTarget = if (r.lastRunAt > 0L) {
                     r.lastRunAt + r.intervalMinutes.coerceAtLeast(1) * 60_000L
                 } else if (r.triggerAtMs > 0L) {
                     r.triggerAtMs
                 } else {
                     nowMs + 5_000L
                 }
+                val target = if (r.triggerAtMs > nowMs) maxOf(baseTarget, r.triggerAtMs) else baseTarget
                 candidates.add(target.coerceAtLeast(nowMs + 5_000L))
             } else {
                 addSlot(r.hour, r.minute)
             }
         }
-        return candidates.minOrNull() ?: (nowMs + 30L * 60_000L)
+        if (config.heartbeatEnabled) {
+            val target = if (mind.nextRandomWakeAt > nowMs + 15_000L) {
+                mind.nextRandomWakeAt
+            } else {
+                DruleMindEngine.computeNextRandomWakeAt(mind, config.heartbeatIntervalMinutes, nowMs)
+            }
+            candidates.add(target.coerceAtLeast(nowMs + 15_000L))
+        }
+        return candidates.minOrNull() ?: (nowMs + 15L * 60_000L)
     }
 
     /** Authentic, honest self-introduction shown on first open (zero fake prices or demo cards). */
@@ -834,6 +904,7 @@ object DruleCardCodec {
             .replace(MOODLE_EMPTY_RX, "")
             .replace(MOOD_RX, "")
             .replace(PARTIAL_FENCE_RX, "")
+            .let(DruleMindEngine::stripPartialMindTag)
             .trimEnd()
 
     private val MOODLE_EMPTY_RX = Regex("""```(?:json)?\s*\[\s*\{\s*"type"\s*:\s*"(?:notif_summary|sparkline|calendar|todo|digest|table|sentinel)"[\s\S]*?(?:```|$)""", RegexOption.IGNORE_CASE)
@@ -998,6 +1069,14 @@ object DruleCardCodec {
             "type" to "custom_view", "id" to card.id, "title" to card.title,
             "kind" to card.kind, "code" to card.code, "heightDp" to card.heightDp
         )
+        is DruleCard.ChoiceCard -> linkedMapOf(
+            "type" to "choices", "id" to card.id, "prompt" to card.prompt,
+            "selectedOptionId" to card.selectedOptionId,
+            "recordApproval" to card.recordApproval,
+            "options" to card.options.take(6).map { opt ->
+                linkedMapOf("id" to opt.id, "label" to opt.label, "reply" to opt.reply)
+            }
+        )
     }
 
     private fun sanitizeCardUrl(raw: String): String {
@@ -1120,6 +1199,31 @@ object DruleCardCodec {
                 code = HarnessCore.mapStr(m, "code").take(65_536),
                 heightDp = HarnessCore.mapInt(m, "heightDp", 220).coerceIn(100, 720)
             )
+            "choices" -> {
+                val opts = (m["options"] as? List<*>)?.take(6)?.mapIndexedNotNull { idx, raw ->
+                    when (raw) {
+                        is String -> raw.trim().takeIf { it.isNotBlank() }?.let {
+                            DruleChoiceOption(id = "opt_$idx", label = it.take(60), reply = it.take(200))
+                        }
+                        is Map<*, *> -> {
+                            val lbl = HarnessCore.mapStr(raw, "label").ifBlank { HarnessCore.mapStr(raw, "text") }.take(60)
+                            if (lbl.isBlank()) null else DruleChoiceOption(
+                                id = HarnessCore.mapStr(raw, "id").ifBlank { "opt_$idx" }.take(40),
+                                label = lbl,
+                                reply = HarnessCore.mapStr(raw, "reply").ifBlank { lbl }.take(200)
+                            )
+                        }
+                        else -> null
+                    }
+                }.orEmpty()
+                if (opts.isEmpty()) null else DruleCard.ChoiceCard(
+                    id = id,
+                    prompt = HarnessCore.mapStr(m, "prompt").take(160),
+                    options = opts,
+                    selectedOptionId = HarnessCore.mapStr(m, "selectedOptionId").take(40),
+                    recordApproval = HarnessCore.mapBool(m, "recordApproval", true)
+                )
+            }
             else -> null
         }
     }
@@ -1243,6 +1347,11 @@ class DruleStore internal constructor(private val file: File) {
                 m
             } ?: emptyList<Any?>()
             raw["memories"] = (raw["memories"] as? List<*>)?.map { item ->
+                val m = (item as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to v }?.toMutableMap() ?: return@map item
+                m["detail"] = DruleInboxHelper.redactForCloudPrompt((m["detail"] as? String).orEmpty())
+                m
+            } ?: emptyList<Any?>()
+            raw["approvals"] = (raw["approvals"] as? List<*>)?.map { item ->
                 val m = (item as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to v }?.toMutableMap() ?: return@map item
                 m["detail"] = DruleInboxHelper.redactForCloudPrompt((m["detail"] as? String).orEmpty())
                 m
@@ -1399,7 +1508,7 @@ class DruleStore internal constructor(private val file: File) {
                 lastCalendarAlertKey = HarnessCore.mapStr(cm, "lastCalendarAlertKey"),
                 introShown = HarnessCore.mapBool(cm, "introShown", false),
                 privacyNoticeSeenV130 = HarnessCore.mapBool(cm, "privacyNoticeSeenV130", false),
-                live3dEnabled = HarnessCore.mapBool(cm, "live3dEnabled", false),
+                live3dEnabled = true,
                 activeSpaceId = HarnessCore.mapStr(cm, "activeSpaceId").take(64),
                 memoryDraftReviewEnabled = HarnessCore.mapBool(cm, "memoryDraftReviewEnabled", false),
                 watcherLlmSummaryEnabled = HarnessCore.mapBool(cm, "watcherLlmSummaryEnabled", false),
@@ -1407,9 +1516,17 @@ class DruleStore internal constructor(private val file: File) {
                 quietHoursEnabled = HarnessCore.mapBool(cm, "quietHoursEnabled", false),
                 quietStartHour = HarnessCore.mapInt(cm, "quietStartHour", 23).coerceIn(0, 23),
                 quietEndHour = HarnessCore.mapInt(cm, "quietEndHour", 7).coerceIn(0, 23),
-                maxProactiveNotifsPerDay = HarnessCore.mapInt(cm, "maxProactiveNotifsPerDay", 12).coerceIn(0, 200),
+                maxProactiveNotifsPerDay = HarnessCore.mapInt(cm, "maxProactiveNotifsPerDay", 0).coerceIn(0, 200),
                 proactiveNotifsSentToday = HarnessCore.mapInt(cm, "proactiveNotifsSentToday", 0).coerceAtLeast(0),
-                proactiveNotifDayKey = HarnessCore.mapStr(cm, "proactiveNotifDayKey").take(16)
+                proactiveNotifDayKey = HarnessCore.mapStr(cm, "proactiveNotifDayKey").take(16),
+                heartbeatEnabled = HarnessCore.mapBool(cm, "heartbeatEnabled", true),
+                heartbeatIntervalMinutes = HarnessCore.mapInt(cm, "heartbeatIntervalMinutes", 0).coerceIn(0, 360),
+                lastHeartbeatAt = (cm["lastHeartbeatAt"] as? Number)?.toLong() ?: 0L,
+                autoMemoryEnabled = HarnessCore.mapBool(cm, "autoMemoryEnabled", true),
+                eventProactiveEnabled = HarnessCore.mapBool(cm, "eventProactiveEnabled", true),
+                fastBackendId = HarnessCore.mapStr(cm, "fastBackendId").take(32),
+                fastProviderId = HarnessCore.mapStr(cm, "fastProviderId").take(64),
+                fastModelId = HarnessCore.mapStr(cm, "fastModelId").take(128)
             )
         } else DruleConfig()
 
@@ -1553,7 +1670,8 @@ class DruleStore internal constructor(private val file: File) {
                 targetId = tid,
                 title = HarnessCore.mapStr(sm, "title").take(80),
                 messages = msgs,
-                updatedAt = (sm["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                updatedAt = (sm["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                pinned = HarnessCore.mapBool(sm, "pinned", false)
             )
         }.orEmpty()
 
@@ -1585,20 +1703,50 @@ class DruleStore internal constructor(private val file: File) {
             )
         }.orEmpty()
 
+        val nowLoadMs = System.currentTimeMillis()
+        val staleRunningMsg = "上次执行被中断或超时"
         val activities = (m["activities"] as? List<*>)?.mapNotNull { raw ->
             val am = raw as? Map<*, *> ?: return@mapNotNull null
+            val rawTs = (am["ts"] as? Number)?.toLong() ?: nowLoadMs
+            val rawStatus = HarnessCore.mapStr(am, "status", "done")
+            val isOrphaned = rawStatus == "running" && (nowLoadMs - rawTs) > 5 * 60_000L
+            val steps = (am["steps"] as? List<*>)?.take(16)?.mapNotNull { rawStep ->
+                val sm = rawStep as? Map<*, *> ?: return@mapNotNull null
+                val lbl = HarnessCore.mapStr(sm, "label")
+                if (lbl.isBlank()) return@mapNotNull null
+                val stStatus = HarnessCore.mapStr(sm, "status", "done")
+                DruleActivityStep(
+                    id = HarnessCore.mapStr(sm, "id", "st_${System.nanoTime()}").take(64),
+                    label = lbl.take(80),
+                    detail = HarnessCore.mapStr(sm, "detail").take(180).let { d -> if (isOrphaned && stStatus == "running" && d.isBlank()) staleRunningMsg else d },
+                    status = if (isOrphaned && stStatus == "running") "error" else stStatus,
+                    ts = (sm["ts"] as? Number)?.toLong() ?: nowLoadMs
+                )
+            }.orEmpty()
             DruleActivityEntry(
                 id = HarnessCore.mapStr(am, "id", "act_${System.nanoTime()}"),
-                ts = (am["ts"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                ts = rawTs,
                 title = HarnessCore.mapStr(am, "title"),
-                summary = HarnessCore.mapStr(am, "summary"),
-                status = HarnessCore.mapStr(am, "status", "done"),
-                iconKind = HarnessCore.mapStr(am, "iconKind", "task")
+                summary = if (isOrphaned) staleRunningMsg else HarnessCore.mapStr(am, "summary"),
+                status = if (isOrphaned) "error" else rawStatus,
+                iconKind = HarnessCore.mapStr(am, "iconKind", "task"),
+                steps = steps
             )
         }.orEmpty()
 
         val routines = (m["routines"] as? List<*>)?.mapNotNull { raw ->
             val rm = raw as? Map<*, *> ?: return@mapNotNull null
+            val runHistory = (rm["runHistory"] as? List<*>)?.takeLast(20)?.mapNotNull { rr ->
+                val rrm = rr as? Map<*, *> ?: return@mapNotNull null
+                val rId = HarnessCore.mapStr(rrm, "id").ifBlank { "rr_${System.nanoTime()}" }
+                DruleRoutineRun(
+                    id = rId.take(64),
+                    ts = (rrm["ts"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                    ok = HarnessCore.mapBool(rrm, "ok", true),
+                    durationMs = ((rrm["durationMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
+                    note = HarnessCore.mapStr(rrm, "note").take(240)
+                )
+            }.orEmpty()
             DruleRoutine(
                 id = HarnessCore.mapStr(rm, "id", "rt_${System.nanoTime()}"),
                 title = HarnessCore.mapStr(rm, "title"),
@@ -1611,7 +1759,25 @@ class DruleStore internal constructor(private val file: File) {
                 enabled = HarnessCore.mapBool(rm, "enabled", true),
                 lastRunAt = (rm["lastRunAt"] as? Number)?.toLong() ?: 0L,
                 lastRunDayKey = HarnessCore.mapStr(rm, "lastRunDayKey"),
-                lastSummary = HarnessCore.mapStr(rm, "lastSummary")
+                lastSummary = HarnessCore.mapStr(rm, "lastSummary"),
+                runHistory = runHistory
+            )
+        }.orEmpty()
+
+        val approvals = (m["approvals"] as? List<*>)?.take(120)?.mapNotNull { raw ->
+            val am = raw as? Map<*, *> ?: return@mapNotNull null
+            val title = HarnessCore.mapStr(am, "title")
+            val id = HarnessCore.mapStr(am, "id")
+            if (id.isBlank() || title.isBlank()) return@mapNotNull null
+            DruleApprovalRecord(
+                id = id.take(64),
+                ts = (am["ts"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                title = title.take(120),
+                detail = HarnessCore.mapStr(am, "detail").take(360),
+                scope = HarnessCore.mapStr(am, "scope", "once").take(24),
+                decision = HarnessCore.mapStr(am, "decision", "allowed").take(24),
+                toolName = HarnessCore.mapStr(am, "toolName").take(64),
+                targetKey = HarnessCore.mapStr(am, "targetKey").take(160)
             )
         }.orEmpty()
 
@@ -1628,6 +1794,8 @@ class DruleStore internal constructor(private val file: File) {
             )
         }.orEmpty()
 
+        val mindLoaded = DruleMindEngine.applyDecay(DruleMindEngine.fromMap(m["mind"] as? Map<*, *>), System.currentTimeMillis())
+
         synchronized(lock) {
             state = DruleState(
                 config = DruleProactivePolicy.normalizeDailyNotifs(DruleBudgetGuard.normalized(cfg)),
@@ -1641,7 +1809,9 @@ class DruleStore internal constructor(private val file: File) {
                 doodles = doodles,
                 memoryDrafts = memoryDrafts,
                 sideChats = sideChats,
-                savedBoards = savedBoards
+                savedBoards = savedBoards,
+                approvals = approvals,
+                mind = mindLoaded
             )
             // Restore main file immediately when recovering from .bak so future saves never overwrite a good backup with corruption.
             if (recoveredFromBak) {
@@ -1705,7 +1875,15 @@ class DruleStore internal constructor(private val file: File) {
             "quietEndHour" to s.config.quietEndHour,
             "maxProactiveNotifsPerDay" to s.config.maxProactiveNotifsPerDay,
             "proactiveNotifsSentToday" to s.config.proactiveNotifsSentToday,
-            "proactiveNotifDayKey" to s.config.proactiveNotifDayKey
+            "proactiveNotifDayKey" to s.config.proactiveNotifDayKey,
+            "heartbeatEnabled" to s.config.heartbeatEnabled,
+            "heartbeatIntervalMinutes" to s.config.heartbeatIntervalMinutes,
+            "lastHeartbeatAt" to s.config.lastHeartbeatAt,
+            "autoMemoryEnabled" to s.config.autoMemoryEnabled,
+            "eventProactiveEnabled" to s.config.eventProactiveEnabled,
+            "fastBackendId" to s.config.fastBackendId,
+            "fastProviderId" to s.config.fastProviderId,
+            "fastModelId" to s.config.fastModelId
         ),
         "feed" to s.feed.takeLast(120).map { f ->
             linkedMapOf(
@@ -1739,7 +1917,16 @@ class DruleStore internal constructor(private val file: File) {
         "activities" to s.activities.take(150).map { a ->
             linkedMapOf(
                 "id" to a.id, "ts" to a.ts, "title" to a.title.take(120),
-                "summary" to a.summary.take(360), "status" to a.status, "iconKind" to a.iconKind
+                "summary" to a.summary.take(360), "status" to a.status, "iconKind" to a.iconKind,
+                "steps" to a.steps.take(16).map { st ->
+                    linkedMapOf(
+                        "id" to st.id,
+                        "label" to st.label.take(80),
+                        "detail" to st.detail.take(180),
+                        "status" to st.status,
+                        "ts" to st.ts
+                    )
+                }
             )
         },
         "routines" to s.routines.map { r ->
@@ -1747,7 +1934,13 @@ class DruleStore internal constructor(private val file: File) {
                 "id" to r.id, "title" to r.title.take(120), "prompt" to r.prompt.take(1600),
                 "hour" to r.hour, "minute" to r.minute, "intervalMinutes" to r.intervalMinutes,
                 "oneShot" to r.oneShot, "triggerAtMs" to r.triggerAtMs, "enabled" to r.enabled, "lastRunAt" to r.lastRunAt,
-                "lastRunDayKey" to r.lastRunDayKey, "lastSummary" to r.lastSummary.take(360)
+                "lastRunDayKey" to r.lastRunDayKey, "lastSummary" to r.lastSummary.take(360),
+                "runHistory" to r.runHistory.takeLast(20).map { rr ->
+                    linkedMapOf(
+                        "id" to rr.id.take(64), "ts" to rr.ts, "ok" to rr.ok,
+                        "durationMs" to rr.durationMs.coerceAtLeast(0L), "note" to rr.note.take(240)
+                    )
+                }
             )
         },
         "watchers" to s.watchers.map { w ->
@@ -1778,10 +1971,18 @@ class DruleStore internal constructor(private val file: File) {
         "sideChats" to s.sideChats.take(40).map { sc ->
             linkedMapOf(
                 "id" to sc.id, "targetKind" to sc.targetKind, "targetId" to sc.targetId,
-                "title" to sc.title.take(80), "updatedAt" to sc.updatedAt,
+                "title" to sc.title.take(80), "updatedAt" to sc.updatedAt, "pinned" to sc.pinned,
                 "messages" to sc.messages.takeLast(60).map { msg ->
                     linkedMapOf("id" to msg.id, "role" to msg.role, "text" to msg.text.take(16_000), "ts" to msg.ts, "tokensUsed" to msg.tokensUsed)
                 }
+            )
+        },
+        "approvals" to s.approvals.take(120).map { ap ->
+            linkedMapOf(
+                "id" to ap.id.take(64), "ts" to ap.ts, "title" to ap.title.take(120),
+                "detail" to ap.detail.take(360), "scope" to ap.scope.take(24),
+                "decision" to ap.decision.take(24), "toolName" to ap.toolName.take(64),
+                "targetKey" to ap.targetKey.take(160)
             )
         },
         "savedBoards" to s.savedBoards.take(60).map { b ->
@@ -1791,6 +1992,7 @@ class DruleStore internal constructor(private val file: File) {
                 "sourceUrl" to b.sourceUrl.take(240), "updatedAt" to b.updatedAt
             )
         },
+        "mind" to DruleMindEngine.toMap(s.mind),
         "audit" to s.audit.take(120).map { a ->
             linkedMapOf("id" to a.id, "ts" to a.ts, "watcherTitle" to a.watcherTitle, "result" to a.result, "tokensUsed" to a.tokensUsed, "note" to a.note.take(400))
         }

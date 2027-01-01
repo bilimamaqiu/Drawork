@@ -2,15 +2,22 @@
 
 > **Git-Persisted State**: This file is intentionally committed to `main` so engineering milestones, verification baselines, and release checklists survive any local workspace or session resets.
 
-- **Current Version**: `1.4.0` (`main` release `v1.4.0`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`, License: `Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE`)
-- **Last Updated**: `2026-12-31`
+- **Current Version**: `1.5.0` (pre-release on `feat/v1.5.0`; latest published `main` release `v1.4.0`, `applicationId = com.dra.app.open`, Flavors: `lite` & `full`, License: `Apache-2.0` + `LICENSE-NO-CLAUDE` / `NOTICE`)
+- **Last Updated**: `2027-01-01`
 - **Maintained Release Window**: Latest **3** signed GitHub Releases (`v1.4.0`, `v1.2.0`, `v1.1.0`)
 
 ---
 
 ## 1. Completed Milestones
 
-### `v1.4.0` (`feat/v1.4.0`, 2026-12-31 — pre-release, pending device smoke & review)
+### `v1.5.0` (`feat/v1.5.0`, 2027-01-01 — pre-release, pending device verification & review)
+- **Model-Agnostic Markdown Brain Docs (`DruleBrainDocs.kt`, `DruleMuseBrain.kt`, `DruleV140Widgets.kt`)**: Atomic `0600` `SOUL.md`/`USER.md`/`MEMORY.md`/`GOALS.md`/`JOURNAL.md` shared across `BYOK`, `Codex`, `DSH`, and `Antigravity`; `rename_self` atomically rewrites conflicting self-references (`自称奶龙` → `自称DD`); fixed case-insensitive `.md` normalization; exposed `drule_list_docs`/`drule_read_doc`/`drule_update_doc`/`drule_append_journal` over MCP (`drule_chat`-only) and added Brain Docs editor card in `Atelier → Memory`.
+- **Full Muse Proactive Mode (`DruleEngine.kt`, `DruleProactiveScheduler.kt`, `DruleSystemHooks.kt`, `DruleControlCenter.kt`)**: Adaptive heartbeat (`HEARTBEAT_OK` = silent), event-driven urgent notification wake (10-min cooldown + secret guard + `JOURNAL.md`), 0-Token-gated auto-memory extraction (high-confidence auto-save / conflicts to `memoryDrafts`), read-only `AgentHarness` tool loop in background routines, and optional fast side-brain routing.
+- **No-API GitHub Fallbacks & MCP/CLI Timeout Fix (`GitHubConnectorEngine.kt`, `DraworkKernelMcpServer.kt`, `OfficialBackendWarmPool.kt`)**: Public HTML/`.atom`/Raw fallbacks across all public GitHub endpoints (zero PAT required); `GET /mcp` SSE keep-alive (`: ping` every 15s), `300s` `POST /mcp` `soTimeout`, and `hasActiveToolCall()` deadline extension (`+60s`, cap `+600s`) across all 3 warm backend loops.
+- **Dual-Track Shizuku-Free `Phone-use` (`PhoneUseShizukuFree.kt`, `PhoneUseEngine.kt`, `PhoneUseScreen.kt`)**: Track 1 zero-ADB Accessibility + 42 Intents + sparse-tree one-shot `MediaProjection` fallback (fail-closed on sensitive screens); Track 2 built-in Wireless Debugging self-pairing via NSD (`_adb-tls-pairing._tcp.`) + notification `RemoteInput` 6-digit code calling real PRoot `adb pair` (`WirelessAdbPairingReceiver`, `exported="false"`).
+- **Verification**: **`266 / 266`** unit tests (`34` suites, `0` failures); **`harness` `60.04%` >= `60%`** (`19,343 / 32,215`) & **`data/local` `70.55%` >= `65%`** (`987 / 1,399`); **`:app:lintLiteDebug` `0` errors** (`389` warnings); **`140 / 140`** exact-set binaries; signed `app-lite-arm64-v8a-release.apk` (`66.6 MB`) built cleanly. *(`PLK110` overwrite-install & live test pending ADB reconnect.)*
+
+### `v1.4.0` (`main` release `v1.4.0`, 2026-12-31 — published)
 - **Memory v2 & Draft Review (`DruleV140Core.kt`, `DruleV140Widgets.kt`)**: Extended `DruleMemoryItem`, semantic conflict detection (`findConflict`), BM25 + recency decay + pinned/workspace recall (`<= 2000` chars), draft review queue, Memory Edit dialog, redacted memories-only vs full backup export, and deduplicated JSON import.
 - **Spaces, Trackers, Saved Boards & Side Chats**: Connected `AgentSpaceStore` (`activeSpaceId` context + tracker creation/check-off), **Save board** pinning, and isolated **Side chats** with post-back to main feed.
 - **Proactive Reliability & Connectors**: Quiet Hours (midnight-wrap), daily cap, `localOnlyNoCloudNotif`, HTTP `403/429` `Retry-After` backoff, opt-in LLM watcher diff summaries, `DruleCalendarWriter`, and HTTPS/SSRF-guarded `CustomConnectorEngine` (KeyStore-encrypted tokens, Sentinel confirm on writes).

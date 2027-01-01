@@ -178,7 +178,7 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
                                 color = skin.sub
                             )
                         }
-                        Switch(
+                        DraSoftSwitch(
                             checked = st.freeRiskPromptEnabled,
                             onCheckedChange = { st.toggleFreeRiskPromptEnabled() }
                         )
@@ -410,7 +410,7 @@ fun TierScreen(st: AppState, onPickSaf: () -> Unit) {
 fun FullAccessRiskDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val skin = LocalSkin.current
     var ack by remember { mutableStateOf(false) }
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = skin.sheetBg,
         title = { Txt(value = tr("tier_auto_confirm_title"), style = T.h2, color = skin.ink) },
@@ -471,7 +471,7 @@ fun PermissionPipelineModal(st: AppState) {
     }
     val granted = steps.count { it.granted }
 
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = {
             st.permPipelineActive = false
             st.showPermPipelineModal = false
@@ -592,7 +592,7 @@ fun PermissionRationaleModal(st: AppState) {
     val req = st.pendingPermRationale ?: return
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = { st.dismissPendingPermRationale() },
         containerColor = skin.sheetBg,
         title = {

@@ -187,6 +187,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".harness.WirelessAdbPairingReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".harness.DruleAlarmReceiver"
             android:exported="false">
             <intent-filter>

@@ -102,7 +102,7 @@ fun DiagScreen(st: AppState) {
                                 )
                                 Txt(value = rec.summary, style = T.micro, color = skin.sub)
                             }
-                            Switch(
+                            DraSoftSwitch(
                                 checked = st.autoAdaptEnv,
                                 onCheckedChange = { st.setAutoAdaptEnvEnabled(it) }
                             )
@@ -725,7 +725,7 @@ fun GitManagerScreen(st: AppState, initialSessionId: String? = null) {
     }
 
     if (showCommitDialog) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showCommitDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "提交当前改动 (${selectedWs.name})" else "Commit Changes", style = T.h2, color = skin.ink) },
@@ -751,7 +751,7 @@ fun GitManagerScreen(st: AppState, initialSessionId: String? = null) {
     }
 
     if (showBranchDialog) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showBranchDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "新建并切换分支" else "Create & Switch Branch", style = T.h2, color = skin.ink) },

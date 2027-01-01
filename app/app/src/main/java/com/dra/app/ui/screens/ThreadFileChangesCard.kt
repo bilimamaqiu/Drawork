@@ -187,7 +187,7 @@ internal fun TurnFileChangesCard(
         }
 
         if (confirmRollback && onRollback != null) {
-            AlertDialog(
+            DraAlertDialog(
                 onDismissRequest = { confirmRollback = false },
                 containerColor = skin.sheetBg,
                 title = { Txt(value = if (zh) "回滚本轮文件改动？" else "Rollback Turn File Changes?", style = T.h3, color = skin.ink) },

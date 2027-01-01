@@ -1,6 +1,32 @@
 # Changelog ([简体中文](CHANGELOG_ZH.md))
 
-All notable changes to Drawork are documented in this file. Keeping the latest **3** historical releases here (and in GitHub Releases: `v1.4.0`, `v1.2.0`, `v1.1.0`).
+Notable changes to Drawork. Latest published GitHub Releases: `v1.4.0`, `v1.2.0`, `v1.1.0`. Default version bump is `+0.0.1`; minor bumps (`+0.1`) are reserved for explicitly designated major updates.
+
+## [1.4.1] - 2027-01-01
+
+### Added
+- **Organic Mind Engine (`DruleMindEngine.kt`)**: Added persisted `closeness`, `trust`, `moodValence`, `moodArousal`, `initiative`, `energy`, `moodWord`, `grudgeNote`, and `nextRandomWakeAt` in `drule/state.json` (no visible affection/mood bars). State updates via bilingual heuristics and stripped `<!-- drule-mind: {...} -->` hints. Exponential/Poisson random wake replaces fixed intervals; `不限` removes the minute floor while keeping a 15 s loop mutex and showing a quota warning. Routines, urgent alerts, and tools stay reliable regardless of mood.
+- **Drule Default Model & Auto Quota Refresh (`DruleControlCenter.kt`, `AppStateGroupAndDruleExtensions.kt`, `DruleScreen.kt`)**: Added a `Drule Default Model` header card in Compute. `resolveDruleFastBrainTargetTriple()` now follows the default model instead of overriding with BYOK; setting the default clears `fastBackendId`. Quotas refresh on `ON_RESUME`, turn end, every 90 s on `DruleScreen`, and every 56 s while Control Center is open.
+- **Live Execution Steps & Inline `ChoiceCard` (`DruleEngine.kt`, `DraworkKernelMcpServer.kt`, `DruleWidgets.kt`, `DruleMuseBrain.kt`)**: Added persisted `DruleActivityStep` rows, `druleReadableToolStep` (40+ ZH/EN tool labels with start/done deduplication), 5-min stale `"running"` → `"error"` reconciliation, and dashed inline `DruleCard.ChoiceCard` cards recording selections into `ds.approvals`.
+- **Portable Brain Docs & Import/Export (`DruleBrainDocs.kt`, `DrulePortability.kt`, `KernelCapabilityRegistry.kt`)**: Added atomic `0600` Markdown brain docs (`SOUL.md`, `USER.md`, `MEMORY.md`, `GOALS.md`, `JOURNAL.md`) shared across `BYOK`, `Codex`, `DSH`, and `Antigravity`; `rename_self` rewrites stale self-references in `SOUL.md` and `customPersona`. Added Markdown/JSON import-export with secret redaction and conflict counting, and centralized 68 tool descriptors in `KernelCapabilityRegistry`.
+- **Shizuku-Free Dual-Track `Phone-use` (`PhoneUseShizukuFree.kt`, `PhoneUseEngine.kt`, `PhoneUseScreen.kt`)**: Track 1 runs on `DraAccessibilityService` + 42 zero-perm Intents + one-shot `MediaProjection` fallback (fail-closed on sensitive screens). Track 2 discovers `_adb-tls-pairing._tcp.` / `_adb-tls-connect._tcp.` over NSD and pairs upstream `adb pair` via notification `RemoteInput`.
+- **No-API GitHub Fallbacks (`GitHubConnectorEngine.kt`)**: Added public HTML, `.atom`, and `raw.githubusercontent.com` fallbacks across repo info, issues, PRs, releases, CI runs, file reads, and search.
+
+### Changed
+- **Porcelain & Obsidian UI Unification (`DraMotion.kt`, `DruleV140Widgets.kt`, +13 screens)**: Replaced all 43 `AlertDialog` and 23 `Switch` calls under `ui/` with full-bleed `DraAlertDialog` and `DraSoftSwitch`. Converted 5 raw `GroupChatScreen` overlays to `DraSpringSheet`. Separated AI approvals (`SimpleApprovalsTab`) from OS permissions (`GuardSettingsSheet`). Removed the left-side avatar from Drule reply bubbles.
+- **Explicit `save_memory` Auto-Save (`AppStateDruleAgentExtensions.kt`)**: Saves and merges in place immediately with a 1-tap `restore_memory` undo receipt; draft review only queues when `memoryDraftReviewEnabled` is on.
+
+### Fixed
+- **Android 17 / ColorOS Dialog Bottom Clipping (`DraMotion.kt`, `WorkspaceScreens.kt`)**: Added `configureFullBleedDialogWindow()` (`FLAG_LAYOUT_IN_SCREEN`, `Gravity.FILL`, `fitInsetsTypes = 0`, `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`, transparent decor). Verified `frame=[Rect(0, 0 - 1272, 2772)], transform=0.0` on `PLK110` (previously shifted `-141 px`).
+- **`drule_summarize_notifications` 60 s Timeout (`DraworkKernelMcpServer.kt`, `DruleProactiveScheduler.kt`)**: Skipped nested LLM synthesis when called over MCP (avoiding recursive Codex self-deadlock), marking notifications `summarized = true` in `<50 ms`. Raised Codex `tool_timeout_sec` and Antigravity `timeoutSeconds` to `120`.
+- **MCP / CLI 30 s False Timeouts (`DraworkKernelMcpServer.kt`, `OfficialBackendWarmPool.kt`)**: Added 15 s `GET /mcp` SSE keep-alive pings, raised `POST /mcp` `soTimeout` to `300_000 ms` during tool execution, and extended warm-pool turn deadlines by `+60 s` (cap `+600 s`) while `hasActiveToolCall()` is true.
+- **Rhythm Interval Chip Clipping (`DruleControlCenter.kt`)**: Shortened the 5-chip row to `不限 / 15分 / 30分 / 60分 / 120分` so the last chip fits without truncation.
+- **Version Alignment (`build.gradle.kts`, `KernelCapabilityRegistry.kt`, 3 test files)**: Set `versionName` and `KernelCapabilityRegistry.VERSION` to `1.4.1` (`versionCode = 10401`), leaving upstream `AGY_VERSION = "1.6.0"` unchanged.
+
+### Verification
+- Targeted unit tests on `1.4.1`: `V150MuseBrainAndShizukuFreeTest` (`9/9`) and `V160KernelMindPortabilityTest` (`4/4`) passed (`13/13`, `0` failures).
+- Prior full-suite run on `feat/v1.5.0` before the latest Mind/UI edits: `266/266` unit tests (`34` suites), `lintLiteDebug` `0` errors (`389` warnings), `140/140` SHA-256 binary matches.
+- `PLK110` (`Android 17`): live ZH/EN screenshots captured from fresh sessions in `docs/media/`. Installed APK on `PLK110` was not rebuilt after the `1.4.1` version string update.
 
 ## [1.4.0] - 2026-12-31
 

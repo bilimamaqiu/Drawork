@@ -113,6 +113,30 @@ object GitHubConnectorEngine {
         return candidate.takeIf { REPO_SLUG_RX.matches(it) }
     }
 
+    private val FREE_TEXT_REPO_RX = Regex("""(?<![A-Za-z0-9_.\-/])([A-Za-z0-9_.\-]{1,39}/[A-Za-z0-9_.\-]{1,100})(?![A-Za-z0-9_.\-/])""")
+    private val NON_REPO_LEFT_PARTS = setOf(
+        "http", "https", "github", "api", "www", "text", "application", "image",
+        "audio", "video", "stars", "forks", "issues", "prs", "var", "usr", "etc",
+        "data", "sdcard", "storage", "workspace", "files", "com", "org", "net"
+    )
+
+    /** Extracts a GitHub `owner/repo` slug from free-form Chinese/English prompt text (e.g. routine prompts). */
+    fun extractRepoSlugFromText(raw: String): String? {
+        if (raw.isBlank()) return null
+        GH_URL_RX.find(raw)?.groupValues?.getOrNull(1)?.removeSuffix(".git")?.let { urlSlug ->
+            parseRepoSlug(urlSlug)?.let { return it }
+        }
+        for (m in FREE_TEXT_REPO_RX.findAll(raw)) {
+            val cand = m.groupValues[1].removeSuffix(".git").trim('.')
+            val left = cand.substringBefore('/').lowercase()
+            val right = cand.substringAfter('/').lowercase()
+            if (left in NON_REPO_LEFT_PARTS || right in setOf("json", "xml", "html", "md", "kt", "js", "py", "txt")) continue
+            if (cand.contains("..")) continue
+            parseRepoSlug(cand)?.let { return it }
+        }
+        return null
+    }
+
     /** Parses watcher target like `github://owner/repo/releases` -> `(slug, kind)`. */
     fun parseWatcherTarget(rawUrl: String): Pair<String, String>? {
         val s = rawUrl.trim()
@@ -138,7 +162,10 @@ object GitHubConnectorEngine {
     }
 
     private fun apiGet(url: String, token: String): PhoneHttp.Resp {
-        if (!url.startsWith("https://api.github.com/") && !url.startsWith("https://github.com/")) {
+        if (!url.startsWith("https://api.github.com/") &&
+            !url.startsWith("https://github.com/") &&
+            !url.startsWith("https://raw.githubusercontent.com/")
+        ) {
             return PhoneHttp.Resp(code = 0, bytes = ByteArray(0), headers = emptyMap(), finalUrl = url, err = "Blocked non-GitHub host")
         }
         return PhoneHttp.call(
@@ -193,12 +220,120 @@ object GitHubConnectorEngine {
         return (core["remaining"] as? Number)?.toInt() ?: -1
     }
 
+    private fun htmlUnescape(s: String): String =
+        s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'")
+            .replace(Regex("""\s+"""), " ").trim()
+
+    private fun webGet(url: String): PhoneHttp.Resp =
+        PhoneHttp.call(
+            rawUrl = url,
+            method = "GET",
+            extraHeaders = mapOf(
+                "User-Agent" to "Mozilla/5.0 (Linux; Android 15) Drawork/1.5",
+                "Accept" to "text/html,application/atom+xml,text/plain;q=0.9,*/*;q=0.8"
+            ),
+            maxBytes = 256_000L,
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 15_000,
+            cancelTag = "drule_github",
+            allowPrivateLan = false
+        )
+
+    internal fun parseRepoHtmlSummary(slug: String, htmlText: String): String {
+        val desc = Regex("""<meta[^>]+name="description"[^>]+content="([^"]+)"""", RegexOption.IGNORE_CASE)
+            .find(htmlText)?.groupValues?.getOrNull(1)
+            ?: Regex("""<meta[^>]+property="og:description"[^>]+content="([^"]+)"""", RegexOption.IGNORE_CASE)
+                .find(htmlText)?.groupValues?.getOrNull(1).orEmpty()
+        val stars = Regex("""id="repo-stars-counter-star"[^>]*>([^<]+)<""", RegexOption.IGNORE_CASE)
+            .find(htmlText)?.groupValues?.getOrNull(1)?.trim()
+            ?: Regex("""([\d.,kKmM]+)\s+stars""", RegexOption.IGNORE_CASE)
+                .find(htmlText)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val forks = Regex("""id="repo-network-counter"[^>]*>([^<]+)<""", RegexOption.IGNORE_CASE)
+            .find(htmlText)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val issues = Regex("""id="issues-repo-tab-count"[^>]*>([^<]+)<""", RegexOption.IGNORE_CASE)
+            .find(htmlText)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val prs = Regex("""id="pull-requests-repo-tab-count"[^>]*>([^<]+)<""", RegexOption.IGNORE_CASE)
+            .find(htmlText)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val topics = Regex("""/topics/([a-z0-9\-]+)""", RegexOption.IGNORE_CASE)
+            .findAll(htmlText).map { it.groupValues[1] }.distinct().take(8).toList()
+        if (desc.isBlank() && stars.isBlank() && forks.isBlank() && !htmlText.contains(slug.substringAfter('/'), ignoreCase = true)) {
+            return ""
+        }
+        return buildString {
+            appendLine("GitHub Repository (no-API public page): $slug")
+            if (desc.isNotBlank()) appendLine("Description: ${htmlUnescape(desc)}")
+            val parts = listOfNotNull(
+                stars.takeIf { it.isNotBlank() }?.let { "Stars: $it" },
+                forks.takeIf { it.isNotBlank() }?.let { "Forks: $it" },
+                issues.takeIf { it.isNotBlank() }?.let { "Open issues: $it" },
+                prs.takeIf { it.isNotBlank() }?.let { "Open PRs: $it" }
+            )
+            if (parts.isNotEmpty()) appendLine(parts.joinToString(" · "))
+            if (topics.isNotEmpty()) appendLine("Topics: ${topics.joinToString(", ")}")
+            appendLine("URL: https://github.com/$slug")
+        }.trim()
+    }
+
+    internal fun parseIssueOrPrHtmlList(slug: String, kind: String, htmlText: String, limit: Int): String {
+        val seg = if (kind == "pulls") "pull" else "issues"
+        val rx = Regex("""href="/${Regex.escape(slug)}/$seg/(\d+)"[^>]*>([^<]{2,140})</a>""", RegexOption.IGNORE_CASE)
+        val seen = LinkedHashSet<String>()
+        val rows = ArrayList<String>()
+        for (m in rx.findAll(htmlText)) {
+            val num = m.groupValues[1]
+            val title = htmlUnescape(m.groupValues[2])
+            if (title.isBlank() || title.matches(Regex("""^\d+$""")) || !seen.add(num)) continue
+            rows.add("- #$num $title · https://github.com/$slug/$seg/$num")
+            if (rows.size >= limit) break
+        }
+        if (rows.isEmpty()) return ""
+        return "GitHub $kind in $slug (no-API public page, showing ${rows.size}):\n" + rows.joinToString("\n")
+    }
+
+    internal fun parseActionsHtmlSummary(slug: String, htmlText: String, limit: Int): String {
+        val rx = Regex("""href="/${Regex.escape(slug)}/actions/runs/(\d+)"[^>]*>([^<]{2,120})</a>""", RegexOption.IGNORE_CASE)
+        val seen = LinkedHashSet<String>()
+        val rows = ArrayList<String>()
+        for (m in rx.findAll(htmlText)) {
+            val id = m.groupValues[1]
+            val title = htmlUnescape(m.groupValues[2])
+            if (title.isBlank() || !seen.add(id)) continue
+            rows.add("- run #$id: $title · https://github.com/$slug/actions/runs/$id")
+            if (rows.size >= limit) break
+        }
+        if (rows.isEmpty()) return ""
+        return "GitHub Actions in $slug (no-API public page, showing ${rows.size}):\n" + rows.joinToString("\n")
+    }
+
+    internal fun parseSearchReposHtml(query: String, htmlText: String, limit: Int): String {
+        val rx = Regex("""href="/([A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+)"[^>]*>.*?<em|href="/([A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+)"""" , RegexOption.IGNORE_CASE)
+        val seen = LinkedHashSet<String>()
+        val skipFirst = setOf("features", "topics", "marketplace", "explore", "settings", "orgs", "users", "login", "signup", "about", "pricing", "sponsors", "enterprise", "security", "search", "trending", "collections", "events", "notifications", "issues", "pulls", "codespaces")
+        val rows = ArrayList<String>()
+        for (m in rx.findAll(htmlText)) {
+            val slug = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim()
+            if (slug.isBlank() || slug.substringBefore('/').lowercase() in skipFirst || !seen.add(slug)) continue
+            rows.add("- $slug · https://github.com/$slug")
+            if (rows.size >= limit) break
+        }
+        if (rows.isEmpty()) return ""
+        return "GitHub search for \"$query\" (no-API public page, ${rows.size}):\n" + rows.joinToString("\n")
+    }
+
     fun repoInfo(ctx: Context?, rawRepo: String): String {
         val slug = parseRepoSlug(rawRepo.ifBlank { defaultRepo(ctx) })
             ?: return "ERROR: Invalid GitHub repo. Use owner/repo (e.g. bilimamaqiu/Drawork)."
         val tok = loadToken(ctx)
         val resp = apiGet("https://api.github.com/repos/$slug", tok)
-        if (!resp.ok) return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        if (!resp.ok) {
+            val page = webGet("https://github.com/$slug")
+            if (page.ok) {
+                val parsed = parseRepoHtmlSummary(slug, page.text)
+                if (parsed.isNotBlank()) return parsed
+            }
+            return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        }
         val m = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return "ERROR: Invalid JSON response"
         val lic = (m["license"] as? Map<*, *>)?.get("spdx_id")?.toString().orEmpty()
         val topics = (m["topics"] as? List<*>)?.mapNotNull { it?.toString() }?.take(8)?.joinToString(", ").orEmpty()
@@ -221,7 +356,14 @@ object GitHubConnectorEngine {
         val lim = limit.coerceIn(1, 30)
         val tok = loadToken(ctx)
         val resp = apiGet("https://api.github.com/repos/$slug/issues?state=$st&per_page=${(lim * 2).coerceAtMost(60)}", tok)
-        if (!resp.ok) return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        if (!resp.ok) {
+            val page = webGet("https://github.com/$slug/issues?q=is%3Aissue+is%3A${if (st == "all") "open" else st}")
+            if (page.ok) {
+                val parsed = parseIssueOrPrHtmlList(slug, "issues", page.text, lim)
+                if (parsed.isNotBlank()) return parsed
+            }
+            return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        }
         val arr = JsonCodec.parseOrNull(resp.text) as? List<*> ?: return "ERROR: Invalid JSON array"
         val issues = arr.mapNotNull { it as? Map<*, *> }.filter { it["pull_request"] == null }.take(lim)
         if (issues.isEmpty()) return "No $st issues found in $slug."
@@ -246,7 +388,14 @@ object GitHubConnectorEngine {
         val lim = limit.coerceIn(1, 30)
         val tok = loadToken(ctx)
         val resp = apiGet("https://api.github.com/repos/$slug/pulls?state=$st&per_page=$lim", tok)
-        if (!resp.ok) return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        if (!resp.ok) {
+            val page = webGet("https://github.com/$slug/pulls?q=is%3Apr+is%3A${if (st == "all") "open" else st}")
+            if (page.ok) {
+                val parsed = parseIssueOrPrHtmlList(slug, "pulls", page.text, lim)
+                if (parsed.isNotBlank()) return parsed
+            }
+            return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        }
         val arr = JsonCodec.parseOrNull(resp.text) as? List<*> ?: return "ERROR: Invalid JSON array"
         val prs = arr.mapNotNull { it as? Map<*, *> }.take(lim)
         if (prs.isEmpty()) return "No $st pull requests in $slug."
@@ -271,11 +420,9 @@ object GitHubConnectorEngine {
         val tok = loadToken(ctx)
         val resp = apiGet("https://api.github.com/repos/$slug/releases?per_page=$lim", tok)
         if (!resp.ok) {
-            if (resp.code == 403) {
-                val atom = apiGet("https://github.com/$slug/releases.atom", "")
-                if (atom.ok && atom.text.contains("<entry>")) {
-                    return parseReleasesAtomSummary(slug, atom.text, lim)
-                }
+            val atom = webGet("https://github.com/$slug/releases.atom")
+            if (atom.ok && atom.text.contains("<entry>")) {
+                return parseReleasesAtomSummary(slug, atom.text, lim)
             }
             return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
         }
@@ -318,7 +465,14 @@ object GitHubConnectorEngine {
         val lim = limit.coerceIn(1, 25)
         val tok = loadToken(ctx)
         val resp = apiGet("https://api.github.com/repos/$slug/actions/runs?per_page=$lim", tok)
-        if (!resp.ok) return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        if (!resp.ok) {
+            val page = webGet("https://github.com/$slug/actions")
+            if (page.ok) {
+                val parsed = parseActionsHtmlSummary(slug, page.text, lim)
+                if (parsed.isNotBlank()) return parsed
+            }
+            return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        }
         val root = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return "ERROR: Invalid JSON response"
         val runs = (root["workflow_runs"] as? List<*>)?.mapNotNull { it as? Map<*, *> }?.take(lim).orEmpty()
         if (runs.isEmpty()) return "No GitHub Actions runs found in $slug."
@@ -347,7 +501,15 @@ object GitHubConnectorEngine {
         val encodedPath = cleanPath.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val refQuery = ref.trim().takeIf { it.isNotBlank() }?.let { "?ref=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
         val resp = apiGet("https://api.github.com/repos/$slug/contents/$encodedPath$refQuery", tok)
-        if (!resp.ok) return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        if (!resp.ok) {
+            val rawRef = ref.trim().ifBlank { "HEAD" }
+            val rawResp = apiGet("https://raw.githubusercontent.com/$slug/${URLEncoder.encode(rawRef, "UTF-8")}/$encodedPath", "")
+            if (rawResp.ok && rawResp.text.isNotBlank()) {
+                val trunc = if (rawResp.text.length > MAX_FILE_UTF8_CHARS) rawResp.text.take(MAX_FILE_UTF8_CHARS) + "\n…[truncated]" else rawResp.text
+                return "GitHub File $slug:$cleanPath${if (ref.isNotBlank()) "@$ref" else ""} (raw fallback)\n\n$trunc"
+            }
+            return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        }
         val m = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return "ERROR: Path is a directory or unsupported payload."
         val enc = HarnessCore.mapStr(m, "encoding")
         val contentRaw = HarnessCore.mapStr(m, "content").replace("\n", "").replace("\r", "")
@@ -371,7 +533,16 @@ object GitHubConnectorEngine {
         }
         val encodedQ = URLEncoder.encode(q, "UTF-8")
         val resp = apiGet("https://api.github.com/search/$kind?q=$encodedQ&per_page=$lim", tok)
-        if (!resp.ok) return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        if (!resp.ok) {
+            if (kind == "repositories") {
+                val page = webGet("https://github.com/search?q=$encodedQ&type=repositories")
+                if (page.ok) {
+                    val parsed = parseSearchReposHtml(q, page.text, lim)
+                    if (parsed.isNotBlank()) return parsed
+                }
+            }
+            return "ERROR: ${rateLimitErrorHint(resp, tok.isNotBlank())}"
+        }
         val root = JsonCodec.parseOrNull(resp.text) as? Map<*, *> ?: return "ERROR: Invalid JSON response"
         val items = (root["items"] as? List<*>)?.mapNotNull { it as? Map<*, *> }?.take(lim).orEmpty()
         if (items.isEmpty()) return "No GitHub $kind matched \"$q\"."

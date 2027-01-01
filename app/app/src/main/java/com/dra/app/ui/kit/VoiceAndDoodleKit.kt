@@ -872,7 +872,7 @@ fun OfflineAsrDownloadModal(st: AppState) {
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
 
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = { st.showAsrDownloadDialog = false },
         containerColor = skin.sheetBg,
         title = {
@@ -992,7 +992,7 @@ fun OfflineTtsDownloadModal(st: AppState) {
     val skin = LocalSkin.current
     val zh = LocalLang.current != "en"
 
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = { vs.showTtsDownloadDialog = false },
         containerColor = skin.sheetBg,
         title = {
@@ -1410,7 +1410,7 @@ fun CrashRecoveryModal(st: AppState) {
         SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(crash.ts))
     }
 
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = { st.dismissPendingCrash() },
         containerColor = skin.sheetBg,
         title = {

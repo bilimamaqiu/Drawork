@@ -656,7 +656,9 @@ private fun UnifiedAccessSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = skin.sheetBg,
+        containerColor = skin.surfaceSolid,
+        scrimColor = skin.scrim,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = com.dra.app.ui.DraRadii.sheet, topEnd = com.dra.app.ui.DraRadii.sheet),
         dragHandle = {
             Box(
@@ -753,7 +755,9 @@ private fun MobileModelEffortSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = skin.sheetBg,
+        containerColor = skin.surfaceSolid,
+        scrimColor = skin.scrim,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = com.dra.app.ui.DraRadii.sheet, topEnd = com.dra.app.ui.DraRadii.sheet),
         dragHandle = {
             Box(
@@ -1278,7 +1282,10 @@ private fun MultiModelPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = skin.sheetBg
+        containerColor = skin.surfaceSolid,
+        scrimColor = skin.scrim,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = com.dra.app.ui.DraRadii.sheet, topEnd = com.dra.app.ui.DraRadii.sheet)
     ) {
         Column(
             modifier = Modifier

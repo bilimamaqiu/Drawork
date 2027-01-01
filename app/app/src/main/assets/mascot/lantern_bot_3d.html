@@ -54,8 +54,8 @@
   let glBuf = null;
   let imgData = null;
   function computeRenderSize(cssW, cssH) {
-    const cap = viewMode === 'stage' ? 420 : 240;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    const cap = viewMode === 'stage' ? 1080 : 640;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3.0);
     let rw = Math.max(2, Math.round(cssW * dpr));
     let rh = Math.max(2, Math.round(cssH * dpr));
     const maxSide = Math.max(rw, rh);
@@ -85,7 +85,7 @@
     tmpCanvas.width = rw; tmpCanvas.height = rh;
     glBuf = new Uint8Array(rw * rh * 4);
     imgData = tctx.createImageData(rw, rh);
-    camera.aspect = initW / initH;
+    camera.aspect = Math.max(1, window.innerWidth || initW) / Math.max(1, window.innerHeight || initH);
     camera.updateProjectionMatrix();
   }
   allocBlitBuffers(rw, rh);
@@ -100,35 +100,35 @@
     }, false);
   }
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.98;
+  renderer.toneMappingExposure = 1.02;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Touch events bind directly to the visible displayCanvas!
 
   // ── Pure Studio Soft-Box Lighting Rig (zero PMREM/clearcoat for 100% AdrenoVK/Vulkan compatibility!) ──
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x7c8798, isDark ? 1.18 : 1.32);
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x6b7688, isDark ? 0.92 : 1.12);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, isDark ? 1.65 : 1.48);
+  const keyLight = new THREE.DirectionalLight(0xffffff, isDark ? 1.92 : 1.72);
   keyLight.position.set(-3.2, 4.8, 4.6);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0xcbe2f8, isDark ? 1.35 : 0.92);
+  const rimLight = new THREE.DirectionalLight(0xd6e8fb, isDark ? 1.55 : 1.08);
   rimLight.position.set(3.8, 2.2, -3.6);
   scene.add(rimLight);
 
-  const fillLight = new THREE.DirectionalLight(0xe5eaf2, isDark ? 0.62 : 0.72);
+  const fillLight = new THREE.DirectionalLight(0xe5eaf2, isDark ? 0.56 : 0.68);
   fillLight.position.set(3.2, 0.4, 2.9);
   scene.add(fillLight);
 
-  const lowBounce = new THREE.DirectionalLight(0x94a3b8, 0.34);
+  const lowBounce = new THREE.DirectionalLight(0x8a99ad, 0.28);
   lowBounce.position.set(0, -3.5, 2.0);
   scene.add(lowBounce);
 
   // ── Materials (exact approved Matte Ceramic Desk Lantern-Bot, universal WebGL shaders!) ──
   const ceramicMat = new THREE.MeshStandardMaterial({
     color: 0xf1f3f1,
-    roughness: 0.42,
-    metalness: 0.04
+    roughness: 0.39,
+    metalness: 0.05
   });
   const metalDarkMat = new THREE.MeshStandardMaterial({
     color: 0x3b4048,
@@ -262,6 +262,9 @@
   const fctx = faceCanvas.getContext('2d');
   const faceTex = new THREE.CanvasTexture(faceCanvas);
   faceTex.colorSpace = THREE.SRGBColorSpace;
+  if (renderer.capabilities && typeof renderer.capabilities.getMaxAnisotropy === 'function') {
+    faceTex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  }
 
   // Curved cylindrical segment wrapped tightly onto front of head — rounded rect alpha directly in faceCanvas!
   const visorGeo = new THREE.CylinderGeometry(0.642, 0.642, 0.46, 40, 1, true, -0.78, 1.56);
@@ -644,10 +647,10 @@
   };
   window.setTheme = function (dark) {
     isDark = !!dark;
-    hemiLight.intensity = isDark ? 0.95 : 1.15;
-    keyLight.intensity = isDark ? 1.85 : 1.65;
-    rimLight.intensity = isDark ? 1.45 : 0.85;
-    fillLight.intensity = isDark ? 0.65 : 0.85;
+    hemiLight.intensity = isDark ? 0.92 : 1.12;
+    keyLight.intensity = isDark ? 1.92 : 1.72;
+    rimLight.intensity = isDark ? 1.55 : 1.08;
+    fillLight.intensity = isDark ? 0.56 : 0.68;
     shadowPlane.material.opacity = isDark ? 0.55 : 0.72;
   };
   window.setViewAngle = function (newYaw, newPitch) {
@@ -845,13 +848,13 @@
     dctx.drawImage(tmpCanvas, 0, 0);
     dctx.restore();
 
-    // Stream true-alpha WebP frame (~2-4 KB) to native Compose Image (~24 FPS active)
+    // Stream crisp true-alpha WebP frames (~30 FPS active) to native Compose Image
     // so rendering is 100% immune to Android WebView 157 / AdrenoVK transparent compositor drops!
     if (window.DraBotBridge && typeof window.DraBotBridge.onFrame === 'function') {
-      if (!window.__lastFrameSentAt || (now - window.__lastFrameSentAt) >= (viewMode === 'stage' ? 42 : 46)) {
+      if (!window.__lastFrameSentAt || (now - window.__lastFrameSentAt) >= 33) {
         window.__lastFrameSentAt = now;
         try {
-          window.DraBotBridge.onFrame(displayCanvas.toDataURL('image/webp', 0.86));
+          window.DraBotBridge.onFrame(displayCanvas.toDataURL('image/webp', 0.94));
         } catch (e) {}
       }
     }

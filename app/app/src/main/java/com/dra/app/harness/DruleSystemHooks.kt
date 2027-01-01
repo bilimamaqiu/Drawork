@@ -188,7 +188,10 @@ class DruleNotificationListenerService : NotificationListenerService() {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     runCatching { app.appState.refreshDrule() }
                 }
-                if (triggerUrgent && urgent && cfg.notifUrgentPushEnabled) {
+                if (triggerUrgent && urgent && cfg.notifUrgentPushEnabled && cfg.eventProactiveEnabled) {
+                    runCatching {
+                        DruleBrainDocs.appendJournal(DruleBrainDocs.brainDir(ctx.filesDir), "urgent_notif", "[${record.appLabel}] ${record.title}: ${record.text.take(80)}")
+                    }
                     DruleProactiveScheduler.onUrgentNotification(ctx, record)
                 }
             }

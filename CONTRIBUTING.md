@@ -57,7 +57,7 @@ See also [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SUPPORT.md](SUPPORT.md), and
 
 ## Maintainer Release & Bilingual Sync Checklist
 
-When bumping `versionName` / `versionCode` in `app/app/build.gradle.kts`, keep every release surface synchronized:
+When bumping `versionName` / `versionCode` in `app/app/build.gradle.kts`, increment the patch digit by **`0.0.1`** by default (for example `1.4.0` → `1.4.1`); only increment the minor digit (`0.1`) for explicitly designated major updates. Keep every release surface synchronized:
 
 1. **Bilingual Hero Banners**: Maintain both English (`docs/media/hero_banner.png`) and Simplified Chinese (`docs/media/hero_banner_zh.png`) `1280×640` banners, and update the repository Social Preview if headline assets change.
 2. **Bilingual READMEs & Changelogs**: Update `versionName`, release download badge/URLs, APK sizes, `SHA256SUMS` digests, verified device list, and release notes identically across `README.md`, `README_ZH.md`, `CHANGELOG.md`, and `CHANGELOG_ZH.md`.

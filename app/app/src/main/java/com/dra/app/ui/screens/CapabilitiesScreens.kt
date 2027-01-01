@@ -690,7 +690,7 @@ fun MarketScreen(st: AppState) {
         }
         val itemProg = st.marketInstalling[e.id]
         val isWorking = itemProg != null && itemProg.phase != "done" && itemProg.phase != "error"
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { inspecting = null },
             containerColor = skin.sheetBg,
             title = {
@@ -787,7 +787,7 @@ fun MarketScreen(st: AppState) {
 
     // Online Plugin / GitHub / URL Importer
     if (showImport) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { if (!importBusy) showImport = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "导入 GitHub / URL / MCP 插件" else "Import Plugin from GitHub / URL", style = T.h2, color = skin.ink) },
@@ -920,7 +920,7 @@ fun SkillsScreen(st: AppState) {
                         if (!pkg.permissionsReviewed) {
                             Pill(if (zh) "审查权限" else "Review", skin.warn.copy(0.16f), skin.warn) { reviewingSdk = pkg }
                         } else {
-                            Switch(checked = pkg.enabled, onCheckedChange = { st.toggleSdkSkill(pkg.manifest.id, it) })
+                            DraSoftSwitch(checked = pkg.enabled, onCheckedChange = { st.toggleSdkSkill(pkg.manifest.id, it) })
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -942,7 +942,7 @@ fun SkillsScreen(st: AppState) {
                             Txt(value = sk.displayName(zh), style = T.bodyBold, color = skin.ink)
                             Txt(value = sk.source, style = T.micro, color = skin.faint)
                         }
-                        Switch(checked = sk.enabled, onCheckedChange = { st.toggleSkill(sk.id, it) })
+                        DraSoftSwitch(checked = sk.enabled, onCheckedChange = { st.toggleSkill(sk.id, it) })
                     }
                     Spacer(Modifier.height(4.dp))
                     Txt(value = sk.displayDescription(zh), style = T.cap, color = skin.sub)
@@ -956,7 +956,7 @@ fun SkillsScreen(st: AppState) {
     }
 
     if (showCreate) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showCreate = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("add_skill"), style = T.h2, color = skin.ink) },
@@ -981,7 +981,7 @@ fun SkillsScreen(st: AppState) {
     }
 
     if (showSdkImport) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showSdkImport = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "导入 Skill SDK 扩展包" else "Import Skill SDK Package", style = T.h2, color = skin.ink) },
@@ -1012,7 +1012,7 @@ fun SkillsScreen(st: AppState) {
     }
 
     reviewingSdk?.let { pkg ->
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { reviewingSdk = null },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "审核 Skill SDK 权限声明" else "Review Skill SDK Permissions", style = T.h2, color = skin.ink) },
@@ -1152,7 +1152,7 @@ fun McpScreen(st: AppState) {
                             Spacer(Modifier.height(2.dp))
                             Txt(value = ms.config.url, style = T.micro, color = skin.faint)
                         }
-                        Switch(checked = ms.config.enabled, onCheckedChange = { st.toggleMcpServer(ms.config.id, it) })
+                        DraSoftSwitch(checked = ms.config.enabled, onCheckedChange = { st.toggleMcpServer(ms.config.id, it) })
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1183,7 +1183,7 @@ fun McpScreen(st: AppState) {
     }
 
     if (showAdd) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showAdd = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("add_mcp"), style = T.h2, color = skin.ink) },
@@ -1310,7 +1310,7 @@ fun MemoryScreen(st: AppState, onImportDoc: () -> Unit) {
     }
 
     if (showAdd) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showAdd = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("add_memory"), style = T.h2, color = skin.ink) },

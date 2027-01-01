@@ -49,9 +49,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -145,7 +147,7 @@ fun DraBot3DWebStage(
     }
 
     // Pause/resume WebGL animation when overlaid, hidden, or app is backgrounded so GPU/battery stay cool.
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var lifecycleResumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
     }
@@ -218,15 +220,22 @@ fun DraBot3DWebStage(
     val boxMod = if (mode == "stage") modifier.fillMaxSize() else modifier.size(size)
     val densityPx = LocalDensity.current.density
     val renderPx = remember(size, mode, densityPx) {
-        if (mode == "stage") 360.dp else size
+        val safeDensity = densityPx.coerceAtLeast(1f)
+        when (mode) {
+            // Keep stage near 960–1080px, hero/badge supersampled for razor-sharp high-DPI rendering.
+            "stage" -> maxOf(360f, 1020f / safeDensity).coerceAtMost(480f).dp
+            "hero" -> maxOf(size.value * 1.5f, 480f / safeDensity).coerceAtMost(320f).dp
+            else -> maxOf(size.value * 1.5f, 256f / safeDensity).coerceAtMost(216f).dp
+        }
     }
     Box(
-        modifier = boxMod,
+        modifier = boxMod.clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
         // Headless-composited Three.js WebGL engine (touches explicitly pass through to Compose gesture overlay!)
+        // Use requiredSize so parent slot constraints never clamp the backing WebView viewport below HD density.
         AndroidView(
-            modifier = Modifier.size(renderPx).alpha(0.01f),
+            modifier = Modifier.requiredSize(renderPx).alpha(0.01f),
             factory = { context ->
                 runCatching {
                     object : WebView(context) {
@@ -256,8 +265,8 @@ fun DraBot3DWebStage(
                             fun onFrame(dataUrl: String?) {
                                 if (dataUrl.isNullOrBlank() || !dataUrl.startsWith("data:image/")) return
                                 val nowMs = System.currentTimeMillis()
-                                // Cap 3D frame decode to ~12 fps to avoid GC churn & heat.
-                                if (nowMs - lastEmitAt.get() < 80L) return
+                                // Cap 3D frame decode to ~30 fps for fluid HD animation without excess churn.
+                                if (nowMs - lastEmitAt.get() < 32L) return
                                 if (!decoding.compareAndSet(false, true)) return
                                 lastEmitAt.set(nowMs)
                                 val submitted = runCatching {
@@ -273,12 +282,12 @@ fun DraBot3DWebStage(
                                                         val prev = liveBitmap
                                                         liveBitmap = img
                                                         if (prev != null && prev !== img) {
-                                                            // Release previous frame buffer promptly on next frame.
+                                                            // Release previous frame buffer promptly after RenderThread finishes drawing.
                                                             postDelayed({
                                                                 runCatching {
                                                                     if (liveBitmap !== prev) prev.asAndroidBitmap().recycle()
                                                                 }
-                                                            }, 120L)
+                                                            }, 160L)
                                                         }
                                                     }
                                                 }
@@ -350,7 +359,8 @@ fun DraBot3DWebStage(
                 bitmap = frame,
                 contentDescription = "Drawork 3D Companion",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High
             )
         } else {
             DraworkLanternBot3D(

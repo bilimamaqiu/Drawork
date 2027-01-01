@@ -308,22 +308,34 @@ class PhoneUseEngine(
                 viewId = n.viewId
             )
         }
+        val sensitiveScreen = PhoneUseMediaProjection.hasSensitiveScreen(nodes)
+        // Shizuku-free Track 1 visual fallback: capture one-shot MediaProjection frame when UI tree is sparse (Canvas/WebView/game),
+        // strictly refusing sensitive password/OTP/payment screens.
+        var fallbackShot = ""
+        if (!sensitiveScreen && PhoneUseMediaProjection.isReady() && PhoneUseMediaProjection.isUiTreeSparse(nodes)) {
+            val mpDir = File(ctx.cacheDir, "phoneuse").apply { mkdirs() }
+            val mpFile = File(mpDir, "mp_${System.currentTimeMillis()}.png")
+            if (PhoneUseMediaProjection.captureOneShot(ctx, mpFile)) {
+                fallbackShot = mpFile.absolutePath
+            }
+        }
         val obs = ObservationPacket(
             observationId = obsId,
             taskId = safeTaskId,
             display = "foreground_assist",
-            app = ObservationApp(pkg = pkg, windowTitle = "Foreground Assist (Non-Virtual)"),
-            screenshot = "",
+            app = ObservationApp(pkg = pkg, windowTitle = "Foreground Assist (Shizuku-Free)"),
+            screenshot = fallbackShot,
             uiTree = nodes,
             state = ObservationState(
                 keyboardVisible = false,
                 dialogVisible = svc.describeWindowsSummary(pkg).contains("dialog", ignoreCase = true),
                 loading = false,
-                secureWindow = false
+                secureWindow = sensitiveScreen
             )
         )
         latestObservation = obs
-        appendTrace(obs, "Foreground Assist (Non-Virtual): ${nodes.size} nodes on $pkg", true)
+        val shotTag = if (fallbackShot.isNotBlank()) " + MediaProjection frame" else ""
+        appendTrace(obs, "Foreground Assist (Shizuku-Free): ${nodes.size} nodes$shotTag on $pkg", true)
         return Result.success(obs)
     }
 

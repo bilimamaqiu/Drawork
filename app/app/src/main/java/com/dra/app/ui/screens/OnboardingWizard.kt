@@ -330,7 +330,7 @@ fun OnboardingWizardScreen(st: AppState) {
         var mode by remember(st.proxyMode) { mutableStateOf(st.proxyMode) }
         var host by remember(st.proxyHost) { mutableStateOf(st.proxyHost) }
         var port by remember(st.proxyPort) { mutableStateOf(st.proxyPort.toString()) }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showProxyDialog = false },
             containerColor = skin.sheetBg,
             shape = RoundedCornerShape(24.dp),

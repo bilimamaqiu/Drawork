@@ -1156,7 +1156,7 @@ fun ModelsScreen(st: AppState) {
                                                 Txt(value = if (zh) "自定义推理强度档位" else "Custom Reasoning Efforts", style = T.microBold, color = skin.ink)
                                                 Txt(value = if (zh) "开启后可逐档配置发给接口的 reasoning_effort 参数值" else "Map UI levels to API parameter values", style = T.nano, color = skin.faint)
                                             }
-                                            Switch(
+                                            DraSoftSwitch(
                                                 checked = row.reasoningOn,
                                                 onCheckedChange = { on ->
                                                     val seeded = if (on && row.reasoningEfforts.isEmpty()) {
@@ -1262,7 +1262,7 @@ fun ModelsScreen(st: AppState) {
 
     // ── Add Mode Chooser (2-step like Desktop) ────────────────────────────────
     if (showAddModeChooser) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showAddModeChooser = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "添加模型提供商" else "Add Model Provider", style = T.h2, color = skin.ink) },
@@ -1315,7 +1315,7 @@ fun ModelsScreen(st: AppState) {
     // ── Built-in Preset Directory Picker ──────────────────────────────────────
     if (showPresetPicker) {
         val existingIds = remember(st.byokProviders) { st.byokProviders.map { it.id }.toSet() }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showPresetPicker = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "选择内置模型提供商" else "Choose Preset Provider", style = T.h2, color = skin.ink) },
@@ -1359,7 +1359,7 @@ fun ModelsScreen(st: AppState) {
         val exportedJson = remember(st.byokProviders, exportIncludeKeys) {
             st.exportByokProvidersJson(includeKeys = exportIncludeKeys)
         }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { showJsonDialog = false },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "模型配置 JSON 导入 / 导出" else "JSON Import / Export", style = T.h2, color = skin.ink) },
@@ -1412,7 +1412,7 @@ fun ModelsScreen(st: AppState) {
                                 color = skin.sub,
                                 modifier = Modifier.weight(1f)
                             )
-                            Switch(checked = exportIncludeKeys, onCheckedChange = { exportIncludeKeys = it })
+                            DraSoftSwitch(checked = exportIncludeKeys, onCheckedChange = { exportIncludeKeys = it })
                         }
                         Box(
                             modifier = Modifier

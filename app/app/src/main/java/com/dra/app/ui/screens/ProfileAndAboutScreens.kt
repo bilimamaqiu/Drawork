@@ -396,7 +396,7 @@ fun ProfileScreen(
             "gemini" -> Triple("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "openai-completions")
             else -> Triple("Ollama (Local)", "http://127.0.0.1:11434/v1", "openai-completions")
         }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { if (!quickBusy) quickPresetId = null },
             containerColor = skin.sheetBg,
             title = { Txt(value = if (zh) "快速接入 $title" else "Quick Setup $title", style = T.h3, color = skin.ink) },
@@ -602,7 +602,7 @@ internal fun AppUpdateDialog(st: AppState) {
     val prefAsset = res?.preferredAsset
     val sha = res?.preferredSha256.orEmpty()
 
-    AlertDialog(
+    DraAlertDialog(
         onDismissRequest = { st.showUpdateDialog = false },
         containerColor = skin.sheetBg,
         title = {

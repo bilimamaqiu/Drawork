@@ -286,7 +286,7 @@ internal fun ThreadDialogsHost(
 ) {
     val skin = LocalSkin.current
     if (showMenu) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { onDismissMenu() },
             containerColor = skin.sheetBg,
             title = { Txt(value = sess.title, style = T.h2, color = skin.ink) },
@@ -326,7 +326,7 @@ internal fun ThreadDialogsHost(
     }
 
     if (showRename) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { onDismissRename() },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("rename"), style = T.h2, color = skin.ink) },
@@ -342,7 +342,7 @@ internal fun ThreadDialogsHost(
     }
 
     if (showTurnNav) {
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { onDismissTurnNav() },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("turn_nav"), style = T.h2, color = skin.ink) },
@@ -407,7 +407,7 @@ internal fun ThreadDialogsHost(
             activeUsageBackend == com.dra.app.harness.OfficialBackendId.ANTIGRAVITY
         val displayUsageModel = activeUsageLabel
         val rawPricingModelId = sess.backendModelId.ifBlank { st.app.byok.activeSelection().second }.ifBlank { activeUsageLabel }
-        AlertDialog(
+        DraAlertDialog(
             onDismissRequest = { onDismissUsageSheet() },
             containerColor = skin.sheetBg,
             title = { Txt(value = tr("usage_detail"), style = T.h2, color = skin.ink) },

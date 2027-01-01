@@ -23,6 +23,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -672,6 +675,11 @@ private fun DraRoot(
                 AppUpdateDialog(st)
             }
 
+            var lastToastMsg by remember { mutableStateOf("") }
+            LaunchedEffect(st.toastMessage) {
+                val cur = st.toastMessage
+                if (!cur.isNullOrBlank()) lastToastMsg = cur
+            }
             AnimatedVisibility(
                 visible = st.toastMessage != null,
                 modifier = Modifier
@@ -681,18 +689,28 @@ private fun DraRoot(
                 enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(180)),
                 exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(150))
             ) {
-                val msg = st.toastMessage.orEmpty()
+                val msg = st.toastMessage ?: lastToastMsg
                 val sk = LocalSkin.current
+                val pillShape = RoundedCornerShape(99.dp)
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = sk.band,
-                    shadowElevation = 6.dp
+                    modifier = Modifier.shadow(
+                        elevation = if (sk.dark) 10.dp else 7.dp,
+                        shape = pillShape,
+                        ambientColor = sk.shadowTint,
+                        spotColor = sk.shadowTint
+                    ),
+                    shape = pillShape,
+                    color = sk.surfaceSolid.copy(alpha = 0.96f),
+                    border = BorderStroke(
+                        0.9.dp,
+                        Brush.verticalGradient(listOf(sk.glassRimTop, sk.glassRimBottom))
+                    )
                 ) {
                     Txt(
                         value = msg,
                         style = T.capBold,
-                        color = sk.bandInk,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        color = sk.ink,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                     )
                 }
             }
