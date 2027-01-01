@@ -3,14 +3,14 @@
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/hero_v141_dark_zh.png" />
-    <img src="docs/media/hero_v141_light_zh.png" width="900" alt="Drawork v1.4.1 — 运行在安卓手机本地的 AI 执行内核" />
+    <img src="docs/media/hero_v141_light_zh.png" width="900" alt="Drawork v1.4.2 — 运行在安卓手机本地的 AI 执行内核" />
   </picture>
 </a>
 
 <p><b>在手机里直接跑 CPython 3.13、Node.js 26 和三家官方 CLI，不用开终端，也不走云端中转。</b></p>
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E5%BD%93%E5%89%8D%E5%8F%91%E5%B8%83-v1.4.1-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="下载 Drawork v1.4.1" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/%E5%BD%93%E5%89%8D%E5%8F%91%E5%B8%83-v1.4.2-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="下载 Drawork v1.4.2" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="GitHub Stars" /></a>
   <a href="README.md"><img src="https://img.shields.io/badge/English-334155?style=for-the-badge" alt="English" /></a>
 </p>
@@ -118,18 +118,18 @@
 
 ## 下载安装
 
-当前正式版为 **`v1.4.1`**。覆盖安装会保留原有登录态、聊天和记忆。
+当前正式版为 **`v1.4.2`**。覆盖安装会保留原有登录态、聊天和记忆。
 
 > **升级省流量说明**：设备只要**安装过一次 Full 版**且没卸载或清数据，后续版本没有特殊说明时，**直接覆盖安装 Lite 版就行**。已经解压出来的 Debian 12、Node.js 和各家 CLI 运行时都会留在原地。
 
 | 安装包 | 内容 | 适用场景 | 链接 |
 | :--- | :--- | :--- | :--- |
-| `Drawork-1.4.1-lite-arm64-stable.apk` | Python + Node + JGit + PRoot（CLI 可按需换源拉取） | 日常 `arm64-v8a` 真机 | [**下载 Lite**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-lite-arm64-stable.apk) |
-| `Drawork-1.4.1-full-arm64-stable.apk` | Lite + Debian 12 + Node `26.15.0` + Codex / DSH / Antigravity | 想一步装齐、离线开用 | [**下载 Full**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-full-arm64-stable.apk) |
-| `Drawork-1.4.1-lite-x86_64-stable.apk` | Lite（`x86_64`） | PC 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-lite-x86_64-stable.apk) |
-| `Drawork-1.4.1-lite-universal-stable.apk` | Lite 通用双架构包 | 不确定架构时兜底 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-lite-universal-stable.apk) |
+| `Drawork-1.4.2-lite-arm64-stable.apk` | Python + Node + JGit + PRoot（CLI 可按需换源拉取） | 日常 `arm64-v8a` 真机 | [**下载 Lite**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-lite-arm64-stable.apk) |
+| `Drawork-1.4.2-full-arm64-stable.apk` | Lite + Debian 12 + Node `26.15.0` + Codex / DSH / Antigravity | 想一步装齐、离线开用 | [**下载 Full**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-full-arm64-stable.apk) |
+| `Drawork-1.4.2-lite-x86_64-stable.apk` | Lite（`x86_64`） | PC 模拟器 / WSA | [下载 x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-lite-x86_64-stable.apk) |
+| `Drawork-1.4.2-lite-universal-stable.apk` | Lite 通用双架构包 | 不确定架构时兜底 | [下载通用包](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-lite-universal-stable.apk) |
 
-安装前可对照 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/SHA256SUMS) 与签名指纹 SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`（`apksigner verify --print-certs`）。
+安装前可对照 [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/SHA256SUMS) 与签名指纹 SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24`（`apksigner verify --print-certs`）。
 
 ---
 

@@ -13,7 +13,7 @@ android {
         applicationId = "com.dra.app.open"
         minSdk = 26
         targetSdk = 35
-        versionName = "1.4.1"
+        versionName = "1.4.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = (project.findProperty("overrideVersionCode") as? String)?.toIntOrNull()
             ?: versionName!!.split('.').let { p ->

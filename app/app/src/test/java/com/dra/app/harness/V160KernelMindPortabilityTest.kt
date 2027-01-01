@@ -86,7 +86,7 @@ class V160KernelMindPortabilityTest {
         val manifest = KernelCapabilityRegistry.toCtlManifest()
         assertTrue(manifest.isNotBlank())
         val parsed = JsonCodec.parseMap(manifest)
-        assertEquals("1.4.1", parsed["version"])
+        assertEquals("1.4.2", parsed["version"])
         val tools = parsed["tools"] as? List<*>
         assertNotNull(tools)
         assertEquals(all.size, tools!!.size)

@@ -2,6 +2,15 @@
 
 Notable changes to Drawork. Latest published GitHub Releases: `v1.4.0`, `v1.2.0`, `v1.1.0`. Default version bump is `+0.0.1`; minor bumps (`+0.1`) are reserved for explicitly designated major updates.
 
+## [1.4.2] - 2027-01-01
+
+- Side chats now reuse the main Drule screen (streaming, stop button, attachments, cards).
+- Main Drule and side chats can send messages concurrently; removed inline action-receipt pills and prevented receipts from leaking across sessions.
+- Added timestamps and freshness filtering for proactive notifications (drops old takeout/DM alerts >90 min while keeping random companionship active).
+- Added `get_location`, exposed missing MCP tools, and improved indoor location fallback (`NETWORK_PROVIDER` first).
+- Fixed external shares leaking into Drule, raw notification spam, stuck side-chat unread dot, and generic `"How can I help you today?"` greetings.
+- Removed default "delegate to group" buttons and the memory draft review queue (conflicts use inline choice cards).
+
 ## [1.4.1] - 2027-01-01
 
 ### Added

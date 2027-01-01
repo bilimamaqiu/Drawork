@@ -3,14 +3,14 @@
 <a href="https://github.com/bilimamaqiu/Drawork/releases/latest">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/en/hero_v141_dark_en.png" />
-    <img src="docs/media/en/hero_v141_light_en.png" width="900" alt="Drawork v1.4.1 — On-device AI execution kernel for Android" />
+    <img src="docs/media/en/hero_v141_light_en.png" width="900" alt="Drawork v1.4.2 — On-device AI execution kernel for Android" />
   </picture>
 </a>
 
 <p><b>Run CPython 3.13, Node.js 26, and three official CLIs right inside an Android phone — no terminal, no cloud proxy.</b></p>
 
 <p>
-  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.1-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="Download Drawork v1.4.1" /></a>
+  <a href="https://github.com/bilimamaqiu/Drawork/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.2-0f172a?style=for-the-badge&logo=android&logoColor=white&labelColor=020617" alt="Download Drawork v1.4.2" /></a>
   <a href="https://github.com/bilimamaqiu/Drawork/stargazers"><img src="https://img.shields.io/github/stars/bilimamaqiu/Drawork?style=for-the-badge&logo=github&label=Star&color=f59e0b&labelColor=1e293b" alt="GitHub Stars" /></a>
   <a href="README_ZH.md"><img src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-334155?style=for-the-badge" alt="简体中文" /></a>
 </p>
@@ -119,18 +119,18 @@ Drawork runs CPython 3.13 directly on-device and exposes it to official CLIs ove
 
 ## Download
 
-The latest release is **`v1.4.1`**. Overwrite-installing keeps existing logins, chats, and memories intact.
+The latest release is **`v1.4.2`**. Overwrite-installing keeps existing logins, chats, and memories intact.
 
 > **Updating from Full to Lite**: Once you install the **Full** APK once (without uninstalling or clearing data), **later updates only need the Lite APK unless release notes say otherwise**. Your extracted Debian 12, Node.js, and official CLI runtimes stay on disk.
 
 | Artifact | What's Inside | Best For | Link |
 | :--- | :--- | :--- | :--- |
-| `Drawork-1.4.1-lite-arm64-stable.apk` | Python + Node + JGit + PRoot (on-demand CLI install with mirror switch) | Everyday `arm64-v8a` phones | [**Download Lite**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-lite-arm64-stable.apk) |
-| `Drawork-1.4.1-full-arm64-stable.apk` | Lite + Debian 12 + Node `26.15.0` + Codex + DSH + Antigravity | First-time offline setup | [**Download Full**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-full-arm64-stable.apk) |
-| `Drawork-1.4.1-lite-x86_64-stable.apk` | Lite (`x86_64`) | Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-lite-x86_64-stable.apk) |
-| `Drawork-1.4.1-lite-universal-stable.apk` | Lite (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/Drawork-1.4.1-lite-universal-stable.apk) |
+| `Drawork-1.4.2-lite-arm64-stable.apk` | Python + Node + JGit + PRoot (on-demand CLI install with mirror switch) | Everyday `arm64-v8a` phones | [**Download Lite**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-lite-arm64-stable.apk) |
+| `Drawork-1.4.2-full-arm64-stable.apk` | Lite + Debian 12 + Node `26.15.0` + Codex + DSH + Antigravity | First-time offline setup | [**Download Full**](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-full-arm64-stable.apk) |
+| `Drawork-1.4.2-lite-x86_64-stable.apk` | Lite (`x86_64`) | Emulators / WSA | [Download x86_64](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-lite-x86_64-stable.apk) |
+| `Drawork-1.4.2-lite-universal-stable.apk` | Lite (`arm64` + `x86_64`) | Dual-ABI fallback | [Download Universal](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/Drawork-1.4.2-lite-universal-stable.apk) |
 
-Verify [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.1/SHA256SUMS) and signing certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`.
+Verify [`SHA256SUMS`](https://github.com/bilimamaqiu/Drawork/releases/download/v1.4.2/SHA256SUMS) and signing certificate SHA-256 `83:7F:61:E2:C0:2C:A2:1A:42:99:92:21:83:39:85:9A:9F:78:58:93:4F:C4:2A:2F:CD:E4:B5:38:D2:C3:41:24` via `apksigner verify --print-certs`.
 
 ---
 

@@ -27,7 +27,7 @@ data class KernelCapability(
  * execute cleanly under `SandboxMode.READ_ONLY`.
  */
 object KernelCapabilityRegistry {
-    const val VERSION = "1.4.1"
+    const val VERSION = "1.4.2"
 
     private fun sProp(desc: String) = mapOf("type" to "string", "description" to desc)
     private fun iProp(desc: String) = mapOf("type" to "integer", "description" to desc)
