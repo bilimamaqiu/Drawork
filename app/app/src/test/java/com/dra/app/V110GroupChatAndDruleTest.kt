@@ -226,7 +226,7 @@ class V110GroupChatAndDruleTest {
             set(2026, java.util.Calendar.DECEMBER, 27, 7, 15, 0)
             set(java.util.Calendar.MILLISECOND, 0)
         }
-        val baseCfg = DruleConfig(morningBriefHour = 8, morningBriefMinute = 30, eveningReviewEnabled = true, eveningReviewHour = 21, eveningReviewMinute = 0)
+        val baseCfg = DruleConfig(morningBriefHour = 8, morningBriefMinute = 30, eveningReviewEnabled = true, eveningReviewHour = 21, eveningReviewMinute = 0, heartbeatEnabled = false)
         // Before 08:30 -> not due yet; next alarm points to today 08:30
         assertNull(DruleSchedulePlanner.dueBriefSlot(baseCfg, cal.timeInMillis))
         val nextAm = DruleSchedulePlanner.nextAlarmAtMs(baseCfg, nowMs = cal.timeInMillis)
