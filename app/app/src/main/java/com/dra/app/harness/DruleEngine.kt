@@ -236,7 +236,10 @@ data class DruleSideChatMessage(
     val role: String = "user", // "user" | "drule"
     val text: String,
     val ts: Long = System.currentTimeMillis(),
-    val tokensUsed: Int = 0
+    val tokensUsed: Int = 0,
+    val attachments: List<String> = emptyList(),
+    val cards: List<DruleCard> = emptyList(),
+    val receipts: List<DruleActionReceipt> = emptyList()
 )
 
 data class DruleSideChat(
@@ -347,7 +350,7 @@ data class DruleConfig(
     val assistantModelId: String = "",
     val sourceScheduleEnabled: Boolean = true,
     val sourceWatchEnabled: Boolean = true,
-    val sourceShareEnabled: Boolean = true,
+    val sourceShareEnabled: Boolean = false,
     val sourceCalendarEnabled: Boolean = false,
     val sourceNotifEnabled: Boolean = false,
     val notifUrgentPushEnabled: Boolean = true,
@@ -1283,6 +1286,21 @@ class DruleStore internal constructor(private val file: File) {
                         } else c
                     }
                 )
+            },
+            sideChats = cur.sideChats.map { sc ->
+                if (sc.messages.none { it.id == feedId }) sc
+                else sc.copy(
+                    messages = sc.messages.map { m ->
+                        if (m.id != feedId) m
+                        else m.copy(
+                            cards = m.cards.map { c ->
+                                if (c is DruleCard.TodoListCard && c.id == cardId) {
+                                    c.copy(items = c.items.map { ti -> if (ti.id == todoId) ti.copy(done = !ti.done) else ti })
+                                } else c
+                            }
+                        )
+                    }
+                )
             }
         )
     }
@@ -1291,17 +1309,20 @@ class DruleStore internal constructor(private val file: File) {
         var resolved: DruleCard.SentinelGateCard? = null
         val next = update { cur ->
             val nextStatus = if (allowOnce) "allowed_once" else "denied"
+            fun patchCard(c: DruleCard): DruleCard {
+                return if (c is DruleCard.SentinelGateCard && c.id == sentinelId && c.status == "pending") {
+                    val updated = c.copy(status = nextStatus, resultNote = resultNote.ifBlank { c.resultNote })
+                    resolved = updated
+                    updated
+                } else c
+            }
             cur.copy(
                 feed = cur.feed.map { item ->
-                    item.copy(
-                        cards = item.cards.map { c ->
-                            if (c is DruleCard.SentinelGateCard && c.id == sentinelId && c.status == "pending") {
-                                val updated = c.copy(status = nextStatus, resultNote = resultNote.ifBlank { c.resultNote })
-                                resolved = updated
-                                updated
-                            } else c
-                        }
-                    )
+                    item.copy(cards = item.cards.map(::patchCard))
+                },
+                sideChats = cur.sideChats.map { sc ->
+                    if (sc.messages.none { m -> m.cards.any { it is DruleCard.SentinelGateCard && it.id == sentinelId } }) sc
+                    else sc.copy(messages = sc.messages.map { m -> m.copy(cards = m.cards.map(::patchCard)) })
                 },
                 audit = (listOf(
                     DruleAuditEntry(
@@ -1317,13 +1338,15 @@ class DruleStore internal constructor(private val file: File) {
     }
 
     fun updateSentinelResult(sentinelId: String, resultNote: String): DruleState = update { cur ->
+        fun patchCard(c: DruleCard): DruleCard =
+            if (c is DruleCard.SentinelGateCard && c.id == sentinelId) c.copy(resultNote = resultNote.take(240)) else c
         cur.copy(
             feed = cur.feed.map { item ->
-                item.copy(
-                    cards = item.cards.map { c ->
-                        if (c is DruleCard.SentinelGateCard && c.id == sentinelId) c.copy(resultNote = resultNote.take(240)) else c
-                    }
-                )
+                item.copy(cards = item.cards.map(::patchCard))
+            },
+            sideChats = cur.sideChats.map { sc ->
+                if (sc.messages.none { m -> m.cards.any { it is DruleCard.SentinelGateCard && it.id == sentinelId } }) sc
+                else sc.copy(messages = sc.messages.map { m -> m.copy(cards = m.cards.map(::patchCard)) })
             }
         )
     }
@@ -1485,7 +1508,7 @@ class DruleStore internal constructor(private val file: File) {
                 assistantModelId = HarnessCore.mapStr(cm, "assistantModelId"),
                 sourceScheduleEnabled = HarnessCore.mapBool(cm, "sourceScheduleEnabled", true),
                 sourceWatchEnabled = HarnessCore.mapBool(cm, "sourceWatchEnabled", true),
-                sourceShareEnabled = HarnessCore.mapBool(cm, "sourceShareEnabled", true),
+                sourceShareEnabled = HarnessCore.mapBool(cm, "sourceShareEnabled", false),
                 sourceCalendarEnabled = HarnessCore.mapBool(cm, "sourceCalendarEnabled", false),
                 sourceNotifEnabled = HarnessCore.mapBool(cm, "sourceNotifEnabled", false),
                 notifUrgentPushEnabled = HarnessCore.mapBool(cm, "notifUrgentPushEnabled", true),
@@ -1628,24 +1651,8 @@ class DruleStore internal constructor(private val file: File) {
             )
         }.orEmpty()
 
-        val memoryDrafts = (m["memoryDrafts"] as? List<*>)?.mapNotNull { raw ->
-            val dm = raw as? Map<*, *> ?: return@mapNotNull null
-            val id = HarnessCore.mapStr(dm, "id")
-            val title = HarnessCore.mapStr(dm, "title")
-            if (id.isBlank() || title.isBlank()) return@mapNotNull null
-            DruleMemoryDraft(
-                id = id,
-                kind = DruleMemoryV2.normalizeKind(HarnessCore.mapStr(dm, "kind", "fact")),
-                title = title.take(120),
-                detail = HarnessCore.mapStr(dm, "detail").take(1200),
-                source = HarnessCore.mapStr(dm, "source", "user_chat").take(24),
-                confidence = ((dm["confidence"] as? Number)?.toFloat() ?: 0.85f).coerceIn(0.1f, 1.0f),
-                conflictId = HarnessCore.mapStr(dm, "conflictId").take(64),
-                conflictTitle = HarnessCore.mapStr(dm, "conflictTitle").take(120),
-                tags = (dm["tags"] as? List<*>)?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotBlank)?.take(24) }?.distinct()?.take(8).orEmpty(),
-                createdAt = (dm["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
-            )
-        }.orEmpty()
+        // Retired pending draft queue: conflicting/extracted memories now use inline ChoiceCards under chat messages.
+        val memoryDrafts = emptyList<DruleMemoryDraft>()
 
         val sideChats = (m["sideChats"] as? List<*>)?.take(40)?.mapNotNull { raw ->
             val sm = raw as? Map<*, *> ?: return@mapNotNull null
@@ -1656,12 +1663,34 @@ class DruleStore internal constructor(private val file: File) {
                 val mm = mr as? Map<*, *> ?: return@mapNotNull null
                 val text = HarnessCore.mapStr(mm, "text")
                 if (text.isBlank()) return@mapNotNull null
+                val mCards = (mm["cards"] as? List<*>)?.mapNotNull { cr ->
+                    (cr as? Map<*, *>)?.let { DruleCardCodec.fromMap(it, allowSentinelAction = false) }
+                }.orEmpty()
+                val mReceipts = (mm["receipts"] as? List<*>)?.mapNotNull { rr ->
+                    val rm = rr as? Map<*, *> ?: return@mapNotNull null
+                    DruleActionReceipt(
+                        id = HarnessCore.mapStr(rm, "id").ifBlank { "rc_${System.nanoTime()}" },
+                        tool = HarnessCore.mapStr(rm, "tool").take(64),
+                        target = HarnessCore.mapStr(rm, "target").take(160),
+                        before = HarnessCore.mapStr(rm, "before").take(160),
+                        after = HarnessCore.mapStr(rm, "after").take(160),
+                        ok = HarnessCore.mapBool(rm, "ok", true),
+                        error = HarnessCore.mapStr(rm, "error").take(200),
+                        ts = (rm["ts"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                        undoKind = HarnessCore.mapStr(rm, "undoKind").take(40),
+                        undoPayloadJson = HarnessCore.mapStr(rm, "undoPayloadJson").take(16_384),
+                        undone = HarnessCore.mapBool(rm, "undone", false)
+                    )
+                }.orEmpty()
                 DruleSideChatMessage(
                     id = HarnessCore.mapStr(mm, "id", "scm_${System.nanoTime()}"),
                     role = HarnessCore.mapStr(mm, "role", "user"),
                     text = text.take(16_000),
                     ts = (mm["ts"] as? Number)?.toLong() ?: System.currentTimeMillis(),
-                    tokensUsed = HarnessCore.mapInt(mm, "tokensUsed", 0)
+                    tokensUsed = HarnessCore.mapInt(mm, "tokensUsed", 0),
+                    attachments = (mm["attachments"] as? List<*>)?.mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }?.take(12).orEmpty(),
+                    cards = mCards,
+                    receipts = mReceipts
                 )
             }.orEmpty()
             DruleSideChat(
@@ -1973,7 +2002,24 @@ class DruleStore internal constructor(private val file: File) {
                 "id" to sc.id, "targetKind" to sc.targetKind, "targetId" to sc.targetId,
                 "title" to sc.title.take(80), "updatedAt" to sc.updatedAt, "pinned" to sc.pinned,
                 "messages" to sc.messages.takeLast(60).map { msg ->
-                    linkedMapOf("id" to msg.id, "role" to msg.role, "text" to msg.text.take(16_000), "ts" to msg.ts, "tokensUsed" to msg.tokensUsed)
+                    linkedMapOf(
+                        "id" to msg.id,
+                        "role" to msg.role,
+                        "text" to msg.text.take(16_000),
+                        "ts" to msg.ts,
+                        "tokensUsed" to msg.tokensUsed,
+                        "attachments" to msg.attachments.take(12),
+                        "cards" to msg.cards.map { DruleCardCodec.toMap(it) },
+                        "receipts" to msg.receipts.map { r ->
+                            linkedMapOf(
+                                "id" to r.id, "tool" to r.tool.take(64), "target" to r.target.take(160),
+                                "before" to r.before.take(160), "after" to r.after.take(160),
+                                "ok" to r.ok, "error" to r.error.take(200), "ts" to r.ts,
+                                "undoKind" to r.undoKind.take(40), "undoPayloadJson" to r.undoPayloadJson.take(16_384),
+                                "undone" to r.undone
+                            )
+                        }
+                    )
                 }
             )
         },

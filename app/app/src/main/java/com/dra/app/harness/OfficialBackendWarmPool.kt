@@ -626,6 +626,7 @@ internal class OfficialBackendWarmPool(
     @Volatile var onWarmupStateChanged: ((BackendWarmupState) -> Unit)? = null
 
     fun isWarmReady(id: OfficialBackendId): Boolean = workers[id]?.isAlive() == true
+    fun isBusy(id: OfficialBackendId): Boolean = lockFor(id).isLocked || activeCancelKeyByBackend.containsKey(id)
 
     private fun emitWarmup(state: BackendWarmupState) {
         runCatching { onWarmupStateChanged?.invoke(state) }

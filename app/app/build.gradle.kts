@@ -15,15 +15,16 @@ android {
         targetSdk = 35
         versionName = "1.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = versionName!!.split('.').let { p ->
-            fun seg(i: Int): Int = (p.getOrNull(i) ?: "0")
-                .substringBefore('-')
-                .substringBefore('+')
-                .takeWhile { it.isDigit() }
-                .ifEmpty { "0" }
-                .toInt()
-            seg(0) * 10000 + seg(1) * 100 + seg(2)
-        }
+        versionCode = (project.findProperty("overrideVersionCode") as? String)?.toIntOrNull()
+            ?: versionName!!.split('.').let { p ->
+                fun seg(i: Int): Int = (p.getOrNull(i) ?: "0")
+                    .substringBefore('-')
+                    .substringBefore('+')
+                    .takeWhile { it.isDigit() }
+                    .ifEmpty { "0" }
+                    .toInt()
+                seg(0) * 10000 + seg(1) * 100 + seg(2)
+            }
         resourceConfigurations += listOf("zh", "en")
     }
 

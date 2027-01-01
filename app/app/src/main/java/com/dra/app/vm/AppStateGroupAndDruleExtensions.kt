@@ -422,7 +422,7 @@ fun AppState.pauseGroupRelay(sessionId: String) {
     showToast(if (isZh()) "已停止本轮群聊回复" else "Stopped active group turns")
 }
 
-private fun AppState.buildAttachmentContextSuffix(attachments: List<String>, wsId: String = activeWorkspace.id): String {
+internal fun AppState.buildAttachmentContextSuffix(attachments: List<String>, wsId: String = activeWorkspace.id): String {
     if (attachments.isEmpty()) return ""
     val wsDir = app.workspaces.dirForWorkspace(wsId)
     return buildString {
@@ -1370,6 +1370,17 @@ fun AppState.dismissDruleCalendarRibbon(feedId: String, cardId: String) {
                 else item.copy(cards = item.cards.map { c ->
                     if (c is DruleCard.CalendarRibbonCard && c.id == cardId) c.copy(dismissed = true) else c
                 })
+            },
+            sideChats = cur.sideChats.map { sc ->
+                if (sc.messages.none { it.id == feedId }) sc
+                else sc.copy(
+                    messages = sc.messages.map { m ->
+                        if (m.id != feedId) m
+                        else m.copy(cards = m.cards.map { c ->
+                            if (c is DruleCard.CalendarRibbonCard && c.id == cardId) c.copy(dismissed = true) else c
+                        })
+                    }
+                )
             }
         )
     }
@@ -1672,9 +1683,12 @@ internal fun AppState.buildDruleConnectedContext(zh: Boolean, query: String = ""
         val pending = sp.items.filter { !it.done }.take(6).joinToString("\n") { "  - [ ] ${it.title}" }
         "Active Space: ${sp.title} — ${sp.subtitle}${if (pending.isNotBlank()) "\n$pending" else ""}"
     }.orEmpty()
+    val nowCtx = System.currentTimeMillis()
     val notifs = if (dSnap.config.sourceNotifEnabled && !dSnap.config.localOnlyNoCloudNotif) {
         dSnap.inboxNotifications.takeLast(15).joinToString("\n") {
-            "- [${it.appLabel}${if (it.urgent) "·URGENT" else ""}] ${MemoryStore.redactSecrets(it.title)}: ${MemoryStore.redactSecrets(it.text.take(120))}"
+            val stamp = DruleProactiveScheduler.formatAgeStamp(it.ts, nowCtx, zh)
+            val archived = if (it.summarized) (if (zh) "·已归档" else "·archived") else ""
+            "- [${it.appLabel}${if (it.urgent) "·URGENT" else ""}$archived | $stamp] ${MemoryStore.redactSecrets(it.title)}: ${MemoryStore.redactSecrets(it.text.take(120))}"
         }
     } else ""
     val watchers = dSnap.watchers.filter { it.enabled }.joinToString("\n") { "- ${it.title} (${it.kind}) ${it.url}" }
@@ -2389,18 +2403,56 @@ internal fun AppState.autoExtractDruleMemoriesAsync(userText: String, replyText:
                 DruleBrainDocs.appendJournal(druleBrainDir(), "auto_mem", "${item.title}: ${item.detail.take(80)}")
                 changed = true
             } else if (conflict == null || !conflict.detail.equals(cand.detail, ignoreCase = true)) {
-                val draft = DruleMemoryDraft(
-                    id = "dmd_auto_${now.toString(36)}_${(System.nanoTime() and 0xFFFF).toString(36)}",
-                    kind = cand.kind,
-                    title = cand.title,
-                    detail = cand.detail,
-                    source = "user_chat",
-                    confidence = cand.confidence,
-                    conflictId = conflict?.id.orEmpty(),
-                    conflictTitle = conflict?.title.orEmpty(),
-                    tags = cand.tags
+                val zh = isZh()
+                val encTitle = java.net.URLEncoder.encode(cand.title.take(120), "UTF-8")
+                val encDetail = java.net.URLEncoder.encode(cand.detail.take(600), "UTF-8")
+                val encKind = java.net.URLEncoder.encode(cand.kind, "UTF-8")
+                val encConflict = java.net.URLEncoder.encode(conflict?.id.orEmpty(), "UTF-8")
+                val opts = buildList {
+                    if (conflict != null) {
+                        add(
+                            DruleChoiceOption(
+                                id = "mem_replace|$encKind|$encConflict|$encTitle|$encDetail",
+                                label = if (zh) "覆盖旧记忆" else "Replace existing",
+                                reply = ""
+                            )
+                        )
+                    }
+                    add(
+                        DruleChoiceOption(
+                            id = "mem_add|$encKind||$encTitle|$encDetail",
+                            label = if (conflict != null) (if (zh) "新增保留" else "Save as new") else (if (zh) "记住这条" else "Save"),
+                            reply = ""
+                        )
+                    )
+                    add(
+                        DruleChoiceOption(
+                            id = "mem_skip",
+                            label = if (zh) "忽略" else "Ignore",
+                            reply = ""
+                        )
+                    )
+                }
+                val prompt = if (conflict != null) {
+                    if (zh) "检测到与「${conflict.title}」相近的记忆：${cand.title} — ${cand.detail.take(80)}"
+                    else "Similar to \"${conflict.title}\": ${cand.title} — ${cand.detail.take(80)}"
+                } else {
+                    if (zh) "要记住这条吗：${cand.title} — ${cand.detail.take(80)}"
+                    else "Save this memory: ${cand.title} — ${cand.detail.take(80)}"
+                }
+                val choiceCard = DruleCard.ChoiceCard(
+                    id = "mc_${now.toString(36)}_${(System.nanoTime() and 0xFFFF).toString(36)}",
+                    prompt = prompt.take(160),
+                    options = opts,
+                    recordApproval = false
                 )
-                app.drule.update { cur -> cur.copy(memoryDrafts = (listOf(draft) + cur.memoryDrafts).take(40)) }
+                val choiceItem = DruleFeedItem(
+                    id = "df_mc_${now.toString(36)}_${(System.nanoTime() and 0xFFFF).toString(36)}",
+                    source = DruleSourceType.USER_CHAT,
+                    leadText = if (zh) "顺便确认一条记忆：" else "Quick memory check:",
+                    cards = listOf(choiceCard)
+                )
+                app.drule.update { cur -> cur.copy(feed = cur.feed + choiceItem) }
                 changed = true
             }
         }

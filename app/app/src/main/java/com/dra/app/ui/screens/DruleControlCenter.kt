@@ -1332,8 +1332,7 @@ private fun SimpleIdentityTab(
                 Column(Modifier.align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Txt(if (zh) "记忆" else "Memory", style = T.title.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), color = cardTextPrimary)
                     Txt(
-                        value = if (ds.memoryDrafts.isNotEmpty()) (if (zh) "${ds.memoryDrafts.size} 条待审核" else "${ds.memoryDrafts.size} drafts")
-                        else (if (zh) "${ds.memories.size} 条 · MEMORY.md" else "${ds.memories.size} · MEMORY.md"),
+                        value = if (zh) "${ds.memories.size} 条 · MEMORY.md" else "${ds.memories.size} · MEMORY.md",
                         style = T.nano,
                         color = cardTextMuted
                     )
@@ -2458,27 +2457,6 @@ private fun MemoryVaultSheet(
             }
             Surface(onClick = { st.exportDruleMemoriesOnlyToClipboard(redactSensitive = true) }, modifier = Modifier.weight(0.9f).height(36.dp), shape = RoundedCornerShape(10.dp), color = skin.glassInset) {
                 Box(contentAlignment = Alignment.Center) { Txt(if (zh) "导出" else "Export", style = T.nano, color = skin.ink) }
-            }
-        }
-        if (ds.memoryDrafts.isNotEmpty()) {
-            ds.memoryDrafts.forEach { d ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(skin.glassInset).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Txt(d.title, style = T.microBold, color = skin.ink)
-                    Txt(d.detail, style = T.nano, color = skin.sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(onClick = { st.confirmDruleMemoryDraft(d.id, false) }, shape = RoundedCornerShape(99.dp), color = skin.btn) {
-                            Txt(if (zh) "保留" else "Keep", style = T.nano, color = skin.on, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                        }
-                        if (d.conflictId.isNotBlank()) {
-                            Surface(onClick = { st.confirmDruleMemoryDraft(d.id, true) }, shape = RoundedCornerShape(99.dp), color = skin.surfaceSolid) {
-                                Txt(if (zh) "覆盖" else "Replace", style = T.nano, color = skin.ink, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                            }
-                        }
-                        Surface(onClick = { st.dismissDruleMemoryDraft(d.id) }, shape = RoundedCornerShape(99.dp), color = skin.bad.copy(0.10f)) {
-                            Txt(if (zh) "忽略" else "Skip", style = T.nano, color = skin.bad, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                        }
-                    }
-                }
             }
         }
         if (ds.memories.isEmpty()) {

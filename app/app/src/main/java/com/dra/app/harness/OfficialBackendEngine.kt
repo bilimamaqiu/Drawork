@@ -904,11 +904,15 @@ class OfficialBackendEngine internal constructor(
             target = modelId.ifBlank { stateOf(backendId).selectedModelId },
             reason = "Official backend dispatch (${sandboxMode.wireId}, ws=$targetWsId)"
         )
+        // Never let background companion heartbeats hog or queue behind an interactive user chat.
+        if (backendId != OfficialBackendId.DRAWORK && cancelKey.startsWith("drule_companion") && warmPool.isBusy(backendId)) {
+            return BackendTurnResult(false, "", error = "Backend busy with active chat; skipping background heartbeat.", elapsedMs = 1L)
+        }
         // Expose Drawork's native kernel tools to Codex / DSH / Antigravity over loopback MCP
         val draApp = ctx as? com.dra.app.DraApp
         val lxRef = linux
         val baseSid = sessionId.substringBefore(':')
-        val isAuthorizedDruleBridge = baseSid == "drule_chat" ||
+        val isAuthorizedDruleBridge = baseSid == "drule_chat" || baseSid.startsWith("drule_side_") ||
             (draApp?.sessions?.get(baseSid)?.groupState?.druleBridgeAuthorized == true)
         if (draApp != null && lxRef != null && backendId != OfficialBackendId.DRAWORK) {
             DraworkKernelMcpServer.setTurnContext(
@@ -1098,8 +1102,9 @@ class OfficialBackendEngine internal constructor(
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
-        // Fast path: persistent warm `dsh --profile sdk` JSON-RPC runtime (~1.05s vs ~19s cold start)
-        val warmRes = warmPool.tryRunDshTurn(
+        // Fast path: persistent warm `dsh --profile sdk` JSON-RPC runtime (~1.05s vs ~19s cold start).
+        // When another interactive turn holds the single warm lock (and tier isn't WORKSPACE_WRITE), spawn parallel one-shot instead of queueing.
+        val warmRes = if (warmPool.isBusy(OfficialBackendId.DSH) && sandboxMode != SandboxMode.WORKSPACE_WRITE) null else warmPool.tryRunDshTurn(
             modelId = modelId,
             effortLevel = effortLevel,
             prompt = prompt,
@@ -1298,8 +1303,9 @@ class OfficialBackendEngine internal constructor(
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
-        // Fast path: persistent warm `agy --input-format stream-json` process (eliminates 4–6s Go Language Server boot)
-        val warmRes = warmPool.tryRunAgyTurn(
+        // Fast path: persistent warm `agy --input-format stream-json` process (eliminates 4–6s Go Language Server boot).
+        // When another interactive turn holds the single warm worker (e.g. Main Drule + Side Chat sent together), spawn parallel one-shot instead of queueing.
+        val warmRes = if (warmPool.isBusy(OfficialBackendId.ANTIGRAVITY)) null else warmPool.tryRunAgyTurn(
             modelId = modelId,
             effortLevel = effortLevel,
             prompt = prompt,
@@ -1527,8 +1533,9 @@ class OfficialBackendEngine internal constructor(
 
         val wsDir = ws.activeDir().apply { if (!isDirectory) mkdirs() }
         val beforeSnap = snapshotWorkspaceFiles(wsDir)
-        // Fast path: persistent warm `codex app-server` JSON-RPC with live token-by-token `item/agentMessage/delta` streaming
-        val warmRes = warmPool.tryRunCodexTurn(
+        // Fast path: persistent warm `codex app-server` JSON-RPC with live token-by-token `item/agentMessage/delta` streaming.
+        // When another interactive turn holds the single warm lock (and tier isn't WORKSPACE_WRITE), spawn parallel one-shot instead of queueing.
+        val warmRes = if (warmPool.isBusy(OfficialBackendId.CODEX) && sandboxMode != SandboxMode.WORKSPACE_WRITE) null else warmPool.tryRunCodexTurn(
             modelId = modelId,
             effortLevel = effortLevel,
             prompt = prompt,

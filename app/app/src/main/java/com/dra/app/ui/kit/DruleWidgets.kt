@@ -186,7 +186,7 @@ fun GroupAvatarStack(
 fun DruleSparklineCard(
     card: DruleCard.SparklineCard,
     onPrimary: () -> Unit,
-    onSecondary: () -> Unit,
+    onSecondary: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val skin = LocalSkin.current
@@ -324,7 +324,7 @@ fun DruleSparklineCard(
                         Txt(card.primaryLabel, style = T.capBold, color = skin.on, maxLines = 1)
                     }
                 }
-                if (card.secondaryLabel.isNotBlank()) {
+                if (onSecondary != null && card.secondaryLabel.isNotBlank()) {
                     Surface(
                         onClick = onSecondary,
                         modifier = Modifier.weight(1f).height(38.dp).pressDetent(targetScale = 0.95f),

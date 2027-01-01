@@ -96,6 +96,18 @@ class V160KernelMindPortabilityTest {
         val enSchemas = KernelCapabilityRegistry.toOpenAiSchemas(zh = false) { it.name == "github_repo" }
         assertEquals(ghRepo.descZh, ((zhSchemas.single()["function"] as Map<*, *>)["description"]))
         assertEquals(ghRepo.descEn, ((enSchemas.single()["function"] as Map<*, *>)["description"]))
+
+        // Single-source-of-truth parity guard: EVERY ToolsCatalog tool + read-only get_location must appear in KCR & MCP tools/list.
+        val kcrNames = all.map { it.name }.toSet()
+        val missingFromKcr = ToolsCatalog.ALL.map { it.name }.filterNot { it in kcrNames }
+        assertTrue("ToolsCatalog tools missing from KernelCapabilityRegistry: $missingFromKcr", missingFromKcr.isEmpty())
+        val locCap = KernelCapabilityRegistry.find("get_location")
+        assertNotNull("get_location must be registered", locCap)
+        assertTrue("get_location must be readOnlySafe", locCap!!.readOnlySafe)
+        val mcpListResp = DraworkKernelMcpServer.handleRpcRequest("""{"jsonrpc":"2.0","id":99,"method":"tools/list"}""")!!
+        assertTrue("MCP tools/list missing get_location", mcpListResp.contains("\"get_location\""))
+        val missingFromMcp = ToolsCatalog.ALL.map { it.name }.filterNot { mcpListResp.contains("\"$it\"") }
+        assertTrue("ToolsCatalog tools missing from MCP tools/list: $missingFromMcp", missingFromMcp.isEmpty())
     }
 
     @Test

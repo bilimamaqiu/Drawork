@@ -1,8 +1,14 @@
 package com.dra.app.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +16,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,11 +40,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.dra.app.harness.*
 import com.dra.app.ui.LocalSkin
 import com.dra.app.ui.T
 import com.dra.app.ui.kit.*
 import com.dra.app.vm.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * v1.6.0 reusable UI components for Drule:
@@ -444,285 +457,6 @@ internal fun DruleEditMemoryDialog(
                 ) { Box(contentAlignment = Alignment.Center) { Txt(if (zh) "保存" else "Save", style = T.microBold, color = skin.on) } }
             }
         }
-    }
-}
-
-/**
- * Spring-animated Side Chat sheet supporting BOTH standalone threads (`targetKind == "standalone"`)
- * and contextual card/board/tracker threads, routed through shared Brain Docs & Kernel tools.
- */
-@Composable
-internal fun DruleSideChatSheet(
-    visible: Boolean,
-    st: AppState,
-    targetKind: String,
-    targetId: String,
-    title: String,
-    contextText: String,
-    zh: Boolean,
-    onDismiss: () -> Unit,
-    chatId: String = ""
-) {
-    val skin = LocalSkin.current
-    val cfg = st.druleState.config
-    var lastArgs by remember { mutableStateOf(listOf(targetKind, targetId, title, contextText, chatId)) }
-    LaunchedEffect(visible, targetKind, targetId, title, contextText, chatId) {
-        if (visible) lastArgs = listOf(targetKind, targetId, title, contextText, chatId)
-    }
-    val curKind = if (visible) targetKind else lastArgs[0]
-    val curTargetId = if (visible) targetId else lastArgs[1]
-    val curTitle = if (visible) title else lastArgs[2]
-    val curCtx = if (visible) contextText else lastArgs[3]
-    val curChatId = if (visible) chatId else lastArgs[4]
-
-    val sc = remember(st.druleState.sideChats, curChatId, curKind, curTargetId) {
-        if (curChatId.isNotBlank()) st.druleState.sideChats.firstOrNull { it.id == curChatId }
-        else st.druleState.sideChats.firstOrNull { it.targetKind == curKind && it.targetId == curTargetId }
-    }
-    val isStandalone = curKind == "standalone"
-    val displayTitle = (sc?.title ?: curTitle).ifBlank { if (zh) "新支线" else "New side chat" }
-    var draft by rememberSaveable(curChatId.ifBlank { curTargetId }) { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
-
-    DraSpringSheet(
-        visible = visible,
-        onDismiss = onDismiss,
-        title = null,
-        dragToDismiss = true
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                Modifier.size(36.dp).clip(CircleShape).background(skin.glassInset),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Lu.SideChat, contentDescription = null, tint = skin.ink, modifier = Modifier.size(18.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Txt(
-                    value = displayTitle,
-                    style = T.h2.copy(fontSize = 16.5.sp, fontWeight = FontWeight.Bold),
-                    color = skin.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Txt(
-                    value = if (isStandalone) {
-                        if (zh) "独立支线 · 共享人设与记忆，不占主动态流" else "Standalone thread · shared memory, isolated feed"
-                    } else {
-                        if (zh) "支线追问 · 可按需把结论发回主线" else "Focused side chat · post summary back anytime"
-                    },
-                    style = T.nano,
-                    color = skin.sub,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (sc != null) {
-                Surface(
-                    onClick = { st.togglePinDruleSideChat(sc.id) },
-                    shape = RoundedCornerShape(99.dp),
-                    color = if (sc.pinned) skin.btn else skin.glassInset
-                ) {
-                    Txt(
-                        value = if (sc.pinned) (if (zh) "已置顶" else "Pinned") else (if (zh) "置顶" else "Pin"),
-                        style = T.nano,
-                        color = if (sc.pinned) skin.on else skin.sub,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
-
-        if (sc != null && sc.messages.any { it.role == "drule" }) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Surface(
-                    onClick = { st.postDruleSideChatSummaryToMain(sc.id) },
-                    shape = RoundedCornerShape(99.dp),
-                    color = skin.glassInset
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(Lu.ExportBundle, contentDescription = null, tint = skin.ink, modifier = Modifier.size(12.dp))
-                        Txt(if (zh) "发回主动态" else "Post summary to main", style = T.nano, color = skin.ink)
-                    }
-                }
-            }
-        }
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 160.dp, max = 330.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(skin.glassInset.copy(alpha = if (skin.dark) 0.48f else 0.68f))
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            val msgs = sc?.messages.orEmpty()
-            if (msgs.isEmpty()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 30.dp, horizontal = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DraworkLanternBot3D(
-                        mood = "idle",
-                        size = 44.dp,
-                        seed = 0,
-                        customMascotDir = cfg.customMascotDir,
-                        customPhotoPath = cfg.avatarPath,
-                        showShadow = false
-                    )
-                    Txt(
-                        value = if (isStandalone) {
-                            if (zh) "在这里开启一段独立小话题，主动态流会保持清爽。" else "Start a focused side conversation without cluttering the main feed."
-                        } else {
-                            if (zh) "针对这张卡片或任务单独追问…" else "Ask follow-ups strictly about this card…"
-                        },
-                        style = T.micro,
-                        color = skin.sub
-                    )
-                }
-            } else {
-                msgs.forEachIndexed { idx, m ->
-                    val isUser = m.role == "user"
-                    DraAnimatedRowEnter(index = idx.coerceAtMost(8)) {
-                        if (isUser) {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                                Box(
-                                    Modifier.widthIn(max = 285.dp)
-                                        .shadow(if (skin.dark) 3.dp else 2.dp, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp), ambientColor = skin.shadowTint, spotColor = skin.shadowTint)
-                                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp))
-                                        .background(skin.userBubble)
-                                        .padding(horizontal = 13.dp, vertical = 9.dp)
-                                ) {
-                                    Txt(m.text, style = T.cap, color = skin.userInk)
-                                }
-                            }
-                        } else {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DraworkLanternBot3D(
-                                    mood = "idle",
-                                    size = 26.dp,
-                                    seed = 0,
-                                    customMascotDir = cfg.customMascotDir,
-                                    customPhotoPath = cfg.avatarPath,
-                                    showShadow = false,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                                val bubbleShape = RoundedCornerShape(topStart = 6.dp, topEnd = 19.dp, bottomStart = 19.dp, bottomEnd = 19.dp)
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .widthIn(max = 290.dp)
-                                        .shadow(if (skin.dark) 3.dp else 2.dp, bubbleShape, ambientColor = skin.shadowTint, spotColor = skin.shadowTint),
-                                    shape = bubbleShape,
-                                    color = skin.surfaceSolid.copy(alpha = if (skin.dark) 0.96f else 0.98f),
-                                    border = BorderStroke(0.7.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
-                                ) {
-                                    Box(Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                                        Txt(m.text, style = T.cap, color = skin.ink)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if (sending) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DraworkLanternBot3D(
-                            mood = "idle",
-                            size = 26.dp,
-                            seed = 0,
-                            customMascotDir = cfg.customMascotDir,
-                            customPhotoPath = cfg.avatarPath,
-                            showShadow = false
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(99.dp),
-                            color = skin.surfaceSolid,
-                            border = BorderStroke(0.6.dp, skin.hair)
-                        ) {
-                            Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                DraSpinRing(size = 12.dp, color = skin.sub, strokeWidth = 1.6.dp)
-                                Txt(if (zh) "思考中…" else "Thinking…", style = T.nano, color = skin.sub)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Minimal full-pill composer matching main InputDock feel
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(99.dp))
-                .background(skin.glassInset)
-                .border(0.6.dp, skin.hair, RoundedCornerShape(99.dp))
-                .padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (draft.isEmpty()) {
-                    Txt(
-                        value = if (zh) "在支线中输入消息…" else "Message in side chat…",
-                        style = T.cap,
-                        color = skin.faint
-                    )
-                }
-                BasicTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    textStyle = T.cap.copy(color = skin.ink),
-                    cursorBrush = SolidColor(skin.ink),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Surface(
-                onClick = {
-                    val txt = draft.trim()
-                    if (txt.isNotBlank() && !sending) {
-                        sending = true
-                        draft = ""
-                        val targetChat = sc ?: if (isStandalone) {
-                            st.createDruleSideChat(displayTitle)
-                        } else {
-                            st.getOrCreateSideChat(curKind, curTargetId, displayTitle)
-                        }
-                        if (isStandalone || curChatId.isNotBlank() || curCtx.isBlank()) {
-                            st.sendDruleSideChatMessage(targetChat.id, txt) { sending = false }
-                        } else {
-                            st.sendSideChatMessage(curKind, curTargetId, displayTitle, curCtx, txt) { sending = false }
-                        }
-                    }
-                },
-                modifier = Modifier.size(36.dp).pressDetent(targetScale = 0.92f),
-                shape = CircleShape,
-                color = if (sending || draft.isBlank()) skin.hair2.copy(alpha = 0.5f) else skin.btn
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (sending) DraSpinRing(size = 14.dp, color = skin.sub, strokeWidth = 1.8.dp)
-                    else Icon(
-                        Lu.ArrowUp,
-                        contentDescription = if (zh) "发送" else "Send",
-                        tint = if (draft.isBlank()) skin.faint else skin.on,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
     }
 }
 

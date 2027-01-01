@@ -1157,7 +1157,7 @@ class AgentHarness(
             runCatching { cb.ensurePreActionBackup(sessionId, riskEval.reasons.joinToString("; ").ifBlank { name }) }
         }
 
-        val druleIrreversibleHardGate = sessionId == "drule_chat" && name == "delete_file"
+        val druleIrreversibleHardGate = (sessionId == "drule_chat" || sessionId.startsWith("drule_side_")) && name == "delete_file"
         val mustAskGuarded = normTier == AccessTier.GUARDED && (
             riskEval.forceHardConfirmInGuarded ||
                 (AccessTier.mustAsk(name, act, tier, toolKnown = (spec != null || isMcpDynamic || sdkHit != null), args = args) && name !in allowedSet)

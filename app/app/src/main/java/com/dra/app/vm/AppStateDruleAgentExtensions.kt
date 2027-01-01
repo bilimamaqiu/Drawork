@@ -71,13 +71,78 @@ fun AppState.selectDruleChoice(
                         } else c
                     }
                 )
+            },
+            sideChats = cur.sideChats.map { sc ->
+                if (sc.messages.none { it.id == feedItemId }) sc else sc.copy(
+                    messages = sc.messages.map { m ->
+                        if (m.id != feedItemId) m else m.copy(
+                            cards = m.cards.map { c ->
+                                if (c is DruleCard.ChoiceCard && c.id == cardId) {
+                                    if (c.selectedOptionId.isNotBlank()) {
+                                        alreadySelected = true
+                                        c
+                                    } else {
+                                        shouldLog = c.recordApproval
+                                        cardPrompt = c.prompt
+                                        c.copy(selectedOptionId = option.id)
+                                    }
+                                } else c
+                            }
+                        )
+                    }
+                )
             }
         )
     }
     if (alreadySelected) return
+    val zh = isZh()
+    // Handle inline local memory decision chips without sending a fake user message
+    when {
+        option.id == "mem_skip" -> {
+            refreshDrule()
+            showToast(if (zh) "已忽略" else "Ignored")
+            return
+        }
+        option.id.startsWith("mem_replace|") || option.id.startsWith("mem_add|") -> {
+            val parts = option.id.split("|", limit = 5)
+            val isReplace = parts[0] == "mem_replace"
+            val kind = DruleMemoryV2.normalizeKind(runCatching { java.net.URLDecoder.decode(parts.getOrElse(1) { "fact" }, "UTF-8") }.getOrDefault("fact"))
+            val conflictId = runCatching { java.net.URLDecoder.decode(parts.getOrElse(2) { "" }, "UTF-8") }.getOrDefault("")
+            val title = runCatching { java.net.URLDecoder.decode(parts.getOrElse(3) { "" }, "UTF-8") }.getOrDefault("")
+            val detail = runCatching { java.net.URLDecoder.decode(parts.getOrElse(4) { "" }, "UTF-8") }.getOrDefault("")
+            val now = System.currentTimeMillis()
+            if (title.isNotBlank()) {
+                val targetId = if (isReplace && conflictId.isNotBlank()) conflictId else "dm_${now.toString(36)}_${(System.nanoTime() and 0xFFFF).toString(36)}"
+                val existing = app.drule.snapshot().memories.firstOrNull { it.id == targetId }
+                val saved = DruleMemoryItem(
+                    id = targetId,
+                    kind = kind,
+                    title = title.take(120),
+                    detail = detail.take(1200),
+                    updatedAt = now,
+                    source = "user_chat",
+                    confidence = 0.95f,
+                    lastUsedAt = now,
+                    pinned = existing?.pinned ?: false,
+                    workspaceId = existing?.workspaceId ?: activeWorkspace.id,
+                    tags = existing?.tags.orEmpty()
+                )
+                app.drule.update { cur ->
+                    val nextMems = listOf(saved) + cur.memories.filterNot { it.id == targetId }
+                    cur.copy(memories = nextMems)
+                }
+                runCatching { syncDruleBrainMemoriesAndGoals() }
+                showToast(
+                    if (isReplace) (if (zh) "已覆盖旧记忆：$title" else "Replaced memory: $title")
+                    else (if (zh) "已记住：$title" else "Saved memory: $title")
+                )
+            }
+            refreshDrule()
+            return
+        }
+    }
     refreshDrule()
     if (shouldLog) {
-        val zh = isZh()
         recordDruleApproval(
             title = option.label.take(64),
             detail = cardPrompt.ifBlank { option.reply }.take(180),
@@ -87,7 +152,7 @@ fun AppState.selectDruleChoice(
             targetKey = cardId
         )
     }
-    sendDruleChatMessage(option.reply)
+    if (option.reply.isNotBlank()) sendDruleChatMessage(option.reply)
 }
 
 /**
@@ -345,6 +410,19 @@ fun AppState.togglePinDruleSideChat(chatId: String) {
     if (matched) refreshDrule()
 }
 
+fun AppState.stopDruleSideChat(chatId: String) {
+    val cleanId = chatId.trim()
+    if (cleanId.isBlank()) return
+    druleSideCancelFlags[cleanId]?.set(true)
+    druleSideRunGens.computeIfAbsent(cleanId) { AtomicLong(0L) }.incrementAndGet()
+    app.gateway.cancelSession("drule_side_$cleanId")
+    app.backends.abortTurn("drule_side_$cleanId")
+    druleSideRunningIds = druleSideRunningIds - cleanId
+    druleSideStreamingText = druleSideStreamingText - cleanId
+    druleSideLiveStepLabel = druleSideLiveStepLabel - cleanId
+    druleSideLiveToolKind = druleSideLiveToolKind - cleanId
+}
+
 fun AppState.deleteDruleSideChat(chatId: String) {
     val cleanId = chatId.trim()
     if (cleanId.isBlank()) return
@@ -358,6 +436,8 @@ fun AppState.deleteDruleSideChat(chatId: String) {
         }
     }
     if (matched) {
+        stopDruleSideChat(cleanId)
+        if (activeDruleSideChatId == cleanId) activeDruleSideChatId = null
         refreshDrule()
         showToast(if (isZh()) "已删除支线对话" else "Side chat deleted")
     }
@@ -378,16 +458,34 @@ fun AppState.postDruleSideChatSummaryToMain(chatId: String) {
     showToast(if (zh) "已回填到主对话" else "Posted summary to main chat")
 }
 
-fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -> Unit = {}) {
-    val clean = text.trim()
+fun AppState.sendDruleSideChatMessage(
+    chatId: String,
+    text: String,
+    quotePrefix: String = "",
+    attachTargetId: String = "",
+    onDone: () -> Unit = {}
+) {
     val sc = app.drule.snapshot().sideChats.firstOrNull { it.id == chatId.trim() }
-    if (clean.isBlank() || sc == null) {
+    val pendingNow = if (attachTargetId.isNotBlank()) pendingAttachmentsFor(attachTargetId) else emptyList()
+    val clean = text.trim()
+    if ((clean.isBlank() && pendingNow.isEmpty()) || sc == null || sc.id in druleSideRunningIds) {
         onDone()
         return
     }
+    val attachments = if (attachTargetId.isNotBlank()) takePendingAttachments(attachTargetId) else emptyList()
     val zh = isZh()
+    val userDisplay = if (clean.isNotBlank()) clean else if (zh) "请查看我上传的附件并给出整理或建议。" else "Please review these attachments."
+    val effectivePrompt = if (quotePrefix.isNotBlank() && sc.messages.isEmpty()) {
+        "[引用内容]\n${quotePrefix.take(400)}\n\n$userDisplay"
+    } else userDisplay
     val userNow = System.currentTimeMillis()
-    val userMsg = DruleSideChatMessage("scm_${userNow.toString(36)}_u", "user", clean, ts = userNow)
+    val userMsg = DruleSideChatMessage(
+        id = "scm_${userNow.toString(36)}_u",
+        role = "user",
+        text = userDisplay,
+        ts = userNow,
+        attachments = attachments
+    )
     val shouldAutoTitle = sc.targetKind == "standalone" &&
         sc.messages.isEmpty() &&
         sc.title in setOf("新支线对话", "New side chat", sc.id)
@@ -396,7 +494,7 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
             sideChats = cur.sideChats.map {
                 if (it.id == sc.id) {
                     it.copy(
-                        title = if (shouldAutoTitle) clean.take(24) else it.title,
+                        title = if (shouldAutoTitle) userDisplay.take(24) else it.title,
                         messages = (it.messages + userMsg).takeLast(60),
                         updatedAt = userNow
                     )
@@ -404,30 +502,74 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
             }.sortedWith(compareByDescending<DruleSideChat> { it.pinned }.thenByDescending { it.updatedAt })
         )
     }
+
+    val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
+    val runGen = druleSideRunGens.computeIfAbsent(sc.id) { AtomicLong(0L) }.incrementAndGet()
+    druleSideCancelFlags[sc.id] = cancel
+    druleSideRunningIds = druleSideRunningIds + sc.id
+    druleSideStreamingText = druleSideStreamingText - sc.id
+    druleSideLiveStepLabel = druleSideLiveStepLabel - sc.id
+    druleSideLiveToolKind = druleSideLiveToolKind - sc.id
     refreshDrule()
 
     scope.launch(Dispatchers.IO) {
         val sessionTag = "drule_side_${sc.id}"
         val wsId = activeWorkspace.id
         val cfgNow = app.drule.snapshot().config
+        val streamLock = Any()
+        val streamBuf = StringBuilder()
+        val lastTextPush = AtomicLong(0L)
         var replyText = ""
         var usedTok = 0
         val turnFileChanges = ArrayList<TurnFileChange>()
         val extraCards = ArrayList<DruleCard>()
         val turnReceipts = ArrayList<DruleActionReceipt>()
+
+        fun isAlive(): Boolean =
+            !cancel.get() && druleSideRunGens[sc.id]?.get() == runGen && sc.id in druleSideRunningIds
+
+        fun pushText(delta: String) {
+            if (delta.isEmpty() || cancel.get()) return
+            val now = System.currentTimeMillis()
+            val cleanStream = synchronized(streamLock) {
+                streamBuf.append(delta)
+                val noMind = DruleMindEngine.extractMindPatch(streamBuf.toString()).first
+                DruleCardCodec.stripPartialCardFence(noMind)
+            }
+            val prev = lastTextPush.get()
+            if (prev == 0L || (now - prev) >= 36L) {
+                lastTextPush.set(now)
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (isAlive()) druleSideStreamingText = druleSideStreamingText + (sc.id to cleanStream)
+                }
+            }
+        }
+
+        fun pushStep(toolName: String, title: String, done: Boolean) {
+            val kind = druleLiveStepKindFor(toolName)
+            val label = druleFriendlyStepLabel(toolName, title, zh)
+            scope.launch(Dispatchers.Main.immediate) {
+                if (isAlive()) {
+                    druleSideLiveToolKind = druleSideLiveToolKind + (sc.id to kind)
+                    druleSideLiveStepLabel = if (done) druleSideLiveStepLabel - sc.id else druleSideLiveStepLabel + (sc.id to label)
+                }
+            }
+        }
+
         try {
             ensureDruleBrainDocsSeeded()
             val brainBundle = DruleBrainDocs.buildPromptBundle(druleBrainDir())
-            val connectedCtx = buildDruleConnectedContext(zh, query = clean)
+            val connectedCtx = buildDruleConnectedContext(zh, query = effectivePrompt)
             val quotaCtx = formatAllQuotasSummary(zh)
+            val attachCtx = buildAttachmentContextSuffix(attachments, wsId)
             val (bKey, pId, mId) = resolveDruleBackendTargetTriple()
             val sideTitle = app.drule.snapshot().sideChats.firstOrNull { it.id == sc.id }?.title ?: sc.title
             val sideHistoryMsgs = app.drule.snapshot().sideChats.firstOrNull { it.id == sc.id }?.messages.orEmpty()
             val isByok = bKey == "drawork"
             val toolInstructions = if (isByok) {
-                "Side chat \"$sideTitle\" shares the full Drawork toolset + KernelCapabilityRegistry tools (`drule_*`, `github_*`, `calendar_*`, `space_*`, `connector_*`). Call tools directly before claiming any mutation succeeded."
+                "Side chat \"$sideTitle\" shares the full 52 built-in Drawork tools + all `drule_*`, `github_*`, `calendar_*`, `space_*`, `connector_*` tools. Call tools directly before claiming any mutation succeeded."
             } else {
-                "Side chat \"$sideTitle\" shares Brain Docs and all native Drawork MCP tools (`drule_*`, `github_*`, `calendar_*`, `space_*`, `connector_*`). Or output ONE ```drule-actions JSON array first. Never claim a mutation succeeded without OK:."
+                "Side chat \"$sideTitle\" shares Brain Docs and all native Drawork MCP tools (`drule_*`, `github_*`, `calendar_*`, `space_*`, `connector_*`, `get_location`, `web_*`). Or output ONE ```drule-actions JSON array first. Never claim a mutation succeeded without OK:."
             }
             val sys = DruleMuseBrain.buildMuseSystemPrompt(
                 assistantName = cfgNow.assistantName,
@@ -438,7 +580,10 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                 brainBundle = brainBundle,
                 connectedCtx = connectedCtx,
                 quotaCtx = quotaCtx,
-                attachCtx = "Focused standalone side chat: \"$sideTitle\". History is isolated from the main feed while Brain Docs and tools remain shared.",
+                attachCtx = buildString {
+                    append("Focused standalone side chat: \"$sideTitle\". History is isolated from the main feed while Brain Docs, tools, and permissions remain identical.")
+                    if (attachCtx.isNotBlank()) append("\n").append(attachCtx)
+                },
                 toolInstructions = toolInstructions
             )
 
@@ -467,10 +612,25 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                         deviceId = "open",
                         reasoningEffortMap = if (mCfg.reasoningOn) mCfg.reasoningEfforts else emptyMap()
                     )
+                    val priorMsgs = sideHistoryMsgs.dropLast(1).takeLast(14)
                     val fullHistory = ArrayList<Map<String, Any?>>()
-                    sideHistoryMsgs.takeLast(14).forEach { m ->
+                    priorMsgs.forEach { m ->
                         fullHistory.add(mapOf("role" to if (m.role == "user") "user" else "assistant", "content" to m.text.take(2000)))
                     }
+                    val userMsgContent: Any = if (attachments.isNotEmpty()) {
+                        val parts = ArrayList<Map<String, Any?>>()
+                        parts.add(mapOf("type" to "text", "text" to effectivePrompt))
+                        attachments.forEach { rel ->
+                            val ext = rel.substringAfterLast('.', "").lowercase()
+                            if (ext in setOf("png", "jpg", "jpeg", "webp", "gif")) {
+                                encodeWorkspaceImageDataUrl(rel, wsId)?.let { dataUrl ->
+                                    parts.add(mapOf("type" to "image_url", "image_url" to mapOf("url" to dataUrl)))
+                                }
+                            }
+                        }
+                        if (parts.size > 1) parts else effectivePrompt
+                    } else effectivePrompt
+                    fullHistory.add(mapOf("role" to "user", "content" to userMsgContent))
                     val druleSchemas = buildDruleCustomToolSchemas(zh)
                     val druleToolNames = druleSchemas.mapNotNull { (it["function"] as? Map<*, *>)?.get("name")?.toString() }.toSet()
                     val sideCb = object : HarnessCallbacks {
@@ -498,8 +658,10 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                         override fun askUserQuestion(question: String) = "Skipped in side chat"
                         override fun onTodosUpdated(todos: List<SessionTodo>) {}
                         override fun onSubagentUpdated(records: List<SubagentRecord>) {}
-                        override fun onProcessStep(step: ProcessStep) {}
-                        override fun onStreamDelta(textChunk: String) {}
+                        override fun onProcessStep(step: ProcessStep) {
+                            pushStep(step.toolName, step.title, step.done)
+                        }
+                        override fun onStreamDelta(textChunk: String) = pushText(textChunk)
                         override fun onReasoningDelta(reasonChunk: String) {}
                         override fun onWorkspaceFileWritten(path: String) {
                             turnFileChanges.add(TurnFileChange(path = path, op = "modify"))
@@ -519,7 +681,7 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                         allowedToolNamesOverride = null,
                         disableMainLedgerAndTasks = true,
                         disableOverlay = true,
-                        maxRoundsOverride = 8
+                        maxRoundsOverride = 10
                     )
                     val res = app.harness.runTurn(
                         endpoint = ep,
@@ -538,12 +700,17 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                     } else {
                         val (contentNoAct, fallbackActs) = DruleCardCodec.extractActions(res.content)
                         val fallbackExecuted = ArrayList<Pair<DruleActionCall, String>>()
-                        for (act in fallbackActs) {
-                            fallbackExecuted.add(act to executeDruleAction(act, wsId, zh, turnFileChanges, extraCards, turnReceipts))
+                        if (!cancel.get()) {
+                            for (act in fallbackActs) {
+                                fallbackExecuted.add(act to executeDruleAction(act, wsId, zh, turnFileChanges, extraCards, turnReceipts))
+                            }
                         }
-                        val stripped = DruleCardCodec.stripPartialCardFence(
-                            if (fallbackActs.isNotEmpty()) contentNoAct else res.content
-                        ).trim()
+                        val workText = if (fallbackActs.isNotEmpty()) contentNoAct else res.content
+                        val moodTag = DruleCardCodec.extractMood(workText)
+                        if (moodTag != null) druleCurrentMood = moodTag
+                        val (leadPart, cardsPart) = DruleCardCodec.extractFromAssistantText(workText)
+                        extraCards.addAll(cardsPart)
+                        val stripped = DruleCardCodec.stripPartialCardFence(leadPart.ifBlank { workText }).trim()
                         replyText = if (fallbackExecuted.isNotEmpty() && stripped.isBlank()) {
                             humanizeDruleActions(fallbackExecuted, zh)
                         } else stripped
@@ -553,14 +720,18 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                 val oid = OfficialBackendId.fromWireId(bKey)
                 val ext = app.backends.stateOf(oid)
                 val effModel = mId.ifBlank { ext.selectedModelId }
-                val transcript = sideHistoryMsgs.takeLast(12).joinToString("\n") { m ->
+                val transcript = sideHistoryMsgs.dropLast(1).takeLast(12).joinToString("\n") { m ->
                     "${if (m.role == "user") "User" else cfgNow.assistantName}: ${m.text.take(800)}"
                 }
-                var cliPrompt = "$sys\n\n[Side chat transcript]\n$transcript\n\n[Current request]\n$clean"
+                var cliPrompt = "$sys\n\n[Side chat transcript]\n$transcript\n\n[Current request]\n$effectivePrompt"
                 val executed = ArrayList<Pair<DruleActionCall, String>>()
+                val approveBridge: (PendingApproval) -> ApprovalOutcome = { req ->
+                    runBlocking { requestApprovalSync(sessionTag, req) }
+                }
                 val mcpBucket = DruleMcpTurnCollector.begin(sessionTag, wsId)
                 try {
-                    for (round in 0..3) {
+                    for (round in 0..5) {
+                        if (cancel.get()) break
                         val r = app.backends.runTurn(
                             backendId = oid,
                             modelId = effModel,
@@ -569,11 +740,12 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                             accessTier = app.drule.snapshot().config.sandboxMode,
                             sessionId = sessionTag,
                             turnId = "sc_${userNow}_$round",
-                            onTextDelta = {},
+                            onTextDelta = { d -> pushText(d) },
                             onReasoningDelta = {},
-                            onStep = {},
+                            onStep = { step -> pushStep(step.toolName, step.title, step.done) },
                             workspaceId = wsId,
-                            effortLevel = effectiveCloudEffort()
+                            effortLevel = effectiveCloudEffort(),
+                            onApprovalRequest = approveBridge
                         )
                         usedTok += r.usage.totalTokens
                         if (!r.ok && r.content.isBlank()) {
@@ -583,8 +755,12 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                             break
                         }
                         val (noAct, acts) = DruleCardCodec.extractActions(r.content)
+                        val moodTag = DruleCardCodec.extractMood(noAct)
+                        if (moodTag != null) druleCurrentMood = moodTag
+                        val (leadPart, cardsPart) = DruleCardCodec.extractFromAssistantText(noAct)
+                        extraCards.addAll(cardsPart)
                         if (acts.isEmpty()) {
-                            replyText = DruleCardCodec.stripPartialCardFence(noAct).trim()
+                            replyText = DruleCardCodec.stripPartialCardFence(leadPart.ifBlank { noAct }).trim()
                             break
                         }
                         val results = ArrayList<String>()
@@ -593,9 +769,13 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                             executed.add(act to execOut)
                             results.add("[${act.tool}] -> $execOut")
                         }
+                        synchronized(streamLock) { streamBuf.clear() }
+                        scope.launch(Dispatchers.Main.immediate) {
+                            if (isAlive()) druleSideStreamingText = druleSideStreamingText - sc.id
+                        }
                         cliPrompt = "Actions finished. Summarize the real results clearly without '[tool] ->' debug text.\n" + results.joinToString("\n")
-                        if (round == 3) {
-                            replyText = DruleCardCodec.stripPartialCardFence(noAct).trim().ifBlank {
+                        if (round == 5) {
+                            replyText = DruleCardCodec.stripPartialCardFence(leadPart).trim().ifBlank {
                                 humanizeDruleActions(executed + mcpBucket.executed, zh)
                             }
                         }
@@ -609,38 +789,59 @@ fun AppState.sendDruleSideChatMessage(chatId: String, text: String, onDone: () -
                 }
             }
         } catch (t: Throwable) {
-            replyText = if (zh) "支线执行失败：${t.message.orEmpty().take(160)}" else "Side chat error: ${t.message.orEmpty().take(160)}"
+            val partial = synchronized(streamLock) { DruleCardCodec.stripPartialCardFence(streamBuf.toString()).trim() }
+            replyText = partial.ifBlank {
+                if (zh) "支线执行失败：${t.message.orEmpty().take(160)}" else "Side chat error: ${t.message.orEmpty().take(160)}"
+            }
         }
 
-        val safeReply = DruleCardCodec.stripPartialCardFence(replyText).trim()
-            .ifBlank { if (zh) "已完成。" else "Done." }
-        val sentinelNote = extraCards.filterIsInstance<DruleCard.SentinelGateCard>().takeIf { it.isNotEmpty() }?.let { cards ->
-            if (zh) "\n\n已冻结 ${cards.size} 项敏感操作到主动态流等待审批。" else "\n\nPaused ${cards.size} action(s) in the main feed for approval."
-        }.orEmpty()
-        val botNow = System.currentTimeMillis()
-        val botMsg = DruleSideChatMessage("scm_${botNow.toString(36)}_a", "drule", safeReply + sentinelNote, ts = botNow, tokensUsed = usedTok)
-        app.drule.update { cur ->
-            var nextFeed = cur.feed
-            if (extraCards.isNotEmpty()) {
-                nextFeed = nextFeed + DruleFeedItem(
-                    id = "df_sc_sent_${botNow.toString(36)}",
-                    source = DruleSourceType.USER_CHAT,
-                    leadText = if (zh) "支线「${sc.title}」请求敏感操作确认：" else "Side chat \"${sc.title}\" paused for approval:",
+        try {
+            if (!cancel.get() && druleSideRunGens[sc.id]?.get() == runGen) {
+                val (mindStripped, _) = DruleMindEngine.extractMindPatch(replyText)
+                val safeReply = DruleCardCodec.stripPartialCardFence(mindStripped).trim()
+                    .ifBlank { if (extraCards.isNotEmpty()) "" else if (zh) "已完成。" else "Done." }
+                val botNow = System.currentTimeMillis()
+                val botMsg = DruleSideChatMessage(
+                    id = "scm_${botNow.toString(36)}_a",
+                    role = "drule",
+                    text = safeReply,
+                    ts = botNow,
+                    tokensUsed = usedTok,
                     cards = extraCards.toList(),
-                    fileChanges = turnFileChanges.distinctBy { it.path },
                     receipts = turnReceipts.toList()
                 )
+                app.drule.update { cur ->
+                    var nextFeed = cur.feed
+                    val sentinelCards = extraCards.filterIsInstance<DruleCard.SentinelGateCard>()
+                    if (sentinelCards.isNotEmpty()) {
+                        nextFeed = nextFeed + DruleFeedItem(
+                            id = "df_sc_sent_${botNow.toString(36)}",
+                            source = DruleSourceType.USER_CHAT,
+                            leadText = if (zh) "支线「${sc.title}」请求敏感操作确认：" else "Side chat \"${sc.title}\" paused for approval:",
+                            cards = sentinelCards,
+                            fileChanges = turnFileChanges.distinctBy { it.path },
+                            receipts = turnReceipts.toList()
+                        )
+                    }
+                    cur.copy(
+                        feed = nextFeed,
+                        sideChats = cur.sideChats.map {
+                            if (it.id == sc.id) it.copy(messages = (it.messages + botMsg).takeLast(60), updatedAt = botNow) else it
+                        }.sortedWith(compareByDescending<DruleSideChat> { it.pinned }.thenByDescending { it.updatedAt })
+                    )
+                }
             }
-            cur.copy(
-                feed = nextFeed,
-                sideChats = cur.sideChats.map {
-                    if (it.id == sc.id) it.copy(messages = (it.messages + botMsg).takeLast(60), updatedAt = botNow) else it
-                }.sortedWith(compareByDescending<DruleSideChat> { it.pinned }.thenByDescending { it.updatedAt })
-            )
-        }
-        withContext(Dispatchers.Main) {
-            refreshDrule()
-            onDone()
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                if (druleSideRunGens[sc.id]?.get() == runGen) {
+                    druleSideRunningIds = druleSideRunningIds - sc.id
+                    druleSideStreamingText = druleSideStreamingText - sc.id
+                    druleSideLiveStepLabel = druleSideLiveStepLabel - sc.id
+                    druleSideLiveToolKind = druleSideLiveToolKind - sc.id
+                    refreshDrule()
+                }
+                onDone()
+            }
         }
     }
 }
@@ -1682,8 +1883,13 @@ internal fun AppState.executeDruleAction(
                 .reversed()
             finishDruleActivity(actId, if (zh) "静默同步新增 $added 条，共 $total 条" else "+$added new, $total total", true)
             if (list.isEmpty()) "OK: pulled now (+$added new), inbox currently has 0 non-noise notifications."
-            else "OK (+$added newly pulled, $total total):\n" + list.joinToString("\n") { n ->
-                "- [${n.appLabel}${if (n.urgent) "·URGENT" else ""}] ${n.title}: ${n.text.take(220)}"
+            else {
+                val nowRead = System.currentTimeMillis()
+                "OK (+$added newly pulled, $total total):\n" + list.joinToString("\n") { n ->
+                    val stamp = DruleProactiveScheduler.formatAgeStamp(n.ts, nowRead, zh)
+                    val archived = if (n.summarized) (if (zh) "·已归档" else "·archived") else ""
+                    "- [${n.appLabel}${if (n.urgent) "·URGENT" else ""}$archived | $stamp] ${n.title}: ${n.text.take(220)}"
+                }
             }
         }
         "summarize_notifications" -> {

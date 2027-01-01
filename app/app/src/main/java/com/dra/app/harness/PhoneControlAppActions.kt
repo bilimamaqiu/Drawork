@@ -631,25 +631,34 @@ internal fun PhoneControlEngine.readCurrentLocationImpl(): ToolOutput {
             if (best == null || candidate.time > best.time) best = candidate
         }
         if (best == null || (System.currentTimeMillis() - best.time) > 120_000L) {
-            val activeProv = providers.firstOrNull { it != LocationManager.PASSIVE_PROVIDER }
-                ?: LocationManager.NETWORK_PROVIDER
-            val latch = CountDownLatch(1)
-            val freshRef = AtomicReference<Location?>(null)
-            val cancel = CancellationSignal()
-            val exec = Executors.newSingleThreadExecutor()
-            try {
-                LocationManagerCompat.getCurrentLocation(lm, activeProv, cancel, exec) { loc ->
-                    freshRef.set(loc)
-                    latch.countDown()
+            // Try NETWORK_PROVIDER first for fast indoor Wi-Fi/cell fixes, then GPS_PROVIDER as fallback.
+            val orderedActive = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+                .filter { it in providers }
+                .ifEmpty { listOf(LocationManager.NETWORK_PROVIDER) }
+            for (activeProv in orderedActive) {
+                val latch = CountDownLatch(1)
+                val freshRef = AtomicReference<Location?>(null)
+                val cancel = CancellationSignal()
+                val exec = Executors.newSingleThreadExecutor()
+                try {
+                    LocationManagerCompat.getCurrentLocation(lm, activeProv, cancel, exec) { loc ->
+                        freshRef.set(loc)
+                        latch.countDown()
+                    }
+                    val waitMs = if (activeProv == LocationManager.NETWORK_PROVIDER) 2500L else 3500L
+                    latch.await(waitMs, TimeUnit.MILLISECONDS)
+                    cancel.cancel()
+                } catch (e: Throwable) {
+                    DraLog.w("PhoneControlEngine", "Location fetch ($activeProv) interrupted or failed", e)
+                } finally {
+                    exec.shutdownNow()
                 }
-                latch.await(4500L, TimeUnit.MILLISECONDS)
-                cancel.cancel()
-            } catch (e: Throwable) {
-                DraLog.w("PhoneControlEngine", "Location fetch interrupted or failed", e)
-            } finally {
-                exec.shutdownNow()
+                val got = freshRef.get()
+                if (got != null) {
+                    best = got
+                    break
+                }
             }
-            freshRef.get()?.let { best = it }
         }
         val loc = best ?: return ToolOutput(
             false,

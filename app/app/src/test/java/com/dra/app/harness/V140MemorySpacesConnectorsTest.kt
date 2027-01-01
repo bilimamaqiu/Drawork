@@ -166,9 +166,19 @@ class V140MemorySpacesConnectorsTest {
             assertEquals(123456L, reloaded.watchers.single().retryAfterAtMs)
             assertTrue(reloaded.memories.single().pinned)
             assertEquals(listOf("bio"), reloaded.memories.single().tags)
-            assertEquals("d1", reloaded.memoryDrafts.single().id)
+            assertTrue(reloaded.memoryDrafts.isEmpty()) // retired pending-draft queue clears stale drafts on load
             assertEquals("Explain chart", reloaded.sideChats.single().messages.single().text)
             assertEquals("KPI Board", reloaded.savedBoards.single().title)
+            assertFalse(DruleConfig().sourceShareEnabled)
+
+            // Side-chat cards & receipts round-trip + heartbeat language/anti-slop guards
+            assertTrue(DruleProactiveScheduler.isRoboticCompanionGreeting("How can I help you today?"))
+            assertTrue(DruleProactiveScheduler.isRoboticCompanionGreeting("有什么可以帮您？"))
+            assertFalse(DruleProactiveScheduler.isRoboticCompanionGreeting("刚看见你京东那单发货了，记得留意取件码"))
+            val zhFeed = DruleState(feed = listOf(DruleFeedItem("u1", role = "user", leadText = "帮我查一下快递")))
+            assertTrue(DruleProactiveScheduler.resolveCompanionIsZh(zhFeed, fallbackZh = false))
+            val enFeed = DruleState(feed = listOf(DruleFeedItem("u2", role = "user", leadText = "Check my build status")))
+            assertFalse(DruleProactiveScheduler.resolveCompanionIsZh(enFeed, fallbackZh = true))
         } finally {
             dir.deleteRecursively()
         }

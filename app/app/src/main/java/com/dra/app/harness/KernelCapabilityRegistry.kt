@@ -44,7 +44,7 @@ object KernelCapabilityRegistry {
         "required" to required
     )
 
-    private val ALL: List<KernelCapability> = listOf(
+    private val CORE_ALL: List<KernelCapability> = listOf(
         // ── Files & Git (11) ─────────────────────────────────────────────────
         KernelCapability(
             name = "read_file", category = "file", riskClass = RiskClass.SAFE,
@@ -611,8 +611,50 @@ object KernelCapabilityRegistry {
             descEn = "Execute a user-configured HTTPS custom connector (mutating methods require confirmation).",
             inputSchema = schema(mapOf("id" to sProp("Connector id or name"), "params" to objProp("Template placeholder parameters")), listOf("id")),
             handlerKey = "connector.run"
+        ),
+
+        // ── Device Location (read-only; lets any backend check coords/city before searching weather/nearby) ──
+        KernelCapability(
+            name = "get_location", category = "sys", riskClass = RiskClass.SAFE,
+            minTier = SandboxMode.READ_ONLY, readOnlySafe = true, druleChatOnly = false,
+            descZh = "读取手机当前定位（经纬度与省市区地址，需已授予定位权限）；查天气请拿到位置后自行调用 web_search。",
+            descEn = "Read the phone's current network/GPS location (coordinates and address; requires Location permission). Use web_search with the returned city/coords for weather.",
+            inputSchema = schema(),
+            handlerKey = "device.location"
         )
     )
+
+    // Single source of truth: automatically expose any remaining ToolsCatalog tools (zero schema drift).
+    private val IRREVERSIBLE_CATALOG_TOOLS = setOf("remove_tool", "job_kill")
+    private val ALL: List<KernelCapability> = buildList {
+        addAll(CORE_ALL)
+        val existing = CORE_ALL.map { it.name.lowercase() }.toHashSet()
+        for (spec in ToolsCatalog.ALL) {
+            if (spec.name.lowercase() in existing) continue
+            val isRead = spec.act == AccessTier.ACT_FS_READ
+            val isIrrev = spec.name in IRREVERSIBLE_CATALOG_TOOLS
+            val risk = when {
+                isIrrev -> RiskClass.IRREVERSIBLE
+                isRead -> RiskClass.SAFE
+                else -> RiskClass.MUTATING
+            }
+            add(
+                KernelCapability(
+                    name = spec.name,
+                    category = spec.groupId,
+                    riskClass = risk,
+                    minTier = if (isRead) SandboxMode.READ_ONLY else SandboxMode.WORKSPACE_WRITE,
+                    readOnlySafe = isRead,
+                    druleChatOnly = false,
+                    descZh = spec.descZh,
+                    descEn = spec.descEn,
+                    inputSchema = spec.parameters,
+                    handlerKey = "kernel.${spec.name}"
+                )
+            )
+            existing.add(spec.name.lowercase())
+        }
+    }
 
     private val BY_NAME: Map<String, KernelCapability> = ALL.associateBy { it.name.lowercase() }
 

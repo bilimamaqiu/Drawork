@@ -2,6 +2,7 @@ package com.dra.app.harness
 
 import com.dra.app.DraApp
 import com.dra.app.vm.DruleMcpTurnCollector
+import com.dra.app.vm.askUserQuestionRequestSync
 import com.dra.app.vm.executeDruleAction
 import com.dra.app.vm.recordDruleTurnToolStep
 import com.dra.app.vm.formatAllQuotasSummary
@@ -657,7 +658,7 @@ object DraworkKernelMcpServer {
         val tier = tCtx.sandboxMode
         val wsId = tCtx.workspaceId
         val baseSid = tCtx.sessionId.substringBefore(':')
-        val isDruleChatSession = baseSid == "drule_chat"
+        val isDruleChatSession = baseSid == "drule_chat" || baseSid.startsWith("drule_side_")
         val cap = KernelCapabilityRegistry.find(name)
         val canonicalName = cap?.name ?: name.trim().lowercase()
 
@@ -810,9 +811,19 @@ object DraworkKernelMcpServer {
                     }
                     "score_options" -> false to "Decision matrix initialized for topic: ${argStr("topic")}"
                     "expert_panel" -> false to "Expert review frame prepared for: ${argStr("topic")}"
+                    "get_location" -> {
+                        val pc = app.harness.phoneControl ?: return@withScope true to "PhoneControlEngine unavailable"
+                        pc.readCurrentLocationImpl().let { !it.ok to it.body }
+                    }
                     "phone_use" -> {
-                        val pu = app.harness.phoneUse ?: return@withScope true to "PhoneUseEngine unavailable"
-                        pu.executeToolCall(args, sessionId = "mcp_bridge").let { !it.ok to it.body }
+                        val actLower = argStr("action").lowercase()
+                        if (actLower in setOf("location", "gps")) {
+                            val pc = app.harness.phoneControl ?: return@withScope true to "PhoneControlEngine unavailable"
+                            pc.readCurrentLocationImpl().let { !it.ok to it.body }
+                        } else {
+                            val pu = app.harness.phoneUse ?: return@withScope true to "PhoneUseEngine unavailable"
+                            pu.executeToolCall(args, sessionId = baseSid).let { !it.ok to it.body }
+                        }
                     }
                     "browser_control" -> {
                         val pc = app.harness.phoneControl ?: return@withScope true to "PhoneControlEngine unavailable"
@@ -972,7 +983,10 @@ object DraworkKernelMcpServer {
                     }
                     in DRULE_DELEGATED_TOOLS -> {
                         val actCall = DruleActionCall(canonicalName.removePrefix("drule_"), args)
-                        val bucket = DruleMcpTurnCollector.get(baseSid)
+                        // Avoid attributing MCP receipts/cards to the wrong session when multiple turns run concurrently without X-Drawork-Session.
+                        val bucket = if (!sessionHeader.isNullOrBlank() || activeSessionOrder.size <= 1) {
+                            DruleMcpTurnCollector.get(baseSid)
+                        } else null
                         val fcOut = ArrayList<com.dra.app.data.local.TurnFileChange>()
                         val cardOut = ArrayList<DruleCard>()
                         val rcOut = ArrayList<DruleActionReceipt>()
@@ -999,7 +1013,46 @@ object DraworkKernelMcpServer {
                         val subArgs = (args["arguments"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }.orEmpty()
                         app.harness.mcp.callTool(srv, tool, subArgs).let { !it.ok to it.body }
                     }
-                    else -> true to "Unhandled kernel tool: $canonicalName"
+                    else -> {
+                        // Single source of truth: delegate all remaining ToolsCatalog tools directly to AgentLoop.dispatchTool.
+                        if (ToolsCatalog.find(canonicalName) != null) {
+                            val mcpCb = object : HarnessCallbacks {
+                                override fun currentTier(): String = when (tier) {
+                                    SandboxMode.READ_ONLY -> AccessTier.READ_ONLY
+                                    SandboxMode.FULL_ACCESS -> AccessTier.FREE
+                                    else -> AccessTier.GUARDED
+                                }
+                                override fun isDesktopPaired(): Boolean = false
+                                override fun forwardDesktopTool(toolName: String, args: Map<String, Any?>): ToolOutput =
+                                    ToolOutput(false, "desktop unavailable", "Desktop bridge is not paired in MCP context.")
+                                override fun requestApproval(req: PendingApproval): ApprovalOutcome =
+                                    tCtx.approvalCb?.invoke(req) ?: ApprovalOutcome.DENY
+                                override fun askUserQuestion(question: String): String =
+                                    askUserQuestionRequest(UserQuestionCodec.fromLegacyString(question, sourceBackend = "mcp")).plainSummary
+                                override fun askUserQuestionRequest(req: UserQuestionRequest): UserQuestionResponse =
+                                    runCatching { app.appState.askUserQuestionRequestSync(baseSid, req) }
+                                        .getOrDefault(UserQuestionResponse(cancelled = true, plainSummary = "Cancelled"))
+                                override fun onTodosUpdated(todos: List<SessionTodo>) {}
+                                override fun onSubagentUpdated(records: List<SubagentRecord>) {}
+                                override fun onProcessStep(step: ProcessStep) {}
+                                override fun onStreamDelta(textChunk: String) {}
+                                override fun onReasoningDelta(reasonChunk: String) {}
+                            }
+                            val res = app.harness.dispatchTool(
+                                rawName = canonicalName,
+                                args = args,
+                                endpoint = null,
+                                lang = if (app.appState.isZh()) "zh" else "en",
+                                cb = mcpCb,
+                                sessionId = baseSid,
+                                turnId = "mcp_${System.currentTimeMillis()}",
+                                disableOverlay = false
+                            )
+                            !res.ok to res.body
+                        } else {
+                            true to "Unhandled kernel tool: $canonicalName"
+                        }
+                    }
                 }
             }
             if (isDruleChatSession && canonicalName !in DRULE_DELEGATED_TOOLS) {

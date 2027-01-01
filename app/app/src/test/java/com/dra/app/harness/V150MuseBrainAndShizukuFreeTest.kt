@@ -459,4 +459,42 @@ class V150MuseBrainAndShizukuFreeTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun companionNotificationFreshnessAndAgeStampWork() {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(2027, java.util.Calendar.JANUARY, 1, 16, 38, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val now = cal.timeInMillis
+        val noonTakeout = DruleNotificationItem("n1", now - 230L * 60_000L, "com.sankuai.meituan", "美团外卖", "骑手已接单", "喷香金牌脆皮烧鸡正在配送中")
+        val oldDm = DruleNotificationItem("n2", now - 150L * 60_000L, "com.ss.android.ugc.aweme", "抖音", "姐姐", "发来私信")
+        val freshDm = DruleNotificationItem("n3", now - 12L * 60_000L, "com.tencent.mm", "微信", "好友", "晚上吃啥")
+        val summarizedBill = DruleNotificationItem("n4", now - 20L * 60_000L, "com.eg.android.AlipayGphone", "支付宝", "账单到期", "待支付", summarized = true)
+        val freshBill = DruleNotificationItem("n5", now - 120L * 60_000L, "com.eg.android.AlipayGphone", "支付宝", "账单到期", "今天待支付")
+        val alreadyNudged = DruleNotificationItem("n6", now - 40L * 60_000L, "com.tencent.mm", "微信", "同事", "开会了")
+
+        // When no prior proactive nudge has seen n5 yet, a 2h-old bill stays fresh while 2.5h DM & 3.8h takeout drop.
+        val freshInitial = DruleProactiveScheduler.filterFreshNotificationsForCompanion(
+            listOf(noonTakeout, oldDm, freshDm, summarizedBill, freshBill, alreadyNudged),
+            nowMs = now,
+            lastCompanionSpokeAt = 0L
+        )
+        assertEquals(listOf("n3", "n5", "n6"), freshInitial.map { it.id })
+
+        // After a proactive nudge 30m ago, older notifications already present then are not repeated.
+        val freshAfterNudge = DruleProactiveScheduler.filterFreshNotificationsForCompanion(
+            listOf(noonTakeout, oldDm, freshDm, summarizedBill, freshBill, alreadyNudged),
+            nowMs = now,
+            lastCompanionSpokeAt = now - 30L * 60_000L
+        )
+        assertEquals(listOf("n3"), freshAfterNudge.map { it.id })
+
+        val zhStamp = DruleProactiveScheduler.formatAgeStamp(now - 230L * 60_000L, now, zh = true)
+        assertTrue("got: $zhStamp", zhStamp.contains("12:48"))
+        assertTrue("got: $zhStamp", zhStamp.contains("3小时50分前"))
+
+        val enStamp = DruleProactiveScheduler.formatAgeStamp(now - 12L * 60_000L, now, zh = false)
+        assertTrue("got: $enStamp", enStamp.contains("12m ago"))
+    }
 }

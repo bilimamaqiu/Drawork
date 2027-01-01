@@ -329,10 +329,15 @@ private fun DraRoot(
 
     LaunchedEffect(pendingShareNonce) {
         if (pendingShareNonce > 0 && (!pendingShareText.isNullOrBlank() || pendingShareUris.isNotEmpty())) {
-            if (!pendingShareText.isNullOrBlank()) {
+            val routeToDrule = st.currentRoute is Route.Drule &&
+                st.app.drule.snapshot().config.sourceShareEnabled &&
+                !pendingShareText.isNullOrBlank() &&
+                pendingShareUris.isEmpty()
+            if (routeToDrule) {
                 st.ingestSharedTextToDrule(pendingShareText)
+            } else {
+                st.handleIncomingShare(pendingShareText, pendingShareUris)
             }
-            st.handleIncomingShare(pendingShareText, pendingShareUris)
             onConsumeShare()
         }
     }

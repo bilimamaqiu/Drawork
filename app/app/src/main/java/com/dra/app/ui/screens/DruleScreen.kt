@@ -99,7 +99,6 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
     var health by remember { mutableStateOf(DruleProactiveScheduler.probeHealth(ctx)) }
     var statusTick by remember { mutableIntStateOf(0) }
     var sendTrigger by remember { mutableIntStateOf(0) }
-    val pendingAttaches = st.pendingAttachmentsFor(DRULE_ATTACH_TARGET)
     val curTier = remember(cfg.sandboxMode) { SandboxMode.fromRaw(cfg.sandboxMode) }
     val pendingSentinelCount = remember(ds.feed) {
         ds.feed.flatMap { it.cards }.filterIsInstance<DruleCard.SentinelGateCard>().count { it.status == "pending" }
@@ -110,31 +109,70 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
     LaunchedEffect(expandedCard) { if (expandedCard != null) lastExpandedCard = expandedCard }
 
     var ccTabIdx by remember { mutableIntStateOf(0) }
-    var expandedReceiptId by remember { mutableStateOf<String?>(null) }
 
-    // [kind, id, title, ctx, chatId]
-    var sideChatTarget by remember { mutableStateOf<List<String>?>(null) }
-    var lastSideChatTarget by remember { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(sideChatTarget) { if (sideChatTarget != null) lastSideChatTarget = sideChatTarget }
+    // Unified Side Chat rendered directly inside DruleScreen (same 3D hero, cards, streaming, attachments, Stop).
+    val activeSideChat = remember(st.activeDruleSideChatId, ds.sideChats) {
+        st.activeDruleSideChatId?.let { id -> ds.sideChats.firstOrNull { it.id == id } }
+    }
+    LaunchedEffect(st.activeDruleSideChatId, activeSideChat) {
+        if (st.activeDruleSideChatId != null && activeSideChat == null) {
+            st.activeDruleSideChatId = null
+        }
+    }
+    val inSideChat = activeSideChat != null
+    val activeThreadKey = activeSideChat?.id ?: "__main__"
+    val curAttachTarget = activeSideChat?.let { "drule_side_${it.id}" } ?: DRULE_ATTACH_TARGET
+    val pendingAttaches = st.pendingAttachmentsFor(curAttachTarget)
+    val draftsByThread = remember { mutableStateMapOf<String, String>() }
+    val pendingSideQuotes = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(activeThreadKey) {
+        val restored = draftsByThread[activeThreadKey].orEmpty()
+        input = restored
+        inputCursor = restored.length
+    }
 
-    // Consume routine "Edit in chat" prefill drafts cleanly.
+    val isCurRunning = activeSideChat?.let { it.id in st.druleSideRunningIds } ?: st.druleRunning
+    val curStreamText = activeSideChat?.let { st.druleSideStreamingText[it.id].orEmpty() } ?: st.druleStreamingText
+    val curStepLabel = activeSideChat?.let { st.druleSideLiveStepLabel[it.id].orEmpty() } ?: st.druleLiveStepLabel
+    val curToolKind = activeSideChat?.let { st.druleSideLiveToolKind[it.id].orEmpty() } ?: st.druleLiveToolKind
+
+    val displayItems: List<DruleFeedItem> = remember(inSideChat, ds.feed, activeSideChat?.messages) {
+        val sc = activeSideChat
+        if (sc == null) ds.feed
+        else sc.messages.map { m ->
+            DruleFeedItem(
+                id = m.id,
+                ts = m.ts,
+                role = if (m.role == "user") "user" else "drule",
+                source = DruleSourceType.USER_CHAT,
+                leadText = m.text,
+                tokensUsed = m.tokensUsed,
+                cards = m.cards,
+                attachments = m.attachments,
+                receipts = m.receipts
+            )
+        }
+    }
+
+    // Consume routine "Edit in chat" prefill drafts cleanly onto main Drule.
     val prefillDraft = drulePrefillInput
     LaunchedEffect(prefillDraft) {
         if (prefillDraft.isNotBlank()) {
             val consumed = consumeDrulePrefillInput()
             if (consumed.isNotBlank()) {
+                st.activeDruleSideChatId = null
+                draftsByThread["__main__"] = consumed
                 input = consumed
                 inputCursor = consumed.length
             }
         }
     }
 
-    val showAnySubSheet = expandedCard != null || sideChatTarget != null || showSideChatsSheet ||
+    val showAnySubSheet = expandedCard != null || showSideChatsSheet ||
         showImportMemory || showAddMemory || showAddWatcher || confirmFullAccess || showTierSheet
 
-    BackHandler(enabled = showAnySubSheet || st.showDruleFullStage || st.showDruleControlCenter) {
+    BackHandler(enabled = showAnySubSheet || st.showDruleFullStage || st.showDruleControlCenter || inSideChat) {
         when {
-            sideChatTarget != null -> sideChatTarget = null
             showSideChatsSheet -> showSideChatsSheet = false
             expandedCard != null -> expandedCard = null
             showImportMemory -> showImportMemory = false
@@ -144,6 +182,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
             showTierSheet -> showTierSheet = false
             st.showDruleFullStage -> st.showDruleFullStage = false
             st.showDruleControlCenter -> st.showDruleControlCenter = false
+            inSideChat -> st.activeDruleSideChatId = null
         }
     }
 
@@ -213,27 +252,28 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
         return
     }
 
-    val liveStreamLen = st.druleStreamingText.length + st.druleStreamingReasoning.length
+    val liveStreamLen = curStreamText.length + (if (!inSideChat) st.druleStreamingReasoning.length else 0)
     val (showScrollToBottom, jumpToBottom) = rememberDraChatFollowState(
         listState = listState,
-        sessionKey = "drule_main",
-        followTrigger = Triple(ds.feed.size, st.druleRunning, liveStreamLen / 32),
+        sessionKey = activeSideChat?.let { "drule_side_${it.id}" } ?: "drule_main",
+        followTrigger = Triple(displayItems.size, isCurRunning, liveStreamLen / 32),
         sendTrigger = sendTrigger
     )
 
     val liveMood = when {
-        pendingSentinelCount > 0 -> "alert"
-        st.druleRunning && st.druleLiveToolKind.isNotBlank() -> st.druleLiveToolKind
-        st.druleRunning -> st.druleCurrentMood.ifBlank { "thinking" }
+        !inSideChat && pendingSentinelCount > 0 -> "alert"
+        isCurRunning && curToolKind.isNotBlank() -> curToolKind
+        isCurRunning -> st.druleCurrentMood.ifBlank { "thinking" }
         else -> {
             val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             if (h in 0..5 || h >= 23) "sleepy" else st.druleCurrentMood.ifBlank { "idle" }
         }
     }
     val statusText = when {
-        pendingSentinelCount > 0 -> DrulePlayfulCopy.pickWorkingPhrase(zh, "sentinel", statusTick)
-        st.druleRunning && st.druleLiveStepLabel.isNotBlank() -> sanitizePublicStatusLabel(st.druleLiveStepLabel, liveMood, zh, statusTick)
-        st.druleRunning -> DrulePlayfulCopy.pickWorkingPhrase(zh, liveMood, statusTick)
+        !inSideChat && pendingSentinelCount > 0 -> DrulePlayfulCopy.pickWorkingPhrase(zh, "sentinel", statusTick)
+        isCurRunning && curStepLabel.isNotBlank() -> sanitizePublicStatusLabel(curStepLabel, liveMood, zh, statusTick)
+        isCurRunning -> DrulePlayfulCopy.pickWorkingPhrase(zh, liveMood, statusTick)
+        inSideChat -> if (zh) "旁聊" else "Side chat"
         else -> DrulePlayfulCopy.pickIdlePhrase(zh, statusTick)
     }
 
@@ -253,7 +293,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                     contentPadding = PaddingValues(top = 178.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (showV130PrivacyNotice) {
+                    if (!inSideChat && showV130PrivacyNotice) {
                         item("drule_privacy_migration_notice") {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -295,7 +335,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                         }
                     }
 
-                    if (ds.feed.isEmpty() && !st.druleRunning) {
+                    if (displayItems.isEmpty() && !isCurRunning) {
                         item("drule_empty_atelier") {
                             Column(
                                 Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -303,14 +343,19 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Txt(
-                                    value = if (zh) "直接发消息聊聊，或点上方形象打开工作台。" else "Say hello below, or tap the companion above.",
+                                    value = if (inSideChat) {
+                                        if (zh) "独立旁聊，和主 ${cfg.assistantName} 共享全部能力、记忆与权限。"
+                                        else "Focused thread sharing the same tools, memory, and permissions as ${cfg.assistantName}."
+                                    } else {
+                                        if (zh) "直接发消息聊聊，或点上方形象打开工作台。" else "Say hello below, or tap the companion above."
+                                    },
                                     style = T.micro,
                                     color = skin.sub
                                 )
                             }
                         }
                     }
-                    items(ds.feed, key = { it.id }) { item ->
+                    items(displayItems, key = { it.id }) { item ->
                         if (item.role == "user") {
                             Column(Modifier.fillMaxWidth().staggeredEntrance(0), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 if (item.attachments.isNotEmpty()) {
@@ -395,24 +440,27 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                                 Surface(onClick = { st.pinCardAsSavedBoard(card.title, card.kind, card.code) }, shape = RoundedCornerShape(99.dp), color = skin.glassInset) {
                                                     Txt(if (zh) "保存为看板" else "Save board", style = T.nano, color = skin.sub, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
                                                 }
-                                                Surface(
-                                                    onClick = {
-                                                        sideChatTarget = listOf("board", card.id, card.title.ifBlank { if (zh) "卡片" else "Card" }, safeLead.take(400), "")
-                                                    },
-                                                    shape = RoundedCornerShape(99.dp),
-                                                    color = skin.glassInset
-                                                ) {
-                                                    Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                        Icon(Lu.SideChat, contentDescription = null, tint = skin.sub, modifier = Modifier.size(11.dp))
-                                                        Txt(if (zh) "支线对话" else "Side chat", style = T.nano, color = skin.sub)
+                                                if (!inSideChat) {
+                                                    Surface(
+                                                        onClick = {
+                                                            val created = st.getOrCreateSideChat("board", card.id, card.title.ifBlank { if (zh) "卡片" else "Card" })
+                                                            if (created.messages.isEmpty() && safeLead.isNotBlank()) pendingSideQuotes[created.id] = safeLead.take(400)
+                                                            st.activeDruleSideChatId = created.id
+                                                        },
+                                                        shape = RoundedCornerShape(99.dp),
+                                                        color = skin.glassInset
+                                                    ) {
+                                                        Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                            Icon(Lu.SideChat, contentDescription = null, tint = skin.sub, modifier = Modifier.size(11.dp))
+                                                            Txt(if (zh) "支线对话" else "Side chat", style = T.nano, color = skin.sub)
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                         is DruleCard.SparklineCard -> DruleSparklineCard(
                                             card = card,
-                                            onPrimary = { if (card.primaryUrl.isNotBlank()) st.openExternalUrl(card.primaryUrl) },
-                                            onSecondary = { st.delegateDruleCardToGroup(card.title, "${card.currentValue} (${card.deltaLabel}) · $safeLead") }
+                                            onPrimary = { if (card.primaryUrl.isNotBlank()) st.openExternalUrl(card.primaryUrl) }
                                         )
                                         is DruleCard.CalendarRibbonCard -> if (!card.dismissed) {
                                             DruleCalendarRibbon(card = card, onDismiss = { st.dismissDruleCalendarRibbon(item.id, card.id) })
@@ -422,19 +470,22 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                             DruleDigestCard(
                                                 card = card,
                                                 zh = zh,
-                                                onOpenUrl = if (card.sourceUrl.isNotBlank()) { u -> st.openExternalUrl(u) } else null,
-                                                onDelegateGroup = { st.delegateDruleCardToGroup(card.sourceTitle, card.summary) }
+                                                onOpenUrl = if (card.sourceUrl.isNotBlank()) { u -> st.openExternalUrl(u) } else null
                                             )
-                                            Surface(
-                                                onClick = {
-                                                    sideChatTarget = listOf("card", card.id, card.sourceTitle.ifBlank { if (zh) "摘要" else "Digest" }, "${card.sourceTitle}\n${card.summary}", "")
-                                                },
-                                                shape = RoundedCornerShape(99.dp),
-                                                color = skin.glassInset
-                                            ) {
-                                                Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Icon(Lu.SideChat, contentDescription = null, tint = skin.sub, modifier = Modifier.size(11.dp))
-                                                    Txt(if (zh) "支线对话" else "Side chat", style = T.nano, color = skin.sub)
+                                            if (!inSideChat) {
+                                                Surface(
+                                                    onClick = {
+                                                        val created = st.getOrCreateSideChat("card", card.id, card.sourceTitle.ifBlank { if (zh) "摘要" else "Digest" })
+                                                        if (created.messages.isEmpty()) pendingSideQuotes[created.id] = "${card.sourceTitle}\n${card.summary}".take(400)
+                                                        st.activeDruleSideChatId = created.id
+                                                    },
+                                                    shape = RoundedCornerShape(99.dp),
+                                                    color = skin.glassInset
+                                                ) {
+                                                    Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Icon(Lu.SideChat, contentDescription = null, tint = skin.sub, modifier = Modifier.size(11.dp))
+                                                        Txt(if (zh) "支线对话" else "Side chat", style = T.nano, color = skin.sub)
+                                                    }
                                                 }
                                             }
                                         }
@@ -452,72 +503,16 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                         )
                                     }
                                 }
-                                if (item.receipts.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        item.receipts.forEach { rc ->
-                                            val isExp = expandedReceiptId == rc.id
-                                            Surface(
-                                                onClick = { expandedReceiptId = if (isExp) null else rc.id },
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (!rc.ok) skin.bad.copy(0.10f) else skin.glassInset,
-                                                border = BorderStroke(0.6.dp, if (!rc.ok) skin.bad.copy(0.35f) else skin.hair)
-                                            ) {
-                                                Column(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        Icon(
-                                                            if (!rc.ok) Lu.ApprovalDenied else Lu.Check,
-                                                            contentDescription = null,
-                                                            tint = if (!rc.ok) skin.bad else skin.sub,
-                                                            modifier = Modifier.size(12.dp)
-                                                        )
-                                                        Txt(
-                                                            value = when {
-                                                                rc.undone -> if (zh) "已撤销：${rc.tool}" else "Undone: ${rc.tool}"
-                                                                !rc.ok -> if (zh) "${rc.tool} 未生效：${rc.error.take(40)}" else "${rc.tool} failed: ${rc.error.take(40)}"
-                                                                rc.before.isNotBlank() && rc.after.isNotBlank() -> "${rc.tool}: ${rc.before} → ${rc.after}"
-                                                                else -> "${rc.tool}: ${rc.after.ifBlank { rc.target }.take(36)}"
-                                                            },
-                                                            style = T.nano,
-                                                            color = if (!rc.ok) skin.bad else skin.sub,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            modifier = Modifier.weight(1f, fill = false)
-                                                        )
-                                                        if (rc.ok && !rc.undone && rc.undoKind.isNotBlank()) {
-                                                            Txt(
-                                                                value = if (zh) "撤销" else "Undo",
-                                                                style = T.nano.copy(fontWeight = FontWeight.Bold),
-                                                                color = skin.ink,
-                                                                modifier = Modifier.clickable { st.undoDruleReceipt(item.id, rc.id) }.padding(horizontal = 4.dp, vertical = 2.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                    if (isExp) {
-                                                        Txt(
-                                                            value = if (zh) {
-                                                                "目标=${rc.target}  前=${rc.before.ifBlank { "-" }}  后=${rc.after.ifBlank { "-" }}"
-                                                            } else {
-                                                                "target=${rc.target}  before=${rc.before.ifBlank { "-" }}  after=${rc.after.ifBlank { "-" }}"
-                                                            },
-                                                            style = T.nano.copy(fontWeight = FontWeight.Normal),
-                                                            color = skin.faint
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
 
-                    if (st.druleRunning) {
+                    if (isCurRunning) {
                         item("drule_live_stream") {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val cleanStream = remember(st.druleStreamingText) { DruleCardCodec.stripPartialCardFence(st.druleStreamingText) }
+                                val cleanStream = remember(curStreamText) { DruleCardCodec.stripPartialCardFence(curStreamText) }
                                 if (cleanStream.isBlank()) {
-                                    DrulePlayfulThinkingBubble(mood = liveMood, seed = statusTick + ds.feed.size, zh = zh)
+                                    DrulePlayfulThinkingBubble(mood = liveMood, seed = statusTick + displayItems.size, zh = zh)
                                 } else {
                                     val bubbleShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
                                     Surface(
@@ -571,7 +566,10 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                         .height(148.dp)
                 ) {
                     Surface(
-                        onClick = { st.drawerOpen = true },
+                        onClick = {
+                            if (inSideChat) st.activeDruleSideChatId = null
+                            else st.drawerOpen = true
+                        },
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(top = 8.dp)
@@ -583,7 +581,12 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                         border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Lu.Menu, contentDescription = if (zh) "菜单" else "Menu", tint = skin.ink, modifier = Modifier.size(18.dp))
+                            Icon(
+                                if (inSideChat) Lu.ArrowLeft else Lu.Menu,
+                                contentDescription = if (inSideChat) (if (zh) "返回" else "Back") else (if (zh) "菜单" else "Menu"),
+                                tint = skin.ink,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
 
@@ -624,18 +627,25 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Txt(
-                                    value = cfg.assistantName,
+                                    value = activeSideChat?.title ?: cfg.assistantName,
                                     style = T.microBold.copy(fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold),
                                     color = skin.ink,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = if (inSideChat) Modifier.widthIn(max = 112.dp) else Modifier
                                 )
-                                BetaTag()
+                                if (!inSideChat) BetaTag()
                                 Box(
                                     Modifier
                                         .size(5.dp)
                                         .clip(CircleShape)
-                                        .background(if (pendingSentinelCount > 0) skin.warn else if (st.druleRunning) skin.ok else skin.faint)
+                                        .background(
+                                            when {
+                                                !inSideChat && pendingSentinelCount > 0 -> skin.warn
+                                                isCurRunning -> skin.ok
+                                                else -> skin.faint
+                                            }
+                                        )
                                 )
                                 AnimatedContent(
                                     targetState = statusText,
@@ -655,7 +665,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                         }
                     }
 
-                    // Sleek compact top-right pair: standalone Side-Chats + Settings
+                    // Sleek compact top-right pair: Side-Chats + Settings (main) OR Post + Pin (in Side Chat)
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -663,9 +673,104 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box {
+                        val uiCtx = LocalContext.current
+                        val sideSeenPrefs = remember(uiCtx) { uiCtx.getSharedPreferences("dra_ui_prefs", android.content.Context.MODE_PRIVATE) }
+                        var lastSeenSideChatsAt by remember { mutableLongStateOf(sideSeenPrefs.getLong("drule_side_chats_seen_at", 0L)) }
+                        val latestSideChatAt = remember(sortedSideChats) {
+                            sortedSideChats.maxOfOrNull { sc ->
+                                sc.messages.lastOrNull { it.role == "drule" }?.ts ?: 0L
+                            } ?: 0L
+                        }
+                        val hasUnreadSideChat = latestSideChatAt > lastSeenSideChatsAt && !showSideChatsSheet && !inSideChat
+                        fun markSideChatsSeen() {
+                            val ts = maxOf(System.currentTimeMillis(), latestSideChatAt)
+                            lastSeenSideChatsAt = ts
+                            sideSeenPrefs.edit().putLong("drule_side_chats_seen_at", ts).apply()
+                        }
+                        LaunchedEffect(showSideChatsSheet, inSideChat, latestSideChatAt) {
+                            if ((showSideChatsSheet || inSideChat) && latestSideChatAt > lastSeenSideChatsAt) {
+                                markSideChatsSeen()
+                            }
+                        }
+                        val curSc = activeSideChat
+                        if (curSc != null) {
+                            if (curSc.messages.any { it.role == "drule" }) {
+                                Surface(
+                                    onClick = { st.postDruleSideChatSummaryToMain(curSc.id) },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .pressDetent(targetScale = 0.92f)
+                                        .shadow(if (skin.dark) 8.dp else 5.dp, RoundedCornerShape(13.dp), ambientColor = skin.shadowTint),
+                                    shape = RoundedCornerShape(13.dp),
+                                    color = skin.surfaceSolid.copy(alpha = 0.94f),
+                                    border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Lu.ExportBundle,
+                                            contentDescription = if (zh) "发回主线" else "Post summary",
+                                            tint = skin.ink,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Surface(
-                                onClick = { showSideChatsSheet = true },
+                                onClick = { st.togglePinDruleSideChat(curSc.id) },
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .pressDetent(targetScale = 0.92f)
+                                    .shadow(if (skin.dark) 8.dp else 5.dp, RoundedCornerShape(13.dp), ambientColor = skin.shadowTint),
+                                shape = RoundedCornerShape(13.dp),
+                                color = if (curSc.pinned) skin.btn else skin.surfaceSolid.copy(alpha = 0.94f),
+                                border = BorderStroke(0.9.dp, if (curSc.pinned) Brush.verticalGradient(listOf(skin.btn, skin.btn)) else Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Lu.Pin,
+                                        contentDescription = if (curSc.pinned) (if (zh) "取消置顶" else "Unpin") else (if (zh) "置顶" else "Pin"),
+                                        tint = if (curSc.pinned) skin.on else skin.ink,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Box {
+                                Surface(
+                                    onClick = {
+                                        markSideChatsSeen()
+                                        showSideChatsSheet = true
+                                    },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .pressDetent(targetScale = 0.92f)
+                                        .shadow(if (skin.dark) 8.dp else 5.dp, RoundedCornerShape(13.dp), ambientColor = skin.shadowTint),
+                                    shape = RoundedCornerShape(13.dp),
+                                    color = skin.surfaceSolid.copy(alpha = 0.94f),
+                                    border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Lu.SideChat,
+                                            contentDescription = if (zh) "支线对话" else "Side chats",
+                                            tint = skin.ink,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                                if (hasUnreadSideChat) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 6.dp, end = 6.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(skin.ink)
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = { st.navigate(Route.Settings) },
                                 modifier = Modifier
                                     .size(38.dp)
                                     .pressDetent(targetScale = 0.92f)
@@ -675,37 +780,8 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                 border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Lu.SideChat,
-                                        contentDescription = if (zh) "支线对话" else "Side chats",
-                                        tint = skin.ink,
-                                        modifier = Modifier.size(17.dp)
-                                    )
+                                    Icon(Lu.Settings, contentDescription = if (zh) "设置" else "Settings", tint = skin.ink, modifier = Modifier.size(17.dp))
                                 }
-                            }
-                            if (sortedSideChats.isNotEmpty()) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 6.dp, end = 6.dp)
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(skin.ink)
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = { st.navigate(Route.Settings) },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .pressDetent(targetScale = 0.92f)
-                                .shadow(if (skin.dark) 8.dp else 5.dp, RoundedCornerShape(13.dp), ambientColor = skin.shadowTint),
-                            shape = RoundedCornerShape(13.dp),
-                            color = skin.surfaceSolid.copy(alpha = 0.94f),
-                            border = BorderStroke(0.9.dp, Brush.verticalGradient(listOf(skin.glassRimTop, skin.glassRimBottom)))
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Lu.Settings, contentDescription = if (zh) "设置" else "Settings", tint = skin.ink, modifier = Modifier.size(17.dp))
                             }
                         }
                     }
@@ -737,7 +813,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                 Lu.X,
                                 contentDescription = if (zh) "移除附件" else "Remove attachment",
                                 tint = skin.faint,
-                                modifier = Modifier.size(12.dp).clickable { st.removePendingAttachment(att, DRULE_ATTACH_TARGET) }
+                                modifier = Modifier.size(12.dp).clickable { st.removePendingAttachment(att, curAttachTarget) }
                             )
                         }
                     }
@@ -746,22 +822,44 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
 
             InputDock(
                 text = input,
-                onTextChange = { input = it; inputCursor = it.length },
-                placeholder = if (zh) "对 ${cfg.assistantName} 说：改名、抓通知、改文件、定任务…" else "Tell ${cfg.assistantName} to rename, fetch, edit, schedule…",
-                running = st.druleRunning && input.isBlank() && pendingAttaches.isEmpty(),
+                onTextChange = {
+                    input = it
+                    inputCursor = it.length
+                    draftsByThread[activeThreadKey] = it
+                },
+                placeholder = if (inSideChat) {
+                    if (zh) "在「${activeSideChat?.title.orEmpty().take(12)}」中对 ${cfg.assistantName} 说…" else "Message ${cfg.assistantName} in this side chat…"
+                } else {
+                    if (zh) "对 ${cfg.assistantName} 说：改名、抓通知、改文件、定任务…" else "Tell ${cfg.assistantName} to rename, fetch, edit, schedule…"
+                },
+                running = isCurRunning && input.isBlank() && pendingAttaches.isEmpty(),
                 attachCount = pendingAttaches.size,
                 selectionIndex = inputCursor,
                 onCursorChange = { inputCursor = it },
                 onAttach = {
-                    st.activeAttachmentTargetId = DRULE_ATTACH_TARGET
+                    st.activeAttachmentTargetId = curAttachTarget
                     st.showAttachmentSheet = true
                 },
                 onSendOrStop = {
-                    if (st.druleRunning && input.isBlank() && pendingAttaches.isEmpty()) st.stopDruleStream()
-                    else if (input.isNotBlank() || pendingAttaches.isNotEmpty()) {
+                    val sc = activeSideChat
+                    if (isCurRunning && input.isBlank() && pendingAttaches.isEmpty()) {
+                        if (sc != null) st.stopDruleSideChat(sc.id) else st.stopDruleStream()
+                    } else if (input.isNotBlank() || pendingAttaches.isNotEmpty()) {
                         val txt = input
-                        if (st.sendDruleChatMessage(txt)) {
+                        if (sc != null) {
+                            val quote = pendingSideQuotes.remove(sc.id).orEmpty()
+                            st.sendDruleSideChatMessage(
+                                chatId = sc.id,
+                                text = txt,
+                                quotePrefix = quote,
+                                attachTargetId = curAttachTarget
+                            )
                             input = ""; inputCursor = 0
+                            draftsByThread.remove(activeThreadKey)
+                            sendTrigger++
+                        } else if (st.sendDruleChatMessage(txt)) {
+                            input = ""; inputCursor = 0
+                            draftsByThread.remove(activeThreadKey)
                             sendTrigger++
                         }
                     }
@@ -831,7 +929,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                         val created = st.createDruleSideChat(newSideChatDraft.trim())
                         newSideChatDraft = ""
                         showSideChatsSheet = false
-                        sideChatTarget = listOf(created.targetKind, created.targetId, created.title, "", created.id)
+                        st.activeDruleSideChatId = created.id
                     },
                     modifier = Modifier.size(36.dp).pressDetent(targetScale = 0.92f),
                     shape = CircleShape,
@@ -875,7 +973,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                 onClick = {
                                     val created = st.createDruleSideChat(topic)
                                     showSideChatsSheet = false
-                                    sideChatTarget = listOf(created.targetKind, created.targetId, created.title, "", created.id)
+                                    st.activeDruleSideChatId = created.id
                                 },
                                 shape = RoundedCornerShape(99.dp),
                                 color = skin.surfaceSolid,
@@ -915,7 +1013,7 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
                                     .fillMaxWidth()
                                     .clickable {
                                         showSideChatsSheet = false
-                                        sideChatTarget = listOf(sc.targetKind, sc.targetId, sc.title, "", sc.id)
+                                        st.activeDruleSideChatId = sc.id
                                     }
                                     .padding(horizontal = 13.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1052,20 +1150,6 @@ fun DruleScreen(st: AppState, onPickAvatar: () -> Unit = {}) {
         DruleAddWatcherSheet(visible = showAddWatcher, st = st, zh = zh, onDismiss = { showAddWatcher = false })
         DruleAddMemorySheet(visible = showAddMemory, st = st, zh = zh, onDismiss = { showAddMemory = false })
         DruleImportMemorySheet(visible = showImportMemory, st = st, zh = zh, onDismiss = { showImportMemory = false })
-
-        // Animated Side-Chat sheet
-        val activeSc = sideChatTarget ?: lastSideChatTarget
-        DruleSideChatSheet(
-            visible = sideChatTarget != null && activeSc != null,
-            st = st,
-            targetKind = activeSc?.getOrNull(0).orEmpty().ifBlank { "standalone" },
-            targetId = activeSc?.getOrNull(1).orEmpty(),
-            title = activeSc?.getOrNull(2).orEmpty(),
-            contextText = activeSc?.getOrNull(3).orEmpty(),
-            zh = zh,
-            onDismiss = { sideChatTarget = null },
-            chatId = activeSc?.getOrNull(4).orEmpty()
-        )
 
         // Animated sandboxed full-screen viewer for `drule-view` cards
         AnimatedVisibility(
